@@ -1,0 +1,47 @@
+{
+  "source_sha256": "59855f4da44ea1735b155029d7a958efd7ead631900fb334f26596300b5611bd",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "results": {
+    "fandisk_scaled": {
+      "input_count": 6475,
+      "milliseconds": {
+        "original": [
+          193.78839997807518,
+          129.82889998238534,
+          148.71870004571974
+        ],
+        "candidate": [
+          144.84759996412322,
+          135.73809998342767,
+          103.66760002216324
+        ]
+      },
+      "median_ms": {
+        "original": 148.71870004571974,
+        "candidate": 135.73809998342767
+      },
+      "signature_sha256": "b114a96af5bd9db1ce9c647c2dcd84fe36889f0f937c4fa92af90740f740e6b8"
+    },
+    "synthetic_50k": {
+      "input_count": 50000,
+      "milliseconds": {
+        "original": [
+          1175.6306000170298,
+          1211.2779999733903,
+          1321.9852999900468
+        ],
+        "candidate": [
+          1563.785000005737,
+          1192.1563000069,
+          1055.6466999696568
+        ]
+      },
+      "median_ms": {
+        "original": 1211.2779999733903,
+        "candidate": 1192.1563000069
+      },
+      "signature_sha256": "1b73a662094cfdf2ab0dbb2fecd455f1fa285497fab4a3e5e471e31d82d774a3"
+    }
+  },
+  "limits": "one scaled mesh and random cloud, no free-space carving; only regions and voxel assignments compared"
+}

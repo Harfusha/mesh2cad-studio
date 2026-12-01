@@ -236,6 +236,8 @@ class JobManifest:
 
     @classmethod
     def from_dict(cls, data: dict) -> JobManifest:
+        if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
+            raise ValueError("JOB_SCHEMA_VERSION_UNSUPPORTED")
         if "job_class" not in data:
             raise ValueError("JOB_CLASS_REQUIRED")
         lim_data = data.get("limits", {})

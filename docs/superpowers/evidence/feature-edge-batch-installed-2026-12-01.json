@@ -1,0 +1,21 @@
+{
+  "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-feature-wheel-62a5fg_8\\venv\\Lib\\site-packages\\scan2cad_recovery\\rust_geometry.py",
+  "feature_module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-feature-wheel-62a5fg_8\\venv\\Lib\\site-packages\\scan2cad_recovery\\feature_extractor.py",
+  "native_calls": [
+    [
+      69451,
+      0
+    ]
+  ],
+  "batch_calls": [
+    104288
+  ],
+  "faces": 69451,
+  "crease_segments": 854,
+  "boundary_segments": 223,
+  "exact_parity": true,
+  "result_sha256": "0ca2b7cd571fc2337dde9a63f387371c03da875935de6deddba7f2c6adbec2e0",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "dependencies": "borrowed from development environment",
+  "wheel_sha256": "d9447f35356283e9f572d4b2489c39500c92e6a4aba0a3998517138e22672c72"
+}

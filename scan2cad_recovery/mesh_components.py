@@ -32,7 +32,10 @@ def connected_face_components(
     if not len(pairs):
         return int(face_count), np.arange(face_count, dtype=np.int32)
 
-    if face_count >= 128 and len(pairs) >= 128:
+    use_native = face_count >= 128 and len(pairs) >= 128
+    if not use_native and 2 <= face_count < 128 and rust_geometry.rust_library_loaded():
+        use_native = getattr(rust_geometry._get_rust_lib(), "s2c_rust_face_components", None) is not None
+    if use_native:
         native = rust_geometry.connected_face_components_fast(face_count, pairs)
         if native is not None:
             return native
@@ -48,6 +51,31 @@ def connected_face_components(
     ).tocsr()
     count, labels = connected_components(graph, directed=False, return_labels=True)
     return int(count), labels
+
+
+def _component_euler_batched(triangles, component_ids, face_counts):
+    vertex_keys = np.empty(
+        len(triangles) * 3, dtype=[("component", np.intp), ("vertex", triangles.dtype)]
+    )
+    vertex_keys["component"] = np.repeat(component_ids, 3)
+    vertex_keys["vertex"] = triangles.reshape(-1)
+    unique_vertices = np.unique(vertex_keys)
+    del vertex_keys
+    vertex_counts = np.bincount(unique_vertices["component"], minlength=len(face_counts))
+    del unique_vertices
+    edges = np.sort(
+        np.concatenate((triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]])),
+        axis=1,
+    )
+    edge_keys = np.empty(
+        len(edges), dtype=[("component", np.intp), ("a", triangles.dtype), ("b", triangles.dtype)]
+    )
+    edge_keys["component"] = np.tile(component_ids, 3)
+    edge_keys["a"], edge_keys["b"] = edges[:, 0], edges[:, 1]
+    del edges
+    unique_edges = np.unique(edge_keys)
+    edge_counts = np.bincount(unique_edges["component"], minlength=len(face_counts))
+    return tuple(sorted(map(int, vertex_counts - edge_counts + face_counts)))
 
 
 def component_euler_signature(
@@ -69,9 +97,34 @@ def component_euler_signature(
     ):
         raise ValueError("INVALID_COMPONENT_TOPOLOGY_SIGNATURE")
 
+    unique_labels = np.unique(labels)
+    if len(labels) >= 4096 and len(unique_labels) > 64:
+        if len(labels) <= 250_000:
+            try:
+                _, ids, counts = np.unique(labels, return_inverse=True, return_counts=True)
+                if rust_geometry.rust_library_loaded():
+                    try:
+                        native = rust_geometry.component_euler_rust(triangles, ids, len(counts))
+                    except MemoryError:
+                        native = None
+                    if native is not None:
+                        return tuple(sorted(map(int, native)))
+                return _component_euler_batched(triangles, ids, counts)
+            except MemoryError:
+                ids = counts = None
+        try:
+            order = np.argsort(labels, kind="stable")
+            ordered_labels = labels[order]
+            starts = np.concatenate(
+                ([0], np.flatnonzero(ordered_labels[1:] != ordered_labels[:-1]) + 1, [len(order)])
+            )
+            groups = (triangles[order[start:end]] for start, end in zip(starts[:-1], starts[1:]))
+        except MemoryError:
+            groups = (triangles[labels == label] for label in unique_labels)
+    else:
+        groups = (triangles[labels == label] for label in unique_labels)
     signature = []
-    for label in np.unique(labels):
-        component_faces = triangles[labels == label]
+    for component_faces in groups:
         unique_vertices = len(np.unique(component_faces))
         directed_edges = np.concatenate(
             (
@@ -110,6 +163,19 @@ def component_boundary_signature(
     ):
         raise ValueError("INVALID_COMPONENT_BOUNDARY_SIGNATURE")
 
+    unique_labels = np.unique(labels)
+    dense_owners = None
+    if (4096 <= len(triangles) <= 250_000 and len(unique_labels) > 64
+            and rust_geometry.rust_library_loaded()):
+        try:
+            if len(unique_labels) <= 250_000:
+                dense_owners = np.searchsorted(unique_labels, labels)
+                native = rust_geometry.full_boundary_rust(triangles, dense_owners, len(unique_labels))
+                if native is not None:
+                    return tuple(sorted(map(int, native)))
+        except MemoryError:
+            dense_owners = None
+
     edges = np.concatenate(
         (
             triangles[:, [0, 1]],
@@ -117,7 +183,16 @@ def component_boundary_signature(
             triangles[:, [2, 0]],
         )
     )
-    edge_components = np.tile(labels, 3)
+    if labels.dtype.kind == "u" and labels.dtype.itemsize == 8:
+        if dense_owners is None:
+            _, component_ids = np.unique(labels, return_inverse=True)
+        else:
+            component_ids = dense_owners
+        component_numbers = np.arange(len(unique_labels), dtype=np.int64)
+    else:
+        component_ids = labels
+        component_numbers = unique_labels
+    edge_components = np.tile(component_ids, 3)
     edges = np.sort(edges, axis=1)
     unique_edges, inverse, counts = np.unique(
         edges, axis=0, return_inverse=True, return_counts=True
@@ -131,9 +206,36 @@ def component_boundary_signature(
     boundary_edges = unique_edges[counts == 1]
     boundary_owners = owner_by_edge[counts == 1]
 
+    if not len(boundary_edges):
+        return (0,) * len(unique_labels)
+    if (
+        len(labels) >= 4096 and 64 < len(unique_labels) <= 250_000
+        and len(boundary_edges) <= 750_000 and rust_geometry.rust_library_loaded()
+    ):
+        try:
+            owner_indices = np.searchsorted(component_numbers, boundary_owners)
+            if (np.all(owner_indices < len(component_numbers))
+                    and np.array_equal(component_numbers[owner_indices], boundary_owners)):
+                native = rust_geometry.boundary_components_rust(
+                    boundary_edges, owner_indices, len(unique_labels)
+                )
+                if native is not None:
+                    return tuple(sorted(map(int, native)))
+        except MemoryError:
+            pass
+    if len(labels) >= 4096 and len(unique_labels) > 64:
+        try:
+            order = np.argsort(boundary_owners, kind="stable")
+            ordered_owners = boundary_owners[order]
+            starts = np.searchsorted(ordered_owners, component_numbers, side="left")
+            ends = np.searchsorted(ordered_owners, component_numbers, side="right")
+            groups = (boundary_edges[order[start:end]] for start, end in zip(starts, ends))
+        except MemoryError:
+            groups = (boundary_edges[boundary_owners == index] for index in component_numbers)
+    else:
+        groups = (boundary_edges[boundary_owners == index] for index in component_numbers)
     signature = []
-    for label in np.unique(labels):
-        component_edges = boundary_edges[boundary_owners == label]
+    for component_edges in groups:
         if not len(component_edges):
             signature.append(0)
             continue

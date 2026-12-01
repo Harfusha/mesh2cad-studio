@@ -1,0 +1,52 @@
+{
+  "dll_sha256": "b7f191790c005bd8e3efb8d81e956aacf1756c0f9a82166d3b7f05c0bbd2a8dc",
+  "validation_sha256": "690634973b9d1334760a64ba7ad3701d837233f5fb96f6c478573d6fc0f18cb2",
+  "bridge_sha256": "d424dce850c73bd7328ac305321e93c7eb55db299cc0337a4a088a411cb1799a",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "native_calls": 8,
+  "cases": {
+    "bunny": {
+      "faces": 69452,
+      "boundary_edges": 223,
+      "nonmanifold_edges": 3,
+      "median_ms": {
+        "numpy": 42.67029999755323,
+        "rust": 17.280299973208457
+      },
+      "samples_ms": {
+        "numpy": [
+          31.647600000724196,
+          42.67029999755323,
+          51.93179997149855
+        ],
+        "rust": [
+          17.280299973208457,
+          27.091399999335408,
+          15.754499996546656
+        ]
+      }
+    },
+    "bunny_subdivided": {
+      "faces": 277805,
+      "boundary_edges": 446,
+      "nonmanifold_edges": 3,
+      "median_ms": {
+        "numpy": 123.07540001347661,
+        "rust": 110.9328000457026
+      },
+      "samples_ms": {
+        "numpy": [
+          117.92460002470762,
+          151.39200002886355,
+          123.07540001347661
+        ],
+        "rust": [
+          110.9328000457026,
+          94.80299998540431,
+          120.30930002219975
+        ]
+      }
+    }
+  },
+  "limits": "Withdrawn experimental DLL only; edge diagnostics after existing watertightness check; three warm runs, one CPU host; not total validation time or GPU."
+}

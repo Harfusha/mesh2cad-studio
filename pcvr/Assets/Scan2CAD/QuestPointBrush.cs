@@ -84,10 +84,10 @@ namespace Scan2CAD
 
         private void CheckBrushInput(bool allowInput = true)
         {
-            // Right controller trigger activates brushing
+            // Either index trigger can mark points at the tracked brush tip.
             bool triggerHeld = allowInput && (uiPointer == null || !uiPointer.IsPointingAtUI) &&
-                (OVRInput.Get(OVRInput.Button.SecondaryIndexTrigger) ||
-                 OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger));
+                (OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch) ||
+                 OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.LTouch));
 
             if (triggerHeld)
             {

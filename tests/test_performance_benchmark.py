@@ -1,9 +1,26 @@
 import pytest
 import torch
 
+import scan2cad_recovery.gpu_pointcloud as gpu_pointcloud
 from scripts.benchmark_performance import run_benchmark_suite
 
 pytestmark = pytest.mark.gpu
+
+
+def test_cpu_knn_benchmark_rejects_cached_neighbor_index_mismatch(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+    def mismatched_knn(points, k, *, algorithm, **kwargs):
+        distances = torch.ones((len(points), k), dtype=points.dtype, device=points.device)
+        indices = torch.arange(k, device=points.device).expand(len(points), -1).clone()
+        if algorithm == "kdtree_cached":
+            indices += 1
+        return distances, indices
+
+    monkeypatch.setattr(gpu_pointcloud, "gpu_knn", mismatched_knn)
+
+    with pytest.raises(AssertionError, match="Cached kNN"):
+        run_benchmark_suite(sizes=[64], runs=1)
 
 
 def test_gpu_knn_benchmark_compares_same_query_and_reference_counts():

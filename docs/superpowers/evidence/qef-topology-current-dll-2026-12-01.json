@@ -1,0 +1,87 @@
+{
+  "scenario": "dual contouring full topology emission on deterministic 24-sample cube",
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD"
+  },
+  "runtime": {
+    "python": "3.11.9",
+    "numpy": "2.4.6",
+    "rust": "Scan2CAD Native Geometry Core (Rust 1.99.1)"
+  },
+  "runs_per_backend": 7,
+  "points": 3456,
+  "sign_changing_edges": 4416,
+  "vertices": 4418,
+  "faces": 8832,
+  "watertight": true,
+  "correctness_parity": true,
+  "median_ms": {
+    "python_fallback": 392.0527,
+    "rust_group_python_qef_faces": 287.1832,
+    "rust_group_batch_qef_rust_faces": 227.1429,
+    "rust_full": 184.8996
+  },
+  "p95_ms": {
+    "python_fallback": 579.0651,
+    "rust_group_python_qef_faces": 416.956,
+    "rust_group_batch_qef_rust_faces": 377.9919,
+    "rust_full": 278.2292
+  },
+  "speedup_vs_python_fallback": 2.12,
+  "face_emission_speedup_vs_rust_group_batch_qef": 1.264,
+  "grouped_qef_speedup_vs_rust_group_batch_qef": 1.553,
+  "timings_ms": {
+    "python_fallback": [
+      301.14979995414615,
+      504.6851999941282,
+      596.470600052271,
+      538.4522000094876,
+      237.71180002950132,
+      292.5826999708079,
+      392.0526999863796
+    ],
+    "rust_group_python_qef_faces": [
+      409.54989998135716,
+      287.18319995095953,
+      420.1300999848172,
+      219.54880002886057,
+      233.7668999680318,
+      277.9735999647528,
+      291.89739999128506
+    ],
+    "rust_group_batch_qef_rust_faces": [
+      338.8494999962859,
+      227.14289999566972,
+      394.7671999922022,
+      206.8108000094071,
+      253.83289996534586,
+      218.52339996257797,
+      220.40829999605194
+    ],
+    "rust_full": [
+      176.45970004377887,
+      210.52900003269315,
+      193.69110005209222,
+      307.2435000212863,
+      117.29530000593513,
+      152.00490003917366,
+      184.8996000480838
+    ]
+  },
+  "dll_sha256": "043d6baa415ccc315bd3e1f5480b52b5a485db14cc5228c830c02250f9288c5f",
+  "native_dispatch": {
+    "qef_edge_cell_groups_rust": {
+      "success": 22,
+      "fallback": 0
+    },
+    "qef_cell_grouped_rust": {
+      "success": 8,
+      "fallback": 0
+    },
+    "qef_dual_contouring_faces_rust": {
+      "success": 16,
+      "fallback": 0
+    }
+  }
+}

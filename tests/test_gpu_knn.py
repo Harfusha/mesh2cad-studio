@@ -12,6 +12,38 @@ def _devices():
     )
 
 
+@pytest.mark.parametrize(
+    ("thread_limit", "expected_workers"),
+    [("1", 1), ("4", 4), ("0", 1), ("invalid", 1)],
+)
+def test_cpu_kdtree_uses_bounded_worker_thread_limit(
+    monkeypatch, thread_limit, expected_workers
+):
+    from scipy import spatial
+
+    real_tree = spatial.cKDTree
+    observed_workers = []
+
+    class RecordingTree:
+        def __init__(self, *args, **kwargs):
+            self._tree = real_tree(*args, **kwargs)
+
+        def query(self, *args, **kwargs):
+            observed_workers.append(kwargs.get("workers"))
+            return self._tree.query(*args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._tree, name)
+
+    monkeypatch.setenv("OMP_NUM_THREADS", thread_limit)
+    monkeypatch.setattr(spatial, "cKDTree", RecordingTree)
+    points = torch.arange(96, dtype=torch.float32).reshape(32, 3)
+
+    gpu_knn(points, 3, algorithm="kdtree", use_tree_cache=False)
+
+    assert observed_workers == [expected_workers]
+
+
 def test_auto_knn_uses_measured_fast_kdtree_default_on_cpu_and_cuda():
     for device in _devices():
         points = torch.randn(64, 3, dtype=torch.float32, device=device)

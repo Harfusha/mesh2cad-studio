@@ -96,19 +96,32 @@ namespace Scan2CAD
             string root = captureBridge.LoopbackBackend.TrimEnd('/');
             string project = UnityWebRequest.EscapeURL(captureBridge.ProjectId);
             string candidate = UnityWebRequest.EscapeURL(candidateId);
-            string metadataUrl = root + "/api/v1/projects/" + project +
-                "/metrology/heatmap?candidate_id=" + candidate + "&tolerance_mm=" +
+            string plyUrl = root + "/api/v1/projects/" + project +
+                "/metrology/heatmap.ply?candidate_id=" + candidate + "&tolerance_mm=" +
                 toleranceMm.ToString("R", CultureInfo.InvariantCulture);
             HeatmapSummary summary = null;
-            using (var request = UnityWebRequest.Get(metadataUrl))
+            Vector3[] points = null;
+            Color[] colors = null;
+            using (var request = UnityWebRequest.Get(plyUrl))
             {
-                request.timeout = 60;
+                request.timeout = 120;
                 Authorize(request);
                 yield return request.SendWebRequest();
-                if (request.result == UnityWebRequest.Result.Success)
+                string summaryJson = request.GetResponseHeader("X-Heatmap-Summary");
+                if (request.result == UnityWebRequest.Result.Success &&
+                    request.downloadHandler.data != null && request.downloadHandler.data.Length <= 100000000 &&
+                    !string.IsNullOrEmpty(summaryJson))
                 {
-                    try { summary = JsonUtility.FromJson<HeatmapSummary>(request.downloadHandler.text); }
+                    try { summary = JsonUtility.FromJson<HeatmapSummary>(summaryJson); }
                     catch (ArgumentException) { }
+                    if (string.Equals(request.GetResponseHeader("X-Candidate-SHA256"),
+                        summary != null ? summary.candidate_sha256 : null, StringComparison.OrdinalIgnoreCase) &&
+                        summary != null)
+                    {
+                        try { ParsePly(request.downloadHandler.text, summary.point_count, out points, out colors); }
+                        catch (FormatException) { }
+                        catch (OverflowException) { }
+                    }
                 }
             }
 
@@ -124,29 +137,6 @@ namespace Scan2CAD
                 SetStatus("heatmap_unavailable");
                 fetchRoutine = null;
                 yield break;
-            }
-
-            string plyUrl = root + "/api/v1/projects/" + project +
-                "/metrology/heatmap.ply?candidate_id=" + candidate + "&tolerance_mm=" +
-                toleranceMm.ToString("R", CultureInfo.InvariantCulture);
-            Vector3[] points = null;
-            Color[] colors = null;
-            using (var request = UnityWebRequest.Get(plyUrl))
-            {
-                request.timeout = 120;
-                Authorize(request);
-                yield return request.SendWebRequest();
-                if (request.result == UnityWebRequest.Result.Success &&
-                    request.downloadHandler.data != null && request.downloadHandler.data.Length <= 100000000)
-                {
-                    if (string.Equals(request.GetResponseHeader("X-Candidate-SHA256"),
-                        summary.candidate_sha256, StringComparison.OrdinalIgnoreCase))
-                    {
-                        try { ParsePly(request.downloadHandler.text, summary.point_count, out points, out colors); }
-                        catch (FormatException) { }
-                        catch (OverflowException) { }
-                    }
-                }
             }
 
             if (!IsCurrentCandidate(candidateId) || points == null || colors == null ||
@@ -215,16 +205,28 @@ namespace Scan2CAD
 
                 points = new Vector3[vertexCount];
                 colors = new Color[vertexCount];
+                Span<int> positions = stackalloc int[12];
                 for (int i = 0; i < vertexCount; ++i)
                 {
-                    string[] values = (reader.ReadLine() ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                    if (values.Length != 6) throw new FormatException("Invalid heatmap PLY vertex");
-                    float x = float.Parse(values[0], CultureInfo.InvariantCulture);
-                    float y = float.Parse(values[1], CultureInfo.InvariantCulture);
-                    float z = float.Parse(values[2], CultureInfo.InvariantCulture);
-                    int r = int.Parse(values[3], CultureInfo.InvariantCulture);
-                    int g = int.Parse(values[4], CultureInfo.InvariantCulture);
-                    int b = int.Parse(values[5], CultureInfo.InvariantCulture);
+                    string row = reader.ReadLine() ?? "";
+                    int count = 0, pos = 0;
+                    while (pos < row.Length)
+                    {
+                        while (pos < row.Length && char.IsWhiteSpace(row[pos])) ++pos;
+                        if (pos == row.Length) break;
+                        if (count == 6) throw new FormatException("Invalid heatmap PLY vertex");
+                        positions[count * 2] = pos;
+                        while (pos < row.Length && !char.IsWhiteSpace(row[pos])) ++pos;
+                        positions[count * 2 + 1] = pos - positions[count * 2];
+                        ++count;
+                    }
+                    if (count != 6) throw new FormatException("Invalid heatmap PLY vertex");
+                    float x = float.Parse(row.AsSpan(positions[0], positions[1]), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
+                    float y = float.Parse(row.AsSpan(positions[2], positions[3]), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
+                    float z = float.Parse(row.AsSpan(positions[4], positions[5]), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
+                    int r = int.Parse(row.AsSpan(positions[6], positions[7]), NumberStyles.Integer, CultureInfo.InvariantCulture);
+                    int g = int.Parse(row.AsSpan(positions[8], positions[9]), NumberStyles.Integer, CultureInfo.InvariantCulture);
+                    int b = int.Parse(row.AsSpan(positions[10], positions[11]), NumberStyles.Integer, CultureInfo.InvariantCulture);
                     if (!Finite(x) || !Finite(y) || !Finite(z) || Mathf.Abs(x) > 1e9f ||
                         Mathf.Abs(y) > 1e9f || Mathf.Abs(z) > 1e9f ||
                         r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255)

@@ -1,0 +1,37 @@
+{
+  "cases": {
+    "float32": "same hash",
+    "float64": "same hash",
+    "strided": "same hash",
+    "fortran": "same hash",
+    "big_endian": "same hash",
+    "scalar": "same hash",
+    "empty": {
+      "error": "TypeError",
+      "message": "memoryview: cannot cast view with zeros in shape or strides"
+    },
+    "structured": "same hash",
+    "object": "same hash"
+  },
+  "input": "synthetic float32 array, 4 million 3D points",
+  "milliseconds": {
+    "original": [
+      134.66559996595606,
+      222.2619000240229,
+      138.30359996063635,
+      119.25200000405312,
+      125.41149999015033
+    ],
+    "buffer": [
+      240.93920004088432,
+      116.81209999369457,
+      140.50609996775165,
+      194.83870000112802,
+      131.95539999287575
+    ]
+  },
+  "median_ms": {
+    "original": 134.66559996595606,
+    "buffer": 140.50609996775165
+  }
+}

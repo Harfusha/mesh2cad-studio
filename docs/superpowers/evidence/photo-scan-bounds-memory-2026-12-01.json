@@ -1,0 +1,48 @@
+{
+  "points": 1000000,
+  "samples": {
+    "stacked": [
+      {
+        "ms": 163.61319995485246,
+        "peak_working_set_bytes": 54775808,
+        "sha256": "d9130f6d894135c909de0270b5fc98506a1adb49e6744c9b555f18c841417472"
+      },
+      {
+        "ms": 73.3401000034064,
+        "peak_working_set_bytes": 54784000,
+        "sha256": "d9130f6d894135c909de0270b5fc98506a1adb49e6744c9b555f18c841417472"
+      },
+      {
+        "ms": 80.6381999864243,
+        "peak_working_set_bytes": 54611968,
+        "sha256": "d9130f6d894135c909de0270b5fc98506a1adb49e6744c9b555f18c841417472"
+      }
+    ],
+    "reduced": [
+      {
+        "ms": 88.28230004291981,
+        "peak_working_set_bytes": 48373760,
+        "sha256": "d9130f6d894135c909de0270b5fc98506a1adb49e6744c9b555f18c841417472"
+      },
+      {
+        "ms": 105.59699998702854,
+        "peak_working_set_bytes": 48680960,
+        "sha256": "d9130f6d894135c909de0270b5fc98506a1adb49e6744c9b555f18c841417472"
+      },
+      {
+        "ms": 80.6206000270322,
+        "peak_working_set_bytes": 48685056,
+        "sha256": "d9130f6d894135c909de0270b5fc98506a1adb49e6744c9b555f18c841417472"
+      }
+    ]
+  },
+  "median_ms": {
+    "stacked": 80.6381999864243,
+    "reduced": 88.28230004291981
+  },
+  "median_peak_bytes": {
+    "stacked": 54775808,
+    "reduced": 48680960
+  },
+  "note": "Whole-process peak includes imports and input construction."
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from pathlib import Path
+import ctypes
 import hashlib
 import json
 import re
@@ -88,8 +89,19 @@ def _sample_binary_stl(path: Path, *, with_face_indices: bool = False):
     mesh = np.memmap(path, dtype=dtype, mode="r", offset=84, shape=(triangle_count,))
     areas = np.empty(triangle_count, dtype=np.float64)
     chunk_size = 100_000
+    native_areas = None
+    if triangle_count >= 100_000:
+        from .rust_geometry import binary_stl_areas_rust
+
+        native_areas = binary_stl_areas_rust
     for start in range(0, triangle_count, chunk_size):
         stop = min(start + chunk_size, triangle_count)
+        if native_areas is not None:
+            status = native_areas(mesh[start:stop].view(np.uint8), areas[start:stop])
+            if status is not None:
+                if status:
+                    raise ScanError({1: "INVALID_TRIANGLES", 2: "INVALID_NORMALS", 3: "INCONSISTENT_NORMALS"}[status])
+                continue
         vertices = np.asarray(mesh[start:stop]["vertices"], dtype=np.float64)
         if not np.isfinite(vertices).all():
             raise ScanError("INVALID_TRIANGLES")
@@ -103,8 +115,8 @@ def _sample_binary_stl(path: Path, *, with_face_indices: bool = False):
         norm_len = np.linalg.norm(normals, axis=1)
         nonzero_mask = (norm_len > 1e-6) & (computed_areas > 1e-9)
         if np.any(nonzero_mask):
-            dots = np.sum(normals[nonzero_mask] * cross[nonzero_mask], axis=1)
-            if np.any(dots < -1e-6):
+            dots = np.sum(normals * cross, axis=1)
+            if np.any((dots < -1e-6) & nonzero_mask):
                 raise ScanError("INCONSISTENT_NORMALS")
         areas[start:stop] = computed_areas
 
@@ -119,7 +131,7 @@ def _sample_binary_stl(path: Path, *, with_face_indices: bool = False):
         cumulative, rng.random(sample_count) * total_area, side="right"
     )
     chosen = np.minimum(chosen, triangle_count - 1)
-    triangles = np.asarray(mesh[chosen]["vertices"], dtype=np.float64)
+    triangles = np.asarray(mesh["vertices"][chosen], dtype=np.float64)
     del mesh
 
     uv = rng.random((sample_count, 2))
@@ -187,7 +199,7 @@ TYPE_MAP = {
 
 
 def read_ply_with_metadata(
-    path: Path, *, apply_origin_offset: bool = False
+    path: Path, *, apply_origin_offset: bool = False, _capture_preview_faces: bool = False
 ) -> tuple[np.ndarray, dict]:
     """Read ASCII or binary little-endian PLY vertices and metadata (§13)."""
     from .path_policy import _is_symlink_or_junction
@@ -313,6 +325,17 @@ def read_ply_with_metadata(
         if not set(("x", "y", "z")) <= set(prop_names):
             raise ScanError("MISSING_XYZ")
         points = np.empty((vertex["count"], 3), dtype=np.float64)
+        preview_faces = None
+        capture_layout = (
+            _capture_preview_faces and not binary and len(elements) == 2
+            and elements[0]["name"] == "vertex" and elements[1]["name"] == "face"
+            and 0 < elements[1]["count"] <= 500_000
+            and len(elements[1]["properties"]) == 1
+            and elements[1]["properties"][0][-1] == "vertex_indices"
+            and set(prop_names) <= {"x", "y", "z", "confidence", "intensity"}
+            and all(prop[0] == "scalar" and np.dtype(TYPE_MAP[prop[1]]) == np.dtype("<f4")
+                    for prop in vertex["properties"])
+        )
         for element in elements:
             props = element["properties"]
             if (
@@ -326,25 +349,40 @@ def read_ply_with_metadata(
                 processed = 0
                 valid = True
                 indices = [prop_names.index(name) for name in ("x", "y", "z")]
+                native_vertices = None
+                if element["count"] >= 10_000:
+                    from .rust_geometry import _get_rust_lib
+
+                    library = _get_rust_lib()
+                    native_vertices = getattr(library, "s2c_rust_validate_ascii_ply_vertices", None) if library else None
                 while processed < element["count"]:
                     count = min(4096, element["count"] - processed)
                     lines = []
                     for _ in range(count):
-                        line = fh.readline()
-                        fields = line.split()
+                        line = fh.readline(2049) if native_vertices is not None else fh.readline()
                         if (
                             not line
                             or len(line) > 2048
-                            or len(fields) != len(props)
-                            or not all(
-                                _ASCII_FLOAT.fullmatch(field) for field in fields
-                            )
                         ):
                             valid = False
                             break
+                        if native_vertices is None:
+                            fields = line.split()
+                            if len(fields) != len(props) or not all(_ASCII_FLOAT.fullmatch(field) for field in fields):
+                                valid = False
+                                break
                         lines.append(line)
                     if not valid:
                         break
+                    if native_vertices is not None:
+                        payload = b"".join(lines)
+                        try:
+                            if native_vertices(payload, len(payload), count, len(props)) != 1:
+                                valid = False
+                                break
+                        except (OSError, TypeError, ValueError, OverflowError):
+                            valid = False
+                            break
                     with np.errstate(over="ignore", invalid="ignore"):
                         values = np.fromstring(
                             b" ".join(lines), dtype=np.float32, sep=" "
@@ -373,8 +411,77 @@ def read_ply_with_metadata(
                 index_limit = min(
                     vertex["count"] - 1, np.iinfo(np.dtype(TYPE_MAP[props[0][2]])).max
                 )
-                valid = True
-                for _ in range(element["count"]):
+                native = None
+                native_extract = None
+                native_rejected = False
+                if element["count"] >= 10_000:
+                    from .rust_geometry import _get_rust_lib
+
+                    library = _get_rust_lib()
+                    native = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None) if library else None
+                    native_extract = getattr(library, "s2c_rust_extract_ascii_ply_triangles", None) if library else None
+                if native is not None:
+                    remaining = element["count"]
+                    valid_native = True
+                    captured = None
+                    if capture_layout:
+                        try:
+                            captured = np.empty((remaining, 3), dtype=np.int64)
+                        except MemoryError:
+                            pass
+                    while remaining:
+                        count = min(remaining, 4096)
+                        lines = []
+                        for _ in range(count):
+                            line = fh.readline(2049)
+                            if not line or len(line) > 2048:
+                                valid_native = False
+                                native_rejected = True
+                                break
+                            lines.append(line)
+                        if not valid_native:
+                            break
+                        payload = b"".join(lines)
+                        extracted = False
+                        if captured is not None and native_extract is not None:
+                            try:
+                                start_row = element["count"] - remaining
+                                chunk = captured[start_row:start_row + count]
+                                native_status = native_extract(
+                                    payload, len(payload), count, int(index_limit),
+                                    chunk.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)), chunk.size,
+                                )
+                                extracted = True
+                            except (OSError, TypeError, ValueError, OverflowError, MemoryError, ctypes.ArgumentError):
+                                captured = None
+                                native_extract = None
+                        if not extracted:
+                            try:
+                                native_status = native(payload, len(payload), count, int(index_limit))
+                            except (OSError, TypeError, ValueError, OverflowError):
+                                valid_native = False
+                                break
+                        if native_status != 1:
+                            valid_native = False
+                            native_rejected = native_status == 0
+                            break
+                        if captured is not None and not extracted:
+                            try:
+                                values = np.fromstring(payload, dtype=np.int64, sep=" ")
+                                if values.size != count * 4:
+                                    captured = None
+                                else:
+                                    start_row = element["count"] - remaining
+                                    captured[start_row:start_row + count] = values.reshape(count, 4)[:, 1:]
+                            except (MemoryError, ValueError, OverflowError):
+                                captured = None
+                        remaining -= count
+                    if valid_native:
+                        preview_faces = captured
+                        continue
+                    fh.seek(start)
+                valid = not native_rejected
+                for _ in range(element["count"] if valid else 0):
                     line = fh.readline()
                     fields = line.split()
                     if (
@@ -395,16 +502,15 @@ def read_ply_with_metadata(
             if (
                 binary
                 and element["name"] == "face"
-                and len(props) == 1
-                and props[0][0] == "list"
-                and props[0][-1] in ("vertex_indices", "vertex_index")
+                and sum(prop[0] == "list" for prop in props) == 1
+                and any(prop[0] == "list" and prop[-1] in ("vertex_indices", "vertex_index") for prop in props)
             ):
-                dtype = np.dtype(
-                    [
-                        ("count", TYPE_MAP[props[0][1]]),
-                        ("indices", TYPE_MAP[props[0][2]], (3,)),
-                    ]
-                )
+                dtype = np.dtype([
+                    field
+                    for i, prop in enumerate(props)
+                    for field in ([(f"scalar_{i}", TYPE_MAP[prop[1]])] if prop[0] == "scalar" else [
+                        ("count", TYPE_MAP[prop[1]]), ("indices", TYPE_MAP[prop[2]], (3,))])
+                ])
                 start = fh.tell()
                 remaining = element["count"]
                 valid = True
@@ -566,7 +672,7 @@ def read_ply_with_metadata(
             raise ScanError("UNEXPECTED_TRAILING_DATA")
         if apply_origin_offset and origin_offset is not None:
             points += origin_offset
-    return points, {
+    metadata = {
         "format": fmt.decode("ascii"),
         "comments": comments_list,
         "coordinate_frame": "PLY_COORDINATE_FRAME_V1"
@@ -574,6 +680,9 @@ def read_ply_with_metadata(
         else "STANDARD",
         "origin_offset": origin_offset,
     }
+    if _capture_preview_faces:
+        metadata["preview_faces"] = preview_faces
+    return points, metadata
 
 
 def read_ply(path: Path, *, apply_origin_offset: bool = False) -> np.ndarray:
@@ -633,7 +742,7 @@ def _load_ascii_xyz(path: Path) -> np.ndarray:
     return points[:count].copy()
 
 
-def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False):
+def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False, _capture_preview_faces: bool = False):
     from .path_policy import _is_symlink_or_junction
 
     if (
@@ -646,10 +755,15 @@ def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False):
         if _is_symlink_or_junction(parent):
             raise ScanError("SYMLINK_PATH_FORBIDDEN")
     chosen = None
+    preview_faces = None
     if kind == "asc":
         p = _load_ascii_xyz(path)
     elif kind == "ply":
-        p = read_ply(path)
+        if _capture_preview_faces:
+            p, metadata = read_ply_with_metadata(path, _capture_preview_faces=True)
+            preview_faces = metadata["preview_faces"]
+        else:
+            p = read_ply(path)
     elif kind in ("obj", "stl"):
         sampled = (
             _sample_binary_stl(path, with_face_indices=with_face_indices)
@@ -740,11 +854,18 @@ def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False):
         raise ScanError("INVALID_POINT_CLOUD")
     if float(np.max(np.abs(p))) > 1e7:
         raise ScanError("COORDINATE_RANGE_LIMIT")
+    if _capture_preview_faces:
+        return p, preview_faces
     return (p, chosen) if with_face_indices else p
 
 
 def load_scan(path: Path, kind: str) -> np.ndarray:
     return _load_scan(path, kind)
+
+
+def load_ply_for_preview(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
+    """Capture canonical PLY triangles during the validated point read when available."""
+    return _load_scan(path, "ply", _capture_preview_faces=True)
 
 
 def load_scan_with_face_indices(path: Path, kind: str):
@@ -851,16 +972,15 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                 ):
                     return vertex_count, None
                 source.seek(vertex_stride * vertex_count, 1)
-                if len(face_element["properties"]) == 1:
+                if len(list_properties) == 1:
                     start = source.tell()
-                    _, count_type, item_type, _ = vertex_list
                     try:
-                        dtype = np.dtype(
-                            [
-                                ("count", TYPE_MAP[count_type]),
-                                ("indices", TYPE_MAP[item_type], (3,)),
-                            ]
-                        )
+                        dtype = np.dtype([
+                            field
+                            for i, prop in enumerate(face_element["properties"])
+                            for field in ([(f"scalar_{i}", TYPE_MAP[prop[1]])] if prop[0] == "scalar" else [
+                                ("count", TYPE_MAP[prop[1]]), ("indices", TYPE_MAP[prop[2]], (3,))])
+                        ])
                     except (KeyError, TypeError):
                         return vertex_count, None
                     remaining = face_element["count"]
@@ -883,9 +1003,12 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                     for prop in face_element["properties"]:
                         if prop[0] == "scalar":
                             try:
-                                source.seek(np.dtype(TYPE_MAP[prop[1]]).itemsize, 1)
+                                scalar_size = np.dtype(TYPE_MAP[prop[1]]).itemsize
                             except (KeyError, TypeError):
                                 return vertex_count, None
+                            if scalar_size > file_size - source.tell():
+                                return vertex_count, None
+                            source.seek(scalar_size, 1)
                             continue
                         _, count_type, item_type, name = prop
                         try:
@@ -903,7 +1026,10 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                         )
                         if count < 0 or count > MAX_TRIANGLES * 3:
                             return vertex_count, None
-                        source.seek(count * item_size, 1)
+                        payload_size = count * item_size
+                        if payload_size > file_size - source.tell():
+                            return vertex_count, None
+                        source.seek(payload_size, 1)
                         if name in ("vertex_indices", "vertex_index"):
                             face_vertices = count
                     if face_vertices is None or face_vertices < 3:
@@ -916,6 +1042,38 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
             for _ in range(vertex_count):
                 if not source.readline():
                     return vertex_count, None
+            if len(face_element["properties"]) == 1 and face_element["count"] >= 10_000:
+                from .rust_geometry import _get_rust_lib
+
+                library = _get_rust_lib()
+                native_counts = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None) if library else None
+                if native_counts is not None:
+                    start = source.tell()
+                    remaining = face_element["count"]
+                    valid_native = True
+                    while remaining:
+                        count = min(remaining, 4096)
+                        lines = []
+                        for _ in range(count):
+                            line = source.readline(2049)
+                            if not line or len(line) > 2048:
+                                valid_native = False
+                                break
+                            lines.append(line)
+                        if not valid_native:
+                            break
+                        payload = b"".join(lines)
+                        try:
+                            if native_counts(payload, len(payload), count, 2**64 - 1) != 1:
+                                valid_native = False
+                                break
+                        except (OSError, TypeError, ValueError, OverflowError):
+                            valid_native = False
+                            break
+                        remaining -= count
+                    if valid_native:
+                        return vertex_count, face_element["count"]
+                    source.seek(start)
             triangles = 0
             for _ in range(face_element["count"]):
                 fields = source.readline().decode("ascii", errors="strict").split()

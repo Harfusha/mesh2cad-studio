@@ -38,6 +38,16 @@ def compute_sha256(path: Path) -> str:
     return h.hexdigest().lower()
 
 
+def packaged_runtime_capabilities(version_data: dict) -> dict[str, bool]:
+    capabilities = version_data.get("capabilities")
+    if not isinstance(capabilities, dict):
+        capabilities = {}
+    return {
+        "pytorch_import_passed": capabilities.get("smart_reconstruction") is True,
+        "gpu_operation_passed": capabilities.get("smart_gpu_reconstruction") is True,
+    }
+
+
 def installer_from_manifest() -> Path:
     manifest_path = BUNDLE_DIR / "installer-release-manifest.json"
     try:
@@ -799,7 +809,13 @@ def main():
             version_status = resp.status
             version_data = json.loads(resp.read().decode("utf-8"))
 
-        smoke_passed = health_status == 200 and version_status == 200
+        runtime_checks = packaged_runtime_capabilities(version_data)
+        smoke_passed = (
+            health_status == 200
+            and version_status == 200
+            and runtime_checks["pytorch_import_passed"]
+            and runtime_checks["gpu_operation_passed"]
+        )
 
         # Execute full offline CAD workflow
         cad_e2e_passed, cad_details = execute_offline_cad_workflow(port, session_token)
@@ -839,6 +855,7 @@ def main():
         f"Bound Port: {port}",
         f"Health Check: status={health_status}, response={json.dumps(health_data)}",
         f"Version Check: status={version_status}, response={json.dumps(version_data)}",
+        f"Packaged Runtime Checks: {json.dumps(runtime_checks, sort_keys=True)}",
         f"External Network Connections Count: {external_conns}",
         f"Loopback Only: {is_safe}",
         f"Backend Startup Smoke Passed: {smoke_passed}",
@@ -871,6 +888,7 @@ def main():
         "desktop_lifecycle_passed": desktop_test.get("status") == "PASS",
         "desktop_restart_passed": desktop_test.get("restart_passed") is True,
         "desktop_project_persistence_passed": desktop_test.get("project_persistence_passed") is True,
+        **runtime_checks,
         "tokens_redacted": True,
         "evidence_path": "evidence/install.log",
         "evidence_sha256": install_sha256,
@@ -888,6 +906,7 @@ def main():
         "loopback_only": is_safe,
         "external_network_connections": external_conns,
         "backend_process_tree_shutdown": process_tree_shutdown,
+        **runtime_checks,
         "evidence_path": "evidence/offline.log",
         "evidence_sha256": offline_sha256,
     }

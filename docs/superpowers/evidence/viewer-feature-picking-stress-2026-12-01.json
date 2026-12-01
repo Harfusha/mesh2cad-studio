@@ -1,0 +1,27 @@
+{
+  "triangles": 10000,
+  "points": 500,
+  "selected": 167,
+  "exact_parity": true,
+  "projection_calls": {
+    "baseline": 45001500,
+    "candidate": 91500
+  },
+  "samples_ms": {
+    "baseline": [
+      881,
+      2828.800000011921,
+      2622.600000023842
+    ],
+    "candidate": [
+      121.5,
+      112.39999997615814,
+      109
+    ]
+  },
+  "median_ms": {
+    "baseline": 2622.600000023842,
+    "candidate": 112.39999997615814
+  },
+  "browser_version": "154.0.8037.58"
+}

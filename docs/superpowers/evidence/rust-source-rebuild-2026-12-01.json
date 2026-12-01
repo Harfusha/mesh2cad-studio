@@ -1,0 +1,11 @@
+{
+  "source_sha256": "a6f0663a9962dac38bbf1f526eacb1024bd8347e58dc49df8d14c00ea79781cc",
+  "fresh_dll_sha256": "a0757faab2a72aa005daebef14006b140a2e46fb9ac89360187f3cd602a926b1",
+  "candidate_dll_sha256": "15cd1b5102296f1e0eafef24f027f35f63999c2d637804d4e602894d14175905",
+  "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+  "source_exports": 47,
+  "fresh_missing_exports": [],
+  "candidate_missing_exports": [],
+  "fresh_build_returncode": 0,
+  "method": "offline locked clean release build; ctypes symbol presence only"
+}

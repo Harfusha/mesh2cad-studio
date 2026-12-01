@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from . import rust_geometry
 from .mesh_components import connected_face_components
 
 
@@ -15,12 +16,22 @@ MAX_ADAPTIVE_NORMAL_ANGLE_DEGREES = 15.0
 
 
 def _boundary_loops(faces: np.ndarray) -> list[list[int]] | None:
-    edges = np.concatenate((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
-    edges.sort(axis=1)
-    unique, counts = np.unique(edges, axis=0, return_counts=True)
-    if np.any(counts > 2):
-        return None
-    boundary = unique[counts == 1]
+    groups = None
+    if (1 <= len(faces) <= 250_000 and faces.dtype == np.int64 and rust_geometry.rust_library_loaded()
+            and getattr(rust_geometry._get_rust_lib(), "s2c_rust_feature_edge_groups", None) is not None):
+        groups = rust_geometry.feature_edge_groups_rust(faces)
+    if groups is None:
+        edges = np.concatenate((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
+        edges.sort(axis=1)
+        unique, counts = np.unique(edges, axis=0, return_counts=True)
+        if np.any(counts > 2):
+            return None
+        boundary = unique[counts == 1]
+    else:
+        if np.any(groups[:, 4] > 2):
+            return None
+        boundary = groups[groups[:, 4] == 1, :2]
+        boundary = boundary[np.lexsort((boundary[:, 1], boundary[:, 0]))]
     adjacency: dict[int, list[int]] = {}
     for left, right in boundary:
         a, b = int(left), int(right)
@@ -29,29 +40,22 @@ def _boundary_loops(faces: np.ndarray) -> list[list[int]] | None:
     if not adjacency or any(len(neighbors) != 2 for neighbors in adjacency.values()):
         return None
 
-    remaining = {tuple(map(int, edge)) for edge in boundary}
     loops: list[list[int]] = []
-    while remaining:
-        start = min(min(edge) for edge in remaining)
+    visited: set[int] = set()
+    for start in sorted(adjacency):
+        if start in visited:
+            continue
         loop = [start]
-        previous = None
-        current = start
-        while True:
-            candidates = sorted(
-                neighbor
-                for neighbor in adjacency[current]
-                if tuple(sorted((current, neighbor))) in remaining
-                and neighbor != previous
-            )
-            if not candidates:
+        visited.add(start)
+        previous = start
+        current = min(adjacency[start])
+        while current != start:
+            if current in visited:
                 return None
-            following = candidates[0]
-            remaining.remove(tuple(sorted((current, following))))
-            if following == start:
-                break
-            if following in loop:
-                return None
-            loop.append(following)
+            loop.append(current)
+            visited.add(current)
+            first, second = adjacency[current]
+            following = second if first == previous else first
             previous, current = current, following
         if len(loop) < 3:
             return None

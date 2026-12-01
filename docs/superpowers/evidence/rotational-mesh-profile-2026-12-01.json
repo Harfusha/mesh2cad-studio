@@ -1,0 +1,170 @@
+{
+  "faces": 4000,
+  "profiled_wall_ms": 31703.049699950498,
+  "status": "PREVIEW_ONLY",
+  "result_sha256": "afcd69d1ca8767cca987356aefef9efbb190d7a2b97d10635b9e3d24d9920f35",
+  "source_sha256": "8609d4bb3f5de2c0c0cf7be4db487a6a9383f119eeecee677fe369206861ca9e",
+  "note": "One synthetic profiled call; timings include instrumentation.",
+  "top_cumulative": [
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan_cleaning.py",
+      "line": 2777,
+      "function": "propose_rotational_mesh",
+      "calls": 1,
+      "total_seconds": 0.3472274,
+      "cumulative_seconds": 31.702774
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan_cleaning.py",
+      "line": 2934,
+      "function": "exact_face",
+      "calls": 176000,
+      "total_seconds": 4.7476946,
+      "cumulative_seconds": 30.712697100000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan_cleaning.py",
+      "line": 2980,
+      "function": "<listcomp>",
+      "calls": 64000,
+      "total_seconds": 0.17435740000000002,
+      "cumulative_seconds": 24.4740606
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\numeric.py",
+      "line": 1567,
+      "function": "cross",
+      "calls": 208007,
+      "total_seconds": 5.3961937,
+      "cumulative_seconds": 15.408610800000002
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\numeric.py",
+      "line": 1493,
+      "function": "moveaxis",
+      "calls": 624021,
+      "total_seconds": 2.8586897000000002,
+      "cumulative_seconds": 9.117745600000001
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.sum>",
+      "calls": 32000,
+      "total_seconds": 0.2685226,
+      "cumulative_seconds": 5.2746965
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\numeric.py",
+      "line": 1431,
+      "function": "normalize_axis_tuple",
+      "calls": 1248042,
+      "total_seconds": 3.48002,
+      "cumulative_seconds": 5.1812644
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan_cleaning.py",
+      "line": 2950,
+      "function": "<genexpr>",
+      "calls": 224000,
+      "total_seconds": 1.6927179,
+      "cumulative_seconds": 5.0061739
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\linalg\\_linalg.py",
+      "line": 2599,
+      "function": "norm",
+      "calls": 400006,
+      "total_seconds": 1.8395211,
+      "cumulative_seconds": 3.4078412
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'mean' of 'numpy.ndarray' objects>",
+      "calls": 180004,
+      "total_seconds": 0.16496460000000002,
+      "cumulative_seconds": 2.8633492
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\_methods.py",
+      "line": 115,
+      "function": "_mean",
+      "calls": 180004,
+      "total_seconds": 1.1877133,
+      "cumulative_seconds": 2.6983846000000002
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'reduce' of 'numpy.ufunc' objects>",
+      "calls": 756036,
+      "total_seconds": 2.4291261,
+      "cumulative_seconds": 2.4291261
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 3011,
+      "function": "max",
+      "calls": 192000,
+      "total_seconds": 0.2621176,
+      "cumulative_seconds": 1.4188849000000001
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 66,
+      "function": "_wrapreduction",
+      "calls": 192010,
+      "total_seconds": 0.39634260000000004,
+      "cumulative_seconds": 1.1573211
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\numeric.py",
+      "line": 1480,
+      "function": "<genexpr>",
+      "calls": 2496084,
+      "total_seconds": 0.7117173,
+      "cumulative_seconds": 0.9594624
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\_methods.py",
+      "line": 64,
+      "function": "_all",
+      "calls": 192010,
+      "total_seconds": 0.129527,
+      "cumulative_seconds": 0.6894204
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\_methods.py",
+      "line": 73,
+      "function": "_count_reduce_items",
+      "calls": 180004,
+      "total_seconds": 0.5459387,
+      "cumulative_seconds": 0.6284978
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.len>",
+      "calls": 4532147,
+      "total_seconds": 0.5545846,
+      "cumulative_seconds": 0.5545846
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'dot' of 'numpy.ndarray' objects>",
+      "calls": 208004,
+      "total_seconds": 0.5349013,
+      "cumulative_seconds": 0.5349013
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method numpy.lib.array_utils.normalize_axis_index>",
+      "calls": 2052067,
+      "total_seconds": 0.42233000000000004,
+      "cumulative_seconds": 0.42233000000000004
+    }
+  ]
+}

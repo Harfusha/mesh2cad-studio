@@ -1,0 +1,7 @@
+{
+  "checkpoint_file_bytes": 5455978,
+  "checkpoint_resumed": false,
+  "resume_error": "CHECKPOINT_INVALID",
+  "backend_calls": 1,
+  "limitations": "synthetic images; deterministic stub decision and backend"
+}

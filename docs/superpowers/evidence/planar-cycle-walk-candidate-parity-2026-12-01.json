@@ -1,0 +1,8 @@
+{
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "source_sha256": "9de675b5808e8ae26ae1ecbc849103a4a9f45cc2d1431cb097a0cf8965e74f28",
+  "random_parity_cases": 5000,
+  "valid_fan_cases": 500,
+  "multiple_loop_cases": 500,
+  "results": {}
+}

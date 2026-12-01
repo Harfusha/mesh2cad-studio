@@ -119,6 +119,10 @@ namespace Scan2CAD.PCVR
             public string candidate_id, status;
             public int revision;
         }
+        [Serializable] private sealed class ReconstructionJobResponse
+        {
+            public string id, project_id, status;
+        }
         [Serializable] private sealed class CalibrationRequest
         {
             public int expected_revision;
@@ -368,8 +372,25 @@ namespace Scan2CAD.PCVR
             SelectCaptureSource(asset, revision);
         }
 
+        internal bool SupportsAdaptiveCapture => workspace != null;
+        internal void ShowRawOpenEdges(bool show) => sourceOverlay?.ShowRawOpenEdges(show);
+
+        internal void OpenAdaptiveReview(string project, string workflowId) =>
+            workspace?.OpenAdaptiveReview(project, workflowId);
+
+        internal bool LockPhysicalPlacement()
+        {
+            if (workspace == null || workspace.LockPhysicalPlacement()) return true;
+            LastStatus = QuestUiText.T(workspace.PhysicalPlacementNeedsRefit ? "capture_refit_hint" : "capture_overlay_required");
+            return false;
+        }
+
         // Bind this action to a VR button or hand interaction in Unity.
-        public void CaptureStereoPair()
+        internal Matrix4x4? MeasuredObjectPose { get; set; }
+
+        public void CaptureStereoPair() => CaptureStereoPair(false);
+
+        internal void CaptureStereoPair(bool trackingOnly)
         {
             if (uploading || frames.Count > 22)
                 return;
@@ -400,7 +421,8 @@ namespace Scan2CAD.PCVR
             // Snapshot both camera buffers BEFORE either JPEG is encoded.
             // MRUK GetColors() performs a blocking GPU readback; reading and
             // encoding left before reading right could mix different frames.
-            Matrix4x4 objectMatrix = alignedObject.localToWorldMatrix;
+            if (!LockPhysicalPlacement()) return;
+            Matrix4x4 objectMatrix = MeasuredObjectPose ?? alignedObject.localToWorldMatrix;
             int beforePairCount = frames.Count;
             try
             {
@@ -435,9 +457,9 @@ namespace Scan2CAD.PCVR
                     throw new InvalidOperationException("Camera frame changed during stereo readback");
 
                 var first = CaptureEye(left, "left", objectMatrix,
-                    leftPose, leftSize, leftTs, leftSnapshot);
+                    leftPose, leftSize, leftTs, leftSnapshot, trackingOnly);
                 var second = CaptureEye(right, "right", objectMatrix,
-                    rightPose, rightSize, rightTs, rightSnapshot);
+                    rightPose, rightSize, rightTs, rightSnapshot, trackingOnly);
                 // Mark timestamps consumed only after both images are copied
                 // and encoded, preserving the latest complete pair.
                 lastCapturedLeftTimestampUs = leftTs;
@@ -487,7 +509,7 @@ namespace Scan2CAD.PCVR
 
         private Frame CaptureEye(PassthroughCameraAccess camera, string eye,
             Matrix4x4 objectMatrix, Pose cameraPose, Vector2Int size,
-            long timestamp, Color32[] pixelSnapshot)
+            long timestamp, Color32[] pixelSnapshot, bool trackingOnly)
         {
             if (timestamp < 1000000000000L)
                 throw new InvalidOperationException("Camera timestamp unavailable");
@@ -495,7 +517,21 @@ namespace Scan2CAD.PCVR
             var sensor = intrinsics.SensorResolution;
             if (sensor.x <= 0 || sensor.y <= 0 || size.x <= 0 || size.y <= 0)
                 throw new InvalidOperationException("Camera intrinsics unavailable");
-            var texture = new Texture2D(size.x, size.y, TextureFormat.RGBA32, false);
+            var outputSize = size;
+            float scale = 512f / Mathf.Max(size.x, size.y);
+            if (trackingOnly && scale < 1f)
+            {
+                outputSize = new Vector2Int(Mathf.RoundToInt(size.x * scale), Mathf.RoundToInt(size.y * scale));
+                var resized = new Color32[outputSize.x * outputSize.y];
+                for (int y = 0; y < outputSize.y; y++)
+                {
+                    int row = Mathf.FloorToInt((y + .5f) * size.y / outputSize.y) * size.x;
+                    for (int x = 0; x < outputSize.x; x++)
+                        resized[y * outputSize.x + x] = pixelSnapshot[row + Mathf.FloorToInt((x + .5f) * size.x / outputSize.x)];
+                }
+                pixelSnapshot = resized;
+            }
+            var texture = new Texture2D(outputSize.x, outputSize.y, TextureFormat.RGBA32, false);
             byte[] jpeg;
             try
             {
@@ -531,11 +567,11 @@ namespace Scan2CAD.PCVR
             float cropY = (sensor.y - cropH) * .5f;
             var intr = new Intrinsics
             {
-                fx = intrinsics.FocalLength.x * size.x / cropW,
-                fy = intrinsics.FocalLength.y * size.y / cropH,
-                cx = (intrinsics.PrincipalPoint.x - cropX) * size.x / cropW,
-                cy = (intrinsics.PrincipalPoint.y - cropY) * size.y / cropH,
-                width = size.x, height = size.y
+                fx = intrinsics.FocalLength.x * outputSize.x / cropW,
+                fy = intrinsics.FocalLength.y * outputSize.y / cropH,
+                cx = (intrinsics.PrincipalPoint.x - cropX + .5f * cropW / size.x) * outputSize.x / cropW - .5f,
+                cy = (intrinsics.PrincipalPoint.y - cropY + .5f * cropH / size.y) * outputSize.y / cropH - .5f,
+                width = outputSize.x, height = outputSize.y
             };
             // MRUK's viewport API uses a Y-flipped principal point for
             // bottom-left Unity viewports; our encoded JPEG/OpenCV path uses
@@ -789,9 +825,12 @@ namespace Scan2CAD.PCVR
 
         private IEnumerator ReconstructRoutine(AnalysisResponse proposal)
         {
-            string root = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId);
+            string requestedProject = projectId;
+            string requestedAsset = scanAssetId;
+            string root = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(requestedProject);
             string url;
             string payload;
+            bool background = false;
             if (proposal.family == "PLATE_FOUR_HOLES")
             {
                 url = root + "/cad/build";
@@ -829,10 +868,11 @@ namespace Scan2CAD.PCVR
             }
             else
             {
-                url = root + "/smart-gpu/reconstruct";
+                background = true;
+                url = root + "/smart-gpu/reconstruction-jobs?queue_if_busy=true";
                 payload = JsonUtility.ToJson(new SmartBuildRequest
                 {
-                    expected_revision = expectedRevision, asset_id = scanAssetId
+                    expected_revision = expectedRevision, asset_id = requestedAsset, user_confirmed = true
                 });
             }
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
@@ -842,7 +882,30 @@ namespace Scan2CAD.PCVR
                 req.SetRequestHeader("Content-Type", "application/json");
                 if (!string.IsNullOrEmpty(bearerToken))
                     req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                if (background) req.timeout = 45;
                 yield return req.SendWebRequest();
+                if (projectId != requestedProject || scanAssetId != requestedAsset) yield break;
+                if (background)
+                {
+                    ReconstructionJobResponse job = null;
+                    if (req.result == UnityWebRequest.Result.Success)
+                    {
+                        try { job = JsonUtility.FromJson<ReconstructionJobResponse>(req.downloadHandler.text); }
+                        catch (ArgumentException) { }
+                    }
+                    if (job != null && job.project_id == requestedProject && !string.IsNullOrEmpty(job.id) &&
+                        (job.status == "QUEUED" || job.status == "RUNNING"))
+                    {
+                        LastStatus = QuestUiText.T(job.status == "QUEUED" ? "reconstruction_background_queued" : "reconstruction_background_running");
+                        workspace?.TrackReconstruction(requestedProject, requestedAsset, job.id, job.status);
+                    }
+                    else
+                    {
+                        LastStatus = QuestUiText.T("reconstruction_background_failed", req.responseCode);
+                        workspace?.RefreshCatalog();
+                    }
+                    yield break;
+                }
                 if (req.result == UnityWebRequest.Result.Success)
                 {
                     BuildResponse result = JsonUtility.FromJson<BuildResponse>(req.downloadHandler.text);

@@ -39,6 +39,38 @@ def test_connected_face_components_uses_native_result_for_large_sparse_graph(mon
     assert calls and calls[0][0] == face_count
 
 
+def test_connected_face_components_uses_loaded_native_for_small_graph(monkeypatch):
+    calls = []
+    monkeypatch.setattr(rust_geometry, 'rust_library_loaded', lambda: True)
+    monkeypatch.setattr(rust_geometry, '_get_rust_lib', lambda: type('Lib', (), {'s2c_rust_face_components': object()})())
+    monkeypatch.setattr(rust_geometry, 'connected_face_components_fast',
+                        lambda n, pairs: calls.append((n, pairs.copy())) or (1, np.zeros(n, dtype=np.int32)))
+    count, labels = connected_face_components(3, np.array([[0, 1], [1, 2]]))
+    assert count == 1 and calls[0][0] == 3
+    np.testing.assert_array_equal(labels, [0, 0, 0])
+
+
+@pytest.mark.parametrize('loaded', [False, True])
+def test_connected_face_components_small_graph_falls_back_without_native_symbol(monkeypatch, loaded):
+    monkeypatch.setattr(rust_geometry, 'rust_library_loaded', lambda: loaded)
+    monkeypatch.setattr(rust_geometry, '_get_rust_lib', lambda: object())
+    def unexpected(*_args):
+        raise AssertionError('unavailable native kernel was called')
+    monkeypatch.setattr(rust_geometry, 'connected_face_components_fast', unexpected)
+    count, labels = connected_face_components(3, np.array([[0, 1]]))
+    assert count == 2
+    np.testing.assert_array_equal(labels, [0, 0, 1])
+
+
+def test_connected_face_components_small_graph_falls_back_when_native_declines(monkeypatch):
+    monkeypatch.setattr(rust_geometry, 'rust_library_loaded', lambda: True)
+    monkeypatch.setattr(rust_geometry, '_get_rust_lib', lambda: type('Lib', (), {'s2c_rust_face_components': object()})())
+    monkeypatch.setattr(rust_geometry, 'connected_face_components_fast', lambda *_args: None)
+    count, labels = connected_face_components(3, np.array([[0, 1]]))
+    assert count == 2
+    np.testing.assert_array_equal(labels, [0, 0, 1])
+
+
 def test_rust_face_component_labels_match_scipy_when_native_library_is_built():
     pairs = np.asarray([[2, 3], [0, 1], [1, 2], [4, 5]], dtype=np.int64)
     result = rust_geometry.connected_face_components_fast(7, pairs)

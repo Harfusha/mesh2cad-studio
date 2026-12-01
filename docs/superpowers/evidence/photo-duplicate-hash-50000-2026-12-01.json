@@ -1,0 +1,26 @@
+{
+  "source_sha256": "41592b4029fbf3d0ddbec6f9bb18c007b32690e14cd1832675ca40e95a09d6bd",
+  "workload": "synthetic backend, stub stereo and hull",
+  "points": 50000,
+  "milliseconds": {
+    "original": [
+      3.847200016025454,
+      3.007299965247512,
+      3.839000011794269,
+      3.2359000178985298,
+      3.1308000325225294
+    ],
+    "candidate": [
+      8.302200003527105,
+      1.6860999749042094,
+      1.868800027295947,
+      2.070999995339662,
+      1.708800031337887
+    ]
+  },
+  "median_ms": {
+    "original": 3.2359000178985298,
+    "candidate": 1.868800027295947
+  },
+  "result": "complete result signature identical"
+}

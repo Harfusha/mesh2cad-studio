@@ -166,6 +166,18 @@ def test_job_manifest_requires_resource_class():
         JobManifest.from_dict(payload)
 
 
+@pytest.mark.parametrize("schema_version", [None, 0, 2, "1", True])
+def test_job_manifest_rejects_missing_or_noncurrent_schema_version(schema_version):
+    payload = _manifest().to_dict()
+    if schema_version is None:
+        payload.pop("schema_version")
+    else:
+        payload["schema_version"] = schema_version
+
+    with pytest.raises(ValueError, match="JOB_SCHEMA_VERSION_UNSUPPORTED"):
+        JobManifest.from_dict(payload)
+
+
 def test_gpu_job_class_allows_only_one_active_worker_per_installation(tmp_path):
     def gpu_manifest(job_id):
         return JobManifest(

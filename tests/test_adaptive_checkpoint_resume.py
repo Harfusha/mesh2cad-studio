@@ -1,4 +1,5 @@
 import multiprocessing
+import json
 import os
 
 import numpy as np
@@ -159,6 +160,64 @@ def test_pipeline_checkpoint_restores_observations_candidates_and_decisions():
     assert restored_state["action_trace"] == ["STEP_1", "STEP_2"]
     assert restored_state["ranker"]["executed_action_hashes"] == ["completed-action"]
     assert restored_state["ranker"]["action_failure_counts"] == {"failed-action": 1}
+
+
+def test_reference_photo_checkpoint_bytes_live_in_binary_arrays():
+    image_bytes = np.random.default_rng(4).bytes(2_000_000)
+    evidence = EvidenceMap()
+    evidence.add_observation(
+        Observation(
+            id="photo", asset_hash="b" * 64, source_kind="REFERENCE_PHOTO",
+            samples=np.zeros((1, 3), dtype=np.float32),
+            evidence_kind=EvidenceKind.RAW_MEASURED,
+            metadata={"image_bytes": image_bytes},
+        )
+    )
+    evidence.partition_regions()
+
+    arrays, state = serialize_pipeline_state(
+        evidence, [], step=1, action_trace=[], ranker=ActionRanker(),
+    )
+
+    assert len(json.dumps(state).encode("utf-8")) < 1_000_000
+    restored, _, _ = restore_pipeline_state(arrays, state)
+    assert restored.observations["photo"].metadata["image_bytes"] == image_bytes
+
+
+def test_checkpoint_preserves_region_ids_and_candidate_links():
+    evidence = EvidenceMap()
+    points = np.random.default_rng(7).normal(size=(80, 3)).astype(np.float32)
+    evidence.add_observation(
+        Observation(
+            id="raw", asset_hash="c" * 64, source_kind="FERRET_SCAN",
+            samples=points, evidence_kind=EvidenceKind.RAW_MEASURED,
+        )
+    )
+    region = next(iter(evidence.regions.values()))
+    original_id = region.id
+    region.id = "region-stable-001"
+    evidence.regions = {region.id: region}
+    evidence.dirty_regions = {region.id}
+    for voxel in evidence.voxels.values():
+        if voxel.region_id == original_id:
+            voxel.region_id = region.id
+    evidence.obs_to_regions = {"raw": {region.id}}
+    candidate = Candidate(
+        id="mesh", region_ids=[region.id],
+        representation=CandidateRepresentation.ORGANIC_MESH,
+        geometry_ref=trimesh.creation.icosphere(subdivisions=1),
+    )
+    evidence.register_candidate(candidate)
+
+    arrays, state = serialize_pipeline_state(
+        evidence, [candidate], step=1, action_trace=[], ranker=ActionRanker(),
+    )
+    restored, candidates, _ = restore_pipeline_state(arrays, state)
+
+    assert set(restored.regions) == {"region-stable-001"}
+    assert restored.dirty_regions == {"region-stable-001"}
+    assert restored.obs_to_regions == {"raw": {"region-stable-001"}}
+    assert candidates[0].region_ids == ["region-stable-001"]
 
 
 def test_new_process_continues_after_two_completed_backend_steps(tmp_path):

@@ -1,0 +1,79 @@
+{
+  "dll_sha256": "17fc415357e203452a9aa827e4105401a9450fe250ccef3408b96be7d4d6fea2",
+  "scan_cleaning_sha256": "b156609b7ee3c7ec99270c5f7c387ec316100106ae2a7c46aa485ab8075869ac",
+  "native_dispatch": {
+    "native_calls": 40,
+    "native_fallbacks": 0
+  },
+  "cases": {
+    "fandisk.ply": {
+      "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+      "faces": 12947,
+      "points": 500,
+      "fallback_points": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "max_abs_difference": 1.2875168386756444e-05,
+      "mismatch_count": 47,
+      "worst_point_index": 278,
+      "worst_trimesh": 0.0003391371734098156,
+      "worst_bounded": 0.00032626200502305913,
+      "worst_bounded_complete": true,
+      "worst_bruteforce": 0.00032626200502305913,
+      "median_ms": {
+        "trimesh": 84.09070002380759,
+        "bounded": 14.979299972765148
+      },
+      "samples_ms": {
+        "trimesh": [
+          80.67460003076121,
+          117.6534000551328,
+          84.09070002380759
+        ],
+        "bounded": [
+          13.351200032047927,
+          21.013999998103827,
+          14.979299972765148
+        ]
+      }
+    },
+    "bunny.ply": {
+      "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+      "faces": 69452,
+      "points": 500,
+      "fallback_points": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "max_abs_difference": 2.6708897676493376e-05,
+      "mismatch_count": 134,
+      "worst_point_index": 262,
+      "worst_trimesh": 0.00015057069560925159,
+      "worst_bounded": 0.0001238617979327582,
+      "worst_bounded_complete": true,
+      "worst_bruteforce": 0.00015057069560925159,
+      "median_ms": {
+        "trimesh": 488.7601000373252,
+        "bounded": 85.76089999405667
+      },
+      "samples_ms": {
+        "trimesh": [
+          495.12289999984205,
+          463.58619997045025,
+          488.7601000373252
+        ],
+        "bounded": [
+          91.51249995920807,
+          85.76089999405667,
+          79.38989996910095
+        ]
+      }
+    }
+  },
+  "limits": "Screen only; bounded candidate falls back to trimesh for unproved points; fixture-derived jittered points, one host; helper timing only, not full validation or physical accuracy."
+}

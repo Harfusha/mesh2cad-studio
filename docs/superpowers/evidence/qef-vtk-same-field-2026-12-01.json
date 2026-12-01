@@ -1,0 +1,124 @@
+{
+  "dll_sha256": "043d6baa415ccc315bd3e1f5480b52b5a485db14cc5228c830c02250f9288c5f",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "surface_backends_sha256": "fb22448ea04c3aede919143e901a3058bb55f0c0d56cc29249eb49ae59883b7f",
+  "resolution": 32,
+  "native_calls": {
+    "qef_edge_cell_groups_rust": 8,
+    "qef_cell_grouped_rust": 8,
+    "qef_dual_contouring_faces_rust": 8
+  },
+  "cases": {
+    "cube": {
+      "reference_watertight": true,
+      "reference_absolute_volume": 8.0,
+      "crossings_match": true,
+      "results": {
+        "qef": {
+          "vertices": 4418,
+          "faces": 8832,
+          "watertight": true,
+          "boundary_edges": 0,
+          "nonmanifold_edges": 0,
+          "reference_vertices_to_mesh": {
+            "rms": 0.006732878368361865,
+            "max": 0.00673287836836187,
+            "samples": 8
+          },
+          "mesh_vertices_to_reference": {
+            "rms": 0.00626684390989289,
+            "max": 0.018837394595998314,
+            "samples": 512
+          },
+          "absolute_volume": 8.044683453363533,
+          "median_ms": 131.97099999524653,
+          "samples_ms": [
+            134.76569997146726,
+            131.97099999524653,
+            107.6823000330478
+          ]
+        },
+        "vtk": {
+          "vertices": 4416,
+          "faces": 8828,
+          "watertight": true,
+          "boundary_edges": 0,
+          "nonmanifold_edges": 0,
+          "reference_vertices_to_mesh": {
+            "rms": 0.0674410557567766,
+            "max": 0.06744105575677663,
+            "samples": 8
+          },
+          "mesh_vertices_to_reference": {
+            "rms": 0.006413939692074246,
+            "max": 0.019373536109924316,
+            "samples": 512
+          },
+          "absolute_volume": 8.00868101011644,
+          "median_ms": 115.59579998720437,
+          "samples_ms": [
+            115.59579998720437,
+            110.25669996161014,
+            117.3109999508597
+          ]
+        }
+      }
+    },
+    "fandisk": {
+      "reference_watertight": true,
+      "reference_absolute_volume": 1.122717743009473,
+      "crossings_match": true,
+      "results": {
+        "qef": {
+          "vertices": 2267,
+          "faces": 4536,
+          "watertight": false,
+          "boundary_edges": 0,
+          "nonmanifold_edges": 3,
+          "reference_vertices_to_mesh": {
+            "rms": 0.002520827351899939,
+            "max": 0.01863701814668442,
+            "samples": 512
+          },
+          "mesh_vertices_to_reference": {
+            "rms": 0.00283490746461304,
+            "max": 0.019309035476580867,
+            "samples": 512
+          },
+          "absolute_volume": 1.1243118938660628,
+          "median_ms": 185.4250999749638,
+          "samples_ms": [
+            218.18309999071062,
+            185.4250999749638,
+            182.05969996051863
+          ]
+        },
+        "vtk": {
+          "vertices": 2268,
+          "faces": 4532,
+          "watertight": true,
+          "boundary_edges": 0,
+          "nonmanifold_edges": 0,
+          "reference_vertices_to_mesh": {
+            "rms": 0.009259654285561494,
+            "max": 0.06263750641720324,
+            "samples": 512
+          },
+          "mesh_vertices_to_reference": {
+            "rms": 0.002784818586881825,
+            "max": 0.015174157449281796,
+            "samples": 512
+          },
+          "absolute_volume": 1.1123956332206097,
+          "median_ms": 179.26890001399443,
+          "samples_ms": [
+            179.26890001399443,
+            181.4890000387095,
+            158.16350001841784
+          ]
+        }
+      }
+    }
+  },
+  "limits": "Synthetic cube and Fandisk; same grid sign crossings; VTK converts field to float32; vertex samples are not a Hausdorff or physical accuracy guarantee; CPU only."
+}

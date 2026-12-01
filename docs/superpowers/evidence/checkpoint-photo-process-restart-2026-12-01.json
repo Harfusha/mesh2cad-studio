@@ -1,0 +1,18 @@
+{
+  "baseline": {
+    "crash_exit": 71,
+    "resume_exit": 1,
+    "resume_error": "CHECKPOINT_INVALID",
+    "checkpoint_file_bytes": 5455978
+  },
+  "prototype": {
+    "crash_exit": 71,
+    "resume_exit": 0,
+    "checkpoint_file_bytes": 1906799,
+    "checkpoint_resumed": true,
+    "image_and_mask_arrays_preserved": true,
+    "backend_calls": 1,
+    "result_status": "REVIEW_REQUIRED"
+  },
+  "limitations": "synthetic image, stub decision and backend; prototype injected separately in both child processes"
+}

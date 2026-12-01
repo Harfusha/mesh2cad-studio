@@ -26,6 +26,13 @@ namespace Scan2CAD.PCVR
             scannedObject != null && printedMarkerSideMm >= 15f &&
             printedMarkerSideMm <= 200f && aprilTagId >= 0 && aprilTagId <= 586;
 
+        internal static MarkerSettings CreateHandheldMarkerSettings() => new MarkerSettings
+        {
+            id = 0,
+            size_mm = 40f,
+            object_to_marker = new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }
+        };
+
         public MarkerSettings CreateSettings()
         {
             if (!IsConfigured)

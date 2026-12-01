@@ -1,0 +1,45 @@
+{
+  "source_sha256": "59855f4da44ea1735b155029d7a958efd7ead631900fb334f26596300b5611bd",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "results": {
+    "1": {
+      "milliseconds": {
+        "original": [
+          187.44829995557666,
+          121.55829998664558,
+          138.85970000410452
+        ],
+        "candidate": [
+          129.58180002169684,
+          233.8797000120394,
+          441.14400004036725
+        ]
+      },
+      "median_ms": {
+        "original": 138.85970000410452,
+        "candidate": 233.8797000120394
+      },
+      "signature_sha256": "67f96e7330367485f37e9cf94a366b9a0d18ca888b72b514880052cd8ee588c7"
+    },
+    "20": {
+      "milliseconds": {
+        "original": [
+          1805.4814000497572,
+          1764.1180000500754,
+          1631.940699997358
+        ],
+        "candidate": [
+          2189.286999986507,
+          2358.6732000112534,
+          1384.4252999988385
+        ]
+      },
+      "median_ms": {
+        "original": 1764.1180000500754,
+        "candidate": 2189.286999986507
+      },
+      "signature_sha256": "41c80f8d7990d24df2a0fb7cac7dad88708009064b47e8a7725b163fd4ce2acf"
+    }
+  },
+  "limits": "one measured observation, artificial scaling/repetition, no carving; malformed evidence kinds not covered"
+}

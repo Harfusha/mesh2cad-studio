@@ -1,0 +1,70 @@
+{
+  "module_inside_isolated_venv": true,
+  "dll_inside_isolated_venv": true,
+  "dll_sha256": "17fc415357e203452a9aa827e4105401a9450fe250ccef3408b96be7d4d6fea2",
+  "selected_workers": 4,
+  "native_calls": {
+    "qef_edge_cell_groups_rust": 11,
+    "qef_cell_grouped_rust": 11,
+    "qef_dual_contouring_faces_rust": 11
+  },
+  "vertices": 2267,
+  "faces": 4536,
+  "mesh_sha256": "d3f631582ae689bc1836660dcc9588e9023c099564e4d2805dc9349e6357db00",
+  "mesh_watertight": false,
+  "exact_serial_parity": true,
+  "backend": {
+    "status": "SUCCESS",
+    "validation_status": "UNVALIDATED",
+    "is_solid": false,
+    "open_boundary_count": 0,
+    "source_fit_rms": 0.02977879443399231,
+    "diagnostics": {
+      "32": {
+        "algorithm": "QEF_DUAL_CONTOURING",
+        "grid_resolution": 32,
+        "grid_resolution_requested": 32,
+        "detail_transfer": {},
+        "source_fit_rms_mm": 0.02977879443399231,
+        "is_watertight": false
+      },
+      "48": {
+        "algorithm": "QEF_DUAL_CONTOURING",
+        "grid_resolution": 48,
+        "grid_resolution_requested": 48,
+        "detail_transfer": {},
+        "source_fit_rms_mm": 0.019790194627047314,
+        "is_watertight": false
+      },
+      "64": {
+        "algorithm": "QEF_DUAL_CONTOURING",
+        "grid_resolution": 48,
+        "grid_resolution_requested": 64,
+        "detail_transfer": {},
+        "source_fit_rms_mm": 0.019790194627047314,
+        "is_watertight": false
+      }
+    },
+    "resolution_48_64_exact_parity": true
+  },
+  "median_ms": {
+    "serial": 224.58500001812354,
+    "production": 102.39309997996315
+  },
+  "samples_ms": {
+    "serial": [
+      231.73609998775646,
+      224.58500001812354,
+      191.15769997006282
+    ],
+    "production": [
+      121.01420003455132,
+      81.25449996441603,
+      102.39309997996315
+    ]
+  },
+  "wheel_sha256": "51b5cc746e2d0099f5bc17eafa6b562dbbbf1ebcdc6e6b58e93b209138029890",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "source_sha256": "32c7ee5a057ea8bbf0de25d513ec930610ee14c62eda2b9b4f9b0567e710d682",
+  "limits": "Offline no-deps venv borrowing development dependencies; Fandisk only; CPU; no normal installation, GPU or VR."
+}

@@ -14,7 +14,7 @@ namespace Scan2CAD
         [SerializeField] private QuestUndoManager undoManager;
         [SerializeField] private QuestStudioOrchestrator orchestrator;
         private QuestCaptureHud hud;
-        private Text title, primaryLabel, openLabel, undoLabel, languageLabel;
+        private Text title, primaryLabel, openLabel, projectsLabel, undoLabel, languageLabel;
         private bool isMenuVisible, pinnedOpen, dismissedUntilLowered;
         private bool gazeRequested;
         private float gazeChangedAt, vibrationUntil;
@@ -36,15 +36,22 @@ namespace Scan2CAD
             menuRoot.transform.localRotation = Quaternion.Euler(65f, 0f, 0f);
             menuRoot.transform.localScale = Vector3.one * .00035f;
             var rect = menuRoot.GetComponent<RectTransform>();
-            if (rect != null) rect.sizeDelta = new Vector2(660, 300);
+            if (rect != null) rect.sizeDelta = new Vector2(570, 226);
             var canvas = menuRoot.GetComponent<Canvas>();
             if (canvas != null && centerEyeAnchor != null) canvas.worldCamera = centerEyeAnchor.GetComponent<Camera>();
-            var panel = QuestHudElements.Panel(menuRoot.transform, "Quick actions", 660, 300, 0, 0);
-            title = QuestHudElements.Text(panel.transform, "Step", 24, 0, 110, 620, 46);
-            primaryLabel = QuestHudElements.Button(panel.transform, "", () => hud.RunWristAction(), -155, 34, 290, 64, true).GetComponentInChildren<Text>();
-            openLabel = QuestHudElements.Button(panel.transform, "", () => hud.OpenWorkspace(), 155, 34, 290, 64).GetComponentInChildren<Text>();
-            undoLabel = QuestHudElements.Button(panel.transform, "", TriggerUndo, -155, -61, 290, 64).GetComponentInChildren<Text>();
-            languageLabel = QuestHudElements.Button(panel.transform, "", QuestUiText.ToggleLanguage, 155, -61, 290, 64).GetComponentInChildren<Text>();
+            var panel = QuestHudElements.Panel(menuRoot.transform, "Quick actions", 570, 226, 0, 0);
+            var brand = QuestHudElements.Text(panel.transform, "Scan2CAD", 18, -70, 87, 390, 25);
+            brand.text = "Scan2CAD";
+            brand.alignment = TextAnchor.MiddleLeft;
+            brand.color = QuestHudElements.Highlight;
+            title = QuestHudElements.Text(panel.transform, "Step", 24, -70, 53, 390, 34);
+            title.alignment = TextAnchor.MiddleLeft;
+            title.fontStyle = FontStyle.Bold;
+            languageLabel = QuestHudElements.Button(panel.transform, "", QuestUiText.ToggleLanguage, 204, 67, 122, 49).GetComponentInChildren<Text>(true);
+            primaryLabel = QuestHudElements.Button(panel.transform, "", () => hud.RunWristAction(), 0, -5, 530, 56, true).GetComponentInChildren<Text>(true);
+            undoLabel = QuestHudElements.Button(panel.transform, "", TriggerUndo, -180, -70, 166, 54).GetComponentInChildren<Text>(true);
+            projectsLabel = QuestHudElements.Button(panel.transform, "", () => hud.OpenProjects(), 0, -70, 166, 54).GetComponentInChildren<Text>(true);
+            openLabel = QuestHudElements.Button(panel.transform, "", () => hud.OpenWorkspace(), 180, -70, 166, 54).GetComponentInChildren<Text>(true);
             RefreshLabels();
         }
 
@@ -54,11 +61,13 @@ namespace Scan2CAD
             int stage = orchestrator != null ? (int)orchestrator.CurrentStage : 0;
             title.text = QuestUiText.T("step", stage + 1, QuestUiText.T(QuestGuidedWorkflow.StageKey(stage)));
             primaryLabel.text = hud != null ? hud.RequiresReview ? QuestUiText.T("open_review") : hud.RecommendedActionLabel : QuestUiText.T("next");
-            primaryLabel.GetComponentInParent<Button>().interactable = hud != null && hud.CanRunRecommendedAction;
+            QuestHudElements.SetAvailable(primaryLabel.GetComponentInParent<Button>(true), hud != null && hud.CanRunRecommendedAction);
             openLabel.text = QuestUiText.T("show_workspace");
+            projectsLabel.text = QuestUiText.T("projects_tab");
+            QuestHudElements.SetAvailable(projectsLabel.GetComponentInParent<Button>(true), hud != null && hud.CanOpenProjects);
             undoLabel.text = QuestUiText.T("undo");
-            undoLabel.GetComponentInParent<Button>().interactable = undoManager != null && undoManager.CanUseHistory && undoManager.CanUndo;
-            languageLabel.text = QuestUiText.T("language");
+            QuestHudElements.SetAvailable(undoLabel.GetComponentInParent<Button>(true), undoManager != null && undoManager.CanUseHistory && undoManager.CanUndo);
+            languageLabel.text = QuestUiText.Language == "cs" ? "English" : "Čeština";
         }
 
         private void Update()

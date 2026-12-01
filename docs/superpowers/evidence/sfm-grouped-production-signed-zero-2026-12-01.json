@@ -1,0 +1,259 @@
+{
+  "feature_limit_per_image": 40,
+  "repeats": 3,
+  "samples_ms": {
+    "dense": [
+      3357.5865000020713,
+      3315.87109999964,
+      3700.4699000390247
+    ],
+    "sparse": [
+      569.2556999856606,
+      563.6904999846593,
+      591.8278000317514
+    ],
+    "grouped_dense": [
+      818.0466000339948,
+      829.385099990759,
+      892.9379000328481
+    ],
+    "grouped_hand": [
+      979.8733000061475,
+      826.9706999999471,
+      937.105699966196
+    ],
+    "production": [
+      702.2262000245973,
+      613.9369999873452,
+      683.7833999888971
+    ]
+  },
+  "median_ms": {
+    "dense": 3357.5865000020713,
+    "sparse": 569.2556999856606,
+    "grouped_dense": 829.385099990759,
+    "grouped_hand": 937.105699966196,
+    "production": 683.7833999888971
+  },
+  "diagnostics": {
+    "dense": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.25447410097464673,
+      "scale_status": "UP_TO_SCALE"
+    },
+    "sparse": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.39871134931208835,
+      "scale_status": "UP_TO_SCALE"
+    },
+    "grouped_dense": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.25447410097464673,
+      "scale_status": "UP_TO_SCALE"
+    },
+    "grouped_hand": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.25447410097464673,
+      "scale_status": "UP_TO_SCALE"
+    },
+    "production": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.25447410097464673,
+      "scale_status": "UP_TO_SCALE"
+    }
+  },
+  "work": {
+    "dense": [
+      {
+        "calls": 9174,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 9174,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 9174,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      }
+    ],
+    "sparse": [
+      {
+        "calls": 600,
+        "nfev": 60,
+        "njev": 60,
+        "cost": 23.525875161222878,
+        "status": 0
+      },
+      {
+        "calls": 600,
+        "nfev": 60,
+        "njev": 60,
+        "cost": 23.525875161222878,
+        "status": 0
+      },
+      {
+        "calls": 600,
+        "nfev": 60,
+        "njev": 60,
+        "cost": 23.525875161222878,
+        "status": 0
+      }
+    ],
+    "grouped_dense": [
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      }
+    ],
+    "grouped_hand": [
+      {
+        "calls": 1141,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 1141,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 1141,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      }
+    ],
+    "production": [
+      {
+        "calls": 60,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 60,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 60,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      }
+    ]
+  },
+  "landmark_max_abs_difference": 61.67329406738281,
+  "landmark_rms_difference": 11.265788919874506,
+  "landmark_coordinate_rms": 11.954597117135437,
+  "camera_translation_max_abs_differences": [
+    0.0,
+    0.3469345760875158,
+    0.9868996260371888
+  ],
+  "exact_point_parity": false,
+  "grouped_dense_max_abs_difference": 0.0,
+  "grouped_dense_exact_point_parity": true,
+  "grouped_hand_max_abs_difference": 0.0,
+  "grouped_hand_exact_point_parity": true,
+  "grouped_hand_exact_camera_parity": true,
+  "grouped_hand_exact_confidence_parity": true,
+  "production_max_abs_difference": 0.0,
+  "production_exact_camera_parity": true,
+  "production_exact_confidence_parity": true,
+  "jacobian_checks": [
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    },
+    {
+      "variables": 186,
+      "rows": 296
+    }
+  ],
+  "note": "Synthetic capped-feature screen; sparse solver changes optimization trajectory."
+}

@@ -1,0 +1,15 @@
+{
+  "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-checkpoint-y9ufk4hz\\venv\\Lib\\site-packages\\scan2cad_recovery\\adaptive\\checkpoint.py",
+  "schema": 3,
+  "image_mask_equal": true,
+  "oversize_preserved": true,
+  "checkpoint_bytes": 993709,
+  "process_restart": {
+    "checkpoint_resumed": true,
+    "image_and_mask_arrays_preserved": true,
+    "backend_calls": 1,
+    "result_status": "REVIEW_REQUIRED"
+  },
+  "wheel_sha256": "516fe95681f46e19ec99208e0bf30d94a2c08d2fa80e39b39b9f22a7bb005b01",
+  "dependencies": "borrowed development environment; offline no-deps install"
+}

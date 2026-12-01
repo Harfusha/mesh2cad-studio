@@ -1,0 +1,40 @@
+{
+  "browser_version": "154.0.8037.58",
+  "samples": [
+    {
+      "bins": 126,
+      "entries": 64512,
+      "before_bytes": 1325072,
+      "retained_bytes": 1664088,
+      "released_bytes": 1374968
+    },
+    {
+      "bins": 126,
+      "entries": 64512,
+      "before_bytes": 1375136,
+      "retained_bytes": 1664000,
+      "released_bytes": 1355716
+    },
+    {
+      "bins": 126,
+      "entries": 64512,
+      "before_bytes": 1355780,
+      "retained_bytes": 1661632,
+      "released_bytes": 1373308
+    },
+    {
+      "bins": 126,
+      "entries": 64512,
+      "before_bytes": 1373284,
+      "retained_bytes": 1661632,
+      "released_bytes": 1373308
+    },
+    {
+      "bins": 126,
+      "entries": 64512,
+      "before_bytes": 1373284,
+      "retained_bytes": 1661680,
+      "released_bytes": 1373356
+    }
+  ]
+}

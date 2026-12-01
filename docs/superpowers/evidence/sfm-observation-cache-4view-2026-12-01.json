@@ -1,0 +1,35 @@
+{
+  "views": 4,
+  "feature_limit": 2000,
+  "samples_ms": {
+    "baseline": [
+      1557.4881999637,
+      1416.1351000075229,
+      1003.0564999906346,
+      1142.4687000107951,
+      1049.5109000476077
+    ],
+    "candidate": [
+      1119.1026999731548,
+      1235.1153999916278,
+      1128.5012000007555,
+      1078.1162999919616,
+      924.8989999759942
+    ]
+  },
+  "median_ms": {
+    "baseline": 1142.4687000107951,
+    "candidate": 1119.1026999731548
+  },
+  "source_sha256": "3616d03e15c2269778e76a9da5529ace3b5027db4f6750179786025ba25838a7",
+  "diagnostics": {
+    "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+    "bundle_adjusted": true,
+    "recovered_camera_count": 4,
+    "landmark_count": 58,
+    "reprojection_error_before_px": 0.3989544083321129,
+    "reprojection_error_after_px": 0.24131288966773298,
+    "scale_status": "UP_TO_SCALE"
+  },
+  "exact_output_parity": true
+}

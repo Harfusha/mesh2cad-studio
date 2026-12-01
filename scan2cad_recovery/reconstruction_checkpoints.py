@@ -10,12 +10,14 @@ from pathlib import Path
 import re
 import struct
 import tempfile
+import zipfile
 from typing import Mapping
 
 import numpy as np
 
 
 _MAGIC = b"S2CCP1\n"
+_MAX_HEADER_BYTES = 1_000_000
 _STAGE_ORDER = (
     "scan_loaded",
     "point_cloud_analyzed",
@@ -71,7 +73,7 @@ class ReconstructionCheckpointStore:
             raise ValueError("CHECKPOINT_FILE_UNSAFE")
         if not isinstance(state, dict):
             raise ValueError("CHECKPOINT_STATE_INVALID")
-        _canonical_json(state)
+        state_bytes = _canonical_json(state)
         clean_arrays: dict[str, np.ndarray] = {}
         for name, value in arrays.items():
             if not isinstance(name, str) or not _KEY.fullmatch(name):
@@ -81,8 +83,29 @@ class ReconstructionCheckpointStore:
                 raise ValueError("CHECKPOINT_ARRAY_INVALID")
             clean_arrays[name] = array
 
+        header_template = {
+            **self.context,
+            "stage": stage,
+            "state": None,
+            "payload_sha256": "0" * 64,
+        }
+        if (
+            len(_canonical_json(header_template)) - len(b"null") + len(state_bytes)
+            > _MAX_HEADER_BYTES
+        ):
+            raise ValueError("CHECKPOINT_STATE_TOO_LARGE")
+
         payload = BytesIO()
-        np.savez_compressed(payload, **clean_arrays)
+        with zipfile.ZipFile(
+            payload,
+            "w",
+            compression=zipfile.ZIP_DEFLATED,
+            compresslevel=1,
+            allowZip64=True,
+        ) as archive:
+            for name, array in clean_arrays.items():
+                with archive.open(name + ".npy", "w", force_zip64=True) as entry:
+                    np.lib.format.write_array(entry, array, allow_pickle=False)
         payload_bytes = payload.getvalue()
         header = {
             **self.context,
@@ -91,6 +114,8 @@ class ReconstructionCheckpointStore:
             "payload_sha256": hashlib.sha256(payload_bytes).hexdigest(),
         }
         header_bytes = _canonical_json(header)
+        if len(header_bytes) > _MAX_HEADER_BYTES:
+            raise ValueError("CHECKPOINT_STATE_TOO_LARGE")
         document = (
             _MAGIC + struct.pack(">I", len(header_bytes)) + header_bytes + payload_bytes
         )
@@ -123,7 +148,7 @@ class ReconstructionCheckpointStore:
             header_size = struct.unpack(">I", document[len(_MAGIC) : len(_MAGIC) + 4])[
                 0
             ]
-            if header_size == 0 or header_size > 1_000_000:
+            if header_size == 0 or header_size > _MAX_HEADER_BYTES:
                 raise ValueError
             start = len(_MAGIC) + 4
             header = json.loads(document[start : start + header_size])
@@ -193,9 +218,7 @@ class ReconstructionCheckpointStore:
             chain[stage] = loaded
         return chain
 
-    def _load_adaptive_step(
-        self, step: int
-    ) -> tuple[str, dict[str, np.ndarray], dict]:
+    def _load_adaptive_step(self, step: int) -> tuple[str, dict[str, np.ndarray], dict]:
         stage = f"adaptive_step_{step:06d}"
         loaded = self.load(stage)
         if loaded is None:

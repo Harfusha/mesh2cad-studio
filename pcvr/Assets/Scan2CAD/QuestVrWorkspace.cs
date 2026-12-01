@@ -39,19 +39,24 @@ namespace Scan2CAD.PCVR
 
         [Serializable] private sealed class ProjectItem
         {
-            public string id, name;
+            public string id, name, reconstruction_status;
             public int revision;
+        }
+        [Serializable] private sealed class ProjectCreateRequest { public string name; }
+        private sealed class ProjectVisit
+        {
+            public string modelId, workflowId, reconstructionId, reconstructionAssetId, reconstructionStatus;
         }
         [Serializable] private sealed class ProjectChooser
         {
-            public string schema;
+            public string schema, next_cursor;
             public ProjectItem[] projects;
             public bool truncated;
         }
         [Serializable] private sealed class SourceItem
         {
             public string asset_id, label, kind, sha256;
-            public bool calibrated;
+            public bool calibrated, quest_supplement;
         }
         [Serializable] private sealed class CandidateItem
         {
@@ -66,7 +71,7 @@ namespace Scan2CAD.PCVR
         {
             public string workflow_id, artifact_id, sha256;
             public int point_count;
-            public bool accepted;
+            public bool accepted, adaptive_supplement;
         }
         [Serializable] private sealed class ObservationAcceptRequest
         {
@@ -78,7 +83,7 @@ namespace Scan2CAD.PCVR
         }
         [Serializable] private sealed class WorkflowItem
         {
-            public string workflow_id, type, status, step;
+            public string workflow_id, type, status, step, asset_id, result_candidate_id;
         }
         [Serializable] private sealed class Catalog
         {
@@ -103,14 +108,16 @@ namespace Scan2CAD.PCVR
             public float[] xyz_vertices, xyz_points;
             public int[] triangle_indices;
             public QuestVrModelViewport.FeatureFaceBinding[] display_face_bindings;
-            public int vertex_count, triangle_count, point_count;
+            public QuestCoverageData coverage_overlay;
+            public int vertex_count, triangle_count, point_count, supplement_base_points;
             public bool geometry_changed, metrology_certified;
         }
 
         private Catalog catalog;
         private ProjectItem[] projects;
-        private int selectedProjectIndex;
-        private bool loadingProjects;
+        private int selectedProjectIndex = -1;
+        private bool loadingProjects, switchingProject;
+        private readonly Dictionary<string, ProjectVisit> projectVisits = new Dictionary<string, ProjectVisit>();
         private int selectedModelIndex;
         private int selectedWorkflowIndex;
         private bool busy, runningCatalog;
@@ -125,23 +132,168 @@ namespace Scan2CAD.PCVR
         private string cancelArmedWorkflow;
         private string acceptArmedContext;
         private string selectCandidateAfterRefresh;
+        private string selectAdaptiveAfterRefresh;
+        private string selectWorkflowAfterRefresh;
         private QuestVrHudPointer uiPointer;
         private bool controllerModeSwitchEnabled;
+        [Serializable] private sealed class SymmetryReply
+        {
+            public string model_id;
+            public QuestVrModelViewport.SymmetryAxis[] axes;
+        }
+        [Serializable] private sealed class SymmetryEdit
+        {
+            public QuestVrModelViewport.SymmetryAxis axis;
+            public bool save = true;
+        }
+        private QuestVrModelViewport.SymmetryAxis[] symmetryAxes;
+        private QuestVrModelViewport.SymmetryAxis symmetryDraft;
+        private int symmetryIndex, symmetryGeneration;
+        private string symmetryStatus = "symmetry_loading";
 
         public void SetUiContext(QuestVrHudPointer pointer, bool allowCaptureSwitch)
         { uiPointer = pointer; controllerModeSwitchEnabled = allowCaptureSwitch; }
-        public void BindInteractionState(Func<bool> active) { localInteractionActive = active; }
+        public void BindInteractionState(Func<bool> active)
+        {
+            localInteractionActive = active;
+            viewport?.BindToolInteraction(active);
+        }
 
         public bool IsInspectionMode { get; private set; }
+        internal Transform CaptureHead => physicalAlignment != null ? physicalAlignment.Head : null;
+        public bool CanInspectSymmetry => IsInspectionMode && !IsBusy && HasSelectedPreview &&
+            (HasSelectedSource || !string.IsNullOrEmpty(SelectedCandidateId));
+        public bool SymmetryPending { get; private set; }
+        public bool IsEditingSymmetry => symmetryDraft != null;
+        public int SymmetryCount => symmetryAxes?.Length ?? 0;
+        public string SymmetryLabel
+        {
+            get
+            {
+                if (SymmetryPending || SymmetryCount == 0 || symmetryStatus == "symmetry_failed")
+                    return QuestUiText.T(symmetryStatus);
+                if (IsEditingSymmetry) return QuestUiText.T("symmetry_edit_hint");
+                var axis = symmetryAxes[symmetryIndex];
+                return QuestUiText.T("symmetry_result", symmetryIndex + 1, SymmetryCount,
+                    QuestUiText.T(axis.kind == "mirror" ? "symmetry_mirror" : "symmetry_rotation", axis.order),
+                    Mathf.RoundToInt(axis.agreement * 100));
+            }
+        }
+
+        public void CloseSymmetry()
+        {
+            symmetryGeneration++;
+            symmetryAxes = null;
+            symmetryDraft = null;
+            symmetryIndex = 0;
+            SymmetryPending = false;
+            viewport?.ClearSymmetry();
+        }
+
+        public void DetectSymmetry()
+        {
+            if (!CanInspectSymmetry || SymmetryPending) return;
+            CloseSymmetry();
+            StartCoroutine(RequestSymmetry(null));
+        }
+
+        public void NextSymmetry()
+        {
+            if (SymmetryCount < 2 || IsEditingSymmetry || SymmetryPending) return;
+            symmetryIndex = (symmetryIndex + 1) % SymmetryCount;
+            viewport.ShowSymmetry(symmetryAxes[symmetryIndex]);
+        }
+
+        public void ToggleSymmetryEdit()
+        {
+            if (SymmetryCount == 0 || SymmetryPending) return;
+            symmetryDraft = IsEditingSymmetry ? null : JsonUtility.FromJson<QuestVrModelViewport.SymmetryAxis>(
+                JsonUtility.ToJson(symmetryAxes[symmetryIndex]));
+            symmetryStatus = "symmetry_ready";
+            viewport.ShowSymmetry(symmetryDraft ?? symmetryAxes[symmetryIndex]);
+        }
+
+        public void MoveSymmetry(Vector2 move, Vector2 tilt)
+        {
+            if (IsEditingSymmetry && !SymmetryPending && CanInspectSymmetry)
+                viewport.MoveSymmetry(symmetryDraft, move, tilt, Time.unscaledDeltaTime);
+        }
+
+        public void SaveSymmetry()
+        {
+            if (CanInspectSymmetry && !SymmetryPending && IsEditingSymmetry)
+                StartCoroutine(RequestSymmetry(new SymmetryEdit { axis = symmetryDraft }));
+        }
+
+        private IEnumerator RequestSymmetry(SymmetryEdit edit)
+        {
+            string project = bridge.ProjectId, model = SelectedIdentifier(), units = SelectedPreviewUnits;
+            int generation = ++symmetryGeneration;
+            string kind = HasSelectedSource ? "source" : "cad";
+            string path = "/api/v1/projects/" + Uri.EscapeDataString(project) + "/quest/workspace/models/" +
+                kind + "/" + Uri.EscapeDataString(model) + "/symmetry";
+            SymmetryPending = true;
+            symmetryStatus = edit == null ? "symmetry_loading" : "symmetry_saving";
+            using var request = new UnityWebRequest(UriRoot() + path, UnityWebRequest.kHttpVerbPOST);
+            request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(edit == null ? "{}" : JsonUtility.ToJson(edit)));
+            request.downloadHandler = new DownloadHandlerBuffer();
+            request.SetRequestHeader("Content-Type", "application/json");
+            Authorize(request);
+            request.timeout = 20;
+            yield return request.SendWebRequest();
+            if (generation != symmetryGeneration) yield break;
+            SymmetryPending = false;
+            if (!IsInspectionMode || project != bridge.ProjectId || model != SelectedIdentifier() ||
+                units != SelectedPreviewUnits || !HasSelectedPreview)
+            {
+                CloseSymmetry();
+                yield break;
+            }
+            SymmetryReply response = null;
+            if (request.result == UnityWebRequest.Result.Success)
+            {
+                try { response = JsonUtility.FromJson<SymmetryReply>(request.downloadHandler.text); }
+                catch (ArgumentException) { }
+            }
+            if (response?.model_id != model || response.axes == null || (edit != null && response.axes.Length != 1))
+            {
+                symmetryStatus = "symmetry_failed";
+                yield break;
+            }
+            if (edit == null) symmetryAxes = response.axes;
+            else symmetryAxes[symmetryIndex] = response.axes[0];
+            symmetryDraft = null;
+            symmetryStatus = SymmetryCount == 0 ? "symmetry_empty" : "symmetry_ready";
+            if (SymmetryCount != 0) viewport.ShowSymmetry(symmetryAxes[symmetryIndex]);
+        }
         public event Action<bool> ModelSelectionChanging;
         public string Status => status;
+        public string ProjectPickerStatus { get; private set; } = "";
+        public bool OpensAtCompletedCandidate { get; private set; }
+        public int ProjectCount => projects?.Length ?? 0;
+        public int ActiveProjectIndex => selectedProjectIndex;
+        public string ProjectIdAt(int index) => index >= 0 && index < ProjectCount ? projects[index].id : "";
+        public string ProjectNameAt(int index) => index >= 0 && index < ProjectCount ? projects[index].name : "";
+        public string ProjectStatusAt(int index)
+        {
+            if (index < 0 || index >= ProjectCount) return "";
+            var item = projects[index];
+            string state = item.reconstruction_status;
+            if (catalog != null && catalog.project_id == item.id)
+                state = Array.Find(catalog.workflows ?? Array.Empty<WorkflowItem>(),
+                    x => x.type == "SMART_GPU_RECONSTRUCTION")?.status ?? state;
+            if (string.IsNullOrEmpty(state)) return "";
+            return state == "QUEUED" ? QuestUiText.T("reconstruction_background_queued") :
+                QuestUiText.T(QuestGuidedWorkflow.JobStatusKey(state));
+        }
         public string ProjectChoiceLabel
         {
             get
             {
                 if (projects == null || projects.Length == 0)
                     return "No projects available";
-                int at = Mathf.Clamp(selectedProjectIndex, 0, projects.Length - 1);
+                int at = selectedProjectIndex;
+                if (at < 0 || at >= projects.Length) return QuestUiText.T("no_project");
                 return (at + 1) + "/" + projects.Length + ": " + projects[at].name;
             }
         }
@@ -162,7 +314,7 @@ namespace Scan2CAD.PCVR
                 if (selectedModelIndex < sourceCount) return catalog.assets[selectedModelIndex].label;
                 return selectedModelIndex < sourceCount + candidateCount
                     ? QuestUiText.T("model_version", selectedModelIndex - sourceCount + 1)
-                    : QuestUiText.T("unverified_observations");
+                    : QuestUiText.T(IsAdaptiveObservation ? "adaptive_proposal" : "unverified_observations");
             }
         }
         public string SelectedCandidateId
@@ -203,6 +355,34 @@ namespace Scan2CAD.PCVR
             SelectedWorkflow != null && QuestGuidedWorkflow.CanControlJob(SelectedWorkflow.type, SelectedWorkflow.status, action);
         public string ModeChangeBlockedReason => QuestGuidedWorkflow.ModeBlockedReason(Readiness);
         public bool CanChangeMode => ModeChangeBlockedReason == null;
+        private static bool IsUnfinishedReconstruction(string state) =>
+            state is "QUEUED" or "RUNNING" or "PAUSE_REQUESTED" or "CANCEL_REQUESTED" or "PAUSED" or "INTERRUPTED";
+
+        private string SelectedReconstructionStatus
+        {
+            get
+            {
+                if (!HasSelectedSource) return "";
+                string asset = SelectedSourceId;
+                var workflow = Array.Find(catalog.workflows ?? Array.Empty<WorkflowItem>(),
+                    x => x.type == "SMART_GPU_RECONSTRUCTION" && x.asset_id == asset && IsUnfinishedReconstruction(x.status));
+                if (workflow != null) return workflow.status;
+                return projectVisits.TryGetValue(catalog.project_id, out var visit) && visit.reconstructionAssetId == asset
+                    ? visit.reconstructionStatus : "";
+            }
+        }
+        public bool IsSelectedScanReconstructing => IsUnfinishedReconstruction(SelectedReconstructionStatus);
+        public string SelectedReconstructionLabel
+        {
+            get
+            {
+                string state = SelectedReconstructionStatus;
+                if (!IsUnfinishedReconstruction(state)) return "";
+                return state == "QUEUED" ? QuestUiText.T("reconstruction_background_queued") :
+                    state == "RUNNING" ? QuestUiText.T("reconstruction_background_running") :
+                    QuestUiText.T(QuestGuidedWorkflow.JobStatusKey(state));
+            }
+        }
         private ObservationItem SelectedObservation
         {
             get
@@ -219,11 +399,13 @@ namespace Scan2CAD.PCVR
         public bool CanReviewObservation => IsInspectionMode && !IsBusy && bridge != null &&
             !bridge.IsGuidedOperationRunning && !bridge.HasPendingAnalysis && !bridge.HasPendingReview &&
             SelectedObservation != null && !SelectedObservation.accepted && SelectedObservation.point_count >= 10 &&
-            !string.IsNullOrEmpty(SelectedObservation.sha256);
+            !string.IsNullOrEmpty(SelectedObservation.sha256) && (!IsAdaptiveObservation || HasSelectedPreview);
+        public bool IsAdaptiveObservation => SelectedObservation?.adaptive_supplement == true;
+        public bool SelectedSourceIsSupplement => HasSelectedSource && catalog.assets[selectedModelIndex].quest_supplement;
         public void CancelObservationReview() { acceptArmedContext = null; }
         public int PendingQuestions => catalog?.pending_questions ?? 0;
         public int AnalysisProposalCount => catalog?.proposals?.Length ?? 0;
-        public bool IsBusy => QuestWorkspaceRefresh.IsBlocking(busy, loadingProjects, runningCatalog, foregroundCatalog, catalogRefreshQueued);
+        public bool IsBusy => switchingProject || QuestWorkspaceRefresh.IsBlocking(busy, loadingProjects, runningCatalog, foregroundCatalog, catalogRefreshQueued);
         private bool HasActiveInteraction => (localInteractionActive != null && localInteractionActive()) ||
             (viewport != null && viewport.IsManipulating);
         private bool CanPollCatalog => IsInspectionMode && bridge != null && QuestWorkspaceRefresh.CanPoll(
@@ -303,16 +485,19 @@ namespace Scan2CAD.PCVR
 
         private void Update()
         {
+            if (physicalAlignment != null)
+                physicalAlignment.ToolOwnsInput = realtime != null && realtime.IsEditingCaptureRegion;
             bool pointingAtUi = uiPointer != null && uiPointer.IsPointingAtUI;
-            if (!pointingAtUi && controllerModeSwitchEnabled && OVRInput.GetDown(OVRInput.Button.SecondaryThumbstick))
+            if (!pointingAtUi && controllerModeSwitchEnabled && !IsInspectionMode && !HasActiveInteraction &&
+                OVRInput.GetDown(OVRInput.Button.PrimaryThumbstick, OVRInput.Controller.RTouch))
                 ToggleInspectionMode();
-            if (IsInspectionMode && !pointingAtUi)
+            if (IsInspectionMode && !pointingAtUi && !HasActiveInteraction)
             {
                 if (OVRInput.GetDown(OVRInput.Button.DpadLeft))
                     PreviousModel();
                 if (OVRInput.GetDown(OVRInput.Button.DpadRight))
                     NextModel();
-                if (OVRInput.GetDown(OVRInput.Button.PrimaryThumbstick))
+                if (OVRInput.GetDown(OVRInput.Button.PrimaryThumbstick, OVRInput.Controller.LTouch))
                     ResetView();
             }
             if (catalog != null && !runningCatalog && CanPollCatalog && Time.unscaledTime > nextRefresh)
@@ -332,6 +517,30 @@ namespace Scan2CAD.PCVR
                     (realtime == null || !realtime.IsTrackingSuspended));
             if (viewport != null)
                 viewport.SetInspectMode(IsInspectionMode);
+        }
+
+        public bool PhysicalPlacementReady => !IsInspectionMode && physicalAlignment != null && bridge != null &&
+            physicalSource != null && !string.IsNullOrEmpty(physicalSource.LoadedSourceSha256) &&
+            physicalSource.LoadedProjectId == bridge.ProjectId && physicalSource.LoadedAssetId == bridge.ScanAssetId;
+
+        public bool PhysicalPlacementLocked => physicalAlignment != null && physicalAlignment.IsLocked;
+        public bool PhysicalPlacementNeedsRefit => realtime != null && realtime.IsTrackingSuspended && !realtime.IsSessionActive;
+
+        public bool LockPhysicalPlacement()
+        {
+            if (!PhysicalPlacementReady || PhysicalPlacementNeedsRefit) return false;
+            physicalAlignment.LockPlacement();
+            return true;
+        }
+
+        public void AdjustPhysicalPlacement()
+        {
+            if ((!PhysicalPlacementLocked && !PhysicalPlacementNeedsRefit) || !PhysicalPlacementReady || IsBusy ||
+                bridge.FrameCount != 0 || bridge.IsOfflineUploading || (realtime != null && realtime.IsSessionActive)) return;
+            realtime?.ResetPreview();
+            realtime?.ReleaseTrackedPose();
+            physicalAlignment.ReleasePlacement();
+            ApplyMode();
         }
 
         public void ToggleInspectionMode()
@@ -364,13 +573,14 @@ namespace Scan2CAD.PCVR
                 }
                 if (realtime != null) realtime.ResetPreview();
                 bridge.SelectCaptureSource(selected.asset_id, catalog.revision);
+                physicalAlignment?.ReleasePlacement();
                 physicalSource?.LoadOriginalScan();
             }
             IsInspectionMode = !IsInspectionMode;
             ApplyMode();
             status = IsInspectionMode
-                ? "Inspect freely: one/two grips drag, twist and resize. No scan pose changes."
-                : "Physical capture: model stays 1:1 aligned with the real object.";
+                ? QuestUiText.T("model_grip_hint")
+                : QuestUiText.T("capture_alignment_hint");
         }
 
         private SourceItem SelectedSourceForCapture()
@@ -397,13 +607,14 @@ namespace Scan2CAD.PCVR
             if (!IsInspectionMode || IsBusy || ModelCount == 0 || ObservationReviewPending ||
                 (bridge != null && (bridge.IsGuidedOperationRunning || bridge.HasPendingReview || bridge.HasPendingAnalysis))) return;
             ModelSelectionChanging?.Invoke(false);
+            OpensAtCompletedCandidate = false;
             selectedModelIndex = (selectedModelIndex + delta + ModelCount) % ModelCount;
             StartCoroutine(LoadSelectedModel());
         }
 
         public void RefreshCatalog()
         {
-            if (!busy) StartCoroutine(FetchCatalog(true));
+            if (!busy && !switchingProject && !loadingProjects) StartCoroutine(FetchCatalog(true));
         }
 
         public void RetrySelectedPreview()
@@ -428,62 +639,188 @@ namespace Scan2CAD.PCVR
             if (!busy) StartCoroutine(FetchCatalog(true));
         }
 
-        public void PreviousProject() => NavigateProject(-1);
-        public void NextProject() => NavigateProject(1);
+        public bool CanChangeProject => !IsBusy && CanLeaveProject;
 
-        private bool CanChangeProject()
+        internal void OpenAdaptiveReview(string project, string workflowId)
         {
-            return IsInspectionMode && !IsBusy &&
-                (realtime == null || !realtime.IsSessionActive) &&
-                bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0 &&
-                !bridge.HasPendingReview && !bridge.HasPendingAnalysis && !bridge.IsGuidedOperationRunning && !ObservationReviewPending;
+            if (bridge == null || bridge.ProjectId != project || IsBusy || string.IsNullOrEmpty(workflowId)) return;
+            if (!IsInspectionMode) ToggleInspectionMode();
+            if (!IsInspectionMode) return;
+            selectAdaptiveAfterRefresh = workflowId;
+            StartCoroutine(FetchCatalog(false));
         }
+
+        private bool CanLeaveProject => IsInspectionMode &&
+            (realtime == null || !realtime.IsSessionActive) && bridge != null &&
+            !string.IsNullOrEmpty(bridge.BearerToken) && !bridge.IsOfflineUploading && bridge.FrameCount == 0 &&
+            !bridge.HasPendingReview && !bridge.HasPendingAnalysis && !bridge.IsGuidedOperationRunning && !ObservationReviewPending;
 
         public void RefreshProjects()
         {
-            if (!CanChangeProject())
+            if (!CanChangeProject)
             {
-                status = "Finish live or queued offline capture before changing projects.";
+                SetProjectNotice("project_switch_blocked");
                 return;
             }
-            StartCoroutine(FetchProjects(true));
+            StartCoroutine(FetchProjects(string.IsNullOrEmpty(bridge.ProjectId) || catalog == null));
         }
 
-        private void NavigateProject(int delta)
+        public bool OpenProjectAt(int index)
         {
-            if (!CanChangeProject() || projects == null || projects.Length == 0)
+            if (!CanChangeProject || index < 0 || index >= ProjectCount)
             {
-                status = "Finish live or queued offline capture before changing projects.";
-                return;
+                SetProjectNotice("project_switch_blocked");
+                return false;
             }
-            int next = (selectedProjectIndex + delta + projects.Length) % projects.Length;
-            StartCoroutine(SelectProject(next));
+            if (catalog != null && catalog.project_id == projects[index].id) return true;
+            StartCoroutine(OpenProject(projects[index]));
+            return true;
         }
 
-        private IEnumerator SelectProject(int index)
+        private IEnumerator OpenProject(ProjectItem selected)
         {
-            if (bridge == null || projects == null || index < 0 || index >= projects.Length)
-                yield break;
-            if (!CanChangeProject())
+            switchingProject = true;
+            SetProjectNotice("project_loading", selected.name);
+            try
             {
-                status = "Cannot switch project while capture data is still pending.";
-                yield break;
+                if (runningCatalog)
+                {
+                    catalogRequest?.Abort();
+                    while (runningCatalog) yield return null;
+                }
+                yield return FetchCatalog(true, true, selected);
             }
-            var selected = projects[index];
-            // Update the selected UI index only after the capture bridge
-            // has accepted switching; otherwise project and model diverge.
-            bridge.SelectProject(selected.id, selected.revision);
+            finally { switchingProject = false; }
+        }
+
+        private bool CommitProject(ProjectItem selected, Catalog parsed)
+        {
+            if (!CanLeaveProject) { SetProjectNotice("project_switch_blocked"); return false; }
+            if (catalog != null && catalog.project_id == bridge.ProjectId)
+            {
+                var previous = Visit(catalog.project_id);
+                previous.modelId = SelectedIdentifier();
+                previous.workflowId = SelectedWorkflow?.workflow_id;
+            }
+            try { bridge.SelectProject(selected.id, parsed.revision); }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is ArgumentException)
+            {
+                SetProjectNotice("project_open_error", selected.name);
+                return false;
+            }
+            ModelSelectionChanging?.Invoke(false);
             selectCandidateAfterRefresh = null;
-            selectedProjectIndex = index;
+            selectAdaptiveAfterRefresh = null;
+            selectWorkflowAfterRefresh = null;
+            cancelArmedWorkflow = null;
+            acceptArmedContext = null;
+            selectedProjectIndex = Array.FindIndex(projects, p => p.id == selected.id);
+            OpensAtCompletedCandidate = false;
+            ProjectPickerStatus = "";
             if (realtime != null) realtime.ResetPreview();
             physicalSource?.LoadOriginalScan();
             catalog = null;
             selectedModelIndex = 0;
             selectedWorkflowIndex = 0;
             ClearSelectedPreview();
-            status = "Loading project " + selected.name;
-            yield return FetchCatalog(true);
+            return true;
         }
+
+        private ProjectVisit Visit(string projectId)
+        {
+            if (!projectVisits.TryGetValue(projectId, out var visit)) projectVisits[projectId] = visit = new ProjectVisit();
+            return visit;
+        }
+
+        public void TrackReconstruction(string requestedProject, string assetId, string jobId, string jobStatus)
+        {
+            var visit = Visit(requestedProject);
+            visit.workflowId = visit.reconstructionId = jobId;
+            visit.reconstructionAssetId = assetId;
+            visit.reconstructionStatus = jobStatus;
+            if (bridge.ProjectId == requestedProject)
+            {
+                selectWorkflowAfterRefresh = jobId;
+                StartCoroutine(FetchCatalog(false));
+            }
+        }
+
+        private static string CompletedReconstruction(Catalog current, ProjectVisit visit, string rememberedModel)
+        {
+            var tracked = string.IsNullOrEmpty(visit.reconstructionId) ? null :
+                Array.Find(current.workflows, x => x.type == "SMART_GPU_RECONSTRUCTION" && x.workflow_id == visit.reconstructionId);
+            if (tracked != null)
+            {
+                visit.reconstructionStatus = tracked.status;
+                if (tracked.status != "COMPLETED") return null;
+                if (!string.IsNullOrEmpty(rememberedModel) && rememberedModel != visit.reconstructionAssetId) return null;
+            }
+            else if (string.IsNullOrEmpty(rememberedModel))
+            {
+                tracked = Array.Find(current.workflows, x => x.type == "SMART_GPU_RECONSTRUCTION");
+            }
+            string candidate = tracked?.status == "COMPLETED" ? tracked.result_candidate_id : null;
+            return !string.IsNullOrEmpty(candidate) && Array.Exists(current.candidates, x => x.candidate_id == candidate)
+                ? candidate : null;
+        }
+
+        public bool CreateProject()
+        {
+            if (!CanChangeProject) { SetProjectNotice("project_switch_blocked"); return false; }
+            StartCoroutine(CreateProjectRoutine());
+            return true;
+        }
+
+        private IEnumerator CreateProjectRoutine()
+        {
+            ProjectItem created = null;
+            loadingProjects = true;
+            try
+            {
+                if (runningCatalog)
+                {
+                    catalogRequest?.Abort();
+                    while (runningCatalog) yield return null;
+                }
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in projects ?? Array.Empty<ProjectItem>()) used.Add(item.name);
+                int number = 1;
+                string name;
+                do { name = QuestUiText.T("project_default_name", number++); } while (used.Contains(name));
+                SetProjectNotice("project_loading", name);
+                using (var request = new UnityWebRequest(UriRoot() + "/api/v1/projects", UnityWebRequest.kHttpVerbPOST))
+                {
+                    request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new ProjectCreateRequest { name = name })));
+                    request.downloadHandler = new DownloadHandlerBuffer();
+                    request.SetRequestHeader("Content-Type", "application/json");
+                    request.timeout = 20;
+                    Authorize(request);
+                    yield return request.SendWebRequest();
+                    if (request.result == UnityWebRequest.Result.Success)
+                    {
+                        try { created = JsonUtility.FromJson<ProjectItem>(request.downloadHandler.text); }
+                        catch (ArgumentException) { }
+                    }
+                }
+            }
+            finally { loadingProjects = false; }
+
+            if (created == null || string.IsNullOrEmpty(created.id) || created.revision < 0)
+            {
+                yield return FetchProjects(false);
+                SetProjectNotice("project_creator_error");
+                yield break;
+            }
+            var list = new List<ProjectItem>(projects ?? Array.Empty<ProjectItem>());
+            list.RemoveAll(item => item.id == created.id);
+            list.Insert(0, created);
+            projects = list.ToArray();
+            selectedProjectIndex = Array.FindIndex(projects, p => p.id == bridge.ProjectId);
+            yield return OpenProject(created);
+        }
+
+        private void SetProjectNotice(string key, params object[] values) =>
+            status = ProjectPickerStatus = QuestUiText.T(key, values);
 
         private IEnumerator FetchProjects(bool selectProject)
         {
@@ -491,73 +828,71 @@ namespace Scan2CAD.PCVR
                 loadingProjects || busy || foregroundCatalog)
                 yield break;
             loadingProjects = true;
-            // A user request takes priority over a read-only background poll.
-            if (runningCatalog)
+            try
             {
-                catalogRequest?.Abort();
-                while (runningCatalog) yield return null;
-            }
-            var url = UriRoot() + "/api/v1/quest/projects";
-            using (var request = UnityWebRequest.Get(url))
-            {
-                request.timeout = 30;
-                Authorize(request);
-                yield return request.SendWebRequest();
-                if (request.result != UnityWebRequest.Result.Success)
+                // A user request takes priority over a read-only background poll.
+                if (runningCatalog)
                 {
-                    status = "Could not load local projects (HTTP " + request.responseCode + ")";
+                    catalogRequest?.Abort();
+                    while (runningCatalog) yield return null;
                 }
-                else
+
+                var list = new List<ProjectItem>();
+                var seenCursors = new HashSet<string>();
+                var root = UriRoot() + "/api/v1/quest/projects";
+                string cursor = null;
+                bool truncated;
+                do
                 {
+                    var url = cursor == null ? root : root + "?cursor=" + UnityWebRequest.EscapeURL(cursor);
+                    using var request = UnityWebRequest.Get(url);
+                    request.timeout = 30;
+                    Authorize(request);
+                    yield return request.SendWebRequest();
                     ProjectChooser response = null;
-                    try { response = JsonUtility.FromJson<ProjectChooser>(request.downloadHandler.text); }
-                    catch (ArgumentException) { }
+                    if (request.result == UnityWebRequest.Result.Success)
+                    {
+                        try { response = JsonUtility.FromJson<ProjectChooser>(request.downloadHandler.text); }
+                        catch (ArgumentException) { }
+                    }
                     if (response == null || response.schema != "scan2cad.vr.projects.v1" ||
-                        response.projects == null)
+                        response.projects == null || Array.Exists(response.projects, p => p == null || string.IsNullOrEmpty(p.id)))
                     {
-                        status = "Unsupported Scan2CAD project picker response.";
+                        SetProjectNotice("projects_load_error");
+                        yield break;
                     }
-                    else
+                    cursor = response.next_cursor;
+                    if (!string.IsNullOrEmpty(cursor) && !seenCursors.Add(cursor))
                     {
-                        projects = response.projects;
-                        if (projects.Length == 0)
-                        {
-                            catalog = null;
-                            ClearSelectedPreview();
-                            status = "Create a Scan2CAD project using Studio on your PC.";
-                        }
-                        else
-                        {
-                            int current = Array.FindIndex(projects, p => p.id == bridge.ProjectId);
-                            selectedProjectIndex = current >= 0 ? current : 0;
-                            if (selectProject)
-                            {
-                                var selected = projects[selectedProjectIndex];
-                                if (current < 0)
-                                {
-                                    if (realtime != null) realtime.ResetPreview();
-                                    bridge.SelectProject(selected.id, selected.revision);
-                                    catalog = null;
-                                    selectedModelIndex = 0;
-                                    selectedWorkflowIndex = 0;
-                                    ClearSelectedPreview();
-                                }
-                                // Fetch even on the same project to pick up
-                                // new CAD candidates and workflow revisions.
-                                yield return FetchCatalog(true);
-                            }
-                            if (response.truncated)
-                                status += " (first 128 projects only)";
-                        }
+                        SetProjectNotice("projects_load_error");
+                        yield break;
                     }
+                    list.AddRange(response.projects);
+                    truncated = response.truncated;
+                } while (!string.IsNullOrEmpty(cursor));
+
+                projects = list.ToArray();
+                selectedProjectIndex = Array.FindIndex(projects, p => p.id == bridge.ProjectId);
+                if (projects.Length == 0)
+                {
+                    SetProjectNotice("projects_empty");
+                    yield break;
                 }
+                ProjectPickerStatus = "";
+                if (selectProject)
+                {
+                    if (selectedProjectIndex < 0) yield return OpenProject(projects[0]);
+                    else yield return FetchCatalog(true);
+                }
+                if (truncated)
+                    ProjectPickerStatus = QuestUiText.T("project_list_truncated");
             }
-            loadingProjects = false;
+            finally { loadingProjects = false; }
         }
 
-        private IEnumerator FetchCatalog(bool loadModel, bool foreground = true)
+        private IEnumerator FetchCatalog(bool loadModel, bool foreground = true, ProjectItem opening = null)
         {
-            if (bridge == null || string.IsNullOrEmpty(bridge.ProjectId)) yield break;
+            if (bridge == null || (opening == null && string.IsNullOrEmpty(bridge.ProjectId))) yield break;
             if (runningCatalog)
             {
                 if (foreground)
@@ -570,7 +905,8 @@ namespace Scan2CAD.PCVR
             }
             runningCatalog = true;
             foregroundCatalog = foreground;
-            string requestedProject = bridge.ProjectId;
+            string originalProject = bridge.ProjectId;
+            string requestedProject = opening != null ? opening.id : originalProject;
             string url = UriRoot() + "/api/v1/projects/" + Uri.EscapeDataString(requestedProject)
                 + "/quest/workspace/catalog";
             bool deferred = false;
@@ -584,35 +920,47 @@ namespace Scan2CAD.PCVR
                     yield return request.SendWebRequest();
                     // UI activity may begin while a quiet request is in flight. Do
                     // not mutate its selection/revision or interrupt its proposal.
-                    if (requestedProject != bridge.ProjectId || (!foreground && (!CanPollCatalog || catalogRefreshQueued)))
+                    if (originalProject != bridge.ProjectId || (!foreground && (!CanPollCatalog || catalogRefreshQueued)))
                     { deferred = true; yield break; }
                     if (request.result != UnityWebRequest.Result.Success)
                     {
-                        status = "Workspace catalog failed (HTTP " + request.responseCode + ")";
+                        if (opening != null) SetProjectNotice("project_open_error", opening.name);
+                        else status = "Workspace catalog failed (HTTP " + request.responseCode + ")";
                         yield break;
                     }
                     Catalog parsed = null;
                     try { parsed = JsonUtility.FromJson<Catalog>(request.downloadHandler.text); }
                     catch (ArgumentException) { }
                     if (parsed != null && parsed.schema == "scan2cad.vr.catalog.v1" &&
-                        parsed.project_id == bridge.ProjectId && parsed.revision >= 0 &&
+                        parsed.project_id == requestedProject && parsed.revision >= (opening?.revision ?? 0) &&
                         parsed.assets != null && parsed.candidates != null &&
                         parsed.observations != null && parsed.workflows != null &&
                         parsed.proposals != null)
                     {
+                        if (opening != null && !CommitProject(opening, parsed)) yield break;
                         int knownRevision = Math.Max(bridge.CurrentRevision, catalog?.revision ?? 0);
                         if (!QuestWorkspaceRefresh.CanAcceptCatalog(requestedProject, bridge.ProjectId,
                             parsed.revision, knownRevision, !busy && (foreground || CanPollCatalog)))
                         { deferred = true; yield break; }
 
                         string previouslySelected = SelectedIdentifier();
-                        string previousWorkflow = SelectedWorkflow?.workflow_id;
+                        string previousWorkflow = selectWorkflowAfterRefresh ?? SelectedWorkflow?.workflow_id;
+                        var visit = Visit(requestedProject);
+                        string rememberedModel = opening != null ? visit.modelId : previouslySelected;
+                        if (string.IsNullOrEmpty(rememberedModel))
+                        {
+                            var recent = Array.Find(parsed.workflows, x => x.type == "SMART_GPU_RECONSTRUCTION");
+                            if (IsUnfinishedReconstruction(recent?.status)) rememberedModel = recent.asset_id;
+                        }
+                        if (opening != null || string.IsNullOrEmpty(previousWorkflow)) previousWorkflow = visit.workflowId;
                         var identifiers = new List<string>();
                         foreach (var item in parsed.assets) identifiers.Add(item.asset_id);
                         foreach (var item in parsed.candidates) identifiers.Add(item.candidate_id);
                         foreach (var item in parsed.observations) identifiers.Add(item.workflow_id);
+                        string completedCandidate = CompletedReconstruction(parsed, visit, rememberedModel);
+                        var preferredCandidate = selectAdaptiveAfterRefresh ?? selectCandidateAfterRefresh ?? completedCandidate;
                         int nextModelIndex = QuestWorkspaceRefresh.ResolveSelection(identifiers,
-                            previouslySelected, selectCandidateAfterRefresh, bridge.ScanAssetId);
+                            rememberedModel, preferredCandidate, bridge.ScanAssetId);
                         string nextModelId = identifiers.Count == 0 ? "" : identifiers[nextModelIndex];
                         bool selectionChanged = nextModelId != previouslySelected;
                         bool preferredSelected = !string.IsNullOrEmpty(selectCandidateAfterRefresh) && nextModelId == selectCandidateAfterRefresh;
@@ -625,8 +973,15 @@ namespace Scan2CAD.PCVR
                         }
                         catalog = parsed;
                         selectedModelIndex = nextModelIndex;
+                        if (!string.IsNullOrEmpty(completedCandidate) && nextModelId == completedCandidate)
+                            OpensAtCompletedCandidate = true;
                         int workflowIndex = Array.FindIndex(parsed.workflows, item => item.workflow_id == previousWorkflow);
                         selectedWorkflowIndex = Math.Max(0, workflowIndex);
+                        if (workflowIndex >= 0 && previousWorkflow == selectWorkflowAfterRefresh)
+                            selectWorkflowAfterRefresh = null;
+                        visit.workflowId = SelectedWorkflow?.workflow_id;
+                        visit.modelId = nextModelId;
+                        selectAdaptiveAfterRefresh = null;
                         if (nextModelId == selectCandidateAfterRefresh) selectCandidateAfterRefresh = null;
                         // An interrupted WS session may have been flushed by
                         // the backend after the connection disappeared.
@@ -649,6 +1004,7 @@ namespace Scan2CAD.PCVR
                             yield return LoadSelectedModel();
                         }
                     }
+                    else if (opening != null) SetProjectNotice("project_open_error", opening.name);
                     else status = "Unexpected workspace catalog version";
                 }
             }
@@ -755,6 +1111,7 @@ namespace Scan2CAD.PCVR
                         preview.triangle_count <= 500000 &&
                         preview.vertex_count * 3 == preview.xyz_vertices.Length &&
                         preview.point_count * 3 == preview.xyz_points.Length &&
+                        preview.supplement_base_points >= 0 && preview.supplement_base_points <= preview.point_count &&
                         preview.triangle_count * 3 == preview.triangle_indices.Length &&
                         preview.display_face_bindings != null;
                     if (!valid)
@@ -769,7 +1126,8 @@ namespace Scan2CAD.PCVR
                             bool ok = viewport.Display(
                                 label, id, preview.units, preview.model_type,
                                 preview.xyz_vertices, preview.triangle_indices, preview.xyz_points,
-                                preview.display_face_bindings);
+                                preview.display_face_bindings, preview.supplement_base_points);
+                            if (ok && IsAdaptiveObservation) viewport.ShowCoverageOverlay(preview.coverage_overlay);
                             currentPreviewId = ok ? id : "";
                             previewState.Complete(previewGeneration, bridge.ProjectId, SelectedIdentifier(), SelectedPreviewUnits, ok);
                             status = ok ? "Inspecting " + label + " | " + preview.units :
@@ -846,7 +1204,8 @@ namespace Scan2CAD.PCVR
                 status = "This observation has already been imported as a separate scan.";
                 return;
             }
-            if (observed.point_count < 10 || string.IsNullOrEmpty(observed.sha256))
+            if (observed.point_count < 10 || string.IsNullOrEmpty(observed.sha256) ||
+                (observed.adaptive_supplement && !HasSelectedPreview))
             {
                 status = "Observation not ready for explicit review import.";
                 return;
@@ -854,7 +1213,7 @@ namespace Scan2CAD.PCVR
             if (!ObservationReviewPending)
             {
                 acceptArmedContext = ObservationReviewContext;
-                status = QuestUiText.T("observation_review");
+                status = QuestUiText.T(observed.adaptive_supplement ? "adaptive_review_terms" : "observation_review");
                 return;
             }
             acceptArmedContext = null;
@@ -866,8 +1225,8 @@ namespace Scan2CAD.PCVR
             StartCoroutine(Post(
                 "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) +
                 "/quest/captures/" + Uri.EscapeDataString(observed.workflow_id) +
-                "/observations/accept",
-                JsonUtility.ToJson(body)));
+                (observed.adaptive_supplement ? "/supplement" : "/observations/accept"),
+                JsonUtility.ToJson(body), observed.adaptive_supplement));
         }
 
         public void AnalyzeSelectedScan()
@@ -897,7 +1256,7 @@ namespace Scan2CAD.PCVR
 
         public void AnalyzeAndBuildSelectedScan(string family)
         {
-            if (!IsInspectionMode || busy || bridge == null || catalog == null ||
+            if (!IsInspectionMode || IsBusy || bridge == null || catalog == null || IsSelectedScanReconstructing ||
                 (realtime != null && realtime.IsSessionActive))
             {
                 status = "Finish live scanning before starting reconstruction.";
@@ -965,7 +1324,9 @@ namespace Scan2CAD.PCVR
                 "/api/v1/workflows/" + Uri.EscapeDataString(id) + "/" + action, "{}"));
         }
 
-        private IEnumerator Post(string path, string json)
+        [Serializable] private sealed class SupplementResult { public string asset_id, status; }
+
+        private IEnumerator Post(string path, string json, bool selectPreparedSource = false)
         {
             busy = true;
             using (var request = new UnityWebRequest(
@@ -977,6 +1338,14 @@ namespace Scan2CAD.PCVR
                 Authorize(request);
                 request.timeout = 180;
                 yield return request.SendWebRequest();
+                if (selectPreparedSource && request.result == UnityWebRequest.Result.Success)
+                {
+                    SupplementResult prepared = null;
+                    try { prepared = JsonUtility.FromJson<SupplementResult>(request.downloadHandler.text); }
+                    catch (ArgumentException) { }
+                    if (prepared?.status == "CAD_INPUT_REVIEW_REQUIRED" && !string.IsNullOrEmpty(prepared.asset_id))
+                        selectAdaptiveAfterRefresh = prepared.asset_id;
+                }
                 status = request.result == UnityWebRequest.Result.Success
                     ? "Scan2CAD accepted the requested operation; refresh to inspect results."
                     : "Scan2CAD operation rejected (HTTP " + request.responseCode + ")";

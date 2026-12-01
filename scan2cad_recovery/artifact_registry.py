@@ -55,6 +55,15 @@ ARTIFACT_TYPES = (
         "immutable_history",
     ),
     ArtifactType(
+        "quest_symmetry_review",
+        re.compile(r"config/quest-symmetry-(?:asset|cad)-[a-f0-9]{24}-(?:manual|suggested-[0-7])\.json\Z"),
+        4096,
+        "application/json",
+        "user_inspection_settings",
+        True,
+        "project_lifetime",
+    ),
+    ArtifactType(
         "registration",
         re.compile(r"registrations/reg-[a-f0-9]{24}\.json\Z"),
         DEFAULT_MAX_BYTES,

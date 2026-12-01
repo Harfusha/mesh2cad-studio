@@ -108,6 +108,7 @@ def python_call_sites(paths: list[Path]) -> dict[str, list[str]]:
 
 def csharp_inventory(paths: list[Path]) -> list[dict]:
     classes = re.compile(r"\bclass\s+(\w+)")
+    noncode = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|@"(?:[^"]|"")*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
     declaration = re.compile(
         r"^\s*(?:(?:public|private|protected|internal|static|async|override|virtual|sealed|new|partial|extern)\s+)*(?:[\w<>,\[\].?]+\s+)+(?P<name>\w+)\s*\(",
     )
@@ -115,13 +116,26 @@ def csharp_inventory(paths: list[Path]) -> list[dict]:
     for path in paths:
         text = path.read_text(encoding="utf-8", errors="ignore")
         lines = text.splitlines()
-        class_lines = [(i, m.group(1)) for i, line in enumerate(lines) if (m := classes.search(line))]
+        code = noncode.sub(lambda match: re.sub(r"[^\n]", " ", match.group()), text)
+        stack = []
+        brace_ends = {}
+        for index, character in enumerate(code):
+            if character == "{":
+                stack.append(index)
+            elif character == "}" and stack:
+                brace_ends[stack.pop()] = index
+        class_ranges = []
+        for match in classes.finditer(code):
+            opening = code.find("{", match.end())
+            if opening in brace_ends:
+                class_ranges.append((opening, brace_ends[opening], match.group(1)))
         offset = 0
         for i, line in enumerate(lines):
             method = declaration.match(line)
             if method:
                 line_no = i + 1
-                class_name = next((name for start, name in reversed(class_lines) if start <= i), "")
+                class_name = next((name for start, end, name in reversed(class_ranges)
+                                   if start < offset < end), "")
                 name = method.group("name")
                 opening = offset + method.end() - 1
                 depth = 0

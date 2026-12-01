@@ -1,0 +1,212 @@
+{
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "validation_sha256": "690634973b9d1334760a64ba7ad3701d837233f5fb96f6c478573d6fc0f18cb2",
+  "faces": 69452,
+  "observation_points": 498,
+  "unprofiled_ms": 617.9095999686979,
+  "profiled_ms": 789.0988000435755,
+  "semantic_receipt_parity": true,
+  "functions": [
+    {
+      "file": "validation.py",
+      "line": 167,
+      "function": "validate_candidate",
+      "calls": 1,
+      "self_seconds": 0.00041390000000000003,
+      "cumulative_seconds": 0.7829959000000001
+    },
+    {
+      "file": "caching.py",
+      "line": 115,
+      "function": "get_cached",
+      "calls": 18,
+      "self_seconds": 0.00011080000000000001,
+      "cumulative_seconds": 0.6704605
+    },
+    {
+      "file": "validation.py",
+      "line": 148,
+      "function": "_source_surface_distances",
+      "calls": 1,
+      "self_seconds": 0.0001798,
+      "cumulative_seconds": 0.6571161000000001
+    },
+    {
+      "file": "proximity.py",
+      "line": 130,
+      "function": "closest_point",
+      "calls": 1,
+      "self_seconds": 0.0105067,
+      "cumulative_seconds": 0.6569353
+    },
+    {
+      "file": "proximity.py",
+      "line": 26,
+      "function": "nearby_faces",
+      "calls": 1,
+      "self_seconds": 0.008511600000000001,
+      "cumulative_seconds": 0.6058875
+    },
+    {
+      "file": "base.py",
+      "line": 897,
+      "function": "triangles_tree",
+      "calls": 1,
+      "self_seconds": 0.0002133,
+      "cumulative_seconds": 0.5558203
+    },
+    {
+      "file": "triangles.py",
+      "line": 371,
+      "function": "bounds_tree",
+      "calls": 1,
+      "self_seconds": 0.0005227000000000001,
+      "cumulative_seconds": 0.5555961
+    },
+    {
+      "file": "util.py",
+      "line": 1883,
+      "function": "bounds_tree",
+      "calls": 1,
+      "self_seconds": 0.00020050000000000002,
+      "cumulative_seconds": 0.5305409
+    },
+    {
+      "file": "index.py",
+      "line": 81,
+      "function": "__init__",
+      "calls": 1,
+      "self_seconds": 2.7000000000000002e-05,
+      "cumulative_seconds": 0.5295631000000001
+    },
+    {
+      "file": "index.py",
+      "line": 1613,
+      "function": "__init__",
+      "calls": 3,
+      "self_seconds": 0.224619,
+      "cumulative_seconds": 0.5294981000000001
+    },
+    {
+      "file": "index.py",
+      "line": 1397,
+      "function": "_create_idx_from_stream",
+      "calls": 1,
+      "self_seconds": 2.02e-05,
+      "cumulative_seconds": 0.5294932
+    },
+    {
+      "file": "index.py",
+      "line": 1410,
+      "function": "py_next_item",
+      "calls": 69453,
+      "self_seconds": 0.26874600000000004,
+      "cumulative_seconds": 0.3048733
+    },
+    {
+      "file": "validation.py",
+      "line": 50,
+      "function": "_sample_candidate_surface",
+      "calls": 1,
+      "self_seconds": 3.48e-05,
+      "cumulative_seconds": 0.079123
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.getattr>",
+      "calls": 764,
+      "self_seconds": 0.00011310000000000001,
+      "cumulative_seconds": 0.045590000000000006
+    },
+    {
+      "file": "base.py",
+      "line": 1744,
+      "function": "is_watertight",
+      "calls": 1,
+      "self_seconds": 0.0002878,
+      "cumulative_seconds": 0.0387614
+    },
+    {
+      "file": "validation.py",
+      "line": 28,
+      "function": "_mesh_edge_counts",
+      "calls": 1,
+      "self_seconds": 0.0012566,
+      "cumulative_seconds": 0.0375932
+    },
+    {
+      "file": "base.py",
+      "line": 995,
+      "function": "edges_unique_inverse",
+      "calls": 1,
+      "self_seconds": 3.6000000000000003e-06,
+      "cumulative_seconds": 0.036250700000000004
+    },
+    {
+      "file": "base.py",
+      "line": 963,
+      "function": "edges_unique",
+      "calls": 1,
+      "self_seconds": 0.0043689,
+      "cumulative_seconds": 0.0362214
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.next>",
+      "calls": 69453,
+      "self_seconds": 0.0361273,
+      "cumulative_seconds": 0.0361273
+    },
+    {
+      "file": "sample.py",
+      "line": 20,
+      "function": "sample_surface",
+      "calls": 1,
+      "self_seconds": 0.0138983,
+      "cumulative_seconds": 0.033604300000000004
+    },
+    {
+      "file": "index.py",
+      "line": 1049,
+      "function": "intersection_v",
+      "calls": 1,
+      "self_seconds": 0.032533900000000004,
+      "cumulative_seconds": 0.032925300000000005
+    },
+    {
+      "file": "grouping.py",
+      "line": 463,
+      "function": "unique_rows",
+      "calls": 1,
+      "self_seconds": 0.0006908000000000001,
+      "cumulative_seconds": 0.030880800000000003
+    },
+    {
+      "file": "caching.py",
+      "line": 358,
+      "function": "verify",
+      "calls": 25,
+      "self_seconds": 3.5000000000000004e-05,
+      "cumulative_seconds": 0.029418000000000003
+    },
+    {
+      "file": "caching.py",
+      "line": 673,
+      "function": "__hash__",
+      "calls": 25,
+      "self_seconds": 0.0001943,
+      "cumulative_seconds": 0.0293827
+    },
+    {
+      "file": "caching.py",
+      "line": 686,
+      "function": "<listcomp>",
+      "calls": 25,
+      "self_seconds": 0.00025330000000000003,
+      "cumulative_seconds": 0.0290042
+    }
+  ],
+  "limits": "Single warm profile on one host; fixture-derived points are not independent; cProfile overhead affects timings; no GPU or app UI."
+}

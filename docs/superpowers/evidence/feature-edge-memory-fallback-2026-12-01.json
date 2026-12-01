@@ -1,0 +1,13 @@
+{
+  "mode": "fallback",
+  "faces": 69451,
+  "edges": 104288,
+  "before": {
+    "working_set": 101871616,
+    "peak_working_set": 144707584
+  },
+  "after": {
+    "working_set": 105918464,
+    "peak_working_set": 144707584
+  }
+}

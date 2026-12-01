@@ -1,0 +1,43 @@
+{
+  "timestamp": "2026-12-01T19:00:08Z",
+  "schema_version": 1,
+  "hardware_metadata": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "python_version": "3.11.9",
+    "torch_version": "2.13.0+cu130",
+    "cuda_available": false,
+    "cuda_version": null,
+    "cuda_device_name": null
+  },
+  "benchmarks": [
+    {
+      "point_count": 100000,
+      "input_sha256": "bc294988e141aeebe4086af53fe61672922618334756c7ec486269730e13bc8d",
+      "lod_preview": {
+        "runs": 5,
+        "median_seconds": 0.10499,
+        "p95_seconds": 0.11318,
+        "sampling_error_mm": 0.3467
+      },
+      "knn_c_kdtree": {
+        "runs": 5,
+        "median_seconds": 0.25284,
+        "p95_seconds": 0.2648
+      },
+      "knn_c_kdtree_sampled_queries": null,
+      "knn_c_kdtree_cuda_inputs": null,
+      "knn_cached": {
+        "runs": 5,
+        "median_seconds": 0.28666,
+        "p95_seconds": 0.31692,
+        "cache_hit": true
+      },
+      "knn_gpu_tiled": null,
+      "rss_delta_mb": 9.93,
+      "rss_peak_mb": 591.84,
+      "vram_peak_mb": 0.0,
+      "exactness_verified": true
+    }
+  ]
+}

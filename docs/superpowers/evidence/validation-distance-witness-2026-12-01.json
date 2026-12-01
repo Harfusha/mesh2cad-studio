@@ -1,0 +1,101 @@
+{
+  "screen_sha256": "5135e21247f8699556867fef98ec374e029037d2360f9dcab222abdc57a14b6e",
+  "dll_sha256": "17fc415357e203452a9aa827e4105401a9450fe250ccef3408b96be7d4d6fea2",
+  "cases": {
+    "fandisk.ply": {
+      "point_index": 278,
+      "triangle_index": 5051,
+      "point": [
+        0.7318880897569657,
+        0.6984186388973124,
+        0.5107387442510805
+      ],
+      "triangle": [
+        [
+          0.7010830044746399,
+          0.6673480272293091,
+          0.5110650062561035
+        ],
+        [
+          0.7326409816741943,
+          0.6617270112037659,
+          0.5110650062561035
+        ],
+        [
+          0.7326409816741943,
+          0.6993129849433899,
+          0.5110650062561035
+        ]
+      ],
+      "barycentric_beta": "0.003505153935455275593366586321139316187545889611007336885486124851460410",
+      "barycentric_gamma": "0.9726374260382943096889405425159431554106069279088952044069749908240931",
+      "decimal_triangle_distance": "0.0003262620050230591317586004151962697505950927734375000000000000000000000",
+      "rust_triangle_distance": 0.00032626200502305913,
+      "trimesh_same_triangle_distance": 0.00032626200502305913,
+      "trimesh_all_triangles_min": 0.00032626200502305913,
+      "trimesh_proximity_distance": 0.0003391371734098156,
+      "closest_candidate_faces": [
+        5051,
+        5050
+      ],
+      "closest_candidate_distances": [
+        0.00032626200502305913,
+        0.0003391371734098156
+      ],
+      "trimesh_returned_face": 5050,
+      "trimesh_returned_distance": 0.0003391371734098156,
+      "candidate_squared_distance_gap": 8.567126466732657e-09,
+      "trimesh_merge_tolerance": 1e-08,
+      "ab_region_determinant": 1.3684247008311055e-06,
+      "trimesh_zero_tolerance": 1e-13
+    },
+    "bunny.ply": {
+      "point_index": 262,
+      "triangle_index": 35258,
+      "point": [
+        -0.05209958862559034,
+        0.05662648637578871,
+        0.026145473724910145
+      ],
+      "triangle": [
+        [
+          -0.05209429934620857,
+          0.0559627003967762,
+          0.02662709914147854
+        ],
+        [
+          -0.05225279927253723,
+          0.056725699454545975,
+          0.025927899405360222
+        ],
+        [
+          -0.05231739953160286,
+          0.057381998747587204,
+          0.02661770023405552
+        ]
+      ],
+      "barycentric_beta": "0.6779092378817272748066606179791187080435123503142637446877830000054330",
+      "barycentric_gamma": "0.08974921865943723179008666255680931125901767869593626008554505676138585",
+      "decimal_triangle_distance": "0.0001238617979327582374648124975663285498669491309577319261748926099620432",
+      "rust_triangle_distance": 0.0001238617979327582,
+      "trimesh_same_triangle_distance": 0.00015057069560925159,
+      "trimesh_all_triangles_min": 0.00015057069560925159,
+      "trimesh_proximity_distance": 0.00015057069560925159,
+      "closest_candidate_faces": [
+        35258,
+        36670
+      ],
+      "closest_candidate_distances": [
+        0.00015057069560925159,
+        0.00015057069560925159
+      ],
+      "trimesh_returned_face": 35258,
+      "trimesh_returned_distance": 0.00015057069560925159,
+      "candidate_squared_distance_gap": 0.0,
+      "trimesh_merge_tolerance": 1e-08,
+      "ab_region_determinant": 8.952385093643657e-14,
+      "trimesh_zero_tolerance": 1e-13
+    }
+  },
+  "limits": "Decimal checks the selected triangle, not global mesh distance; per-triangle trimesh brute force is subject to its own tolerance; fixture-derived points only."
+}

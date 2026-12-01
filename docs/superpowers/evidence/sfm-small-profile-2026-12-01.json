@@ -1,0 +1,148 @@
+{
+  "feature_limit_per_image": 40,
+  "images": 3,
+  "status": "SUCCESS",
+  "diagnostics": {
+    "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+    "bundle_adjusted": true,
+    "recovered_camera_count": 3,
+    "landmark_count": 58,
+    "reprojection_error_before_px": 0.4378174581925017,
+    "reprojection_error_after_px": 0.25447410097464673,
+    "scale_status": "UP_TO_SCALE"
+  },
+  "profiled_ms": 4169.076699996367,
+  "least_squares": [
+    {
+      "variables": 186,
+      "residuals": 296,
+      "calls": 9175,
+      "nfev": 60,
+      "njev": 49,
+      "elapsed_ms": 4029.9153000232764
+    }
+  ],
+  "note": "One synthetic call with a reduced feature limit and profiler overhead.",
+  "top_cumulative": [
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\adaptive\\photogrammetry.py",
+      "line": 469,
+      "function": "reconstruct_unposed_multiview",
+      "calls": 1,
+      "total_seconds": 0.0026266,
+      "cumulative_seconds": 4.1689574
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scripts\\profile_small_sfm.py",
+      "line": 27,
+      "function": "observed",
+      "calls": 1,
+      "total_seconds": 1.8900000000000002e-05,
+      "cumulative_seconds": 4.0311171
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\_lib\\_util.py",
+      "line": 705,
+      "function": "inner",
+      "calls": 1,
+      "total_seconds": 4.38e-05,
+      "cumulative_seconds": 4.0299017
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_lsq\\least_squares.py",
+      "line": 266,
+      "function": "least_squares",
+      "calls": 1,
+      "total_seconds": 0.00011250000000000001,
+      "cumulative_seconds": 4.029853
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_lsq\\trf.py",
+      "line": 113,
+      "function": "trf",
+      "calls": 1,
+      "total_seconds": 0.0008236000000000001,
+      "cumulative_seconds": 3.9588355
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_lsq\\trf.py",
+      "line": 415,
+      "function": "trf_no_bounds",
+      "calls": 1,
+      "total_seconds": 0.0061241,
+      "cumulative_seconds": 3.9580039000000005
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_numdiff.py",
+      "line": 278,
+      "function": "approx_derivative",
+      "calls": 49,
+      "total_seconds": 0.0048938,
+      "cumulative_seconds": 3.5622613000000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_numdiff.py",
+      "line": 663,
+      "function": "_dense_difference",
+      "calls": 49,
+      "total_seconds": 0.007526000000000001,
+      "cumulative_seconds": 3.5460640000000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_numdiff.py",
+      "line": 686,
+      "function": "<listcomp>",
+      "calls": 49,
+      "total_seconds": 0.0328101,
+      "cumulative_seconds": 3.5157466000000004
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_differentiable_functions.py",
+      "line": 748,
+      "function": "jac",
+      "calls": 49,
+      "total_seconds": 0.0002719,
+      "cumulative_seconds": 3.4968931000000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_differentiable_functions.py",
+      "line": 711,
+      "function": "_update_jac",
+      "calls": 49,
+      "total_seconds": 0.0006345000000000001,
+      "cumulative_seconds": 3.4947261000000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_differentiable_functions.py",
+      "line": 447,
+      "function": "__call__",
+      "calls": 48,
+      "total_seconds": 0.0007762,
+      "cumulative_seconds": 3.4938882
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_numdiff.py",
+      "line": 871,
+      "function": "__call__",
+      "calls": 9114,
+      "total_seconds": 0.048962000000000006,
+      "cumulative_seconds": 3.4294618000000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_differentiable_functions.py",
+      "line": 422,
+      "function": "__call__",
+      "calls": 9174,
+      "total_seconds": 0.0259437,
+      "cumulative_seconds": 3.2833829000000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\scipy\\optimize\\_lsq\\least_squares.py",
+      "line": 262,
+      "function": "__call__",
+      "calls": 9174,
+      "total_seconds": 0.0115867,
+      "cumulative_seconds": 3.2380244
+    }
+  ]
+}

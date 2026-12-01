@@ -1,0 +1,117 @@
+{
+  "requested_threads": [
+    1,
+    2,
+    4
+  ],
+  "samples": {
+    "1": [
+      {
+        "elapsed_ms": 1005.6529000285082,
+        "status": "SUCCESS",
+        "diagnostics": {
+          "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+          "bundle_adjusted": true,
+          "recovered_camera_count": 3,
+          "landmark_count": 58,
+          "reprojection_error_before_px": 0.4378174581925017,
+          "reprojection_error_after_px": 0.25447410097464673,
+          "scale_status": "UP_TO_SCALE"
+        },
+        "exact_arrays": true,
+        "exact_diagnostics": true,
+        "point_max_abs_difference": 0.0
+      },
+      {
+        "elapsed_ms": 718.6796999885701,
+        "status": "SUCCESS",
+        "diagnostics": {
+          "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+          "bundle_adjusted": true,
+          "recovered_camera_count": 3,
+          "landmark_count": 58,
+          "reprojection_error_before_px": 0.4378174581925017,
+          "reprojection_error_after_px": 0.25447410097464673,
+          "scale_status": "UP_TO_SCALE"
+        },
+        "exact_arrays": true,
+        "exact_diagnostics": true,
+        "point_max_abs_difference": 0.0
+      }
+    ],
+    "2": [
+      {
+        "elapsed_ms": 5686.962899984792,
+        "status": "SUCCESS",
+        "diagnostics": {
+          "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+          "bundle_adjusted": true,
+          "recovered_camera_count": 3,
+          "landmark_count": 58,
+          "reprojection_error_before_px": 0.4378174581925017,
+          "reprojection_error_after_px": 0.2544740992165856,
+          "scale_status": "UP_TO_SCALE"
+        },
+        "exact_arrays": false,
+        "exact_diagnostics": false,
+        "point_max_abs_difference": 0.00274658203125
+      },
+      {
+        "elapsed_ms": 4101.7484000185505,
+        "status": "SUCCESS",
+        "diagnostics": {
+          "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+          "bundle_adjusted": true,
+          "recovered_camera_count": 3,
+          "landmark_count": 58,
+          "reprojection_error_before_px": 0.4378174581925017,
+          "reprojection_error_after_px": 0.2544740992165856,
+          "scale_status": "UP_TO_SCALE"
+        },
+        "exact_arrays": false,
+        "exact_diagnostics": false,
+        "point_max_abs_difference": 0.00274658203125
+      }
+    ],
+    "4": [
+      {
+        "elapsed_ms": 5174.170900019817,
+        "status": "SUCCESS",
+        "diagnostics": {
+          "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+          "bundle_adjusted": true,
+          "recovered_camera_count": 3,
+          "landmark_count": 58,
+          "reprojection_error_before_px": 0.4378174581925017,
+          "reprojection_error_after_px": 0.25447410013162275,
+          "scale_status": "UP_TO_SCALE"
+        },
+        "exact_arrays": false,
+        "exact_diagnostics": false,
+        "point_max_abs_difference": 0.001800537109375
+      },
+      {
+        "elapsed_ms": 6273.216400004458,
+        "status": "SUCCESS",
+        "diagnostics": {
+          "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+          "bundle_adjusted": true,
+          "recovered_camera_count": 3,
+          "landmark_count": 58,
+          "reprojection_error_before_px": 0.4378174581925017,
+          "reprojection_error_after_px": 0.25447410013162275,
+          "scale_status": "UP_TO_SCALE"
+        },
+        "exact_arrays": false,
+        "exact_diagnostics": false,
+        "point_max_abs_difference": 0.001800537109375
+      }
+    ]
+  },
+  "median_ms": {
+    "1": 862.1663000085391,
+    "2": 4894.355650001671,
+    "4": 5723.693650012137
+  },
+  "note": "OpenBLAS/OMP environment requests; actual worker counts not measured. Synthetic images, two samples per request."
+}

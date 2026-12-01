@@ -1,0 +1,33 @@
+{
+  "cases": 77,
+  "strict_and_default": true,
+  "faces": 800,
+  "fixture": "fixtures\\real_scans\\fandisk.ply",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "source_sha256": "b156609b7ee3c7ec99270c5f7c387ec316100106ae2a7c46aa485ab8075869ac",
+  "extreme_warning_counts": {
+    "baseline": 4,
+    "candidate": 4
+  },
+  "result_sha256": "afcd69d1ca8767cca987356aefef9efbb190d7a2b97d10635b9e3d24d9920f35",
+  "samples_ms": {
+    "baseline": [
+      3759.218699997291,
+      2603.3768000197597,
+      2737.182299955748,
+      2674.0519999875687,
+      2644.581099972129
+    ],
+    "candidate": [
+      1272.3877999815159,
+      1239.8203999619,
+      1160.3307999903336,
+      1073.3795000123791,
+      1069.3073999718763
+    ]
+  },
+  "median_ms": {
+    "baseline": 2674.0519999875687,
+    "candidate": 1160.3307999903336
+  }
+}

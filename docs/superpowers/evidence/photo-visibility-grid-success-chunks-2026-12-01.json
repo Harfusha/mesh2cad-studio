@@ -1,0 +1,50 @@
+{
+  "benchmark": "photo projection per-triangle versus batched Rust visibility sampling",
+  "faces": 110000,
+  "image": [
+    1000,
+    1000
+  ],
+  "repeats": 1,
+  "python": "3.11.9",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "seconds": {
+    "per_triangle_rust": [
+      16.548685999994632
+    ],
+    "batch_rust": [
+      0.7029773999820463
+    ]
+  },
+  "median_seconds": {
+    "per_triangle_rust": 16.548685999994632,
+    "batch_rust": 0.7029773999820463
+  },
+  "per_triangle_to_batch_speedup": 23.54085067374467,
+  "paired_speedups": [
+    23.54085067374467
+  ],
+  "exact_result_parity": true,
+  "batch_rust_ffi_calls": 2,
+  "batch_face_counts": [
+    100000,
+    10000
+  ],
+  "face_copies": 1,
+  "large_grid": true,
+  "rust_dll": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-grid-2adc18d4b77445f2ae3ebe6541e13b85\\geometry.dll",
+  "rust_dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "fixture": null,
+  "fixture_sha256": null,
+  "result_sha256": "ecae3aba49117df2cc5f1ebfad00021047c6717e9fe5c20251f681f77c9965f6",
+  "status": "READY_FOR_REVIEW",
+  "regions": [
+    {
+      "visible_face_count": 110000,
+      "ambiguous_face_count": 0,
+      "occluded_face_count": 0,
+      "mask_sha256": "2f8cc2568545c0ba3e65cbd273a88ea943928b8de80b4df337d16cc4280c4c98"
+    }
+  ]
+}

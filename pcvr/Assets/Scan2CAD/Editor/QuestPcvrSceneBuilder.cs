@@ -171,9 +171,6 @@ namespace Scan2CAD.EditorTools
             var radiusGauge = studio.AddComponent<QuestRadiusGauge>();
             Assign(radiusGauge, "probeTip", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
-            var cropBox = studio.AddComponent<Quest3DCropBox>();
-            Assign(cropBox, "captureBridge", bridge);
-            Assign(cropBox, "undoManager", undo);
 
             var pointBrush = studio.AddComponent<QuestPointBrush>();
             Assign(pointBrush, "scanOverlay", overlay);
@@ -214,7 +211,6 @@ namespace Scan2CAD.EditorTools
             Assign(orchestrator, "realtimeStreamer", realtime);
             Assign(orchestrator, "inHandCapture", inHand);
             Assign(orchestrator, "sourceOverlay", overlay);
-            Assign(orchestrator, "cropBox", cropBox);
             Assign(orchestrator, "pointBrush", pointBrush);
             Assign(orchestrator, "featureLines", featureLines);
             Assign(orchestrator, "directModeler", modeler);

@@ -1,0 +1,7 @@
+{
+  "opencv_version": "4.14.0",
+  "seed": 20261201,
+  "cases": 299,
+  "points": 144008,
+  "comparison": "byte-identical projected coordinates"
+}

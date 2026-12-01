@@ -1,0 +1,25 @@
+{
+  "points": 3986,
+  "faces": 12946,
+  "fixture": "fandisk",
+  "source_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "concurrent_parity": false,
+  "fuzz_cases": 60,
+  "fuzz_outcomes": {
+    "ok": 60
+  },
+  "bit_exact": true,
+  "sha256": "81fdd9d8c61d86328e9400791842561bd84b88bef8b6dea3efe19918ca53129d",
+  "samples_ms": {
+    "baseline": [
+      249.87300002248958
+    ],
+    "cached": [
+      193.33619996905327
+    ]
+  },
+  "median_ms": {
+    "baseline": 249.87300002248958,
+    "cached": 193.33619996905327
+  }
+}

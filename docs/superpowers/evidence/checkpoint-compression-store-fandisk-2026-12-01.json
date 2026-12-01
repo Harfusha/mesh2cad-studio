@@ -1,0 +1,50 @@
+{
+  "workload": "fandisk mesh vertices and faces",
+  "samples": {
+    "default": [
+      {
+        "save_ms": 29.45889998227358,
+        "file_bytes": 117609
+      },
+      {
+        "save_ms": 30.55970004061237,
+        "file_bytes": 117609
+      },
+      {
+        "save_ms": 25.672500021755695,
+        "file_bytes": 117609
+      }
+    ],
+    "level_one": [
+      {
+        "save_ms": 9.179299988318235,
+        "file_bytes": 125121
+      },
+      {
+        "save_ms": 9.07210004515946,
+        "file_bytes": 125121
+      },
+      {
+        "save_ms": 11.329500004649162,
+        "file_bytes": 125121
+      }
+    ]
+  },
+  "median_save_ms": {
+    "default": 29.45889998227358,
+    "level_one": 9.179299988318235
+  },
+  "note": "actual store, fsync and load parity",
+  "fixture": "fandisk",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "array_shapes": {
+    "vertices": [
+      6475,
+      3
+    ],
+    "faces": [
+      12946,
+      3
+    ]
+  }
+}

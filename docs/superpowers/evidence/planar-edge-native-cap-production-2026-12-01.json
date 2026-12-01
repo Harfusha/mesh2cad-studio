@@ -1,0 +1,15 @@
+{
+  "baseline": {
+    "ms": 3107.2834000224248,
+    "peak_working_set_bytes": 162123776,
+    "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174",
+    "native_calls": 0
+  },
+  "candidate": {
+    "ms": 1406.3508000108413,
+    "peak_working_set_bytes": 158433280,
+    "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174",
+    "native_calls": 1
+  },
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd"
+}

@@ -10,6 +10,8 @@ from io import BytesIO
 import numpy as np
 from PIL import Image
 
+from .quest_capture_region import CaptureRegion
+
 
 def _camera_projection(
     frame: dict, object_to_stage: np.ndarray, scale_x: float, scale_y: float
@@ -86,8 +88,25 @@ def _epipolar_consistency(
     return np.isfinite(distance) & (distance <= 1.8)
 
 
+def _mutual_orb_matches(cv2, first, second):
+    matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
+    lr = matcher.knnMatch(first, second, k=2)
+    rl = matcher.knnMatch(second, first, k=2)
+    best_right = {
+        m.queryIdx: m.trainIdx
+        for ms in rl if len(ms) == 2
+        for m, n in [ms] if m.distance < 0.78 * n.distance
+    }
+    return [
+        m for ms in lr if len(ms) == 2
+        for m, n in [ms]
+        if m.distance < 0.78 * n.distance and best_right.get(m.trainIdx) == m.queryIdx
+    ]
+
+
 def provisional_stereo_points(
-    left: dict, right: dict, left_jpeg: bytes, right_jpeg: bytes
+    left: dict, right: dict, left_jpeg: bytes, right_jpeg: bytes, *,
+    stage_features: bool = False, region: CaptureRegion | None = None,
 ) -> dict:
     base = {
         "status": "PREVIEW_UNAVAILABLE",
@@ -128,7 +147,7 @@ def provisional_stereo_points(
 
         def decode(data):
             with Image.open(BytesIO(data)) as im:
-                return np.asarray(im.convert("L"))
+                return np.asarray(im.convert("RGB" if stage_features else "L"))
 
         left_im, right_im = decode(left_jpeg), decode(right_jpeg)
         if left_im.shape != right_im.shape:
@@ -139,7 +158,7 @@ def provisional_stereo_points(
                 frame["intrinsics"]["height"],
             ):
                 return {**base, "reason": "STEREO_INTRINSICS_MISMATCH"}
-        scale = min(1.0, 720 / max(left_im.shape))
+        scale = min(1.0, (512 if stage_features else 720) / max(left_im.shape[:2]))
         out_size = (
             max(160, round(left_im.shape[1] * scale)),
             max(120, round(left_im.shape[0] * scale)),
@@ -152,32 +171,38 @@ def provisional_stereo_points(
         P1 = _camera_projection(left, obj1, sx, sy)
         P2 = _camera_projection(right, obj1, sx, sy)
         orb = cv2.ORB_create(nfeatures=1600, fastThreshold=10)
-        kp1, des1 = orb.detectAndCompute(left_im, None)
-        kp2, des2 = orb.detectAndCompute(right_im, None)
+        observations = []
+        for image, frame in ((left_im, left), (right_im, right)):
+            mask = None
+            offset = np.zeros(2)
+            if region is not None:
+                height, width = image.shape[:2]
+                roi = region.project(cv2, _camera_projection(frame, np.eye(4), sx, sy), width, height)
+                if roi is None:
+                    return {**base, "reason": "CAPTURE_REGION_OUT_OF_VIEW"}
+                x0, y0, x1, y1 = roi.bounds
+                # ORB needs context around a keypoint for its descriptor pyramid.
+                x0, y0 = max(0, x0 - 44), max(0, y0 - 44)
+                x1, y1 = min(width, x1 + 44), min(height, y1 + 44)
+                image = image[y0:y1, x0:x1]
+                mask = roi.mask(cv2, x0, y0, x1 - x0, y1 - y0)
+                offset = np.array([x0, y0])
+            if stage_features:
+                from .hand_segmentation import create_skin_mask
+
+                skin = cv2.bitwise_not(create_skin_mask(cv2.cvtColor(image, cv2.COLOR_RGB2BGR)))
+                mask = skin if mask is None else cv2.bitwise_and(mask, skin)
+                image = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+            keypoints, descriptors = orb.detectAndCompute(image, mask)
+            observations.append((keypoints, descriptors, offset))
+        (kp1, des1, offset1), (kp2, des2, offset2) = observations
         if des1 is None or des2 is None or len(kp1) < 12 or len(kp2) < 12:
             return {**base, "reason": "STEREO_INSUFFICIENT_TEXTURE"}
-        matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
-        lr = matcher.knnMatch(des1, des2, k=2)
-        rl = matcher.knnMatch(des2, des1, k=2)
-        best_right = {
-            m.queryIdx: m.trainIdx
-            for ms in rl
-            if len(ms) == 2
-            for m, n in [ms]
-            if m.distance < 0.78 * n.distance
-        }
-        matches = [
-            m
-            for ms in lr
-            if len(ms) == 2
-            for m, n in [ms]
-            if m.distance < 0.78 * n.distance
-            and best_right.get(m.trainIdx) == m.queryIdx
-        ]
+        matches = _mutual_orb_matches(cv2, des1, des2)
         if len(matches) < 12:
             return {**base, "reason": "STEREO_NOT_ENOUGH_MUTUAL_MATCHES"}
-        u1 = np.array([kp1[m.queryIdx].pt for m in matches], np.float64)
-        u2 = np.array([kp2[m.trainIdx].pt for m in matches], np.float64)
+        u1 = np.array([kp1[m.queryIdx].pt for m in matches], np.float64) + offset1
+        u2 = np.array([kp2[m.trainIdx].pt for m in matches], np.float64) + offset2
         epipolar = _epipolar_consistency(left, right, P1, P2, u1, u2, sx, sy)
         if np.count_nonzero(epipolar) < 12:
             return {**base, "reason": "STEREO_EPIPOLAR_INCONSISTENT"}
@@ -209,16 +234,30 @@ def provisional_stereo_points(
             & (cam2[:, 2] > 0.06)
             & (r1 < 2.5)
             & (r2 < 2.5)
-            & (np.max(np.abs(cloud), axis=1) < 0.4)
             & (angle > 1.0)
             & (error < 2.5)
         )
+        if not stage_features:
+            valid &= np.max(np.abs(cloud), axis=1) < 0.4
+        if region is not None:
+            valid &= region.contains(world)
         candidate = cloud[valid]
         if len(candidate) < 10:
             return {**base, "reason": "STEREO_TRIANGULATION_UNCERTAIN"}
         quantized = np.floor(candidate / 0.002).astype(np.int64)
         _, indices = np.unique(quantized, axis=0, return_index=True)
-        candidate = candidate[np.sort(indices)][:1200]
+        indices = np.sort(indices)[:1200]
+        if stage_features:
+            descriptor_ids = np.asarray([m.queryIdx for m in matches])[epipolar][valid][indices]
+            return {
+                **base,
+                "status": "STEREO_FEATURES_AVAILABLE",
+                "stage_points": world[valid][indices],
+                "descriptors": des1[descriptor_ids],
+                "pixels": u1[valid][indices].astype(np.float32),
+                "gray": cv2.cvtColor(left_im, cv2.COLOR_RGB2GRAY),
+            }
+        candidate = candidate[indices]
         return {
             **base,
             "status": "EXPERIMENTAL_STEREO_POINTS",

@@ -11,6 +11,7 @@ namespace Scan2CAD.PCVR
         {
             if (string.IsNullOrWhiteSpace(value)) return "";
             string line = value.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (line.Length <= maxElements) return line;
             var elements = new StringInfo(line);
             if (elements.LengthInTextElements <= maxElements) return line;
             return elements.SubstringByTextElements(0, Math.Max(1, maxElements - 1)) + "…";

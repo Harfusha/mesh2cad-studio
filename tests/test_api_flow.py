@@ -202,6 +202,9 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     model = resp.json()
     assert model["validation"]["status"] == "INSUFFICIENT_DATA"
     assert model["validation"]["step_roundtrip_valid"]
+    candidate_detail = c.get(f"{base}/cad/candidates/{model['candidate_id']}")
+    assert candidate_detail.status_code == 200, candidate_detail.text
+    assert candidate_detail.json()["source_asset_name"] == "fixture.ply"
     tuned = c.post(
         base + "/cad/autotune",
         json={

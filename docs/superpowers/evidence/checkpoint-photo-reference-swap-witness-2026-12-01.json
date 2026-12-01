@@ -1,0 +1,12 @@
+{
+  "input_pixels": [
+    25,
+    225
+  ],
+  "restored_after_swapping_references": [
+    225,
+    25
+  ],
+  "result": "prototype accepted swapped valid array references",
+  "limitations": "deliberately modified in-memory prototype state; not an observed production checkpoint"
+}

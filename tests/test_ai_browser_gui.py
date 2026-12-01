@@ -205,6 +205,25 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                     lambda route: route.fulfill(json={"status": "PREVIEW"}),
                 )
                 page.route(
+                    "**/cad/candidates/cad-review-confirmed/validate",
+                    lambda route: route.fulfill(json={"status": "VALID", "result_assessment": {"geometry_status": "VALID_BREP"}}),
+                )
+                page.route(
+                    "**/cad/candidates/cad-review-confirmed",
+                    lambda route: route.fulfill(json={
+                        "candidate_id": "cad-review-confirmed",
+                        "source_asset_name": "bracket-scan.stl",
+                        "cad_ir": {"family": "PLATE_FOUR_HOLES", "parameters": {
+                            key: {"value": value} for key, value in {
+                                "length": 80, "width": 40, "thickness": 9,
+                                "hole_diameter": 6, "pitch_x": 50, "pitch_y": 20,
+                            }.items()
+                        }},
+                        "validation": {"status": "VALID"},
+                        "artifacts": {"model.step": "/candidate.step"},
+                    }),
+                )
+                page.route(
                     "**/cad/candidates",
                     lambda route: route.fulfill(json=[
                         {"candidate_id": "cad-review-parent"},
@@ -239,6 +258,13 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 page.locator("#copilot-change-confirm").click()
                 sync.expect(review_card).to_be_hidden()
                 sync.expect(page.locator("#candidate-list")).to_have_value("cad-review-confirmed")
+                sync.expect(page.locator("#edit-thickness")).to_have_value("9")
+                sync.expect(page.locator("#wizard-model-identity")).to_be_visible()
+                sync.expect(page.locator("#wizard-model-identity")).to_contain_text("bracket-scan.stl")
+                sync.expect(page.locator("#wizard-model-identity")).to_contain_text("v")
+                quality = page.locator("#wizard-success-banner").bounding_box()
+                export = page.locator("#wizard-downloads-grid button.is-primary").bounding_box()
+                assert quality["y"] + quality["height"] < export["y"]
 
                 # Empty repair must ask for dimensions instead of inventing a default part.
                 page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
@@ -279,10 +305,10 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 assert "Připojení agenta neověřeno" in badge_text
                 assert "MCP nástrojů" in badge_text
                 assert "nelze ověřit" in page.locator("#ai-report").inner_text()
-                assert page.locator("#ai-model-list option").count() >= 3
+                assert page.locator("#ai-model-list li").count() >= 3
 
                 # 3. Enter natural language intent
-                page.locator("#ai-intent-text").fill("Souosé pouzdro vnější r=16, vnitřní r=6, výška 20")
+                reveal_studio_control(page, "#ai-intent-text").fill("Souosé pouzdro vnější r=16, vnitřní r=6, výška 20")
                 page.locator("#ai-interpret-btn").click()
                 sync.expect(page.locator("#analysis-family")).to_have_value("COAXIAL_THROUGH_BORE_SLEEVE")
                 sync.expect(page.locator("#value-outer_radius")).to_have_count(1)
@@ -304,7 +330,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 assert page.locator("#cad-view-load").count() == 1
                 footer_text = page.locator("footer").inner_text()
                 assert "Scan2CAD Studio" in footer_text
-                assert "Projekty uložené v tomto počítači" in footer_text
+                assert "Projekty se ukládají do tohoto počítače" in footer_text
                 assert "Připojení agenta neověřeno" in page.locator("#ai-status-badge").inner_text()
 
                 browser.close()

@@ -25,6 +25,13 @@ from .evidence_map import EvidenceMap, VoxelState
 _SOURCE_TESSELLATION_TOLERANCE_MM = 0.05
 
 
+def _mesh_edge_counts(mesh: trimesh.Trimesh) -> tuple[int, int]:
+    if mesh.is_watertight:
+        return 0, 0
+    incidence = np.bincount(mesh.edges_unique_inverse)
+    return int(np.count_nonzero(incidence == 1)), int(np.count_nonzero(incidence > 2))
+
+
 def _snapshot_json_default(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         if value.dtype.kind in "buif":
@@ -151,10 +158,33 @@ def _source_surface_distances(
             faces=np.asarray(faces, dtype=np.int64),
             process=False,
         )
-        return trimesh.proximity.closest_point(mesh, measured_points)[1]
-    if isinstance(geometry, trimesh.Trimesh):
-        return trimesh.proximity.closest_point(geometry, measured_points)[1]
-    return scipy.spatial.KDTree(sampled_surface).query(measured_points)[0]
+    elif isinstance(geometry, trimesh.Trimesh):
+        mesh = geometry
+    else:
+        return scipy.spatial.KDTree(sampled_surface).query(measured_points)[0]
+
+    from .. import triangle_distance
+    from ..scan_cleaning import _closest_surface_distances
+
+    triangles = np.asarray(mesh.triangles, dtype=np.float64)
+    points = np.asarray(measured_points, dtype=np.float64)
+    if not len(triangles):
+        raise ValueError("CANDIDATE_SURFACE_EMPTY")
+    origin = triangles[0, 0].copy()
+    triangles = triangles - origin
+    points = points - origin
+    if not np.isfinite(triangles).all() or not np.isfinite(points).all():
+        raise ValueError("POINT_TRIANGLE_NUMERIC_RANGE")
+    distances, complete = _closest_surface_distances(points, triangles, point_batch_size=64)
+    for index in np.flatnonzero(~complete):
+        best = np.inf
+        for face_start in range(0, len(triangles), 4096):
+            faces = triangles[face_start : face_start + 4096]
+            repeated = np.broadcast_to(points[index], (len(faces), 3))
+            values = triangle_distance.point_triangle_distances_safe(repeated, faces)
+            best = min(best, float(np.min(values)))
+        distances[index] = best
+    return distances
 
 
 def validate_candidate(
@@ -167,6 +197,9 @@ def validate_candidate(
     dimension_constraints: list[dict[str, Any]] | None = None,
 ) -> ValidationReceipt:
     """Validate geometry contract, measured surface fidelity, free-space conflicts, and topology (F-003..005)."""
+    candidate.export_approved = False
+    candidate.validation_status = "UNVALIDATED"
+    candidate.validation_report_id = None
     reasons: list[str] = []
     obs_pts = evidence_map.get_surface_cloud()
     snapshot = {
@@ -246,6 +279,16 @@ def validate_candidate(
     cand_pts, interior_pts, vol_mm3, closed_solid = _sample_candidate_surface(candidate)
     if len(cand_pts) == 0 or not np.isfinite(cand_pts).all():
         reasons.append("EMPTY_OR_NONFINITE_CANDIDATE_SURFACE")
+
+    mesh_topology: dict[str, int] = {}
+    if isinstance(candidate.geometry_ref, trimesh.Trimesh):
+        boundary_count, nonmanifold_count = _mesh_edge_counts(candidate.geometry_ref)
+        mesh_topology = {
+            "mesh_boundary_edge_count": boundary_count,
+            "mesh_nonmanifold_edge_count": nonmanifold_count,
+        }
+        if nonmanifold_count:
+            reasons.append(f"NONMANIFOLD_EDGES ({nonmanifold_count})")
 
     if dimension_constraints:
         geometry = candidate.geometry_ref
@@ -516,6 +559,7 @@ def validate_candidate(
         reasons=reasons or ["OK"],
         details={
             "result_quality": dict(rq),
+            **mesh_topology,
             "source_distance_method": (
                 f"B_REP_TESSELLATION_{_SOURCE_TESSELLATION_TOLERANCE_MM:g}MM"
                 if hasattr(candidate.geometry_ref, "tessellate")

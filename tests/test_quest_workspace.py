@@ -47,6 +47,36 @@ def test_vr_source_units_not_labeled_as_mm():
     assert "NO_PHYSICAL_SCALE_INSPECTION_ONLY" in response["warnings"]
 
 
+def test_vr_binding_order_and_dict_subclass():
+    class Binding(dict):
+        def __getitem__(self, key):
+            return super().__getitem__(key).upper()
+
+    plain = {"feature_id": "hole", "parameter_key": "radius", "surface_type": "cylinder"}
+    preview = {
+        "status": "PREVIEW_ONLY", "units": "mm",
+        "display_vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+        "display_faces": [[0, 1, 2]] * 3,
+        "display_face_bindings": [plain, None, Binding(plain)],
+    }
+    result = pack_vr_preview(preview, model_type="CAD_CANDIDATE", model_id="candidate")
+    assert result["display_face_bindings"] == [
+        {"triangle_index": 0, **plain},
+        {"triangle_index": 2, **{key: value.upper() for key, value in plain.items()}},
+    ]
+
+
+@pytest.mark.parametrize("binding", [{}, {"feature_id": "hole", "parameter_key": "", "surface_type": "face"}, 42])
+def test_vr_binding_rejects_bad_label_before_index_error(binding):
+    preview = {
+        "status": "PREVIEW_ONLY", "units": "mm",
+        "display_vertices": [[0, 0, 0]], "display_faces": [[0, 1, 2]],
+        "display_face_bindings": [binding],
+    }
+    with pytest.raises(ValueError, match="^VR_PREVIEW_BINDINGS_INVALID$"):
+        pack_vr_preview(preview, model_type="CAD_CANDIDATE", model_id="candidate")
+
+
 @pytest.mark.parametrize("preview", [
     {"status": "PREVIEW_ONLY", "units": "mm", "display_vertices": [[0, 0, 0]],
      "display_faces": [[0, 1, 2]], "display_points": []},
@@ -86,6 +116,35 @@ def test_vr_catalog_returns_current_sources_workflows_and_revision(fixture_clien
     assert len(result["xyz_points"]) == 3 * result["point_count"]
     assert len(result["xyz_vertices"]) == 3 * result["vertex_count"]
     assert len(result["triangle_indices"]) == 3 * result["triangle_count"]
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_vr_symmetry_reviews_and_persists_each_axis_without_moving_source(fixture_client):
+    client, pid, aid = _project(fixture_client)
+    model = f"/api/v1/projects/{pid}/quest/workspace/models/source/{aid}"
+    preview = client.get(model + "?max_points=500").json()
+    points = np.reshape(preview["xyz_points"] or preview["xyz_vertices"], (-1, 3))
+    origin = np.mean(points, axis=0).tolist()
+    route = model + "/symmetry"
+    initial = client.post(route, json={})
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["model_id"] == aid
+    edits = [
+        {"id": "suggested-0", "kind": "mirror", "order": 0, "origin": origin, "axis": [0, 1, 0]},
+        {"id": "suggested-1", "kind": "rotation", "order": 2, "origin": origin, "axis": [0, 0, 1]},
+    ]
+    for edit in edits:
+        saved = client.post(route, json={"axis": edit, "save": True})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["geometry_changed"] is False
+        assert saved.json()["axes"][0]["id"] == edit["id"]
+    reloaded = {axis["id"]: axis for axis in client.post(route, json={}).json()["axes"]}
+    for edit in edits:
+        assert reloaded[edit["id"]]["axis"] == edit["axis"]
+        assert reloaded[edit["id"]]["origin"] == pytest.approx(origin)
+    bad = client.post(route, json={"axis": {**edits[0], "axis": [0, 0, 0]}, "save": True})
+    assert bad.status_code == 422
+    assert client.get(model + "?max_points=500").json() == preview
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
 
@@ -135,7 +194,11 @@ def test_vr_project_picker_is_bounded_authenticated_and_updates(fixture_client):
     assert listing["schema"] == "scan2cad.vr.projects.v1"
     assert listing["truncated"] is False
     assert {x["id"] for x in listing["projects"]} == {pid, second_id}
-    assert all(set(p) == {"id", "name", "revision"} for p in listing["projects"])
+    assert all(
+        set(p) == {"id", "name", "revision", "reconstruction_status"}
+        and p["reconstruction_status"] == ""
+        for p in listing["projects"]
+    )
     assert all(x["revision"] >= 0 for x in listing["projects"])
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
     assert client.get(f"/api/v1/projects/{second_id}").json()["revision"] == 0
@@ -190,21 +253,45 @@ def test_vr_workspace_mesh_preview_exposes_actual_stl_triangles_only(fixture_cli
     assert "display_faces" not in browser_preview.json()
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
-def test_vr_project_picker_reports_exact_128_item_limit(fixture_client):
+def test_vr_project_picker_can_reach_projects_beyond_first_batch(fixture_client):
     client, _ = fixture_client
+    expected = []
     for index in range(128):
         response = client.post("/api/v1/projects",
                                json={"name": f"PCVR project {index:03d}"})
         assert response.status_code == 201, response.text
+        expected.append(response.json()["id"])
     listing = client.get("/api/v1/quest/projects")
     assert listing.status_code == 200, listing.text
     assert len(listing.json()["projects"]) == 128
     assert listing.json()["truncated"] is False
+    assert listing.json()["next_cursor"] is None
 
-    overflow = client.post("/api/v1/projects", json={"name": "Overflow project"})
-    assert overflow.status_code == 201
+    for index in range(131):
+        response = client.post("/api/v1/projects",
+                               json={"name": f"More PCVR projects {index:03d}"})
+        assert response.status_code == 201, response.text
+        expected.append(response.json()["id"])
     listing = client.get("/api/v1/quest/projects")
     assert listing.status_code == 200, listing.text
-    assert len(listing.json()["projects"]) == 128
-    assert listing.json()["truncated"] is True
-    assert listing.json()["projects"][0]["id"] == overflow.json()["id"]
+    first = listing.json()
+    assert len(first["projects"]) == 128
+    assert first["truncated"] is True
+
+    # A new project must not shift the boundary for a list already being read.
+    added = client.post("/api/v1/projects", json={"name": "Created while listing"})
+    assert added.status_code == 201, added.text
+    second = client.get("/api/v1/quest/projects", params={"cursor": first["next_cursor"]})
+    assert second.status_code == 200, second.text
+    second = second.json()
+    assert len(second["projects"]) == 128
+    last = client.get("/api/v1/quest/projects", params={"cursor": second["next_cursor"]})
+    assert last.status_code == 200, last.text
+    last = last.json()
+    assert len(last["projects"]) == 3
+    assert last["truncated"] is False
+    assert last["next_cursor"] is None
+    listed = [p["id"] for page in (first, second, last) for p in page["projects"]]
+    assert len(listed) == len(set(listed)) == len(expected)
+    assert set(listed) == set(expected)
+    assert client.get("/api/v1/quest/projects", params={"cursor": "invalid"}).status_code == 422

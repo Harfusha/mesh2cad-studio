@@ -1,0 +1,14 @@
+{
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "input_vertices": 6475,
+  "samples_ms": [
+    80.40299999993294,
+    52.69919999409467,
+    59.602799999993294
+  ],
+  "median_ms": 59.602799999993294,
+  "voxel_count": 8,
+  "surface_sha256": "a1ca834fc0dbc3294af80bd0fb53e2ac3ef2e635e02ab5ef1c3a0d3e513887a1",
+  "profile": "         65007 function calls in 0.100 seconds\n\n   Ordered by: cumulative time\n   List reduced from 103 to 18 due to restriction <18>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.000    0.000    0.100    0.100 profile_evidence_ingest.py:27(run)\n        1    0.084    0.084    0.099    0.099 evidence_map.py:148(add_observation)\n     6475    0.003    0.000    0.004    0.000 enum.py:193(__get__)\n     6468    0.002    0.000    0.002    0.000 multiarray.py:748(dot)\n    19426    0.002    0.000    0.002    0.000 {method 'add' of 'set' objects}\n     6482    0.002    0.000    0.002    0.000 {built-in method builtins.max}\n     6478    0.001    0.000    0.001    0.000 {built-in method builtins.min}\n     6480    0.001    0.000    0.001    0.000 {method 'get' of 'dict' objects}\n     6475    0.001    0.000    0.001    0.000 enum.py:1257(value)\n     6495    0.001    0.000    0.001    0.000 {built-in method builtins.len}\n        1    0.000    0.000    0.001    0.001 evidence_map.py:485(partition_regions)\n       10    0.000    0.000    0.000    0.000 {method 'reduce' of 'numpy.ufunc' objects}\n        1    0.000    0.000    0.000    0.000 _function_base_impl.py:2674(cov)\n        1    0.000    0.000    0.000    0.000 _function_base_impl.py:439(average)\n        1    0.000    0.000    0.000    0.000 numeric.py:1431(normalize_axis_tuple)\n        2    0.000    0.000    0.000    0.000 numeric.py:1480(<genexpr>)\n        2    0.000    0.000    0.000    0.000 {method 'min' of 'numpy.ndarray' objects}\n        2    0.000    0.000    0.000    0.000 _methods.py:43(_amin)\n\n\n",
+  "limitations": "real fixture vertices, one observation, no free-space carving, profile includes extraction"
+}

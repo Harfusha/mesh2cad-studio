@@ -12,7 +12,7 @@ import httpx
 import pytest
 import uvicorn
 
-from conftest import PLY, find_chrome
+from conftest import PLY, find_chrome, reveal_studio_control
 from scan2cad_recovery.api import create_app
 
 pytestmark = pytest.mark.browser
@@ -49,7 +49,8 @@ def guided_page(tmp_path):
                 page.set_default_timeout(10_000)
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                page.goto(address + "/studio/", wait_until="networkidle")
+                page.goto(address + "/studio/", wait_until="domcontentloaded")
+                page.locator("#projects-overview").wait_for(state="visible")
                 yield page, client, errors
                 browser.close()
     finally:
@@ -90,9 +91,81 @@ def test_first_run_language_switch_preserves_inputs_and_persists(guided_page):
     assert page.locator("html").get_attribute("lang") == "cs"
     assert page.locator("#projects-overview-name").input_value() == "My untouched project"
     capture_evidence(page, "desktop-projects-cs.png")
-    page.reload(wait_until="networkidle")
+    page.reload(wait_until="domcontentloaded")
+    page.locator("#projects-overview").wait_for(state="visible")
     assert page.locator("#studio-language").input_value() == "cs"
     assert page.locator("html").get_attribute("lang") == "cs"
+    assert not errors
+
+
+def test_workspace_entry_and_preview_controls_guide_first_use(guided_page):
+    page, _client, errors = guided_page
+    workspace = page.locator('#studio-primary-nav a[data-view="workspace"]')
+    workspace.click()
+    assert not page.url.endswith("#editor-panel")
+    assert page.locator("#projects-overview-name").evaluate("el => el === document.activeElement")
+    create_project(page)
+    assert page.locator("#scan-view-reset").is_disabled()
+    assert page.locator("#caliper-toggle").is_disabled()
+    assert page.locator("#viewer-empty-state").is_visible()
+
+    upload_scan(page)
+    assert page.locator("#scan-view-reset").is_enabled()
+    assert page.locator("#caliper-toggle").is_enabled()
+    page.locator("#wizard-custom-scale-toggle").click()
+    page.locator("#wizard-custom-scale-input").fill("1.25")
+    page.locator("#wizard-custom-scale-reference").fill("Measured hole diameter: 25 mm")
+    action = page.locator("#wizard-prepare-btn")
+    assert action.is_enabled()
+    bounds = action.bounding_box()
+    assert 0 < bounds["y"] < bounds["y"] + bounds["height"] <= 768
+    inspector = page.locator("#editor-inspector").bounding_box()
+    assert inspector["y"] + inspector["height"] < bounds["y"]
+    page.locator("#workspace-stage-tools").click()
+    assert page.locator("#scan-cleaning-panel").is_visible()
+    assert page.locator("#advanced-tools-section > summary").evaluate("el => el === document.activeElement")
+    page.locator("#caliper-toggle").click()
+    assert page.locator("#caliper-toggle").get_attribute("aria-pressed") == "true"
+    page.locator("#caliper-toggle").click()
+    assert page.locator("#caliper-toggle").get_attribute("aria-pressed") == "false"
+    assert not errors
+
+
+def test_czech_header_has_no_overlapping_actions_at_320_pixels(guided_page):
+    page, _client, errors = guided_page
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.locator("#studio-language").select_option("cs")
+    navigation = page.locator("#studio-primary-nav").bounding_box()
+    search = page.locator("#studio-tool-search").bounding_box()
+    assert search["y"] + search["height"] <= navigation["y"]
+    for link in page.locator("#studio-primary-nav a").all():
+        bounds = link.bounding_box()
+        assert navigation["x"] <= bounds["x"] < bounds["x"] + bounds["width"] <= navigation["x"] + navigation["width"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert not errors
+
+
+def test_settings_shows_ai_check_failures_and_a_read_only_model_inventory(guided_page):
+    page, _client, errors = guided_page
+    page.locator('#studio-primary-nav a[data-view="settings"]').click()
+    models = page.locator("#ai-model-list")
+    check = page.locator("#ai-check-status")
+    assert models.is_hidden()
+    page.route("**/ai/models", lambda route: route.fulfill(status=503, json={"detail": "Unavailable"}))
+    check.click()
+    page.get_by_text("Could not check AI availability. Try again.").wait_for()
+    assert check.is_enabled()
+    assert models.is_hidden()
+    page.unroute("**/ai/models")
+    page.route("**/ai/models", lambda route: route.fulfill(json={
+        "models": [{"model_id": "local-model", "runtime": "ollama"}],
+        "active_model": "local-model",
+        "ollama_probe": {"online": True, "version": "test"},
+    }))
+    check.click()
+    page.get_by_text("Detected models").click()
+    assert models.get_by_role("listitem").inner_text() == "local-model (ollama)"
+    assert "local-model" in page.locator("#ai-status-badge").inner_text()
     assert not errors
 
 
@@ -108,12 +181,33 @@ def test_prepare_confirms_real_scale_without_starting_a_build(guided_page):
     assert page.locator("#wizard-prepare-btn").is_disabled()
     assert page.locator("#step-node-3").get_attribute("aria-disabled") == "true"
     page.locator("#wizard-custom-scale-toggle").click()
-    page.locator("#wizard-custom-scale-input").fill("1.25")
+    page.locator("#wizard-scale-calculator-details > summary").click()
+    page.locator("#wizard-scale-calculator button").click()
+    assert page.locator("#wizard-scale-calculator-status").get_attribute("data-kind") == "error"
+    assert page.locator("#wizard-prepare-btn").is_disabled()
+    page.locator("#wizard-scale-scan-length").fill("20")
+    page.locator("#wizard-scale-part-length").fill("25")
+    page.locator("#wizard-scale-calculator button").click()
+    assert page.locator("#wizard-custom-scale-input").input_value() == "1.25"
+    assert page.locator("#wizard-prepare-btn").is_disabled()
     page.locator("#wizard-custom-scale-reference").fill("Measured physical reference: 25 mm")
     page.locator("#studio-language").select_option("cs")
     assert page.locator("#wizard-custom-scale-input").input_value() == "1.25"
     assert page.locator("#wizard-custom-scale-reference").input_value() == "Measured physical reference: 25 mm"
+    assert page.locator("#workflow-stage-title").inner_text() == "Nastavte měřítko"
     assert page.locator("#wizard-prepare-btn").is_enabled()
+    page.locator("#wizard-scale-part-length").fill("30")
+    assert page.locator("#wizard-scale-calculator-status").is_hidden()
+    assert page.locator("#wizard-custom-scale-input").input_value() == ""
+    assert page.locator("#wizard-prepare-btn").is_disabled()
+    page.locator("#wizard-custom-scale-input").fill("1.25")
+    page.locator("#wizard-scale-part-length").fill("25")
+    assert page.locator("#wizard-custom-scale-input").input_value() == "1.25"
+    page.locator("#wizard-scale-calculator button").click()
+    assert page.locator("#wizard-prepare-btn").is_enabled()
+    page.locator("#wizard-scale-calculator button").scroll_into_view_if_needed()
+    capture_evidence(page, "desktop-scale-calculator-cs.png")
+    page.locator("#wizard-scale-calculator-details > summary").click()
     capture_evidence(page, "desktop-prepare-cs.png")
     submitted_builds = []
     page.on("request", lambda request: submitted_builds.append(request.url)
@@ -189,6 +283,8 @@ def test_tool_finder_keyboard_prerequisites_and_navigation_never_run_a_tool(guid
     assert page.locator("#settings-view").is_visible()
     assert page.locator("#terminal-connect-btn").is_visible()
     assert page.locator("#terminal-connect-btn").evaluate("el => el === document.activeElement")
+    assert page.get_by_role("textbox", name="Enter a command").is_disabled()
+    assert page.locator("#terminal-send-btn").is_disabled()
     assert sockets == [], "Opening Terminal must not connect it"
     assert mutations == [], "Tool search is navigation, not an operation"
     page.locator("#studio-tool-search").click()
@@ -196,6 +292,22 @@ def test_tool_finder_keyboard_prerequisites_and_navigation_never_run_a_tool(guid
     assert page.locator("#studio-tool-empty").is_visible()
     page.keyboard.press("Escape")
     assert page.locator("#studio-tool-search").evaluate("el => el === document.activeElement")
+    assert not errors
+
+
+def test_terminal_shows_when_the_server_refuses_the_connection(guided_page):
+    page, _client, errors = guided_page
+    page.keyboard.press("Control+k")
+    page.locator("#studio-tool-query").fill("terminal")
+    page.locator('[data-tool-id="terminal"]').click()
+    page.locator("#studio-language").select_option("cs")
+    assert page.get_by_role("textbox", name="Zadejte příkaz").is_disabled()
+    assert "Terminál není připojen" in page.locator("#terminal-screen").inner_text()
+    page.locator("#terminal-connect-btn").click()
+    page.locator("#terminal-status.is-error").wait_for()
+    assert page.locator("#terminal-connect-btn").inner_text() == "Připojit terminál"
+    assert page.locator("#terminal-send-btn").is_disabled()
+    assert "je terminál na serveru povolený" in page.locator("#terminal-status").inner_text()
     assert not errors
 
 
@@ -277,6 +389,7 @@ def test_keyboard_stages_settings_and_narrow_layout_keep_the_working_session(gui
     page.locator('#studio-primary-nav a[data-view="settings"]').click()
     assert page.locator("#settings-view").is_visible()
     assert page.locator("#editor-panel").is_hidden()
+    capture_evidence(page, "desktop-settings-en.png")
     page.locator('#studio-primary-nav a[data-view="workspace"]').click()
     assert page.locator("#wizard-step-2").is_visible()
     page.locator("#workspace-sources-toggle").click()
@@ -317,7 +430,7 @@ def test_task_changes_reveal_the_heading_without_resetting_tools_in_the_same_ste
     page.locator("#wizard-prepare-btn").click()
     page.locator("#wizard-step-3").wait_for(state="visible")
     page.locator("#step-node-2").click()
-    page.locator("#advanced-tools-section > summary").click()
+    page.locator("#workspace-stage-tools").click()
     page.locator("#context-scale > summary").click()
     page.locator("#scale").fill("2.25")
     inspector = page.locator("#editor-inspector")
@@ -399,11 +512,19 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     page.locator('#wizard-step-4:not([hidden]), #workflow-feedback[data-kind="error"]').first.wait_for(state="visible", timeout=90_000)
     assert page.locator("#wizard-step-4").is_visible(), page.locator("#workflow-feedback").text_content()
     assert page.locator("#wizard-success-title").inner_text().startswith("Open surface")
+    page.locator("#step-node-2").click()
+    assert page.locator("#workflow-feedback").is_hidden()
+    page.locator("#step-node-4").click()
+    other_formats = page.locator("#wizard-other-downloads")
+    assert other_formats.get_attribute("open") is None
+    other_formats.locator("summary").click()
+    assert other_formats.get_by_role("button", name="All files (ZIP)").is_visible()
+    other_formats.locator("summary").click()
     assert page.locator("#wizard-open-surface-help").is_visible()
     assert page.locator("#candidate-confirm").is_hidden()
     assert page.locator("#cad-dxf-export").is_disabled()
     assert page.locator("#metrology-cert-view").is_disabled()
-    assert "not a closed solid" in page.locator("#wizard-success-desc").inner_text()
+    assert "add scans from other angles" in page.locator("#wizard-success-desc").inner_text().lower()
     page.wait_for_function("() => !document.querySelector('#viewer-mode-compare').disabled")
     selected_before_views = page.evaluate("({ project: state.project.id, asset: state.asset.asset_id, candidate: state.candidate.candidate_id })")
     view_mutations = []
@@ -445,10 +566,18 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     assert view_mutations == [], "Opening comparison guidance only reveals existing controls"
     page.locator("#studio-language").select_option("cs")
     assert page.locator("#wizard-success-title").inner_text().startswith("Otevřený povrch")
-    assert "ne uzavřené těleso" in page.locator("#wizard-success-desc").inner_text().lower()
+    assert "doplňte skeny z dalších stran" in page.locator("#wizard-success-desc").inner_text()
+    assert page.locator("#copilot-input").get_attribute("aria-label") == "Požadovaná úprava modelu"
+    assert page.locator("#hub-code-editor").get_attribute("aria-label") == "Kód modelu v Pythonu"
     assert "Geometrie: Otevřený povrch" in page.locator("#lineage").text_content()
     assert page.locator("#candidate-confirm").is_hidden()
     capture_evidence(page, "desktop-review-cs.png")
+    coverage = page.locator("#viewer-geometry-details")
+    assert coverage.get_attribute("open") is None
+    coverage.locator("summary").click()
+    assert "Rozsah zakrytí neznáme." in coverage.locator("#viewer-geometry-counts").inner_text()
+    assert page.locator("#scan-unknown-regions > text").count() == 0
+    coverage.locator("summary").click()
     with page.expect_download() as download:
         page.locator("#wizard-downloads-grid button.is-primary").click()
     artifact = tmp_path / "reviewed-surface.step"
@@ -459,7 +588,8 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     project = client.get("/api/v1/projects").json()[0]
     candidates = client.get(f"/api/v1/projects/{project['id']}/cad/candidates").json()
     candidate_id = candidates[0]["candidate_id"]
-    page.reload(wait_until="networkidle")
+    page.reload(wait_until="domcontentloaded")
+    page.locator("#projects-overview").wait_for(state="visible")
     page.locator('#studio-primary-nav a[data-view="projects"]').click()
     page.locator("#projects-overview-list article button").click()
     page.locator('[data-resume-target="wizard-model-select"]').click()
@@ -474,6 +604,11 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     assert page.locator("#wizard-success-title").inner_text().startswith("Open surface")
     assert "Geometry: Open surface" in page.locator("#lineage").text_content()
     assert page.locator("#candidate-confirm").is_hidden()
+    page.evaluate("window.scan2cadViewer.clearCadPreview()")
+    assert page.locator("#viewer-mode-model").is_disabled()
+    reveal_studio_control(page, "#load-exports").click()
+    page.wait_for_function("() => !document.querySelector('#viewer-mode-model').disabled", timeout=30_000)
+    assert page.evaluate("state.candidate.candidate_id") == candidate_id
     create_project(page, "New empty project")
     for mode in ["scan", "model", "compare"]:
         assert page.locator(f"#viewer-mode-{mode}").is_disabled()

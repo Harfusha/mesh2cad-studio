@@ -24,6 +24,18 @@ def review(vertices, faces, **kwargs):
                                    tolerance=.01, **kwargs)
 
 
+def test_rotational_subdivision_extreme_midpoints_preserve_numerical_errors():
+    vertices = np.array([[1e16, 1e16, 0], [1e16 + 2, 1e16, 0], [1e16, 1e16 + 2, 0]])
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    with np.errstate(all="warn"), pytest.warns(RuntimeWarning) as recorded:
+        result = review(vertices, faces)
+    assert result["status"] == "PREVIEW_ONLY"
+    assert len(recorded) == 4
+    assert all("invalid value encountered in divide" in str(item.message) for item in recorded)
+    with np.errstate(all="raise"), pytest.raises(FloatingPointError, match="invalid value encountered in divide"):
+        review(vertices, faces)
+
+
 def test_sector_similarity_exposes_different_radial_profiles():
     points=[]
     for sector in range(4):

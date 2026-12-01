@@ -12,6 +12,8 @@ from io import BytesIO
 import numpy as np
 from PIL import Image
 
+from .quest_capture_region import CaptureRegion
+
 
 def dense_review_points(
     left: dict,
@@ -23,6 +25,7 @@ def dense_review_points(
     optical_calibration: dict | None = None,
     environment_filter: dict | None = None,
     reference_points_mm: list[float] | np.ndarray | None = None,
+    region: CaptureRegion | None = None,
 ) -> dict:
     base = {
         "status": "PREVIEW_UNAVAILABLE",
@@ -147,17 +150,35 @@ def dense_review_points(
         )
         if not np.isfinite(Q).all() or abs(Q[3, 2]) < 1e-5:
             return {**base, "reason": "DENSE_RECTIFICATION_INVALID"}
+        disparity_count = min(160, ((width // 4) // 16) * 16)
+        if disparity_count < 48:
+            return {**base, "reason": "DENSE_DISPARITY_RANGE_INVALID"}
+        x0, y0, x1, y1 = 0, 0, width, height
+        regions = None
+        if region is not None:
+            transform = np.eye(4)
+            transform[:3, :3] = rect1 @ world_to_cv1
+            transform[:3, 3] = -transform[:3, :3] @ pose1[:3, 3]
+            first = region.project(cv2, P1 @ transform, width, height)
+            second = region.project(cv2, P2 @ transform, width, height)
+            if first is None or second is None:
+                return {**base, "reason": "CAPTURE_REGION_OUT_OF_VIEW"}
+            regions = (first, second)
+            a, b = first.bounds, second.bounds
+            # Use a common origin and retain the disparity search margin in both eyes.
+            x0 = max(0, min(a[0], b[0]) - disparity_count - 8)
+            x1 = min(width, max(a[2], b[2]) + disparity_count + 8)
+            y0, y1 = max(0, min(a[1], b[1]) - 8), min(height, max(a[3], b[3]) + 8)
         ax, ay = cv2.initUndistortRectifyMap(
             K1, distortion1, rect1, P1, (width, height), cv2.CV_32FC1
         )
         bx, by = cv2.initUndistortRectifyMap(
             K2, distortion2, rect2, P2, (width, height), cv2.CV_32FC1
         )
-        rectified_left = cv2.remap(left_im, ax, ay, cv2.INTER_LINEAR)
-        rectified_right = cv2.remap(right_im, bx, by, cv2.INTER_LINEAR)
-        disparity_count = min(160, ((width // 4) // 16) * 16)
-        if disparity_count < 48:
-            return {**base, "reason": "DENSE_DISPARITY_RANGE_INVALID"}
+        crop = np.s_[y0:y1, x0:x1]
+        rectified_left = cv2.remap(left_im, ax[crop], ay[crop], cv2.INTER_LINEAR)
+        rectified_right = cv2.remap(right_im, bx[crop], by[crop], cv2.INTER_LINEAR)
+        height, width = rectified_left.shape
         common = dict(
             numDisparities=disparity_count,
             blockSize=5,
@@ -189,6 +210,9 @@ def dense_review_points(
             & (pixel_x - disparity_left >= 0)
             & (np.abs(disparity_left + reverse) < 1.5)
         )
+        if regions is not None:
+            left_mask, right_mask = (roi.mask(cv2, x0, y0, width, height) for roi in regions)
+            valid &= (left_mask != 0) & (right_mask[pixel_y, shifted_x] != 0)
         # Reject ambiguous/flat regions with insufficient local texture.
         contrast = cv2.Laplacian(rectified_left, cv2.CV_32F)
         valid &= cv2.GaussianBlur(np.abs(contrast), (7, 7), 0) > 8.0
@@ -198,7 +222,7 @@ def dense_review_points(
             return {**base, "reason": "DENSE_DEPTH_NOT_RELIABLE"}
         xx, yy = xx * 3, yy * 3
         disp = disparity_left[yy, xx].astype(np.float64)
-        homogeneous = np.stack((xx, yy, disp, np.ones(len(xx))), axis=1)
+        homogeneous = np.stack((xx + x0, yy + y0, disp, np.ones(len(xx))), axis=1)
         xyz4 = homogeneous @ Q.T
         valid_w = np.abs(xyz4[:, 3]) > 1e-8
         xyz_rect = np.zeros((len(xx), 3), dtype=np.float64)
@@ -223,6 +247,8 @@ def dense_review_points(
         )
         if env.clip_table_plane:
             accepted &= world[:, 1] >= (env.table_plane_y_m - 0.005)
+        if region is not None:
+            accepted &= region.contains(world)
         points = object_local[accepted]
         if len(points) < 20:
             return {**base, "reason": "DENSE_POINTS_OUTSIDE_OBJECT_ENVELOPE"}

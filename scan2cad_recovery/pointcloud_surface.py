@@ -6,7 +6,7 @@ import time
 from typing import Any, NamedTuple
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import Delaunay, QhullError, cKDTree
 
 
 class PointCloudSurfaceError(ValueError):
@@ -317,12 +317,79 @@ def _surface_incompleteness_map(
     }
 
 
+def _supported_planar_triangles(points: np.ndarray) -> np.ndarray:
+    """Triangulate one measured plane while rejecting unsupported chords."""
+    empty = np.empty((0, 3), dtype=np.int64)
+    if len(points) < 50:
+        return empty
+    centered = points - points.mean(axis=0)
+    _, _, axes = np.linalg.svd(centered, full_matrices=False)
+    projected = centered @ axes.T
+    if np.max(np.abs(projected[:, 2])) > 0.35:
+        return empty
+    xy = projected[:, :2]
+    try:
+        triangles = Delaunay(xy).simplices
+    except QhullError:
+        return empty
+    a, b, c = np.moveaxis(xy[triangles], 1, 0)
+    ab, ac, bc = b - a, c - a, c - b
+    area2 = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
+    circumference_radius = (
+        np.linalg.norm(ab, axis=1) * np.linalg.norm(ac, axis=1)
+        * np.linalg.norm(bc, axis=1) / np.maximum(2 * np.abs(area2), 1e-12)
+    )
+    distances, _ = cKDTree(xy).query(xy, k=4)
+    # A large empty region may not borrow a larger radius from distant areas.
+    limit = np.minimum(distances[:, -1] * 1.6, np.linalg.norm(np.ptp(xy, axis=0)) * 0.045)
+    keep = (np.abs(area2) > 1e-8) & (circumference_radius <= limit[triangles].min(axis=1))
+    result = triangles[keep].astype(np.int64)
+    result[area2[keep] < 0] = result[area2[keep] < 0][:, [0, 2, 1]]
+    return result
+
+
+def _supported_planar_patches(points: np.ndarray) -> np.ndarray:
+    """Recover separate well-supported planes without joining them into a shell."""
+    best = _supported_planar_triangles(points)
+    best_support = len(np.unique(best))
+    if best_support >= len(points) * 0.9:
+        return best
+    centered = points - points.mean(axis=0)
+    _, directions = np.linalg.eigh(centered.T @ centered)
+    minimum_size = max(50, len(points) * 0.14)
+    for normal in (*np.eye(3), directions[:, 0]):
+        heights = centered @ normal
+        indices = np.argsort(heights)
+        patches = []
+        for _ in range(3):
+            sorted_height = heights[indices]
+            ends = np.searchsorted(sorted_height, sorted_height + 0.42, side="right")
+            counts = ends - np.arange(len(indices))
+            if not len(counts):
+                break
+            start = int(np.argmax(counts))
+            end = ends[start]
+            if end - start < minimum_size:
+                break
+            plane = indices[start:end]
+            faces = _supported_planar_triangles(points[plane])
+            if len(faces):
+                patches.append(plane[faces])
+            indices = np.concatenate((indices[:start], indices[end:]))
+        if patches:
+            faces = np.vstack(patches)
+            support = len(np.unique(faces))
+            if support > best_support:
+                best, best_support = faces, support
+    return best if best_support >= len(points) * 0.45 else np.empty((0, 3), dtype=np.int64)
+
+
 def reconstruct_point_cloud_surface(
     points: np.ndarray,
     *,
     max_points: int = 500_000,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Build a local, open-preserving draft with ball pivoting.
+    """Build a local, open-preserving draft from supported neighborhoods.
 
     The ball radius is derived from observed nearest-neighbour spacing. No
     convex hull, volumetric fill, or extrapolation is used. Features narrower
@@ -456,6 +523,17 @@ def reconstruct_point_cloud_surface(
             "POINT_CLOUD_SURFACE_RECONSTRUCTION_FAILED"
         ) from exc
 
+    planar_fallback = False
+    if not len(faces) and len(cloud) <= 80_000:
+        fallback_started = time.perf_counter()
+        faces = _supported_planar_patches(cloud)
+        surface_seconds += time.perf_counter() - fallback_started
+        if len(faces):
+            planar_fallback = True
+            vertices, used_vertices = cloud, np.unique(faces)
+            edges = np.sort(np.vstack((faces[:, (0, 1)], faces[:, (1, 2)], faces[:, (2, 0)])), axis=1)
+            _, edge_counts = np.unique(edges, axis=0, return_counts=True)
+
     if faces.ndim != 2 or faces.shape[1] != 3:
         raise PointCloudSurfaceError("POINT_CLOUD_SURFACE_UNRESOLVED")
     if not len(faces):
@@ -510,10 +588,10 @@ def reconstruct_point_cloud_surface(
     )
 
     report = {
-        "algorithm": "ball_pivoting",
+        "algorithm": "supported_planar_patches" if planar_fallback else "ball_pivoting",
         "status": incompleteness["status"],
-        "confidence": "medium",
-        "confidence_basis": "uniformity_of_observed_neighbour_spacing",
+        "confidence": "low" if planar_fallback else "medium",
+        "confidence_basis": "local_support_within_observed_planes" if planar_fallback else "uniformity_of_observed_neighbour_spacing",
         "requires_review": True,
         "input_point_count": int(len(cloud)),
         "used_point_count": int(len(used_vertices)),
@@ -531,12 +609,12 @@ def reconstruct_point_cloud_surface(
             "truncated": radius_sweep.truncated,
             "selection": "REGION_ANCHORS_THEN_LOG_SPACED",
         },
-        "pivot_radius_mm": pivot_radius,
+        "pivot_radius_mm": None if planar_fallback else pivot_radius,
         "attempted_pivot_radii_mm": attempted_pivot_radii,
         "execution": {
             "spacing_estimation": "CPU_SCIPY_CKDTREE",
             "normal_estimation": "CPU_PYMESHLAB",
-            "surface_reconstruction": "CPU_PYMESHLAB_BALL_PIVOTING",
+            "surface_reconstruction": "CPU_SCIPY_LOCAL_PLANAR_DELAUNAY" if planar_fallback else "CPU_PYMESHLAB_BALL_PIVOTING",
         },
         "stage_timings_seconds": {
             "spacing_estimation": round(spacing_seconds, 6),
@@ -545,7 +623,7 @@ def reconstruct_point_cloud_surface(
             "total": round(time.perf_counter() - total_started, 6),
         },
         "large_gaps": "left_open",
-        "small_features": "uncertain_below_pivot_radius",
+        "small_features": "uncertain_below_observed_spacing" if planar_fallback else "uncertain_below_pivot_radius",
         "unknown_regions": "unobserved_surface_is_not_invented",
     }
     return vertices, faces, report

@@ -1,0 +1,74 @@
+{
+  "dll_sha256": "b7f191790c005bd8e3efb8d81e956aacf1756c0f9a82166d3b7f05c0bbd2a8dc",
+  "validation_sha256": "690634973b9d1334760a64ba7ad3701d837233f5fb96f6c478573d6fc0f18cb2",
+  "bridge_sha256": "d424dce850c73bd7328ac305321e93c7eb55db299cc0337a4a088a411cb1799a",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "faces": 69452,
+  "observation_points": 498,
+  "native_calls": 9,
+  "semantic_receipt_and_candidate_parity": true,
+  "receipt": {
+    "candidate_id": "candidate",
+    "candidate_hash": "0fb436869a2d553e44dd7af0c8f0e145c6eb40e7fad833029cb67657a0955ab7",
+    "evidence_snapshot_hash": "64b090edc306c9417ade314a69a52459311249e5c828835d47b7cde868c2b492",
+    "topology_status": "OPEN_SURFACE",
+    "source_fit_rms_mm": 0.0003025427951289931,
+    "source_fit_p95_mm": 0.0004915111030006378,
+    "source_fit_max_mm": 0.00241273157043736,
+    "model_to_source_rms_mm": 0.006006457260130269,
+    "free_space_violation_rate": 0.0,
+    "unknown_critical_regions": 0,
+    "step_roundtrip": null,
+    "validation_status": "REVIEW_REQUIRED",
+    "export_eligible": false,
+    "reasons": [
+      "NONMANIFOLD_EDGES (3)"
+    ],
+    "details": {
+      "result_quality": {
+        "status": "OPEN_SURFACE",
+        "validation_status": "INSUFFICIENT_DATA",
+        "reason": "OPEN_SURFACE"
+      },
+      "mesh_boundary_edge_count": 223,
+      "mesh_nonmanifold_edge_count": 3,
+      "source_distance_method": "TRIANGLE_SURFACE",
+      "measured_surface_points": 369,
+      "candidate_sample_points": 2000,
+      "sensor_calibration_ids": [],
+      "source_lineage": {
+        "bunny": 1
+      },
+      "correlation_groups": [
+        "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad"
+      ]
+    }
+  },
+  "median_ms": {
+    "numpy": 549.2596500262152,
+    "rust": 608.9865500398446
+  },
+  "samples_ms": {
+    "numpy": [
+      571.1505000363104,
+      510.67869999678805,
+      515.7880999613553,
+      549.9820000259206,
+      548.5373000265099,
+      620.3519999980927,
+      513.0216999677941,
+      629.7932000015862
+    ],
+    "rust": [
+      609.6162000321783,
+      608.3569000475109,
+      465.6416999641806,
+      545.9002999705262,
+      641.961200046353,
+      550.0795000116341,
+      645.8006000029854,
+      634.0421999921091
+    ]
+  },
+  "limits": "Experimental candidate injected into validation, not enabled in production. Eight warm paired runs on one CPU host; fixture-derived points are not independent measurements; receipt IDs intentionally excluded; no installed app, GPU or VR."
+}

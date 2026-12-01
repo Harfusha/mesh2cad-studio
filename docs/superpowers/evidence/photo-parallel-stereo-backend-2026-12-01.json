@@ -1,0 +1,27 @@
+{
+  "source_sha256": "3616d03e15c2269778e76a9da5529ace3b5027db4f6750179786025ba25838a7",
+  "workload": "seeded shifted 640x480 images, real CPU backend and hull",
+  "points": 49920,
+  "milliseconds": {
+    "original": [
+      369.37150004087016,
+      289.9946999968961,
+      214.07329995417967,
+      263.1345000118017,
+      254.16579999728128
+    ],
+    "candidate": [
+      477.38290001871064,
+      196.3204000494443,
+      168.88080001808703,
+      201.9084999919869,
+      185.05410000216216
+    ]
+  },
+  "median_ms": {
+    "original": 263.1345000118017,
+    "candidate": 196.3204000494443
+  },
+  "result": "complete result signature identical",
+  "result_signature_sha256": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b"
+}

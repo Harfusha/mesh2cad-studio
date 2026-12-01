@@ -11,7 +11,11 @@ def cuda_is_usable(torch_module=None) -> bool:
 
             torch_module = torch
         cuda = torch_module.cuda
-        return bool(cuda.is_available() and cuda.device_count() > 0)
+        if not cuda.is_available() or cuda.device_count() <= 0:
+            return False
+        torch_module.empty(1, device="cuda").fill_(1)
+        cuda.synchronize()
+        return True
     except Exception:
         # Missing libraries, hidden devices, and driver/probe failures use CPU.
         return False

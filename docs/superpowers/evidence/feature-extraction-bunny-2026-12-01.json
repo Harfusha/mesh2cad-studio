@@ -1,0 +1,67 @@
+{
+  "fixture": "fixtures\\real_scans\\bunny.ply",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "vertices": 34834,
+  "faces": 69451,
+  "crease_segments": 854,
+  "boundary_segments": 223,
+  "exact_parity": true,
+  "samples_ms": {
+    "baseline": [
+      420.0717000057921,
+      366.21730000479147,
+      413.2266000378877,
+      400.27300000656396,
+      436.2314000027254
+    ],
+    "candidate": [
+      450.9304000530392,
+      391.59379998454824,
+      451.8102000001818,
+      463.56120001291856,
+      459.3515999731608
+    ]
+  },
+  "median_ms": {
+    "baseline": 413.2266000378877,
+    "candidate": 451.8102000001818
+  },
+  "profile": [
+    {
+      "function": "extract_features",
+      "calls": 1,
+      "self_seconds": 0.562843,
+      "cumulative_seconds": 0.8291768
+    },
+    {
+      "function": "_chain_edges_to_polylines",
+      "calls": 2,
+      "self_seconds": 0.0068460000000000005,
+      "cumulative_seconds": 0.027609300000000003
+    },
+    {
+      "function": "simplify_polyline",
+      "calls": 165,
+      "self_seconds": 0.0027016,
+      "cumulative_seconds": 0.015391
+    },
+    {
+      "function": "<listcomp>",
+      "calls": 2,
+      "self_seconds": 0.0002907,
+      "cumulative_seconds": 0.00036960000000000004
+    },
+    {
+      "function": "<listcomp>",
+      "calls": 2,
+      "self_seconds": 0.0002724,
+      "cumulative_seconds": 0.00035160000000000004
+    },
+    {
+      "function": "<genexpr>",
+      "calls": 1860,
+      "self_seconds": 0.0009401,
+      "cumulative_seconds": 0.0014799000000000001
+    }
+  ]
+}

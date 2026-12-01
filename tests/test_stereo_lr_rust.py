@@ -114,6 +114,32 @@ def test_stereo_pipeline_uses_rust_kernel_when_available(monkeypatch):
     assert result[1].shape == gray1.shape
 
 
+def test_stereo_loader_does_not_search_other_builds_when_primary_lacks_export(monkeypatch, tmp_path):
+    loaded_paths = []
+
+    class TrackingCDLLMeta(type):
+        def __instancecheck__(cls, instance):
+            return False
+
+    class TrackingCDLL(metaclass=TrackingCDLLMeta):
+        def __new__(cls, path):
+            loaded_paths.append(path)
+            return object()
+
+    monkeypatch.setattr(rust_geometry, "_STEREO_RUST_LIB", None)
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: object())
+    monkeypatch.setattr(rust_geometry, "_ROOT", tmp_path)
+    monkeypatch.setattr(rust_geometry.ctypes, "CDLL", TrackingCDLL)
+
+    result = rust_geometry.stereo_lr_consistency_rust(
+        np.ones((2, 2), dtype=np.float32), np.ones((2, 2), dtype=np.float32),
+        num_disparities=1, lr_tolerance=1.0, min_disp=0.0,
+    )
+
+    assert result is None
+    assert loaded_paths == []
+
+
 @pytest.mark.gpu
 def test_cuda_stereo_lr_kernel_matches_numpy_under_admission():
     kernel = getattr(photogrammetry, "_stereo_lr_consistency_cuda", None)

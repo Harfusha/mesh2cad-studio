@@ -163,7 +163,6 @@ def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
         ("occlusion", "QuestPassthroughOcclusion.cs"),
         ("caliper", "QuestVirtualCaliper.cs"),
         ("radiusGauge", "QuestRadiusGauge.cs"),
-        ("cropBox", "Quest3DCropBox.cs"),
         ("pointBrush", "QuestPointBrush.cs"),
         ("heatmap", "QuestHeatmapViewer.cs"),
         ("wristMenu", "QuestWristMenu.cs"),
@@ -284,12 +283,15 @@ def test_rig_quality_is_advisory_and_untrusted_points_are_gated():
 
 def test_rotating_target_overlay_does_not_freeze_on_last_tracked_pose():
     stream = _cs_source("QuestRealtimeStreamer.cs")
-    assert 'response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW"' in stream
+    assert 'response.tracking?.status is "STEREO_MARKER_TRACKED_REVIEW"' in stream
+    assert '"STEREO_FEATURES_TRACKED_REVIEW" or "STEREO_FEATURES_PREVIEW_ONLY"' in stream
+    assert 'tracking.status != "STEREO_FEATURES_PREVIEW_ONLY"' in stream
     assert "overlaySuspendedByTracker = true;" in stream
     assert "alignedObject.gameObject.SetActive(false);" in stream
     assert "guidanceMarker.gameObject.SetActive(false);" in stream
     assert "alignedObject.gameObject.SetActive(true);" in stream
-    assert "ApplyObservedMarkerPose(response.tracking)" in stream
+    assert "ApplyObservedObjectPose(response.tracking)" in stream
+    assert "track_object_features = trackFeatures" in stream
 
 
 def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
@@ -302,7 +304,7 @@ def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
     assert 'Assign(hud, "hudPointer", pointer);' in builder
     assert "BuildPresentation();" in hud
     assert 'Action(compactPanel.transform, "show_workspace"' in hud
-    assert '"compact", ToggleCompact' in hud
+    assert '"minimize_hud", ToggleCompact' in hud
     assert 'new GameObject("Cockpit panel"' not in builder
 
 
@@ -312,14 +314,16 @@ def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
     builder = BUILDER.read_text(encoding="utf-8")
     assert "OVRInput.GetDown(OVRInput.Button.One)" not in alignment
     assert "OVRInput.GetDown(OVRInput.Button.Two)" not in alignment
-    assert "OVRInput.GetDown(OVRInput.Button.One)" in hud
-    assert "OVRInput.GetDown(OVRInput.Button.Two)" in hud
+    assert "OVRInput.GetDown(OVRInput.RawButton.A, OVRInput.Controller.RTouch)" in hud
+    assert "OVRInput.GetDown(OVRInput.RawButton.B, OVRInput.Controller.RTouch)" in hud
     assert "public void UploadOffline()" in hud
     assert "capture?.UploadCapturedSession();" in hud
     assert "capture?.CaptureStereoPair();" in hud
     assert 'Assign(align, "capture"' not in builder
     assert 'QuestUiText.T("upload_photos", capture.FrameCount / 2)' in hud
-    assert "else if (capture != null && capture.FrameCount > 0) UploadOffline();" in hud
+    action = hud.split("public void PrimaryAction()", 1)[1].split("private void RefreshPresentation()", 1)[0]
+    assert action.index("FinishLive(); return;") < action.index("!workspace.HasModels")
+    assert "if (capture != null && capture.FrameCount > 0) UploadOffline();" in action
 
 
 def test_compact_hud_exposes_offline_pair_count_and_upload_state():
@@ -410,6 +414,21 @@ def test_tracked_object_cannot_reappear_by_mode_toggle_without_new_marker_lock()
     assert "realtime.IsTrackingSuspended" in workspace
     assert "public bool IsTrackingSuspended => overlaySuspendedByTracker;" in stream
     assert "overlaySuspendedByTracker = true;" in stream
+
+
+def test_physical_capture_freezes_manual_alignment_before_saving_frames():
+    alignment = _cs_source("QuestAlignmentControls.cs")
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    stream = _cs_source("QuestRealtimeStreamer.cs")
+    assert "ApplyGripPose" in alignment
+    assert "QuestVrModelViewport.ReadGripPose" in alignment
+    assert "localScale =" not in alignment
+    assert "if (IsLocked" in alignment
+    assert "physicalSource.LoadedAssetId == bridge.ScanAssetId" in workspace
+    assert "physicalAlignment.LockPlacement();" in workspace
+    assert bridge.index("if (!LockPhysicalPlacement()) return;") < bridge.index("Matrix4x4 objectMatrix =")
+    assert stream.index("!bridge.LockPhysicalPlacement()") < stream.index("new ClientWebSocket()")
 
 
 def test_optical_calibration_and_auto_snap_static_contracts():
@@ -510,14 +529,14 @@ def test_virtual_caliper_only_reformats_label_when_its_state_changes():
 
 
 def test_quest_crop_box_and_point_brush_contracts():
-    crop = _cs_source("Quest3DCropBox.cs")
-    assert "class Quest3DCropBox" in crop
-    assert "boxCenter" in crop
-    assert "boxExtents" in crop
-    assert "GetCropBoundingBoxJson" in crop
-    assert "ContainsPoint" in crop
-    assert "OnHandleDragged" in crop
-    assert "SubmitCropToBackend" in crop
+    assert not (ROOT / "pcvr/Assets/Scan2CAD/Quest3DCropBox.cs").exists()
+    for path in (
+        ROOT / "pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs",
+        ROOT / "pcvr/Assets/Scan2CAD/QuestStudioOrchestrator.cs",
+        ROOT / "pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity",
+    ):
+        assert "Quest3DCropBox" not in path.read_text(encoding="utf-8")
+        assert "cropBox:" not in path.read_text(encoding="utf-8")
 
     brush = _cs_source("QuestPointBrush.cs")
     assert "class QuestPointBrush" in brush
@@ -553,6 +572,8 @@ def test_quest_heatmap_uses_candidate_bound_unsigned_ply_points():
     heatmap = _cs_source("QuestHeatmapViewer.cs")
     viewport = _cs_source("QuestVrModelViewport.cs")
     assert "metrology/heatmap.ply" in heatmap
+    assert 'GetResponseHeader("X-Heatmap-Summary")' in heatmap
+    assert '"/metrology/heatmap?candidate_id="' not in heatmap
     assert "candidate_sha256" in heatmap
     assert "distance_kind" in heatmap
     assert "ApplyHeatmapPoints" in viewport
@@ -563,7 +584,7 @@ def test_quest_heatmap_uses_candidate_bound_unsigned_ply_points():
     assert 'SetProbe("heatmap_probe")' in heatmap
     assert "Y: inspect nearest scan sample" in _cs_source("QuestUiText.cs")
     assert "TryPickHeatmapSample" in viewport
-    assert "Button.Four" in _cs_source("QuestCaptureHud.cs")
+    assert "OVRInput.GetDown(OVRInput.RawButton.Y, OVRInput.Controller.LTouch)" in _cs_source("QuestCaptureHud.cs")
     assert '"pcvr_ready": True' in (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
 
 
@@ -659,7 +680,6 @@ def test_quest_wrist_menu_routes_operations_through_the_guided_hud():
 
 def test_scan2cad_adapters_import_pcvr_namespace():
     for file in (
-        "Quest3DCropBox.cs",
         "QuestVirtualCaliper.cs",
         "QuestDirectModeler.cs",
         "QuestStudioOrchestrator.cs",

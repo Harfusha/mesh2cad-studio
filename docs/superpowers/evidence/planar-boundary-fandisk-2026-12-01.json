@@ -1,0 +1,5730 @@
+{
+  "fandisk": {
+    "input_faces": 12946,
+    "patch_count": 1425,
+    "boundary_calls": [
+      {
+        "faces": 3020,
+        "loop_vertices": 174
+      },
+      {
+        "faces": 944,
+        "loop_vertices": 110
+      },
+      {
+        "faces": 504,
+        "loop_vertices": 84
+      },
+      {
+        "faces": 424,
+        "loop_vertices": 106
+      },
+      {
+        "faces": 378,
+        "loop_vertices": 68
+      },
+      {
+        "faces": 340,
+        "loop_vertices": 78
+      },
+      {
+        "faces": 330,
+        "loop_vertices": 76
+      },
+      {
+        "faces": 276,
+        "loop_vertices": 58
+      },
+      {
+        "faces": 249,
+        "loop_vertices": 51
+      },
+      {
+        "faces": 138,
+        "loop_vertices": 52
+      },
+      {
+        "faces": 31,
+        "loop_vertices": 33
+      },
+      {
+        "faces": 31,
+        "loop_vertices": 33
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 31,
+        "loop_vertices": 33
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 31,
+        "loop_vertices": 33
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 31,
+        "loop_vertices": 33
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 16,
+        "loop_vertices": 18
+      },
+      {
+        "faces": 29,
+        "loop_vertices": 31
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 29,
+        "loop_vertices": 31
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 29,
+        "loop_vertices": 31
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 29,
+        "loop_vertices": 31
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 28,
+        "loop_vertices": 30
+      },
+      {
+        "faces": 14,
+        "loop_vertices": 16
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 28,
+        "loop_vertices": 30
+      },
+      {
+        "faces": 14,
+        "loop_vertices": 16
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 15,
+        "loop_vertices": 17
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 24,
+        "loop_vertices": 26
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 10,
+        "loop_vertices": 12
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 9,
+        "loop_vertices": 11
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 18,
+        "loop_vertices": 20
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 7,
+        "loop_vertices": 9
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 12,
+        "loop_vertices": 14
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 10,
+        "loop_vertices": 12
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 10,
+        "loop_vertices": 12
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 10,
+        "loop_vertices": 12
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 10,
+        "loop_vertices": 12
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 8,
+        "loop_vertices": 10
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 6,
+        "loop_vertices": 8
+      },
+      {
+        "faces": 5,
+        "loop_vertices": 7
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 4,
+        "loop_vertices": 6
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 3,
+        "loop_vertices": 5
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      },
+      {
+        "faces": 2,
+        "loop_vertices": 4
+      }
+    ],
+    "samples_ms": {
+      "baseline": [
+        1318.6710000154562,
+        1120.4076999565586,
+        1192.5296999979764,
+        901.6550000524148,
+        967.4456999637187
+      ],
+      "candidate": [
+        1104.3691999511793,
+        922.3667999613099,
+        852.6495000114664,
+        1364.4061000086367,
+        881.5383000182919
+      ]
+    },
+    "median_ms": {
+      "baseline": 1120.4076999565586,
+      "candidate": 922.3667999613099
+    },
+    "result_sha256": "49da4d0a25d9ae50f99b0c1b58147107136a20fe05388eb03e827524362ea89f",
+    "parity": true
+  }
+}

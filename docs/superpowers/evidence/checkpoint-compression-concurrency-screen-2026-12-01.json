@@ -1,0 +1,24 @@
+{
+  "concurrent_writes_per_mode": 16,
+  "workers": 4,
+  "outcomes": {
+    "original": {
+      "successes": 13,
+      "errors": [
+        "PermissionError",
+        "PermissionError",
+        "PermissionError"
+      ],
+      "final_writer": 15
+    },
+    "candidate": {
+      "successes": 15,
+      "errors": [
+        "PermissionError"
+      ],
+      "final_writer": 14
+    }
+  },
+  "failure": "prior checkpoint retained after injected archive-writer error",
+  "limits": "single run; threads in one process; no crash or power failure"
+}

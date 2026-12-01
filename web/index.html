@@ -28,46 +28,49 @@
 <section class="panel full projects-overview" id="projects-overview" aria-labelledby="projects-overview-title" hidden>
   <div class="projects-page-heading">
     <h2 id="projects-overview-title" tabindex="-1" data-i18n="home.title">Projects</h2>
-    <p class="muted" data-i18n="home.description">Create a project for each part. Keep its scans, model versions and exports together.</p>
+    <p class="muted" data-i18n="home.description">Open a project to see its scans, model versions and exports.</p>
   </div>
   <div class="projects-library-layout">
+    <section class="project-start-card" aria-labelledby="project-start-title">
+      <h3 id="project-start-title" data-i18n="home.start">New project</h3>
+      <form id="projects-overview-create" class="projects-overview-create">
+        <label class="visually-hidden" for="projects-overview-name" data-i18n="home.projectName">Project name</label>
+        <input id="projects-overview-name" name="name" maxlength="120" required placeholder="e.g. Workshop bracket" data-i18n-placeholder="home.nameExample" aria-describedby="projects-create-feedback">
+        <button id="projects-overview-submit" type="submit" class="primary-action" data-i18n="home.create">Create project</button>
+        <p id="projects-create-feedback" class="project-feedback" role="status" hidden></p>
+      </form>
+    </section>
     <section class="projects-library" aria-labelledby="projects-saved-title">
+      <div class="projects-library-toolbar">
       <div class="projects-overview-heading">
         <h3 id="projects-saved-title" data-i18n="home.saved">Your projects</h3>
-        <button id="projects-overview-refresh" type="button" class="quiet-button" data-i18n="home.refresh">Refresh projects</button>
       </div>
       <div class="projects-search">
-        <label for="projects-overview-search" data-i18n="home.search">Find a project</label>
+        <label class="visually-hidden" for="projects-overview-search" data-i18n="home.search">Find a project</label>
         <div class="projects-search-controls">
           <input id="projects-overview-search" type="search" placeholder="Search project names" data-i18n-placeholder="home.searchPlaceholder" aria-controls="projects-overview-list">
           <button id="projects-overview-clear" type="button" class="quiet-button" data-i18n="home.clearSearch" hidden>Clear search</button>
+          <button id="projects-overview-refresh" type="button" class="quiet-button" data-i18n="home.refresh">Refresh projects</button>
         </div>
+      </div>
       </div>
       <p id="projects-overview-status" class="status" role="status" aria-live="polite" data-i18n="home.loading">Loading your projects…</p>
       <p id="projects-overview-feedback" class="project-feedback" role="status" hidden></p>
       <button id="projects-overview-retry" type="button" class="quiet-button" data-i18n="home.retry" hidden>Try again</button>
       <div id="projects-overview-list" class="projects-overview-list"></div>
     </section>
-    <section class="project-start-card" aria-labelledby="project-start-title">
-      <h3 id="project-start-title" data-i18n="home.start">Start a project</h3>
-      <p class="muted" data-i18n="home.startHelp">Keep the scans and model versions for one object together.</p>
-      <form id="projects-overview-create" class="projects-overview-create">
-        <label for="projects-overview-name" data-i18n="home.projectName">Project name</label>
-        <input id="projects-overview-name" name="name" maxlength="120" required placeholder="e.g. Workshop bracket" data-i18n-placeholder="home.nameExample" aria-describedby="project-name-help projects-create-feedback">
-        <p id="project-name-help" class="field-help" data-i18n="home.nameHelp">Choose a name you will recognize later.</p>
-        <p id="projects-create-feedback" class="project-feedback" role="status" hidden></p>
-        <button id="projects-overview-submit" type="submit" class="primary-action" data-i18n="home.create">Create project</button>
-      </form>
-      <p class="local-note" data-i18n="home.local">Your files stay on this computer.</p>
-    </section>
   </div>
 </section>
 <section class="panel full pipeline-wizard" id="pipeline-wizard">
   <div class="workflow-guidance">
-    <h2 id="workflow-stage-title" class="wizard-title" tabindex="-1">Add your first scan</h2>
+    <div class="workflow-guidance-row">
+      <h2 id="workflow-stage-title" class="wizard-title" tabindex="-1">Start with a scan</h2>
+      <button id="workspace-stage-tools" type="button" class="quiet-button" aria-expanded="false" aria-controls="advanced-tools-section" data-i18n="tools.stage">Tools</button>
+    </div>
     <p id="workflow-stage-help" class="wizard-description">Choose a scan of your object. You can add more views of the same object later.</p>
     <button id="workspace-show-preview" type="button" class="quiet-button workspace-mobile-jump" aria-controls="editor-main-column" data-i18n="workspace.showPreview">Show 3D view</button>
   </div>
+  <p id="workflow-feedback" class="workflow-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
 
   <!-- Step 1 View: Dropzone -->
   <div id="wizard-step-1">
@@ -80,7 +83,7 @@
       <svg aria-hidden="true" class="wizard-dropzone-icon" viewBox="0 0 32 32" fill="none"><path d="M5 22v5h22v-5M16 23V5m-7 7 7-7 7 7"/></svg>
       <span class="wizard-dropzone-label" data-i18n="ui.span.choose.a.scan.or.drop.it.here">Choose a scan or drop it here</span>
     </button>
-    <p id="wizard-upload-hint" class="wizard-upload-hint" data-i18n="ui.wizard-upload-hint.use.ply.obj.or.stl.files.add">Use PLY, OBJ or STL files. Add views of the same part from different sides.</p>
+    <p id="wizard-upload-hint" class="wizard-upload-hint" data-i18n="workflow.scanFormats">PLY, OBJ or STL</p>
     <p id="wizard-multiscan-capability" class="warning" role="status" hidden></p>
     <details id="wizard-saved-projects" class="wizard-card wizard-saved-projects">
       <summary data-i18n="ui.summary.continue.a.saved.project">Continue a saved project</summary>
@@ -156,10 +159,9 @@
     </div>
 
     <div id="wizard-scale-entry" class="wizard-scale-entry">
-      <label id="wizard-scale-question" class="wizard-scale-question" data-i18n="ui.wizard-scale-question.which.units.does.your.scan.use">Which units does your scan use?</label>
-      <p class="muted wizard-scale-hint" data-i18n="prepare.unitsHint">Choose the units used when exporting the scan.</p>
+      <p id="wizard-scale-question" class="wizard-scale-question" data-i18n="ui.wizard-scale-question.which.units.does.your.scan.use">Which units does your scan use?</p>
 
-      <div class="wizard-scale-presets">
+      <div class="wizard-scale-presets" role="group" aria-labelledby="wizard-scale-question">
         <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="1.0" data-unit="mm">mm</button>
         <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="10.0" data-unit="cm">cm</button>
         <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="1000.0" data-unit="m">m</button>
@@ -167,26 +169,32 @@
       </div>
       <input type="hidden" id="wizard-scale-input">
       <input type="hidden" id="wizard-scale-reference">
-      <button type="button" id="wizard-custom-scale-toggle" class="btn-secondary" data-i18n="ui.wizard-custom-scale-toggle.use.a.known.dimension.instead">Use a known dimension instead</button>
+      <button type="button" id="wizard-custom-scale-toggle" class="btn-secondary" aria-controls="wizard-custom-scale-panel" aria-expanded="false" data-i18n="ui.wizard-custom-scale-toggle.use.a.known.dimension.instead">Use a known dimension instead</button>
       <div id="wizard-custom-scale-panel" class="wizard-card" hidden>
+        <details id="wizard-scale-calculator-details" class="wizard-scale-calculator">
+          <summary data-i18n="prepare.calculateScale">Calculate from two lengths</summary>
+          <form id="wizard-scale-calculator" novalidate>
+            <label><span data-i18n="prepare.scanLength">Length in the scan</span>
+              <input id="wizard-scale-scan-length" type="number" step="any" inputmode="decimal" required>
+            </label>
+            <label><span data-i18n="prepare.partLength">Same length on the part (mm)</span>
+              <input id="wizard-scale-part-length" type="number" step="any" inputmode="decimal" required>
+            </label>
+            <button type="submit" class="quiet-button" data-i18n="prepare.useCalculatedScale">Use calculated scale</button>
+          </form>
+          <p id="wizard-scale-calculator-status" class="field-help" role="status" hidden></p>
+        </details>
         <label class="wizard-custom-scale-label wizard-custom-scale-measure-label"><span data-i18n="ui.label.enter.millimeters.per.scan.unit">Enter millimeters per scan unit</span>
           <input type="number" id="wizard-custom-scale-input" class="wizard-custom-scale-input" placeholder="e.g. 1 for a scan in mm" step="any" min="0.000001" data-i18n-placeholder="ui.wizard-custom-scale-input.e.g.1.for.a.scan.in">
         </label>
         <label class="wizard-custom-scale-label"><span data-i18n="ui.label.which.dimension.did.you.verify">Which dimension did you verify?</span>
-          <input type="text" id="wizard-custom-scale-reference" class="wizard-custom-scale-reference" placeholder="e.g. hole diameter 8 mm" autocomplete="off" data-i18n-placeholder="ui.wizard-custom-scale-reference.e.g.hole.diameter.8.mm">
+          <input type="text" id="wizard-custom-scale-reference" class="wizard-custom-scale-reference" placeholder="e.g. hole diameter 8 mm" autocomplete="off" maxlength="160" data-i18n-placeholder="ui.wizard-custom-scale-reference.e.g.hole.diameter.8.mm">
         </label>
         <p id="wizard-scale-estimate-warning" class="muted" role="status" hidden data-i18n="app.module.approximate.dimensions.cannot.calibrate.a.scan.enter.a">Approximate dimensions cannot calibrate a scan. Enter a physically verified dimension or choose the units declared by the scan.</p>
       </div>
     </div>
 
     <p id="wizard-cad-capability" class="warning" role="status" hidden></p>
-    <div class="wizard-run-row wizard-prepare-action">
-      <button id="wizard-prepare-btn" class="btn-primary-lg" disabled>
-        Confirm scale & continue
-      </button>
-      <span class="wizard-run-note" data-i18n="workflow.scaleNote">Check the size before creating the model.</span>
-    </div>
-
     <details id="wizard-scale-help" class="wizard-help-details">
       <summary data-i18n="prepare.scaleHelp">Need help choosing the scale?</summary>
       <p class="muted" data-i18n="error.copy.scaleContextHelp.scale.converts.scan.units.into.real.millimeters.choose">Scale converts scan units into real millimeters. Choose the unit used when exporting from your scanner, or enter a verified physical dimension. Approximate estimates cannot be used for calibration.</p>
@@ -234,8 +242,6 @@
   <!-- Step 3 View: server reconstruction request -->
   <div id="wizard-step-3" class="wizard-step-3" hidden>
     <div id="wizard-build-intro" class="wizard-build-intro">
-      <h3 data-i18n="workflow.buildReady">Ready to build your model</h3>
-      <p class="muted" data-i18n="workflow.buildReadyHelp">We will use your prepared scan and confirmed scale. When the model is ready, compare it with the scan before using it.</p>
       <button id="wizard-run-btn" type="button" class="btn-primary-lg" disabled>Build model</button>
     </div>
     <div id="wizard-build-progress">
@@ -248,6 +254,8 @@
     <div id="wizard-reconstruction-skeleton" class="reconstruction-skeleton" aria-hidden="true" hidden>
       <span></span><span></span><span></span>
     </div>
+    <details class="build-stage-details">
+    <summary data-i18n="workflow.buildDetails">Build stages</summary>
     <ul class="pipeline-checklist">
       <li id="reconstruction-step-scan_loaded"><span>1.</span> <span data-i18n="app.module.checking.scan.and.scale">Checking scan and scale</span></li>
       <li id="reconstruction-step-point_cloud_analyzed"><span>2.</span> <span data-i18n="app.module.analyzing.the.surface">Analyzing the surface</span></li>
@@ -257,6 +265,7 @@
       <li id="reconstruction-step-solid_exported"><span>6.</span> <span data-i18n="app.module.building.the.cad.source">Building the CAD source</span></li>
       <li id="reconstruction-step-metrology_complete"><span>7.</span> <span data-i18n="ui.reconstruction-step-metrology_complete.checking.deviations">Checking deviations</span></li>
     </ul>
+    </details>
     <div class="wizard-run-row">
       <button id="wizard-reconstruction-pause" type="button" hidden data-i18n="ui.wizard-reconstruction-pause.pause.after.this.stage">Pause after this stage</button>
       <button id="wizard-reconstruction-resume" type="button" hidden data-i18n="ui.wizard-reconstruction-resume.restart.from.source.data">Restart from source data</button>
@@ -269,13 +278,9 @@
 
   <!-- Step 4 View: Compare, review quality, then export -->
   <div id="wizard-step-4" class="wizard-step-4" hidden>
-    <details id="wizard-review-comparison" class="review-section review-comparison-help">
-      <summary id="wizard-review-comparison-title" data-i18n="review.compareTitle">Compare the model with your scan</summary>
-      <p class="field-help" data-i18n="review.compareHelp">Use Scan and Model to compare the shape. Review the measurements below.</p>
-      <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn quiet-button" data-i18n="ui.wizard-inspect-cad-btn.show.in.the.3d.viewer">Show in the 3D viewer</button>
-    </details>
+    <p id="wizard-model-identity" class="wizard-model-identity" hidden></p>
     <section id="wizard-review-quality" class="review-section" aria-labelledby="wizard-review-quality-title">
-      <h3 id="wizard-review-quality-title" data-i18n="review.qualityTitle">Quality checks</h3>
+      <h3 id="wizard-review-quality-title" class="visually-hidden" data-i18n="review.qualityTitle">Quality checks</h3>
     <div id="wizard-success-banner" class="wizard-success-banner" data-state="candidate" role="status" aria-live="polite">
       <div id="wizard-success-icon" class="wizard-success-icon" aria-hidden="true">✓</div>
       <div>
@@ -317,6 +322,12 @@
       <div class="download-grid" id="wizard-downloads-grid"></div>
     </section>
 
+    <details id="wizard-review-comparison" class="review-section review-comparison-help">
+      <summary id="wizard-review-comparison-title" data-i18n="review.compareTitle">Compare the model with your scan</summary>
+      <p class="field-help" data-i18n="review.compareHelp">Scan and Model show each layer separately. Compare shows both together.</p>
+      <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn quiet-button" data-i18n="ui.wizard-inspect-cad-btn.show.in.the.3d.viewer">Show in the 3D viewer</button>
+    </details>
+
     <details class="wizard-card wizard-copilot-panel" id="wizard-copilot-panel">
       <summary class="wizard-copilot-summary" data-i18n="ui.summary.optional.help.with.model.edits">Optional help with model edits</summary>
       <div class="wizard-copilot-heading-row">
@@ -357,7 +368,7 @@
       </div>
 
       <div class="wizard-copilot-input-row">
-        <input type="text" id="copilot-input" class="wizard-copilot-input" placeholder="e.g. increase holes to 6 mm" data-i18n-placeholder="ui.copilot-input.e.g.increase.holes.to.6.mm">
+        <input type="text" id="copilot-input" class="wizard-copilot-input" placeholder="e.g. increase holes to 6 mm" aria-label="Requested model change" data-i18n-aria-label="review.copilotRequestLabel" data-i18n-placeholder="ui.copilot-input.e.g.increase.holes.to.6.mm">
         <button id="copilot-send-btn" class="wizard-copilot-send" data-i18n="ui.copilot-send-btn.propose.a.change">Propose a change</button>
       </div>
     </details>
@@ -369,10 +380,10 @@
 </section>
 
 <section class="panel full" id="editor-panel" data-active="false" data-has-project="false" hidden aria-labelledby="workspace-title">
+<div class="workspace-command">
 <div class="workspace-heading">
-  <div class="workspace-identity"><span class="workspace-project-label" data-i18n="ui.label.project">Project</span><h2 id="workspace-title" tabindex="-1">Workspace</h2></div>
+  <div class="workspace-identity"><h2 id="workspace-title" tabindex="-1">Workspace</h2></div>
   <div class="workspace-heading-actions">
-    <span id="wizard-badge" class="wizard-badge">Step 1 of 4 · Add scans</span>
     <button type="button" id="workspace-sources-toggle" class="quiet-button" aria-expanded="false" aria-controls="editor-sidebar" data-i18n="workspace.sources">Sources & versions</button>
     <details class="workspace-help"><summary data-i18n="workspace.help">Quick help</summary><p data-i18n="workspace.helpText">Work through the four steps. Your original scans stay unchanged. You can return to an available step or open another saved version whenever you need.</p></details>
   </div>
@@ -383,7 +394,7 @@
   <button type="button" class="step-item" id="step-node-3" data-workflow-stage="3" aria-controls="wizard-step-3"><span class="step-circle" aria-hidden="true">3</span><span class="step-label" data-i18n="workflow.stage3">Build</span></button>
   <button type="button" class="step-item" id="step-node-4" data-workflow-stage="4" aria-controls="wizard-step-4"><span class="step-circle" aria-hidden="true">4</span><span class="step-label" data-i18n="workflow.stage4">Review & export</span></button>
 </nav>
-<p id="workflow-feedback" class="workflow-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+</div>
 <div id="editor-workspace" class="editor-workspace" data-sources-collapsed="true" data-workflow-stage="1">
 <aside id="editor-sidebar" class="editor-sidebar" aria-label="Project sources and versions" data-i18n-aria-label="workspace.sourcesAria" hidden>
   <div id="editor-source-tree" class="editor-source-tree">
@@ -392,20 +403,26 @@
   </div>
 </aside>
 <div id="editor-left-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sources panel" data-i18n-aria-label="workspace.resizeSources" aria-valuemin="210" aria-valuemax="360" aria-valuenow="224" hidden></div>
-<aside id="editor-inspector" class="editor-inspector" aria-label="Current task" data-i18n-aria-label="workspace.task">
+<aside class="editor-task-column" aria-label="Current task" data-i18n-aria-label="workspace.task">
+<div id="editor-inspector" class="editor-inspector">
   <div id="editor-inspector-content"></div>
   <div id="workflow-next" class="workflow-next"><p id="workflow-next-description" class="field-help"></p><button type="button" id="workflow-next-action" class="primary-action" data-i18n="ui.workflow-next-action.choose.a.scan">Choose a scan</button></div>
+</div>
+<div class="wizard-prepare-action" data-workflow-stages="2" hidden>
+  <button id="wizard-prepare-btn" type="button" class="btn-primary-lg" disabled>Confirm scale &amp; continue</button>
+</div>
 </aside>
-<div id="editor-main-column" class="editor-main-column">
+<section id="editor-main-column" class="editor-main-column" aria-labelledby="viewer-title">
 <button id="workspace-return-to-task" type="button" class="quiet-button workspace-mobile-jump" aria-controls="editor-inspector" data-i18n="workspace.returnToTask">Back to current step</button>
-<div class="viewer-main-toolbar" role="toolbar" aria-label="Preview controls" data-i18n-aria-label="viewer.toolbar">
+<div class="viewer-main-toolbar" role="group" aria-label="Preview controls" data-i18n-aria-label="viewer.toolbar">
+  <h3 id="viewer-title" data-i18n="viewer.title">3D preview</h3>
   <div id="viewer-mode-controls" class="viewer-source-buttons" role="group" aria-label="Preview mode" data-i18n-aria-label="viewer.previewMode">
     <button type="button" id="viewer-mode-scan" data-view-mode="scan" aria-pressed="false" aria-controls="scan-viewport" disabled data-i18n="viewer.scan">Scan</button>
     <button type="button" id="viewer-mode-model" data-view-mode="model" aria-pressed="false" aria-controls="scan-viewport" disabled data-i18n="viewer.model">Model</button>
     <button type="button" id="viewer-mode-compare" data-view-mode="compare" aria-pressed="false" aria-controls="scan-viewport" disabled data-i18n="viewer.compare">Compare</button>
   </div>
-  <button id="scan-view-reset" class="quiet-button" data-i18n="viewer.reset">Fit view</button>
-  <button id="caliper-toggle" class="quiet-button" data-i18n="viewer.measure">Measure</button>
+  <button id="scan-view-reset" type="button" class="quiet-button" disabled data-i18n="viewer.reset">Fit view</button>
+  <button id="caliper-toggle" type="button" class="quiet-button" aria-pressed="false" disabled data-i18n="viewer.measure">Measure</button>
   <details class="viewer-extra-tools" data-workflow-stages="4"><summary data-i18n="viewer.inspectionTools">Inspection tools</summary><div>
     <button id="cad-dxf-export" disabled data-i18n="viewer.dxf">Export 2D DXF</button>
     <button id="metrology-cert-view" disabled data-i18n="viewer.report">Measurement report</button>
@@ -419,7 +436,7 @@
 <div class="viewer-viewport-layout">
 <div id="scan-viewport-wrap" class="scan-viewport-wrap">
   <canvas id="scan-viewport" class="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interactive 3D scan and model preview" data-i18n-aria-label="viewer.canvas"></canvas>
-  <div id="viewer-empty-state" class="viewer-empty-state"><div class="empty-object" aria-hidden="true"><span></span></div><h3 data-i18n="viewer.emptyTitle">Your object belongs here</h3><p data-i18n="viewer.emptyHelp">Add a scan to inspect it from every angle. The preview stays with you through the whole process.</p></div>
+  <div id="viewer-empty-state" class="viewer-empty-state"><h3 data-i18n="viewer.emptyTitle">No scan loaded</h3><p data-i18n="viewer.emptyHelp">Add a scan to see it here.</p></div>
   <svg id="scan-selection-overlay" class="scan-overlay scan-selection-overlay" role="img" aria-label="Temporary region-selection outline" pointer-events="none" data-i18n-aria-label="ui.scan-selection-overlay.temporary.region.selection.outline"></svg>
   <svg id="scan-protected-regions" class="scan-overlay scan-protected-regions" role="img" aria-label="Approximate protected-region boundaries" fill="none" stroke="#ba8cff" stroke-width="2" stroke-dasharray="5 3" data-i18n-aria-label="ui.scan-protected-regions.approximate.protected.region.boundaries"></svg>
   <svg id="scan-unknown-regions" class="scan-overlay scan-unknown-regions" role="img" aria-label="Approximate unknown-region outline; this is not the model surface" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" data-i18n-aria-label="ui.scan-unknown-regions.approximate.unknown.region.outline.this.is.not"></svg>
@@ -430,6 +447,11 @@
   <svg id="scan-caliper-overlay" class="scan-overlay scan-caliper-overlay" role="img" aria-label="Distance measurement" pointer-events="none" data-i18n-aria-label="ui.scan-caliper-overlay.distance.measurement"></svg>
   <svg id="scan-triad-overlay" class="scan-overlay scan-triad-overlay is-visible" role="img" aria-label="Coordinate-axis orientation" pointer-events="none" data-i18n-aria-label="ui.scan-triad-overlay.coordinate.axis.orientation"></svg>
 </div>
+<details id="viewer-geometry-details" class="viewer-geometry-details" hidden>
+  <summary data-i18n="viewer.coverageDetails">What the scan captured</summary>
+  <p id="viewer-geometry-note" class="field-help" hidden></p>
+  <p id="viewer-geometry-counts" class="field-help" hidden></p>
+</details>
 <details class="viewer-orientation">
   <summary data-i18n="viewer.viewOptions">View & navigation</summary>
   <div class="viewer-load-actions" role="group" aria-label="Load previews" data-i18n-aria-label="viewer.loadPreviews">
@@ -535,7 +557,6 @@
 <section id="pro-export-hub" class="pro-export-hub" aria-label="Model export and manufacturing data" data-i18n-aria-label="ui.pro-export-hub.model.export.and.manufacturing.data">
   <div class="pro-hub-header">
     <h3 class="pro-hub-title" data-i18n="ui.h3.export.and.measurement.overview">Export and measurement overview</h3>
-    <span id="metric-dfm-badge" class="metric-badge metric-badge-warn" data-i18n="ui.metric-dfm-badge.manufacturability.not.assessed">Manufacturability not assessed</span>
   </div>
   <div class="pro-metrics-grid">
     <div class="metric-card"><span class="metric-label" data-i18n="ui.span.dimensions.x.y.z">Dimensions (X × Y × Z)</span><strong id="metric-extents">—</strong></div>
@@ -570,12 +591,12 @@
       <button type="button" id="hub-copy-editor-script" class="hub-btn" title="Copy code to the clipboard" data-i18n-title="ui.hub-copy-editor-script.copy.code.to.the.clipboard"><span data-i18n="ui.hub-copy-editor-script.copy">Copy</span></button>
       <span id="hub-code-deviation-badge" class="hub-code-deviation-badge" hidden></span>
     </div>
-    <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Python file loads after selecting a CAD candidate…" data-i18n-placeholder="ui.hub-code-editor.python.file.loads.after.selecting.a.cad"></textarea>
+    <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Python file loads after selecting a CAD candidate…" aria-label="Model Python code" data-i18n-aria-label="review.pythonCodeLabel" data-i18n-placeholder="ui.hub-code-editor.python.file.loads.after.selecting.a.cad"></textarea>
     <div id="hub-code-status" class="hub-code-status" aria-live="polite"></div>
     <button type="button" id="hub-review-script-result" class="hub-btn" hidden data-i18n="compiler.review">Review model</button>
   </details>
 </section>
-</div>
+</section>
 <div id="editor-right-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize task panel" data-i18n-aria-label="workspace.resizeTask" aria-valuemin="300" aria-valuemax="440" aria-valuenow="348"></div>
 </div>
 </section>
@@ -600,26 +621,28 @@
 </section>
 <section class="panel full" id="studio-settings-panel"><h2 data-i18n="ui.h2.ai.assistant.settings">AI assistant settings</h2>
 <p class="muted" data-i18n="ui.p.turn.a.description.into.dimensions.and.identify">Turn a description into dimensions and identify conflicts. Requires a configured local AI model.</p>
-<div class="ai-assistant-grid">
-<div>
-  <label><span data-i18n="ui.label.local.ai.model">Local AI model</span>
-    <select id="ai-model-list" class="studio-select-spaced">
-      <option value="" data-i18n="ui.option.loading.models">Loading models…</option>
-    </select>
-  </label>
-  <button id="ai-check-status" data-i18n="ui.ai-check-status.check.ai.availability">Check AI availability</button>
-  <p id="ai-status-badge" class="status" data-i18n="ui.ai-status-badge.ai.availability.unknown">AI availability: unknown</p>
+<div class="ai-check-row">
+  <button id="ai-check-status" type="button" data-i18n="ui.ai-check-status.check.ai.availability">Check AI availability</button>
+  <p id="ai-status-badge" class="status" role="status" data-i18n="ui.ai-status-badge.ai.availability.unknown">AI availability: unknown</p>
 </div>
-<div>
+  <details id="ai-model-inventory" class="context-tool" hidden>
+    <summary data-i18n="settings.detectedModels">Detected models</summary>
+    <ul id="ai-model-list"></ul>
+  </details>
+<details id="settings-ai-actions" class="context-tool">
+  <summary data-i18n="settings.tryAssistant">Try the assistant</summary>
+  <div class="ai-assistant-grid">
   <label><span data-i18n="ui.label.describe.the.part.and.its.dimensions">Describe the part and its dimensions</span>
     <textarea id="ai-intent-text" class="studio-textarea" rows="3" placeholder="e.g. an 80 × 40 mm plate with four Ø5 mm holes" data-i18n-placeholder="ui.ai-intent-text.e.g.an.80.40.mm.plate"></textarea>
   </label>
-  <button id="ai-interpret-btn" data-i18n="ui.ai-interpret-btn.propose.dimensions.from.a.description">Propose dimensions from a description</button>
-  <button id="ai-hypotheses-btn" data-i18n="ui.ai-hypotheses-btn.suggest.possible.variants">Suggest possible variants</button>
-  <button id="ai-repair-btn" data-i18n="ui.ai-repair-btn.check.parameters">Check parameters</button>
-</div>
-</div>
-<pre id="ai-report" data-i18n="ui.ai-report.ready.check.local.model.availability.first">Ready. Check local model availability first.</pre>
+  <div>
+    <button id="ai-interpret-btn" data-i18n="ui.ai-interpret-btn.propose.dimensions.from.a.description">Propose dimensions from a description</button>
+    <button id="ai-hypotheses-btn" data-i18n="ui.ai-hypotheses-btn.suggest.possible.variants">Suggest possible variants</button>
+    <button id="ai-repair-btn" data-i18n="ui.ai-repair-btn.check.parameters">Check parameters</button>
+  </div>
+  </div>
+  <pre id="ai-report" data-i18n="ui.ai-report.ready.check.local.model.availability.first">Ready. Check local model availability first.</pre>
+</details>
 </section>
 <section class="panel"><h2 data-i18n="ui.h2.import.a.scan">Import a scan</h2>
 <label><span data-i18n="ui.label.ply.obj.stl.source.file">PLY / OBJ / STL source file</span><input type="file" id="file" accept=".ply,.obj,.stl"></label>
@@ -695,10 +718,6 @@
 <ul id="cad-feature-tree" aria-label="Editable CAD feature" hidden data-i18n-aria-label="ui.cad-feature-tree.editable.cad.feature"></ul>
 <button id="candidate-confirm" type="button" hidden data-i18n="ui.candidate-confirm.approve.this.verified.cad.candidate">Approve this verified CAD candidate</button>
 <p id="candidate-cannot-confirm-reason" class="muted" role="status" hidden></p>
-<details id="editor-open-surface-help" class="wizard-help-details" hidden>
-  <summary data-i18n="ui.summary.what.is.an.open.surface">What is an open surface?</summary>
-  <p class="muted" data-i18n="error.copy.openSurfaceExplanation.an.open.surface.means.the.scan.does.not">An open surface means the scan does not capture every side of the object or has gaps. The model is a surface mesh, not a closed solid. Missing and occluded areas remain unknown, and the model cannot be approved as a BREP solid for production.</p>
-</details>
 <div id="rebuild-params" class="params-grid"></div>
 <label><input type="checkbox" id="unlock-edited"><span data-i18n="ui.label.i.explicitly.unlock.the.edited.parameters.new">I explicitly unlock the edited parameters. New values will be locked again after rebuilding.</span></label>
 <label><input type="checkbox" id="rebuild-confirm"><span data-i18n="ui.label.i.confirm.the.model.s.new.shape">I confirm the model&#x27;s new shape and dimensions.</span></label>
@@ -929,13 +948,13 @@
 <div class="terminal-toolbar">
   <button id="terminal-connect-btn" data-i18n="app.termConnect.connect.terminal">Connect terminal</button>
   <button id="terminal-clear-btn" data-i18n="ui.terminal-clear-btn.clear.screen">Clear screen</button>
-  <span id="terminal-status" class="status terminal-status" data-i18n="ui.terminal-status.disconnected">Disconnected</span>
+  <span id="terminal-status" class="status terminal-status" role="status" data-i18n="ui.terminal-status.disconnected">Disconnected</span>
 </div>
 <div class="terminal-frame">
-  <pre id="terminal-screen" class="terminal-screen">Terminal is not connected. Click “Connect terminal”.</pre>
+  <pre id="terminal-screen" class="terminal-screen" data-i18n="app.termSend.terminal.is.not.connected">Terminal is not connected.</pre>
   <div class="terminal-input-row">
-    <input id="terminal-input" class="terminal-input" type="text" placeholder="Enter a command" data-i18n-placeholder="ui.terminal-input.enter.a.command">
-    <button id="terminal-send-btn" class="terminal-send-btn" data-i18n="ui.terminal-send-btn.send">Send</button>
+    <input id="terminal-input" class="terminal-input" type="text" placeholder="Enter a command" aria-label="Enter a command" aria-describedby="terminal-status" data-i18n-placeholder="ui.terminal-input.enter.a.command" data-i18n-aria-label="ui.terminal-input.enter.a.command" disabled>
+    <button id="terminal-send-btn" class="terminal-send-btn" data-i18n="ui.terminal-send-btn.send" disabled>Send</button>
   </div>
 </div>
 </section>

@@ -1,0 +1,37 @@
+{
+  "source_sha256": "579a1fda4513290e2f7f2724e655e2a2c68a069351a9366f477be30b72206b86",
+  "workload": "full validation with two synthetic images and byte buffers; empty candidate",
+  "milliseconds": {
+    "original": [
+      32.547199982218444,
+      28.871699993032962,
+      25.93679999699816
+    ],
+    "stream": [
+      34.21159996651113,
+      37.209699978120625,
+      33.13130000606179
+    ]
+  },
+  "median_ms": {
+    "original": 28.871699993032962,
+    "stream": 34.21159996651113
+  },
+  "tracemalloc_peak_bytes": {
+    "original": [
+      4229220,
+      4228582,
+      4228566
+    ],
+    "stream": [
+      2978517,
+      2978685,
+      2978629
+    ]
+  },
+  "median_peak_mib": {
+    "original": 4.032690048217773,
+    "stream": 2.840641975402832
+  },
+  "result": "all receipt fields match except generated receipt id"
+}

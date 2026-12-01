@@ -1,0 +1,52 @@
+{
+  "dll_sha256": "b7f191790c005bd8e3efb8d81e956aacf1756c0f9a82166d3b7f05c0bbd2a8dc",
+  "validation_sha256": "c80912c6152db4d9d3c83859a1de98504252458faaf8a1150e4907ee7ae79c90",
+  "bridge_sha256": "c612c17cb092ee52abd5a2644a44d17f4786c520c312ea4adf857e6ab24ad760",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "native_calls": 8,
+  "cases": {
+    "bunny": {
+      "faces": 69452,
+      "boundary_edges": 223,
+      "nonmanifold_edges": 3,
+      "median_ms": {
+        "numpy": 47.47219994897023,
+        "rust": 17.355099960695952
+      },
+      "samples_ms": {
+        "numpy": [
+          72.75290001416579,
+          28.477500018198043,
+          47.47219994897023
+        ],
+        "rust": [
+          47.52990003908053,
+          17.201800015754998,
+          17.355099960695952
+        ]
+      }
+    },
+    "bunny_subdivided": {
+      "faces": 277805,
+      "boundary_edges": 446,
+      "nonmanifold_edges": 3,
+      "median_ms": {
+        "numpy": 147.36210001865402,
+        "rust": 107.42740001296625
+      },
+      "samples_ms": {
+        "numpy": [
+          117.75460001081228,
+          147.36210001865402,
+          167.0045999926515
+        ],
+        "rust": [
+          107.42740001296625,
+          123.78830002853647,
+          107.34659997979179
+        ]
+      }
+    }
+  },
+  "limits": "Only edge diagnostics after existing watertightness check; three warm runs, one CPU host; not total validation time or GPU."
+}

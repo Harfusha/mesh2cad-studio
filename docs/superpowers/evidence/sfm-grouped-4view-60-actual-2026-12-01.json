@@ -1,0 +1,33 @@
+{
+  "features": 60,
+  "views": 4,
+  "repeats": 2,
+  "samples_ms": {
+    "dense": [
+      1431.565499980934,
+      1238.7833999819122
+    ],
+    "grouped": [
+      334.45449999999255,
+      351.110499992501
+    ]
+  },
+  "median_ms": {
+    "dense": 1335.174449981423,
+    "grouped": 342.78249999624677
+  },
+  "diagnostics": {
+    "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+    "bundle_adjusted": true,
+    "recovered_camera_count": 4,
+    "landmark_count": 20,
+    "reprojection_error_before_px": 0.4487397670413853,
+    "reprojection_error_after_px": 0.3057498087331351,
+    "scale_status": "UP_TO_SCALE"
+  },
+  "status": "SUCCESS",
+  "exact_parity": true,
+  "fixture_sha256": "df49d5b1219109c7668195d22337e6a8b45df1e0349fd69860ea464f59cf85bc",
+  "source_sha256": "3616d03e15c2269778e76a9da5529ace3b5027db4f6750179786025ba25838a7",
+  "note": "Synthetic capped-feature views; fourth view is an affine image warp."
+}

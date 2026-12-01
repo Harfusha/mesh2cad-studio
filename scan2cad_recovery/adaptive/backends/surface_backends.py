@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from typing import Any
 import numpy as np
 import scipy.spatial
@@ -963,6 +964,10 @@ def _solve_cell_qef(
     return vertex
 
 
+def _qef_grid_resolution(resolution: int) -> int:
+    return max(12, min(48, int(resolution)))
+
+
 def run_qef_dual_contouring(
     pts: np.ndarray,
     normals: np.ndarray | None = None,
@@ -977,7 +982,7 @@ def run_qef_dual_contouring(
     min_b = pts_f.min(axis=0)
     max_b = pts_f.max(axis=0)
     ext = np.maximum(max_b - min_b, 1e-3)
-    res = max(12, min(48, int(resolution)))
+    res = _qef_grid_resolution(resolution)
     pad = np.maximum(ext * 0.12, 0.25)
     g_min = min_b - pad
     g_max = max_b + pad
@@ -992,7 +997,10 @@ def run_qef_dual_contouring(
     # Smooth IDW Hoppe oriented tangent projection SDF prevents diagonal saddle artifacts at concave ridges
     tree = scipy.spatial.KDTree(pts_f)
     k_sdf = min(6, len(pts_f))
-    d_knn, idx_knn = tree.query(grid_pts, k=k_sdf)
+    grid_workers = 1
+    if len(pts_f) >= 3000 and res >= 24:
+        grid_workers = min(os.cpu_count() or 1, 4 if res >= 32 else 2)
+    d_knn, idx_knn = tree.query(grid_pts, k=k_sdf, workers=grid_workers)
     if k_sdf == 1:
         d_knn = d_knn[:, None]
         idx_knn = idx_knn[:, None]
@@ -1281,7 +1289,8 @@ class DualContouringSurfaceBackend:
                 failure_code="INSUFFICIENT_POINTS",
             )
 
-        res = int(request.parameters.get("grid_resolution", 28))
+        requested_res = int(request.parameters.get("grid_resolution", 28))
+        res = _qef_grid_resolution(requested_res)
         try:
             mesh = run_qef_dual_contouring(pts, normals=normals, resolution=res)
         except Exception as exc:
@@ -1335,6 +1344,7 @@ class DualContouringSurfaceBackend:
             diagnostic_details={
                 "algorithm": "QEF_DUAL_CONTOURING",
                 "grid_resolution": res,
+                "grid_resolution_requested": requested_res,
                 "detail_transfer": detail_stats,
                 "source_fit_rms_mm": rms_mm,
                 "is_watertight": is_closed,

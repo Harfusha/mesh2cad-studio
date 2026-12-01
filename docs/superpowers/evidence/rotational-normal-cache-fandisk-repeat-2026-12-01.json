@@ -1,0 +1,40 @@
+{
+  "cases": 77,
+  "strict_and_default": true,
+  "faces": 800,
+  "missing_sector": false,
+  "dense": false,
+  "lazy_screen": false,
+  "adaptive_screen": false,
+  "normal_cache_screen": true,
+  "repair_faces": 0,
+  "result_reason": "NO_SUPPORTED_MISSING_FACES",
+  "fixture": "fixtures\\real_scans\\fandisk.ply",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "source_sha256": "b156609b7ee3c7ec99270c5f7c387ec316100106ae2a7c46aa485ab8075869ac",
+  "extreme_warning_counts": {
+    "baseline": 4,
+    "candidate": 4
+  },
+  "result_sha256": "afcd69d1ca8767cca987356aefef9efbb190d7a2b97d10635b9e3d24d9920f35",
+  "samples_ms": {
+    "baseline": [
+      1132.7834999538027,
+      1204.3591000256129,
+      1312.8164000227116,
+      1315.3188999858685,
+      1252.8978999471292
+    ],
+    "candidate": [
+      1372.4693999974988,
+      1153.9385999785736,
+      1374.2480999790132,
+      1257.621900003869,
+      1287.6395999919623
+    ]
+  },
+  "median_ms": {
+    "baseline": 1252.8978999471292,
+    "candidate": 1287.6395999919623
+  }
+}

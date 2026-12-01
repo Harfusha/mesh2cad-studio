@@ -1,0 +1,12 @@
+{
+  "input": "two synthetic 480x640 BGR ndarray photos",
+  "serialize_ms": 2479.6504999976605,
+  "restore_ms": 812.8880000440404,
+  "metadata_types_after_restore": [
+    "list",
+    "list"
+  ],
+  "applicable_before": true,
+  "applicable_after": false,
+  "backend_failure_after": "MISSING_IMAGE_BYTES"
+}

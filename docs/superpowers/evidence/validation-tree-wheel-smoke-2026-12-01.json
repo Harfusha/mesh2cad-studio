@@ -1,0 +1,35 @@
+{
+  "wheel": "scan2cad_recovery_module-0.6.0-py3-none-win_amd64.whl",
+  "wheel_sha256": "83945816f44822df62622bb67daff1d16835dc2234ff44f4fd21101f54c03b54",
+  "dll_sha256": "01b9131a7f1921ac60fefb4495335c703a6852756516865ec397b561d9de53fe",
+  "metadata": {
+    "schema_version": 1,
+    "build_sha": "9dcfd89e9aaa433d65576adea5b6d0635c099592",
+    "product_version": "1.0.0",
+    "engine_version": "0.6.0",
+    "source_dirty": true,
+    "geometry_core_sha256": "01b9131a7f1921ac60fefb4495335c703a6852756516865ec397b561d9de53fe",
+    "adaptive_pipeline_sha256": "b3bf50adb7c27015c157ce7af1b3f77fd05b8f1eb068739f860461bf5caf3059"
+  },
+  "runtime_smoke": {
+    "stl_export": true,
+    "stl_dispatch_and_parity": true,
+    "plane_dispatch_and_parity": true,
+    "cold_threshold_and_parity": true,
+    "preview_worker_dispatch_and_parity": true,
+    "ascii_ply_worker_dispatch_and_parity": true,
+    "distribution_test": "1 passed"
+  },
+  "preview_worker_ms_single_run": {
+    "numpy": 1514.7090000100434,
+    "rust": 1093.9921000390314
+  },
+  "preview_worker_main_ms_single_run": {
+    "numpy": 1200.373400002718,
+    "rust": 796.0136999608949
+  },
+  "limits": [
+    "Single Windows host and a synthetic Bunny-derived PLY fixture; timings are one run and are not a benchmark acceptance result.",
+    "The smoke verifies a staged wheel and native dispatch, not a normal application installation, physical accuracy, GPU execution, VR runtime, or a full test suite."
+  ]
+}

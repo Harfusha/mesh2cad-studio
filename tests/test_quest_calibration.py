@@ -132,6 +132,20 @@ def test_compute_rigid_auto_snap_insufficient_points():
     assert "INSUFFICIENT" in res["status"]
 
 
+def test_auto_snap_local_refinement_uses_visible_subset_without_flipping_the_part():
+    rng = np.random.default_rng(42)
+    model = rng.uniform(-50, 50, (600, 3))
+    visible = model[model[:, 0] > 22]
+    shift = np.array([1.3, -1.6, .7])
+    clutter = rng.uniform(80, 120, (45, 3))
+    result = compute_rigid_auto_snap(np.vstack((visible + shift, clutter)), model, local_only=True)
+    assert result["status"] == "AUTO_SNAP_CONVERGED"
+    assert result["inlier_ratio"] > .7
+    pose = np.asarray(result["transform_matrix"]).reshape(4, 4)
+    np.testing.assert_allclose(pose[:3, :3], np.eye(3), atol=1e-4)
+    np.testing.assert_allclose(pose[:3, 3], shift, atol=.005)
+
+
 def test_compute_tolerance_heatmap_colors():
     ref = np.array([[0., 0., 0.]])
     obs = np.array([

@@ -1,0 +1,31 @@
+{
+  "checks": 360,
+  "pick_mismatches": 0,
+  "different_transform_points": 0,
+  "boundary_mismatches": 0,
+  "samples_ms": [
+    [
+      102.24260000000001,
+      66.5868
+    ],
+    [
+      157.68540000000002,
+      51.8735
+    ],
+    [
+      109.98530000000001,
+      110.9038
+    ],
+    [
+      124.88560000000001,
+      83.29560000000001
+    ],
+    [
+      97.5163,
+      53.055
+    ]
+  ],
+  "unity_exit_code": 0,
+  "retained_temp": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-pick-ai_ab721",
+  "source_sha256": "b88fa7f8837cf80bc10d3a7298543e65dbdefd010fc77e2cd80c6bf36fc77924"
+}

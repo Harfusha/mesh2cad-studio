@@ -40,11 +40,11 @@ test('reference photo copy does not claim image analysis', () => {
   assert.match(localizedCopy('ui.p.photos.are.saved.as.visual.references.for', studio), /Neurčují měřítko ani nemění tvar modelu/);
 });
 
-test('manufacturing panel does not claim DFM or expose a DXF-as-G-code action', () => {
-  assert.match(localizedCopy('ui.metric-dfm-badge.manufacturability.not.assessed', studio), /Vyrobitelnost nevyhodnocena/);
+test('unsupported mass and manufacturing metrics stay out of the export panel', () => {
+  assert.doesNotMatch(studio, /metric-dfm-badge|metric-overhangs|metric-mass/);
   assert.doesNotMatch(studio, /hub-export-gcode|CNC & 3D G-kód/);
-  assert.match(localizedCopy('copy.manufacturability.not.assessed'), /Vyrobitelnost: nevyhodnocena/);
   assert.doesNotMatch(app, /hub-export-gcode|model\.gcode/);
+  assert.doesNotMatch(app, /metric-dfm-badge|metric-overhangs|metric-mass/);
   assert.match(app, /validation\?\.status==='VALID'/);
   assert.match(app, /validation\?\.volume_mm3/);
   assert.doesNotMatch(app, /dx\*dy\*dz\*0\.45/);
@@ -168,8 +168,8 @@ test('scale step explains the scan based draft without promising automatic measu
 
 test('main wizard explains that unclear shape as well as scale can require a question', async () => {
   const { messages: layout } = await import('../web/app/locales/layout.mjs');
-  assert.match(layout.en['home.description'], /Open a project to continue.*create one for a new part/);
-  assert.match(layout.cs['home.description'], /Otevřete uložený projekt.*vytvořte nový/);
+  assert.match(layout.en['home.description'], /scans, model versions and exports/);
+  assert.match(layout.cs['home.description'], /Skeny, verze modelu i exporty/);
   const help = localizedCopy('ui.p.use.the.units.selected.when.exporting.from', studio);
   assert.match(help, /tvar nebo měřítko jasné.*vyžádá měření, fotografii nebo další sken/);
   assert.match(messages.en['ui.p.use.the.units.selected.when.exporting.from'], /shape or scale is unclear.*ask for a measurement, photo or another scan/);

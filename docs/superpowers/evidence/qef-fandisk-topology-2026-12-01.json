@@ -1,0 +1,58 @@
+{
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "dll_sha256": "043d6baa415ccc315bd3e1f5480b52b5a485db14cc5228c830c02250f9288c5f",
+  "input": {
+    "vertices": 6475,
+    "faces": 12946,
+    "boundary_edges": 0,
+    "nonmanifold_edges": 0,
+    "watertight": true,
+    "winding_consistent": true
+  },
+  "output_by_resolution": {
+    "16": {
+      "vertices": 534,
+      "faces": 1064,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0,
+      "watertight": true,
+      "winding_consistent": true
+    },
+    "32": {
+      "vertices": 2267,
+      "faces": 4536,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 3,
+      "watertight": false,
+      "winding_consistent": true
+    },
+    "48": {
+      "vertices": 5530,
+      "faces": 11060,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 2,
+      "watertight": false,
+      "winding_consistent": true
+    },
+    "64": {
+      "vertices": 5530,
+      "faces": 11060,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 2,
+      "watertight": false,
+      "winding_consistent": true
+    }
+  },
+  "native_calls": {
+    "qef_edge_cell_groups_rust": 4,
+    "qef_cell_grouped_rust": 4,
+    "qef_dual_contouring_faces_rust": 4
+  },
+  "effective_resolution": {
+    "16": 16,
+    "32": 32,
+    "48": 48,
+    "64": 48
+  },
+  "limits": "Fixture vertices and computed normals; CPU; exact Python/Rust array parity; does not establish reconstruction accuracy."
+}

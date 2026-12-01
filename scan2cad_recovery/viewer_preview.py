@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -40,12 +42,30 @@ def tessellate_brep_for_viewer(
     vertices: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
     triangle_bindings: list[dict | None] = []
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_Orientation
+    from OCP.TopLoc import TopLoc_Location
+
     for face_index, face in enumerate(faces):
-        face_vertices, face_triangles = face.tessellate(0.1)
-        if len(triangles) + len(face_triangles) > 250_000:
+        face.mesh(0.1, 0.1)
+        location = TopLoc_Location()
+        mesh = BRep_Tool.Triangulation_s(face.wrapped, location)
+        if mesh is None:
+            continue
+        if len(triangles) + mesh.NbTriangles() > 250_000:
             raise ValueError("VIEWER_BREP_TRIANGLE_LIMIT")
+        transform = location.Transformation()
+        reverse = face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+        face_vertices = []
+        for i in range(1, mesh.NbNodes() + 1):
+            point = mesh.Node(i).Transformed(transform)
+            face_vertices.append((point.X(), point.Y(), point.Z()))
+        face_triangles = []
+        for triangle in mesh.Triangles():
+            a, b, c = triangle.Value(1) - 1, triangle.Value(2) - 1, triangle.Value(3) - 1
+            face_triangles.append((a, c, b) if reverse else (a, b, c))
         offset = len(vertices)
-        vertices.extend(vertex.toTuple() for vertex in face_vertices)
+        vertices.extend(face_vertices)
         triangles.extend(
             tuple(offset + index for index in triangle) for triangle in face_triangles
         )
@@ -67,6 +87,7 @@ def sample_point_cloud_feature_aware(
     feature_fraction: float = 0.35,
     seed: int = 42,
     full_fidelity_roi: bool = False,
+    _analysis_cache: dict | None = None,
 ) -> dict:
     """Feature-aware sampling preserving small holes, thin walls, boundaries and ROI (§24, §38-41, S2C-324, S2C-425)."""
     pts = np.asarray(points, dtype=np.float64)
@@ -95,63 +116,79 @@ def sample_point_cloud_feature_aware(
 
     rng = np.random.default_rng(seed)
 
-    # 1. Coordinate extrema (guarantee bounds retention)
-    extrema_idx = set()
-    for dim in range(3):
-        extrema_idx.add(int(np.argmin(pts[:, dim])))
-        extrema_idx.add(int(np.argmax(pts[:, dim])))
-
-    # 2. ROI filtering (reference-detail viewport)
-    roi_indices = set()
-    roi_applied = False
-    if roi_box and isinstance(roi_box, dict) and "min" in roi_box and "max" in roi_box:
-        b_min = np.asarray(roi_box["min"], dtype=np.float64)
-        b_max = np.asarray(roi_box["max"], dtype=np.float64)
-        in_roi = np.all((pts >= b_min) & (pts <= b_max), axis=1)
-        roi_indices = set(int(i) for i in np.flatnonzero(in_roi))
-        roi_applied = True
-
-    # 3. Detect features (hole boundaries, thin edges, high local curvature)
-    feature_indices: set[int] = set()
-    if n <= 50_000:
-        eval_pts = pts
-        eval_idx_map = np.arange(n, dtype=np.int64)
+    if _analysis_cache is not None and "features" in _analysis_cache:
+        extrema_idx, roi_indices, roi_applied, feature_indices = _analysis_cache["features"]
     else:
-        strided = np.linspace(0, n - 1, 50_000, dtype=np.int64)
-        if roi_indices:
-            roi_arr = np.array(sorted(list(roi_indices)), dtype=np.int64)
-            eval_idx_map = np.unique(np.concatenate([strided, roi_arr])).astype(
-                np.int64
-            )
+        # 1. Coordinate extrema (guarantee bounds retention)
+        extrema_idx = set()
+        for dim in range(3):
+            extrema_idx.add(int(np.argmin(pts[:, dim])))
+            extrema_idx.add(int(np.argmax(pts[:, dim])))
+
+        # 2. ROI filtering (reference-detail viewport)
+        roi_indices = np.empty(0, dtype=np.int64)
+        roi_applied = False
+        if roi_box and isinstance(roi_box, dict) and "min" in roi_box and "max" in roi_box:
+            b_min = np.asarray(roi_box["min"], dtype=np.float64)
+            b_max = np.asarray(roi_box["max"], dtype=np.float64)
+            in_roi = np.all((pts >= b_min) & (pts <= b_max), axis=1)
+            roi_indices = np.flatnonzero(in_roi)
+            roi_applied = True
+
+        # 3. Detect features (hole boundaries, thin edges, high local curvature)
+        feature_indices: set[int] = set()
+        if n <= 50_000:
+            eval_pts = pts
+            eval_idx_map = np.arange(n, dtype=np.int64)
         else:
-            eval_idx_map = strided
-        eval_pts = pts[eval_idx_map]
+            strided = np.linspace(0, n - 1, 50_000, dtype=np.int64)
+            if roi_indices.size:
+                roi_arr = roi_indices
+                eval_idx_map = np.unique(np.concatenate([strided, roi_arr])).astype(np.int64)
+            else:
+                eval_idx_map = strided
+            eval_pts = pts[eval_idx_map]
 
-    k = min(15, len(eval_pts) - 1)
-    if k >= 4:
-        tree = cKDTree(eval_pts)
-        dists, nbrs = tree.query(eval_pts, k=k)
-        # Offset vector from point to centroid of its k-nearest neighbors
-        deltas = eval_pts[nbrs].mean(axis=1) - eval_pts
-        avg_dist = dists.mean(axis=1) + 1e-9
-        asymmetry = np.linalg.norm(deltas, axis=1) / avg_dist
+        k = min(15, len(eval_pts) - 1)
+        if k >= 4:
+            tree = cKDTree(eval_pts)
+            workers = min(4, os.cpu_count() or 1) if len(eval_pts) >= 3000 else 1
+            dists, nbrs = tree.query(eval_pts, k=k, workers=workers)
+            # Offset vector from point to centroid of its k-nearest neighbors
+            native_module = sys.modules.get(f"{__package__}.rust_geometry")
+            if len(eval_pts) >= 50_000 and native_module is None:
+                from . import rust_geometry as native_module
+            deltas = None
+            if native_module is not None and (
+                len(eval_pts) >= 50_000
+                or (len(eval_pts) >= 2_000 and native_module.rust_library_loaded())
+            ):
+                lib = native_module._get_rust_lib()
+                if lib and hasattr(lib, "s2c_rust_neighbor_centroid_deltas"):
+                    deltas = native_module.neighbor_centroid_deltas_rust(eval_pts, nbrs)
+            if deltas is None:
+                deltas = eval_pts[nbrs].mean(axis=1) - eval_pts
+            avg_dist = dists.mean(axis=1) + 1e-9
+            asymmetry = np.linalg.norm(deltas, axis=1) / avg_dist
 
-        # Points on hole boundaries and open edges have high neighbor asymmetry (>= 0.28)
-        boundary_mask = asymmetry >= 0.28
-        flagged = eval_idx_map[boundary_mask]
-        feature_indices.update(int(idx) for idx in flagged)
+            # Points on hole boundaries and open edges have high neighbor asymmetry (>= 0.28)
+            boundary_mask = asymmetry >= 0.28
+            flagged = eval_idx_map[boundary_mask]
+            feature_indices.update(int(idx) for idx in flagged)
+        if _analysis_cache is not None:
+            _analysis_cache["features"] = (extrema_idx, roi_indices, roi_applied, feature_indices)
 
     # Selection with budget constraint
     selected_indices = set(extrema_idx)
 
     # Allocate ROI points first
     roi_count = 0
-    if roi_applied and roi_indices:
+    if roi_applied and roi_indices.size:
         if full_fidelity_roi:
             roi_budget = min(len(roi_indices), target_count)
         else:
             roi_budget = min(len(roi_indices), target_count // 2)
-        roi_candidates = sorted(list(roi_indices))
+        roi_candidates = roi_indices
         if len(roi_candidates) > roi_budget:
             sampled_roi = rng.choice(roi_candidates, size=roi_budget, replace=False)
         else:
@@ -177,8 +214,13 @@ def sample_point_cloud_feature_aware(
     # Remaining budget filled from bulk surface (uniform strided selection)
     remaining_budget = target_count - len(selected_indices)
     if remaining_budget > 0:
-        bulk_candidates = sorted(list(set(range(n)) - selected_indices))
-        if bulk_candidates:
+        if n < 200_000:
+            bulk_candidates = sorted(list(set(range(n)) - selected_indices))
+        else:
+            available = np.ones(n, dtype=bool)
+            available[np.fromiter(selected_indices, dtype=np.intp)] = False
+            bulk_candidates = np.flatnonzero(available)
+        if len(bulk_candidates):
             if len(bulk_candidates) > remaining_budget:
                 step = len(bulk_candidates) / remaining_budget
                 sampled_bulk = [
@@ -237,6 +279,7 @@ def build_lod_pyramid(
     sorted_levels = sorted(levels)
     pyramid_levels = []
     cumulative_features: set[int] = set()
+    analysis_cache: dict = {}
 
     for idx, max_pts in enumerate(sorted_levels):
         lod = sample_point_cloud_feature_aware(
@@ -245,6 +288,7 @@ def build_lod_pyramid(
             roi_box=roi_box,
             feature_fraction=feature_fraction,
             seed=seed + idx,
+            _analysis_cache=analysis_cache,
         )
         current_features = set(lod.get("preserved_feature_ids", []))
         cumulative_features.update(current_features)
@@ -268,6 +312,7 @@ def sample_mesh_for_viewer(
     max_display_faces: int = 10_000,
     max_display_points: int = 5_000,
     face_bindings: list[dict | None] | None = None,
+    _round_vertices: bool = False,
 ) -> dict:
     """Return actual source triangles and points; no surface is interpolated or filled."""
     vertices = np.asarray(vertices, dtype=np.float64)
@@ -343,9 +388,7 @@ def sample_mesh_for_viewer(
         remaining = np.setdiff1d(
             valid_faces, np.asarray(mandatory, dtype=np.int64), assume_unique=False
         )
-        weights = np.asarray(
-            [sampling_p[np.searchsorted(valid_faces, index)] for index in remaining]
-        )
+        weights = sampling_p[np.searchsorted(valid_faces, remaining)]
         if len(remaining):
             weights /= weights.sum()
         extra = (
@@ -376,7 +419,7 @@ def sample_mesh_for_viewer(
     render_faces = np.arange(len(render_vertices), dtype=np.uint32).reshape(-1, 3)
     result = {
         "display_points": display_points.tolist(),
-        "display_vertices": render_vertices.tolist(),
+        "display_vertices": (render_vertices.round(5) if _round_vertices else render_vertices).tolist(),
         "display_faces": render_faces.tolist(),
         "display_face_count": int(len(faces)),
         "display_sampling": "FEATURE_AWARE_TRIANGLE_SAMPLE",

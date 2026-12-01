@@ -1,0 +1,89 @@
+{
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "dll_sha256": "e5ab5bc8ffd10e781b73a562c4c2cb6e2db7e0efdaf83b2ed93a805b7d0afea1",
+  "validation_sha256": "9ac6d0ecbd112eef21da04af9e911b1b32e8b48c27d5627e2719003a1250a704",
+  "scan_cleaning_sha256": "d3c9c6c6c846c5c77b5cfeff4b4a8068f54787a574459c48e5b427d9b1978481",
+  "faces": 69452,
+  "input_points": 498,
+  "measured_voxels": 368,
+  "receipt_parity_except_id": true,
+  "receipt": {
+    "candidate_id": "candidate",
+    "candidate_hash": "0fb436869a2d553e44dd7af0c8f0e145c6eb40e7fad833029cb67657a0955ab7",
+    "evidence_snapshot_hash": "c64b37d3df9a3a2d732c0fd6504aa15ff540a7d1bd65c4cd048307e269b977b5",
+    "topology_status": "OPEN_SURFACE",
+    "source_fit_rms_mm": 0.0010039982163140614,
+    "source_fit_p95_mm": 0.0018557882429710109,
+    "source_fit_max_mm": 0.00322757112535377,
+    "model_to_source_rms_mm": 0.006079880084786831,
+    "free_space_violation_rate": 0.0,
+    "unknown_critical_regions": 0,
+    "step_roundtrip": null,
+    "validation_status": "REVIEW_REQUIRED",
+    "export_eligible": false,
+    "reasons": [
+      "NONMANIFOLD_EDGES (3)"
+    ],
+    "details": {
+      "result_quality": {
+        "status": "OPEN_SURFACE",
+        "validation_status": "INSUFFICIENT_DATA",
+        "reason": "OPEN_SURFACE"
+      },
+      "mesh_boundary_edge_count": 223,
+      "mesh_nonmanifold_edge_count": 3,
+      "source_distance_method": "TRIANGLE_SURFACE",
+      "measured_surface_points": 368,
+      "candidate_sample_points": 2000,
+      "sensor_calibration_ids": [],
+      "source_lineage": {
+        "bunny": 1
+      },
+      "correlation_groups": [
+        "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad"
+      ]
+    }
+  },
+  "native_calls": {
+    "tree": 42,
+    "native": 360,
+    "fallback": 0
+  },
+  "tree_builds": {
+    "per_batch": [
+      6,
+      6,
+      6,
+      6,
+      6
+    ],
+    "reused": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "median_ms": {
+    "per_batch": 461.21179999317974,
+    "reused": 192.27880000835285
+  },
+  "samples_ms": {
+    "per_batch": [
+      461.21179999317974,
+      492.7735000383109,
+      455.6027000071481,
+      410.38099996512756,
+      505.3196000517346
+    ],
+    "reused": [
+      192.27880000835285,
+      213.10240001184866,
+      190.64139999682084,
+      195.35860000178218,
+      183.9908000547439
+    ]
+  },
+  "limits": "Five warm paired complete validations on one CPU host; fixture-derived points are not independent; generated receipt IDs excluded; no installed app, GPU or VR."
+}

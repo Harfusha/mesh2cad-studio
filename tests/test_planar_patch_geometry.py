@@ -1,4 +1,5 @@
 import json
+import inspect
 
 import numpy as np
 import pytest
@@ -12,7 +13,132 @@ from scan2cad_recovery.planar_patches import (
     group_coplanar_triangle_patches,
     select_planar_patches_for_export,
 )
+from scan2cad_recovery import planar_patches
+from scan2cad_recovery import rust_geometry
 pytestmark = pytest.mark.unit
+
+
+def test_boundary_loop_tracking_matches_original_on_mixed_meshes():
+    def baseline(faces):
+        edges = np.concatenate((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
+        edges.sort(axis=1)
+        unique, counts = np.unique(edges, axis=0, return_counts=True)
+        if np.any(counts > 2):
+            return None
+        boundary = unique[counts == 1]
+        adjacency = {}
+        for left, right in boundary:
+            a, b = int(left), int(right)
+            adjacency.setdefault(a, []).append(b)
+            adjacency.setdefault(b, []).append(a)
+        if not adjacency or any(len(neighbors) != 2 for neighbors in adjacency.values()):
+            return None
+        remaining = {tuple(map(int, edge)) for edge in boundary}
+        loops = []
+        while remaining:
+            start = min(min(edge) for edge in remaining)
+            loop = [start]
+            previous, current = None, start
+            while True:
+                candidates = sorted(n for n in adjacency[current]
+                                    if tuple(sorted((current, n))) in remaining and n != previous)
+                if not candidates:
+                    return None
+                following = candidates[0]
+                remaining.remove(tuple(sorted((current, following))))
+                if following == start:
+                    break
+                if following in loop:
+                    return None
+                loop.append(following)
+                previous, current = current, following
+            if len(loop) < 3:
+                return None
+            loops.append(loop)
+        return loops
+    rng = np.random.default_rng(20261202)
+    for _ in range(300):
+        faces = rng.integers(-2, 20, size=(int(rng.integers(0, 40)), 3))
+        assert planar_patches._boundary_loops(faces) == baseline(faces)
+    count = 2000
+    ring = np.arange(1, count + 1)
+    fan = np.column_stack((np.zeros(count, dtype=np.int64), ring, np.roll(ring, -1)))
+    assert planar_patches._boundary_loops(fan) == baseline(fan)
+    assert planar_patches._boundary_loops(np.vstack((fan, fan + count + 1))) == baseline(np.vstack((fan, fan + count + 1)))
+    many = rng.permutation(1200).reshape(-1, 3)
+    assert planar_patches._boundary_loops(many) == baseline(many)
+
+
+def test_small_planar_boundary_uses_loaded_native_edges(monkeypatch):
+    faces = np.array([[0, 1, 2], [2, 1, 3]], dtype=np.int64)
+    groups = np.array([[0, 1, 0, -1, 1], [1, 2, 0, 1, 2], [0, 2, 0, -1, 1],
+                       [1, 3, 1, -1, 1], [2, 3, 1, -1, 1]], dtype=np.int64)
+    calls = []
+    monkeypatch.setattr(rust_geometry, 'rust_library_loaded', lambda: True)
+    monkeypatch.setattr(rust_geometry, '_get_rust_lib', lambda: type('Lib', (), {'s2c_rust_feature_edge_groups': object()})())
+    monkeypatch.setattr(rust_geometry, 'feature_edge_groups_rust', lambda value: calls.append(value.copy()) or groups)
+    assert planar_patches._boundary_loops(faces) == [[0, 1, 3, 2]]
+    assert len(calls) == 1
+
+
+def test_small_planar_boundary_falls_back_when_native_declines(monkeypatch):
+    faces = np.array([[0, 1, 2], [2, 1, 3]], dtype=np.int64)
+    monkeypatch.setattr(rust_geometry, 'rust_library_loaded', lambda: True)
+    monkeypatch.setattr(rust_geometry, '_get_rust_lib', lambda: type('Lib', (), {'s2c_rust_feature_edge_groups': object()})())
+    monkeypatch.setattr(rust_geometry, 'feature_edge_groups_rust', lambda value: None)
+    assert planar_patches._boundary_loops(faces) == [[0, 1, 3, 2]]
+
+
+@pytest.mark.parametrize('loaded', [False, True])
+def test_small_planar_boundary_falls_back_without_native_symbol(monkeypatch, loaded):
+    faces = np.array([[0, 1, 2], [2, 1, 3]], dtype=np.int64)
+    monkeypatch.setattr(rust_geometry, 'rust_library_loaded', lambda: loaded)
+    monkeypatch.setattr(rust_geometry, '_get_rust_lib', lambda: object())
+    def unexpected(_faces):
+        raise AssertionError('unavailable kernel was called')
+    monkeypatch.setattr(rust_geometry, 'feature_edge_groups_rust', unexpected)
+    assert planar_patches._boundary_loops(faces) == [[0, 1, 3, 2]]
+
+
+@pytest.mark.parametrize('count,expected_native', [(127, True), (128, True), (250000, True), (250001, False)])
+def test_planar_boundary_native_face_limit(monkeypatch, count, expected_native):
+    faces = np.zeros((count, 3), dtype=np.int64)
+    calls = []
+    monkeypatch.setattr(rust_geometry, 'rust_library_loaded', lambda: True)
+    monkeypatch.setattr(rust_geometry, '_get_rust_lib', lambda: type('Lib', (), {'s2c_rust_feature_edge_groups': object()})())
+    monkeypatch.setattr(rust_geometry, 'feature_edge_groups_rust',
+                        lambda value: calls.append(len(value)) or np.array([[0, 0, 0, 0, count * 3]], dtype=np.int64))
+    assert planar_patches._boundary_loops(faces) is None
+    assert calls == ([count] if expected_native else [])
+
+
+@pytest.mark.parametrize('count', [2, 31, 32, 33])
+def test_planar_patch_vertex_order_matches_numpy_at_small_group_limit(count):
+    code = inspect.getsource(planar_patches.group_coplanar_triangle_patches)
+    optimized = '''        if len(patch_faces) <= 32:
+            used_vertices = np.asarray(sorted(set(patch_faces.ravel().tolist())), dtype=np.int64)
+        else:
+            used_vertices = np.unique(patch_faces)'''
+    if optimized in code:
+        code = code.replace(optimized, '        used_vertices = np.unique(patch_faces)')
+    namespace = dict(vars(planar_patches))
+    exec(compile(code, planar_patches.__file__, 'exec'), namespace)
+    angles = np.arange(count) * (2 * np.pi / count)
+    if count == 2:
+        vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float)
+        faces = np.array([[0, 1, 2], [1, 3, 2]], dtype=np.int64)
+    else:
+        vertices = np.vstack(([0., 0., 0.], np.column_stack((np.cos(angles), np.sin(angles), np.zeros(count)))))
+        ring = np.arange(1, count + 1)
+        faces = np.column_stack((np.zeros(count, dtype=np.int64), ring, np.roll(ring, -1)))
+    permutation = np.random.default_rng(count).permutation(len(vertices))
+    permuted = np.empty_like(vertices)
+    permuted[permutation] = vertices
+    faces = permutation[faces]
+    expected = namespace['group_coplanar_triangle_patches'](permuted, faces, tolerance=1e-8)
+    assert expected
+    assert expected[0]['vertex_indices'] == sorted(set(faces.ravel().tolist()))
+    assert planar_patches.group_coplanar_triangle_patches(permuted, faces, tolerance=1e-8) == expected
 
 
 def test_conflicting_planar_intersections_reject_only_the_affected_patches():

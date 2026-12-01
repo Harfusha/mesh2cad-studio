@@ -4,9 +4,9 @@ import { canVisitStage } from './workflow.mjs';
 // validation, explicit confirmations and mutations after a destination opens.
 export const TOOL_CATALOG = Object.freeze([
   { id: 'newProject', group: 'project', view: 'projects', target: '#projects-overview-name', aliases: 'new create project novy vytvorit projekt' },
-  { id: 'savedScans', group: 'project', view: 'workspace', stages: [1, 2], target: '#context-scans > summary', requires: 'project', aliases: 'sources history saved scan zdroje historie ulozene skeny' },
+  { id: 'savedScans', group: 'project', view: 'workspace', target: '#wizard-saved-projects > summary', requires: 'project', sidebar: true, aliases: 'sources history saved scan zdroje historie ulozene skeny' },
   { id: 'savedModels', group: 'project', view: 'workspace', target: '#context-versions > summary', requires: 'project', sidebar: true, aliases: 'versions history candidate saved model verze historie ulozene modely' },
-  { id: 'import', group: 'project', view: 'workspace', stages: [1], target: '#wizard-dropzone', requires: 'project', aliases: 'add upload import file ply stl obj xyz las laz e57 pridat nahrat soubor sken' },
+  { id: 'import', group: 'project', view: 'workspace', stages: [1], target: '#wizard-dropzone', requires: 'project', aliases: 'add upload import file ply stl obj pridat nahrat soubor sken' },
   { id: 'units', group: 'prepare', view: 'workspace', stages: [2], target: '.scale-preset-btn', requires: 'scan', original: true, aliases: 'units scale mm cm m inch inches jednotky meritko palce' },
   { id: 'calibration', group: 'prepare', view: 'workspace', stages: [2], target: '#calibration-references', requires: 'scan', original: true, aliases: 'calibration measurements reference uncertainty sigma kalibrace mereni reference nejistota' },
   { id: 'alignment', group: 'prepare', view: 'workspace', stages: [2], target: '#frame-reference', requires: 'scale', original: true, aliases: 'orientation registration coordinates rotation transform zarovnani registrace orientace souradnice otoceni' },
@@ -29,7 +29,7 @@ export const TOOL_CATALOG = Object.freeze([
   { id: 'views', group: 'review', view: 'workspace', target: '.viewer-orientation > summary', requires: 'project', aliases: 'view camera fit zoom isometric top front right reset pohled kamera priblizit izometrie shora zepredu zprava' },
   { id: 'layers', group: 'review', view: 'workspace', target: '#viewer-layer-options > summary', requires: 'geometry', aliases: 'preview layers heatmap tolerance deviation nahled vrstvy tepelna mapa odchylky' },
   { id: 'copilot', group: 'review', view: 'workspace', stages: [4], target: '#copilot-input', requires: 'model', aliases: 'ai copilot assistant chat propose change navrh zmena asistent' },
-  { id: 'ai', group: 'settings', view: 'settings', target: '#ai-model-list', aliases: 'local ai settings model status language model mistni nastaveni jazykovy model' },
+  { id: 'ai', group: 'settings', view: 'settings', target: '#ai-check-status', aliases: 'local ai settings model status language model mistni nastaveni jazykovy model' },
   { id: 'backup', group: 'settings', view: 'settings', target: '#backup-confirm', aliases: 'backup archive all projects zaloha archiv vsechny projekty' },
   { id: 'terminal', group: 'settings', view: 'settings', target: '#terminal-connect-btn', aliases: 'terminal console commands shell konzole prikazy' },
   { id: 'diagnostics', group: 'settings', target: '#jobs-diagnostics-drawer > summary', aliases: 'activity diagnostics logs errors troubleshooting cinnost diagnostika zaznam chyby' },
@@ -49,6 +49,7 @@ export function toolUnavailableReason(tool, context) {
   if (['scan', 'scale'].includes(tool.requires) && !flow.hasScan) return 'toolSearch.needScan';
   if (tool.requires === 'build' && !flow.hasScan && !flow.jobStatus) return 'toolSearch.needScan';
   if (tool.requires === 'geometry' && !flow.hasScan && !flow.hasCandidate) return 'toolSearch.needScan';
+  if (tool.id === 'measure' && context.canMeasurePreview === false) return 'toolSearch.needVisiblePreview';
   if (tool.original && context.derived) return 'toolSearch.needOriginal';
   if (tool.requires === 'scale' && !flow.calibrated) return 'toolSearch.needScale';
   if (tool.requires === 'photo' && !context.hasPhotos) return 'toolSearch.needPhoto';

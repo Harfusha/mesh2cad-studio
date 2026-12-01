@@ -1,0 +1,20 @@
+{
+  "nonempty_arrays": {
+    "dtype_a": "uint8",
+    "dtype_b": "uint16",
+    "encoded_json_equal": true,
+    "content_hashes_differ": true
+  },
+  "empty_arrays": {
+    "shape_a": [
+      0,
+      3
+    ],
+    "shape_b": [
+      0,
+      7
+    ],
+    "encoded_json_equal": true
+  },
+  "conclusion": "v2 list metadata alone cannot identify original dtype or empty shape"
+}

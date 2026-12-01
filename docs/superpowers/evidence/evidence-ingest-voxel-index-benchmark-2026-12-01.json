@@ -1,0 +1,17 @@
+{
+  "source_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "dll_sha256": "01b9131a7f1921ac60fefb4495335c703a6852756516865ec397b561d9de53fe",
+  "input_points": 34834,
+  "unique_voxels": 15736,
+  "exact_indices_parity": true,
+  "runs_per_backend": 20,
+  "numpy_ms": {
+    "median": 31.291749997762963,
+    "p95": 36.12987503292971
+  },
+  "rust_ffi_ms": {
+    "median": 3.8861499924678355,
+    "p95": 7.029800041345883
+  },
+  "limitations": "voxel first-index grouping only; excludes per-voxel EvidenceVoxel mutation and region partition; one CPU host"
+}

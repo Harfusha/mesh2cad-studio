@@ -1,0 +1,86 @@
+{
+  "inside": false,
+  "parity": true,
+  "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+  "observations": {
+    "1024": [
+      {
+        "ms": 110.28099997201934,
+        "peak_working_set_bytes": 99782656,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      },
+      {
+        "ms": 136.38659997377545,
+        "peak_working_set_bytes": 99880960,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      },
+      {
+        "ms": 117.27619997691363,
+        "peak_working_set_bytes": 99807232,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      }
+    ],
+    "512": [
+      {
+        "ms": 130.36559999454767,
+        "peak_working_set_bytes": 97804288,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      },
+      {
+        "ms": 103.64650003612041,
+        "peak_working_set_bytes": 98095104,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      },
+      {
+        "ms": 123.51559998933226,
+        "peak_working_set_bytes": 97902592,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      }
+    ],
+    "256": [
+      {
+        "ms": 151.1544999666512,
+        "peak_working_set_bytes": 96530432,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      },
+      {
+        "ms": 115.52190000656992,
+        "peak_working_set_bytes": 96542720,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      },
+      {
+        "ms": 116.57509999349713,
+        "peak_working_set_bytes": 97128448,
+        "sha256": "3e58eba468858b3d692709aefd311890a080ed162eb931f0adc1fa7ee4ae46ca",
+        "points": 3986,
+        "faces": 1280
+      }
+    ]
+  },
+  "median_ms": {
+    "1024": 117.27619997691363,
+    "512": 123.51559998933226,
+    "256": 116.57509999349713
+  },
+  "median_peak_working_set_bytes": {
+    "1024": 99807232,
+    "512": 97902592,
+    "256": 96542720
+  }
+}

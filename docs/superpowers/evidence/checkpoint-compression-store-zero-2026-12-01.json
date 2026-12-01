@@ -1,0 +1,38 @@
+{
+  "workload": "synthetic all-zero arrays",
+  "samples": {
+    "default": [
+      {
+        "save_ms": 62.1530000353232,
+        "file_bytes": 8007
+      },
+      {
+        "save_ms": 51.72829999355599,
+        "file_bytes": 8007
+      },
+      {
+        "save_ms": 50.19659997196868,
+        "file_bytes": 8007
+      }
+    ],
+    "level_one": [
+      {
+        "save_ms": 29.29720003157854,
+        "file_bytes": 32725
+      },
+      {
+        "save_ms": 25.180399999953806,
+        "file_bytes": 32725
+      },
+      {
+        "save_ms": 24.11769999889657,
+        "file_bytes": 32725
+      }
+    ]
+  },
+  "median_save_ms": {
+    "default": 51.72829999355599,
+    "level_one": 25.180399999953806
+  },
+  "note": "actual store, fsync and load parity"
+}

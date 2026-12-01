@@ -1,0 +1,28 @@
+{
+  "source_sha256": "3616d03e15c2269778e76a9da5529ace3b5027db4f6750179786025ba25838a7",
+  "workload": "two simultaneous synthetic 640x480 stereo requests, CPU",
+  "milliseconds": {
+    "original": [
+      159.43340002559125,
+      216.20819997042418,
+      159.87329999916255,
+      151.1181000387296,
+      139.3406999995932
+    ],
+    "parallel": [
+      120.50739995902404,
+      156.76629997324198,
+      110.58460001368076,
+      124.62879996746778,
+      81.57009998103604
+    ]
+  },
+  "median_ms": {
+    "original": 159.43340002559125,
+    "parallel": 120.50739995902404
+  },
+  "output_sha256": [
+    "8d2c68abdcda6b0a4a5a05aa61a1ee0294ef5b90dbad12f1e217a36fa80ca2bc",
+    "a5778a57f32ae1b6a935f8293314f6ccdb95b60c6fe7b85fea210273de91461f"
+  ]
+}

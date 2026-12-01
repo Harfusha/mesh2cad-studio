@@ -13,7 +13,9 @@ def _probe(*, available, device_count):
         cuda=SimpleNamespace(
             is_available=lambda: available,
             device_count=lambda: device_count,
-        )
+            synchronize=lambda: None,
+        ),
+        empty=lambda *_args, **_kwargs: SimpleNamespace(fill_=lambda _value: None),
     )
 
 
@@ -25,11 +27,33 @@ def test_cuda_probe_accepts_an_available_visible_device():
     assert cuda_is_usable(_probe(available=True, device_count=1)) is True
 
 
+def test_cuda_probe_executes_and_synchronizes_a_real_device_operation():
+    calls = []
+
+    class Tensor:
+        def fill_(self, value):
+            calls.append(("fill", value))
+
+    probe = _probe(available=True, device_count=1)
+    probe.empty = lambda size, *, device: calls.append(("empty", size, device)) or Tensor()
+    probe.cuda.synchronize = lambda: calls.append(("synchronize",))
+
+    assert cuda_is_usable(probe) is True
+    assert calls == [("empty", 1, "cuda"), ("fill", 1), ("synchronize",)]
+
+
 def test_cuda_probe_fails_closed_when_driver_probe_raises():
     def failed_probe():
         raise RuntimeError("CUDA driver unavailable")
 
     probe = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True, device_count=failed_probe))
+    assert cuda_is_usable(probe) is False
+
+
+def test_cuda_probe_fails_closed_when_real_operation_fails():
+    probe = _probe(available=True, device_count=1)
+    probe.empty = lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("CUDA op failed"))
+
     assert cuda_is_usable(probe) is False
 
 

@@ -3,12 +3,146 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+import inspect
 
 from scan2cad_recovery.viewer_preview import (
     sample_point_cloud_feature_aware,
     sample_mesh_for_viewer,
 )
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("count,cpus,expected", [(2999, 8, 1), (3000, 8, 4), (5000, 2, 2), (5000, None, 1)])
+def test_preview_parallel_neighbors_preserve_output(monkeypatch, count, cpus, expected):
+    import scan2cad_recovery.viewer_preview as module
+
+    rng = np.random.default_rng(42)
+    points = rng.integers(-20, 21, size=(count, 3)).astype(np.float64)
+    original = module.cKDTree
+    observed = []
+
+    class ObservedTree:
+        def __init__(self, value):
+            self.tree = original(value)
+
+        def query(self, value, *, k, workers=1):
+            if k == 15:
+                observed.append(workers)
+            return self.tree.query(value, k=k, workers=workers)
+
+    monkeypatch.setattr(module, "cKDTree", ObservedTree)
+    monkeypatch.setattr(module.os, "cpu_count", lambda: 1)
+    reference = module.sample_point_cloud_feature_aware(points, max_points=500)
+    monkeypatch.setattr(module.os, "cpu_count", lambda: cpus)
+    result = module.sample_point_cloud_feature_aware(points, max_points=500)
+    assert observed == [1, expected]
+    assert result == reference
+
+
+@pytest.mark.parametrize("count, roi, fraction, full", [
+    (1000, None, 0.0, False),
+    (30000, None, 0.35, False),
+    (60000, {"min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]}, 0.35, False),
+    (60000, {"min": [-10, -10, -10], "max": [10, 10, 10]}, 0.35, True),
+    (199999, None, 0.0, False),
+    (200000, {"min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]}, 0.35, False),
+])
+def test_feature_sampling_bulk_mask_matches_previous_selection(count, roi, fraction, full):
+    import scan2cad_recovery.viewer_preview as module
+
+    source = inspect.getsource(module.sample_point_cloud_feature_aware)
+    current = ("if n < 200_000:\n"
+               "            bulk_candidates = sorted(list(set(range(n)) - selected_indices))\n"
+               "        else:\n"
+               "            available = np.ones(n, dtype=bool)\n"
+               "            available[np.fromiter(selected_indices, dtype=np.intp)] = False\n"
+               "            bulk_candidates = np.flatnonzero(available)\n"
+               "        if len(bulk_candidates):")
+    previous = ("bulk_candidates = sorted(list(set(range(n)) - selected_indices))\n"
+                "        if bulk_candidates:")
+    assert source.count(current) == 1
+    namespace = dict(vars(module))
+    exec(compile(source.replace(current, previous), module.__file__, "exec"), namespace)
+    baseline = namespace["sample_point_cloud_feature_aware"]
+    points = np.random.default_rng(42).normal(size=(count, 3))
+    arguments = {"max_points": 300, "roi_box": roi, "feature_fraction": fraction, "full_fidelity_roi": full}
+    assert module.sample_point_cloud_feature_aware(points, **arguments) == baseline(points, **arguments)
+
+
+@pytest.mark.parametrize("count, extent, full", [
+    (1000, 0.0, False),
+    (10000, 0.5, False),
+    (10000, 10.0, True),
+    (60000, 0.5, False),
+    (60000, 10.0, True),
+])
+def test_feature_sampling_roi_arrays_match_previous_selection(count, extent, full):
+    import scan2cad_recovery.viewer_preview as module
+
+    source = inspect.getsource(module.sample_point_cloud_feature_aware)
+    replacements = {
+        "roi_indices = np.empty(0, dtype=np.int64)": "roi_indices = set()",
+        "roi_indices = np.flatnonzero(in_roi)": "roi_indices = set(int(i) for i in np.flatnonzero(in_roi))",
+        "if roi_indices.size:": "if roi_indices:",
+        "roi_arr = roi_indices": "roi_arr = np.array(sorted(list(roi_indices)), dtype=np.int64)",
+        "if roi_applied and roi_indices.size:": "if roi_applied and roi_indices:",
+        "roi_candidates = roi_indices": "roi_candidates = sorted(list(roi_indices))",
+    }
+    for current, previous in replacements.items():
+        assert source.count(current) == 1
+        source = source.replace(current, previous)
+    namespace = dict(vars(module))
+    exec(compile(source, module.__file__, "exec"), namespace)
+    baseline = namespace["sample_point_cloud_feature_aware"]
+    points = np.random.default_rng(42).normal(size=(count, 3))
+    options = {"max_points": 300, "roi_box": {"min": [-extent] * 3, "max": [extent] * 3}, "full_fidelity_roi": full}
+    assert module.sample_point_cloud_feature_aware(points, **options) == baseline(points, **options)
+
+
+def test_lod_pyramid_reuses_feature_analysis_without_changing_levels(monkeypatch):
+    import scan2cad_recovery.viewer_preview as module
+
+    points = np.random.default_rng(42).normal(size=(60_000, 3))
+    levels = [500, 1000, 2000]
+    expected_levels = []
+    persistent = set()
+    for index, budget in enumerate(levels):
+        result = module.sample_point_cloud_feature_aware(points, max_points=budget, seed=42 + index)
+        persistent.update(result["preserved_feature_ids"])
+        result["lod_level"] = index
+        result["persistent_feature_count"] = len(persistent)
+        expected_levels.append(result)
+    expected = {"levels": expected_levels, "level_count": len(levels),
+                "total_source_points": len(points), "total_persistent_features": len(persistent)}
+    original_tree = module.cKDTree
+    analyzed_sizes = []
+
+    def observed_tree(data, *args, **kwargs):
+        analyzed_sizes.append(len(data))
+        return original_tree(data, *args, **kwargs)
+
+    monkeypatch.setattr(module, "cKDTree", observed_tree)
+    assert module.build_lod_pyramid(points, levels=levels) == expected
+    assert analyzed_sizes.count(50_000) == 1
+
+
+@pytest.mark.parametrize("roi", [None, {"min": [-0.5] * 3, "max": [0.5] * 3}, {"min": [-10] * 3, "max": [10] * 3}])
+def test_lod_pyramid_cache_matches_independent_levels_with_roi_and_identity(roi):
+    import scan2cad_recovery.viewer_preview as module
+
+    points = np.random.default_rng(42).normal(size=(5_000, 3))
+    levels = [10_000, 300, 1_000]
+    expected_levels = []
+    features = set()
+    for index, budget in enumerate(sorted(levels)):
+        value = module.sample_point_cloud_feature_aware(points, max_points=budget, roi_box=roi, seed=7 + index)
+        features.update(value["preserved_feature_ids"])
+        value["lod_level"] = index
+        value["persistent_feature_count"] = len(features)
+        expected_levels.append(value)
+    expected = {"levels": expected_levels, "level_count": len(levels),
+                "total_source_points": len(points), "total_persistent_features": len(features)}
+    assert module.build_lod_pyramid(points, levels=levels, roi_box=roi, seed=7) == expected
 
 
 @pytest.fixture

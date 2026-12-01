@@ -1,0 +1,20 @@
+{
+  "source": "fixtures\\real_scans\\bunny.ply",
+  "source_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "scale_to_mm": 1000.0,
+  "voxel_size_mm": 2.0,
+  "input_vertices": 34834,
+  "unique_input_points": 34834,
+  "unique_voxel_count": 15736,
+  "samples_ms": [
+    434.43680001655594,
+    437.8565999795683,
+    435.4414999834262,
+    343.25759997591376,
+    394.5442000404
+  ],
+  "median_ms": 434.43680001655594,
+  "ingest_surface_sha256": "685fdafa5cb44fec1d01ba463feec560f20691c63f684c64bffa6fdfbc603394",
+  "profile": "         518362 function calls in 0.600 seconds\n\n   Ordered by: cumulative time\n   List reduced from 103 to 12 due to restriction <12>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.000    0.000    0.651    0.651 <stdin>:12(run)\n        1    0.373    0.373    0.642    0.642 evidence_map.py:148(add_observation)\n        1    0.033    0.033    0.087    0.087 evidence_map.py:485(partition_regions)\n    34834    0.035    0.000    0.040    0.000 enum.py:193(__get__)\n    47208    0.023    0.000    0.023    0.000 {built-in method numpy.zeros}\n    15736    0.010    0.000    0.018    0.000 evidence_map.py:80(<lambda>)\n      542    0.016    0.000    0.016    0.000 {built-in method numpy.array}\n    15736    0.008    0.000    0.015    0.000 evidence_map.py:83(<lambda>)\n    15736    0.005    0.000    0.013    0.000 evidence_map.py:99(<lambda>)\n   104584    0.011    0.000    0.011    0.000 {method 'add' of 'set' objects}\n        1    0.000    0.000    0.009    0.009 evidence_map.py:749(get_surface_cloud)\n    35053    0.009    0.000    0.009    0.000 {method 'get' of 'dict' objects}\n\n\n",
+  "limitations": "single Bunny mesh fixture scaled to millimetres, one observation, no free-space carving, CPU only"
+}

@@ -1,0 +1,16 @@
+{
+  "original": {
+    "save_ms": 4210.2648000000045,
+    "file_bytes": 8739614,
+    "header_bytes": 8018808,
+    "load_error_type": "ValueError",
+    "load_error": "CHECKPOINT_INVALID"
+  },
+  "candidate": {
+    "save_ms": 175.25919998297468,
+    "file_bytes": 2514366,
+    "header_bytes": 2808,
+    "load_ms": 31.048300035763532,
+    "restored": "photo arrays byte-identical"
+  }
+}

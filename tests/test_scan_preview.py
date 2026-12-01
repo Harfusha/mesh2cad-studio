@@ -9,6 +9,116 @@ from conftest import PLY,project_and_import
 pytestmark = pytest.mark.integration
 
 
+def test_small_point_preview_matches_sampler_without_import(monkeypatch, tmp_path):
+    import builtins
+    import scan2cad_recovery.preview_worker as worker
+
+    points = np.array([[-0.0, 0.000005, -0.000015], [1.234565, 2.0, -3.0]])
+    monkeypatch.setattr(worker, "load_scan", lambda *_args: points)
+    expected = worker.preview(tmp_path / "input.ply", "ply", 1.0, 100)
+    real_import = builtins.__import__
+
+    def checked_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "viewer_preview" and level == 1:
+            pytest.fail("identity preview imported the sampling module")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", checked_import)
+    actual = worker.preview(tmp_path / "input.ply", "ply", 1.0, 100)
+    assert actual == expected
+    assert actual["sampling_method"] == "IDENTITY_WITHIN_BUDGET"
+    assert np.signbit(actual["display_points"][0][0])
+
+
+def test_small_point_preview_rejects_nonfinite(monkeypatch, tmp_path):
+    import scan2cad_recovery.preview_worker as worker
+
+    monkeypatch.setattr(worker, "load_scan", lambda *_args: np.array([[1.0, float("nan"), 2.0]]))
+    with pytest.raises(ValueError, match="POINTS_CONTAIN_NONFINITE_VALUES"):
+        worker.preview(tmp_path / "input.ply", "ply", 1.0, 100)
+
+
+def test_identity_preview_rounding_matches_sampler_for_boundary_values(monkeypatch, tmp_path):
+    import scan2cad_recovery.preview_worker as worker
+    from scan2cad_recovery.viewer_preview import sample_point_cloud_feature_aware
+
+    values = np.array([-1e9, -1.234565, -0.000015, -0.000005, -0.0, 0.0,
+                       0.000005, 0.000015, 1.234565, 1e9])
+    values = np.concatenate((values, np.nextafter(values, -np.inf), np.nextafter(values, np.inf)))
+    points = np.column_stack((values, values[::-1], np.zeros(len(values))))
+    monkeypatch.setattr(worker, "load_scan", lambda *_args: points)
+    original = sample_point_cloud_feature_aware(points, max_points=100)
+    expected = np.asarray(original["display_points"], dtype=np.float64).round(5)
+    result = worker.preview(tmp_path / "input.ply", "ply", 1.0, 100)
+    actual = np.asarray(result["display_points"])
+    np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_array_equal(np.signbit(actual), np.signbit(expected))
+
+
+@pytest.mark.parametrize("count,roi", [(100, None), (101, None), (100, {})])
+def test_point_preview_sampling_dispatch(monkeypatch, tmp_path, count, roi):
+    import scan2cad_recovery.preview_worker as worker
+    import scan2cad_recovery.viewer_preview as sampler
+
+    points = np.column_stack((np.arange(count, dtype=float), np.zeros(count), np.zeros(count)))
+    monkeypatch.setattr(worker, "load_scan", lambda *_args: points)
+    original = sampler.sample_point_cloud_feature_aware
+    calls = []
+
+    def observed(*args, **kwargs):
+        calls.append(len(args[0]))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(sampler, "sample_point_cloud_feature_aware", observed)
+    result = worker.preview(tmp_path / "input.ply", "ply", 1.0, 100, roi=roi)
+    assert calls == ([] if count == 100 and roi is None else [count])
+    assert result["display_point_count"] == 100
+
+
+def test_point_preview_above_maximum_budget_uses_sampler(monkeypatch, tmp_path):
+    import scan2cad_recovery.preview_worker as worker
+    import scan2cad_recovery.viewer_preview as sampler
+
+    points = np.zeros((500_001, 3), dtype=np.float64)
+    monkeypatch.setattr(worker, "load_scan", lambda *_args: points)
+    calls = []
+
+    def observed(input_points, *, max_points, roi_box):
+        calls.append((len(input_points), max_points, roi_box))
+        return {"display_points": input_points[:2].tolist(), "sampling_method": "TEST_SAMPLER"}
+
+    monkeypatch.setattr(sampler, "sample_point_cloud_feature_aware", observed)
+    result = worker.preview(tmp_path / "input.ply", "ply", 1.0, 500_000)
+    assert calls == [(500_001, 500_000, None)]
+    assert result["sampling_method"] == "TEST_SAMPLER"
+    assert result["total_sampled_surface_points"] == 500_001
+
+
+def test_small_point_cloud_preview_via_http(fixture_client):
+    client, _ = fixture_client
+    points = np.column_stack((np.arange(150, dtype="<f4"), np.zeros(150), np.ones(150))).astype("<f4")
+    raw = (
+        b"ply\nformat binary_little_endian 1.0\nelement vertex 150\n"
+        b"property float x\nproperty float y\nproperty float z\nend_header\n"
+        + points.tobytes()
+    )
+    project = client.post("/api/v1/projects", json={"name": "Small scan"})
+    assert project.status_code == 201, project.text
+    base = f"/api/v1/projects/{project.json()['id']}"
+    upload = client.post(
+        base + "/upload?expected_revision=0&filename=small.ply",
+        content=raw, headers={"Content-Type": "application/octet-stream"},
+    )
+    assert upload.status_code == 201, upload.text
+    asset = upload.json()["asset_id"]
+    response = client.get(base + f"/assets/{asset}/preview?max_points=200")
+    assert response.status_code == 200, response.text
+    doc = response.json()
+    assert doc["sampling_method"] == "IDENTITY_WITHIN_BUDGET"
+    assert doc["display_points"] == points.tolist()
+    assert doc["source_sha256"] == hashlib.sha256(raw).hexdigest()
+
+
 def test_preview_worker_preserves_raw_xyz_and_truthful_bounds():
     doc=preview(PLY,'ply',1.,1000)
     assert doc['status']=='PREVIEW_ONLY'

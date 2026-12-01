@@ -1,0 +1,8 @@
+{
+  "input_pixels": [
+    25,
+    225
+  ],
+  "result": "prototype rejected swapped photo references",
+  "limitations": "deliberately modified in-memory prototype state; not an observed production checkpoint or cryptographic authentication"
+}

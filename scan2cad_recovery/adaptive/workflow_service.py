@@ -35,16 +35,22 @@ logger = logging.getLogger(__name__)
 def _adaptive_pipeline_identity() -> str:
     from ..runtime_identity import _build_metadata
 
-    bundled = _build_metadata().get("adaptive_pipeline_sha256")
+    metadata = _build_metadata()
+    bundled = metadata.get("adaptive_pipeline_sha256")
     if isinstance(bundled, str) and re.fullmatch(r"[0-9a-fA-F]{64}", bundled):
-        return bundled.lower()
+        core_hash = metadata.get("geometry_core_sha256")
+        core_hash = core_hash.lower() if isinstance(core_hash, str) and re.fullmatch(r"[0-9a-fA-F]{64}", core_hash) else "unavailable"
+        return hashlib.sha256(f"{bundled.lower()}:{core_hash}".encode("ascii")).hexdigest()
     if getattr(sys, "frozen", False):
         raise RuntimeError("ADAPTIVE_PIPELINE_IDENTITY_UNAVAILABLE")
-    root = Path(__file__).parent
+    root = Path(__file__).parent.parent
     records = [
         f"{path.relative_to(root).as_posix()}:{hashlib.sha256(path.read_bytes()).hexdigest()}"
         for path in sorted(root.rglob("*.py"))
     ]
+    geometry_core = root / "scan2cad_geometry_core.dll"
+    core_hash = hashlib.sha256(geometry_core.read_bytes()).hexdigest() if geometry_core.is_file() else "unavailable"
+    records.append(f"geometry_core_sha256:{core_hash}")
     return hashlib.sha256("\n".join(records).encode("utf-8")).hexdigest()
 
 _SCAN_ASSET_KINDS = ("ply", "stl", "obj", "quest_stereo", "mesh")
@@ -208,6 +214,8 @@ def _load_existing_seed_candidates(
             orig_confidence = 0.80
             orig_metrics: dict[str, Any] = {}
             orig_is_solid: bool | None = None
+            seed_geometry: Any = mesh
+            parametric_ir: dict[str, Any] | None = None
             cad_json_art = by_kind.get("model.cad.json")
             if cad_json_art is not None:
                 try:
@@ -217,6 +225,11 @@ def _load_existing_seed_candidates(
                         ).decode("utf-8")
                     )
                     if isinstance(cad_doc, dict):
+                        if all(key in cad_doc for key in ("schema_version", "units", "frame_id", "family", "parameters", "features", "result_feature_id")):
+                            parametric_ir = {
+                                key: cad_doc[key]
+                                for key in ("schema_version", "units", "frame_id", "family", "parameters", "features", "result_feature_id")
+                            }
                         if (
                             isinstance(cad_doc.get("geometry_hash"), str)
                             and cad_doc["geometry_hash"]
@@ -230,6 +243,32 @@ def _load_existing_seed_candidates(
                             cad_doc.get("confidence"), (int, float)
                         ) and math.isfinite(float(cad_doc["confidence"])):
                             orig_confidence = float(cad_doc["confidence"])
+                except Exception:
+                    pass
+            if parametric_ir is not None:
+                try:
+                    from ..cad_compiler import CadCompiler
+
+                    seed_geometry = CadCompiler(parametric_ir).compile_geometry().val()
+                    if not seed_geometry.isValid() or not seed_geometry.Solids():
+                        parametric_ir = None
+                        seed_geometry = mesh
+                except Exception:
+                    parametric_ir = None
+                    seed_geometry = mesh
+            if seed_geometry is mesh and (step_art := by_kind.get("model.step")) is not None:
+                try:
+                    import cadquery as cq
+
+                    with tempfile.TemporaryDirectory(prefix="scan2cad-seed-") as temp_dir:
+                        step_path = Path(temp_dir) / "model.step"
+                        step_path.write_bytes(
+                            store.read_checked(pid, step_art["relative_path"], step_art["sha256"])
+                        )
+                        shape = cq.importers.importStep(str(step_path)).val()
+                    if shape.isValid() and shape.Solids():
+                        seed_geometry = shape
+                        orig_is_solid = True
                 except Exception:
                     pass
             stl_geom_hash = compute_geometry_hash(mesh)
@@ -247,7 +286,7 @@ def _load_existing_seed_candidates(
                     ),
                     artifact_hash=stl_art["sha256"],
                     geometry_hash=geom_hash,
-                    geometry_ref=mesh,
+                    geometry_ref=seed_geometry,
                     is_solid=is_solid,
                     confidence=orig_confidence,
                     metrics=orig_metrics,
@@ -256,6 +295,7 @@ def _load_existing_seed_candidates(
                         "source_asset_id": source_asset_id,
                         "original_geometry_hash": geom_hash,
                         "stl_geometry_hash": stl_geom_hash,
+                        **({"parametric_cad_ir": parametric_ir} if parametric_ir is not None else {}),
                     },
                 )
             )
@@ -936,6 +976,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                     val_summary,
                 )
                 with store.transaction() as c:
+                    store.check(c, pid, int(project["revision"]))
                     now = utc()
                     for kind_name, src_path in file_map.items():
                         rel = f"cad/{new_cid}/{kind_name}"

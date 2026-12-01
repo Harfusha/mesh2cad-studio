@@ -23,6 +23,7 @@ def test_build_metadata_without_git_keeps_identity_unverified(tmp_path):
     assert metadata["source_dirty"] is True
     assert metadata["geometry_core_sha256"] is None
     assert metadata["adaptive_pipeline_sha256"] == hashlib.sha256(
-        b"pipeline.py:"
+        b"adaptive/pipeline.py:"
         + hashlib.sha256(b"value = 1\n").hexdigest().encode("ascii")
+        + b"\ngeometry_core_sha256:unavailable"
     ).hexdigest()

@@ -1,0 +1,124 @@
+.                                                                        [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Ostatní\Scan2Cad\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 0.40s
+{
+  "wheel": "scan2cad_recovery_module-0.6.0-py3-none-win_amd64.whl",
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "runtime": {
+    "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-wheel-smoke-jseiu62s\\extracted\\scan2cad_recovery\\rust_geometry.py",
+    "dll": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-wheel-smoke-jseiu62s\\extracted\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+    "stl_export": true,
+    "stl_dispatch_and_parity": true,
+    "plane_dispatch_and_parity": true,
+    "cold_threshold_and_parity": true
+  },
+  "preview_worker_dispatch_and_parity": true,
+  "ascii_ply_worker_dispatch_and_parity": true,
+  "preview_worker_ms": {
+    "numpy": [
+      2956.619700009469,
+      2377.6127999881282,
+      3054.171999974642,
+      1824.9421999789774,
+      2004.9326000153087
+    ],
+    "rust": [
+      3433.238099969458,
+      2042.9732000338845,
+      1976.2397999875247,
+      2104.3513000477105,
+      2404.1250000009313
+    ]
+  },
+  "preview_worker_main_ms": {
+    "numpy": [
+      1731.2021999969147,
+      1575.5811000126414,
+      1397.9980999720283,
+      1201.458299998194,
+      1405.7541000074707
+    ],
+    "rust": [
+      2213.3409999660216,
+      1336.685899994336,
+      1212.4722999869846,
+      1469.8535000206903,
+      1404.156900011003
+    ]
+  },
+  "preview_worker_phase_ms": {
+    "numpy": [
+      {
+        "preview_wall": 1642.598900012672,
+        "preview_cpu": 515.625,
+        "main_cpu": 546.875
+      },
+      {
+        "preview_wall": 1517.1014999505132,
+        "preview_cpu": 562.5,
+        "main_cpu": 578.125
+      },
+      {
+        "preview_wall": 1363.006800005678,
+        "preview_cpu": 531.25,
+        "main_cpu": 562.5
+      },
+      {
+        "preview_wall": 1155.8736000442877,
+        "preview_cpu": 671.875,
+        "main_cpu": 703.125
+      },
+      {
+        "preview_wall": 1338.8063000165857,
+        "preview_cpu": 500.0,
+        "main_cpu": 531.25
+      }
+    ],
+    "rust": [
+      {
+        "preview_wall": 2114.015900006052,
+        "preview_cpu": 515.625,
+        "main_cpu": 546.875
+      },
+      {
+        "preview_wall": 1291.989499994088,
+        "preview_cpu": 546.875,
+        "main_cpu": 562.5
+      },
+      {
+        "preview_wall": 1180.5892999982461,
+        "preview_cpu": 453.125,
+        "main_cpu": 468.75
+      },
+      {
+        "preview_wall": 1418.9233999932185,
+        "preview_cpu": 437.5,
+        "main_cpu": 484.375
+      },
+      {
+        "preview_wall": 1335.230699973181,
+        "preview_cpu": 453.125,
+        "main_cpu": 484.375
+      }
+    ]
+  },
+  "preview_worker_median_ms": {
+    "numpy": 2377.6127999881282,
+    "rust": 2104.3513000477105
+  },
+  "metadata": {
+    "schema_version": 1,
+    "build_sha": "9dcfd89e9aaa433d65576adea5b6d0635c099592",
+    "product_version": "1.0.0",
+    "engine_version": "0.6.0",
+    "source_dirty": true,
+    "geometry_core_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+    "adaptive_pipeline_sha256": "845a6a190704be79572469e8ea697d5a82e8bf49a0514c1176a36a0bd621b2b3"
+  },
+  "exported_wheel": null
+}

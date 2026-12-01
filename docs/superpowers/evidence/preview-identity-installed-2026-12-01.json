@@ -1,0 +1,51 @@
+{
+  "points": 2000,
+  "exact_byte_parity": true,
+  "wheel_sha256": "6647f169e99017cefe0f67c4db7a0c2725a9e450c99368771578212f29392290",
+  "dependencies": "borrowed from development environment",
+  "result_sha256": "e11f9b52979bc087226ad3881094817a83ddaea080ddd5eab0f3a3d01c074293",
+  "samples_ms": {
+    "baseline": [
+      1110.7931000296958,
+      2036.4829000318423,
+      1140.9487000200897,
+      858.0962000414729,
+      684.5168000436388,
+      1326.1291999951936,
+      909.2049000319093
+    ],
+    "candidate": [
+      65.10959996376187,
+      44.88820000551641,
+      58.10359999304637,
+      35.73159995721653,
+      40.19119997974485,
+      39.51609996147454,
+      46.16710002301261
+    ]
+  },
+  "scipy_loaded": {
+    "baseline": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "candidate": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "median_ms": {
+    "baseline": 1110.7931000296958,
+    "candidate": 44.88820000551641
+  }
+}

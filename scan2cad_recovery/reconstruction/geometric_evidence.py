@@ -10,7 +10,7 @@ from ..geometry import GeometryError, circle_feature_evidence
 from ..geometry_evidence import stable_geometry_feature_id
 from ..mesh_components import connected_face_components
 from ..planar_patches import group_coplanar_triangle_patches
-from ..rust_geometry import pocket_pair_candidates_rust
+from ..rust_geometry import pocket_pair_candidates_rust, rust_library_loaded, weighted_face_pairs_rust
 from .errors import GeneralReconstructionError
 from .mesh_conditioning import _automatic_planar_patch_tolerance
 
@@ -561,6 +561,91 @@ def _detect_hole_fillet_combos(
     return combos
 
 
+def _weighted_transition_average(values, weights):
+    dtype = (
+        np.result_type(values.dtype, weights.dtype, "f8")
+        if values.dtype.kind in "biu"
+        else np.result_type(values.dtype, weights.dtype)
+    )
+    expanded = weights[:, None]
+    total = expanded.sum(axis=0, dtype=dtype)
+    if np.any(total == 0.0):
+        raise ZeroDivisionError("Weights sum to zero, can't be normalized")
+    return np.multiply(values, expanded, dtype=dtype).sum(axis=0) / total
+
+
+def _two_face_transition_averages(face_order, starts, areas, canonical, centroids, normals, orientation_sign):
+    modes = np.geterr()
+    if (
+        not rust_library_loaded()
+        or modes["under"] != "ignore"
+        or "raise" in modes.values()
+        or orientation_sign not in (-1.0, 0.0, 1.0)
+        or any(array.dtype != np.float64 for array in (areas, canonical, centroids, normals))
+    ):
+        return {}
+    try:
+        two_starts = starts[:-1][np.diff(starts) == 2]
+        if len(two_starts) < 128:
+            return {}
+        indices = face_order[two_starts[:, None] + np.array([0, 1])]
+        weights = areas[indices]
+        with np.errstate(all="ignore"):
+            values = np.stack((canonical[indices], centroids[indices], normals[indices] * orientation_sign), axis=1)
+            totals = weights.sum(axis=1)
+            valid = (
+                np.isfinite(weights).all(axis=1) & (weights >= 0).all(axis=1)
+                & (weights <= 1e100).all(axis=1) & np.isfinite(totals) & (totals > 0)
+                & np.isfinite(values).all(axis=(1, 2, 3))
+                & (np.abs(values) <= 1e100).all(axis=(1, 2, 3))
+            )
+        indices = indices[valid]
+        if not len(indices):
+            return {}
+        result = weighted_face_pairs_rust(values[valid], weights[valid])
+        if result is None:
+            return {}
+        return {int(index[0]): value for index, value in zip(indices, result)}
+    except (MemoryError, TypeError, ValueError, OverflowError):
+        return {}
+
+
+def _transition_patch_pairs(face_count, face_adjacency, face_angles, strict_supports):
+    support_map = np.full(face_count, -1, dtype=np.int64)
+    for support_index, support in enumerate(strict_supports):
+        support_map[support["face_indices"]] = support_index
+    eligible = face_adjacency[(face_angles >= 1.0) & (face_angles <= 35.0)]
+    eligible = eligible[((eligible >= 0) & (eligible < face_count)).all(axis=1)]
+    mapped = support_map[eligible]
+    mapped = mapped[(mapped[:, 0] >= 0) & (mapped[:, 1] >= 0) & (mapped[:, 0] != mapped[:, 1])]
+    if not len(mapped):
+        return mapped
+    return np.unique(np.sort(mapped, axis=1), axis=0)
+
+
+def _transition_contact_index(face_count, face_adjacency, face_to_support):
+    valid = ((face_adjacency >= 0) & (face_adjacency < face_count)).all(axis=1)
+    left, right = face_adjacency[valid].T
+    support_map = np.full(face_count, -1, dtype=np.int64)
+    for face, support in face_to_support.items():
+        support_map[face] = support
+    return left, right, support_map[left], support_map[right]
+
+
+def _indexed_transition_contacts(face_count, transition_faces, index):
+    left, right, left_support, right_support = index
+    membership = np.zeros(face_count, dtype=bool)
+    membership[np.fromiter(transition_faces, dtype=np.int64)] = True
+    choose_right = membership[left] & (right_support >= 0)
+    choose_left = ~choose_right & membership[right] & (left_support >= 0)
+    selected = np.where(choose_right, right_support, left_support)[choose_right | choose_left]
+    contacts = {}
+    for support in selected:
+        support = int(support)
+        contacts[support] = contacts.get(support, 0) + 1
+    return contacts
+
+
 def _detect_mesh_transition_evidence(
     points: np.ndarray,
     triangles: np.ndarray,
@@ -586,14 +671,27 @@ def _detect_mesh_transition_evidence(
     signs = np.sign(canonical_normals[np.arange(len(normals)), dominant_axes])
     canonical_normals *= np.where(signs < 0.0, -1.0, 1.0)[:, None]
     strict_supports = []
-    for label in np.unique(flat_labels):
-        face_indices = np.flatnonzero(flat_labels == label)
+    if len(flat_labels) < 4096:
+        face_groups = (np.flatnonzero(flat_labels == label) for label in np.unique(flat_labels))
+        precomputed = {}
+    else:
+        face_order = np.argsort(flat_labels, kind="stable")
+        sorted_labels = flat_labels[face_order]
+        starts = np.concatenate(
+            ([0], np.flatnonzero(sorted_labels[1:] != sorted_labels[:-1]) + 1, [len(face_order)])
+        )
+        face_groups = (face_order[start:end] for start, end in zip(starts[:-1], starts[1:]))
+        precomputed = _two_face_transition_averages(
+            face_order, starts, areas, canonical_normals, centroids, normals, orientation_sign
+        )
+    for face_indices in face_groups:
         if len(face_indices) < 2:
             continue
+        cached = precomputed.get(int(face_indices[0])) if len(face_indices) == 2 else None
         weights = areas[face_indices]
         if not np.isfinite(weights).all() or float(weights.sum()) <= 0.0:
             continue
-        normal = np.average(canonical_normals[face_indices], axis=0, weights=weights)
+        normal = cached[0].copy() if cached is not None else _weighted_transition_average(canonical_normals[face_indices], weights)
         normal_length = float(np.linalg.norm(normal))
         if normal_length <= 1e-8:
             continue
@@ -605,7 +703,7 @@ def _detect_mesh_transition_evidence(
         )
         if float(np.max(normal_spread)) > 0.1:
             continue
-        origin = np.average(centroids[face_indices], axis=0, weights=weights)
+        origin = cached[1] if cached is not None else _weighted_transition_average(centroids[face_indices], weights)
         if (
             float(np.max(np.abs((centroids[face_indices] - origin) @ normal)))
             > fit_tolerance
@@ -613,8 +711,8 @@ def _detect_mesh_transition_evidence(
             continue
         outward_normal = None
         if orientation_sign:
-            outward_normal = np.average(
-                normals[face_indices] * orientation_sign, axis=0, weights=weights
+            outward_normal = cached[2].copy() if cached is not None else _weighted_transition_average(
+                normals[face_indices] * orientation_sign, weights
             )
             outward_length = float(np.linalg.norm(outward_normal))
             if outward_length <= 1e-8:
@@ -645,17 +743,24 @@ def _detect_mesh_transition_evidence(
     patch_normals = np.asarray(patch_normals, dtype=np.float64)
     patch_centroids = np.asarray(patch_centroids, dtype=np.float64)
     patch_areas = np.asarray(patch_areas, dtype=np.float64)
-    patch_pairs = set()
-    for (left_face, right_face), angle in zip(face_adjacency, face_angles):
-        left_patch = face_to_support.get(int(left_face))
-        right_patch = face_to_support.get(int(right_face))
-        if left_patch is None or right_patch is None or left_patch == right_patch:
-            continue
-        if 1.0 <= angle <= 35.0:
-            patch_pairs.add(tuple(sorted((left_patch, right_patch))))
-    if not patch_pairs:
-        return [], []
-    patch_pairs = np.asarray(sorted(patch_pairs), dtype=np.int64)
+    if len(face_adjacency) >= 10_000:
+        patch_pairs = _transition_patch_pairs(
+            len(triangles), face_adjacency, face_angles, strict_supports
+        )
+        if not len(patch_pairs):
+            return [], []
+    else:
+        patch_pairs = set()
+        for (left_face, right_face), angle in zip(face_adjacency, face_angles):
+            left_patch = face_to_support.get(int(left_face))
+            right_patch = face_to_support.get(int(right_face))
+            if left_patch is None or right_patch is None or left_patch == right_patch:
+                continue
+            if 1.0 <= angle <= 35.0:
+                patch_pairs.add(tuple(sorted((left_patch, right_patch))))
+        if not patch_pairs:
+            return [], []
+        patch_pairs = np.asarray(sorted(patch_pairs), dtype=np.int64)
     _, labels = connected_face_components(len(strict_supports), patch_pairs)
     patch_neighbors = [set() for _ in strict_supports]
     for left_patch, right_patch in patch_pairs:
@@ -832,20 +937,33 @@ def _detect_mesh_transition_evidence(
 
     fillets: list[dict[str, Any]] = []
     grooves: list[dict[str, Any]] = []
+    contact_index = None
+    if len(candidates) >= 4:
+        try:
+            contact_index = _transition_contact_index(len(triangles), face_adjacency, face_to_support)
+        except MemoryError:
+            pass
     for candidate in candidates.values():
         transition_faces = set(candidate["support_face_indices"])
         axis = np.asarray(candidate["axis_direction"], dtype=np.float64)
         axis_origin = np.asarray(candidate["axis_origin_mm"], dtype=np.float64)
-        contacts: dict[int, int] = {}
-        for left_face, right_face in face_adjacency:
-            left_face, right_face = int(left_face), int(right_face)
-            if left_face in transition_faces and right_face in face_to_support:
-                support_index = face_to_support[right_face]
-            elif right_face in transition_faces and left_face in face_to_support:
-                support_index = face_to_support[left_face]
-            else:
-                continue
-            contacts[support_index] = contacts.get(support_index, 0) + 1
+        contacts = None
+        if contact_index is not None:
+            try:
+                contacts = _indexed_transition_contacts(len(triangles), transition_faces, contact_index)
+            except MemoryError:
+                pass
+        if contacts is None:
+            contacts = {}
+            for left_face, right_face in face_adjacency:
+                left_face, right_face = int(left_face), int(right_face)
+                if left_face in transition_faces and right_face in face_to_support:
+                    support_index = face_to_support[right_face]
+                elif right_face in transition_faces and left_face in face_to_support:
+                    support_index = face_to_support[left_face]
+                else:
+                    continue
+                contacts[support_index] = contacts.get(support_index, 0) + 1
         supports = []
         for support_index, contact_count in contacts.items():
             support = strict_supports[support_index]

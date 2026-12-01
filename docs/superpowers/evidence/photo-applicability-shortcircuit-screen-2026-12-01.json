@@ -1,0 +1,32 @@
+{
+  "source_sha256": "41592b4029fbf3d0ddbec6f9bb18c007b32690e14cd1832675ca40e95a09d6bd",
+  "input": "four seeded synthetic 1000x1000 JPEG images",
+  "decode_calls": {
+    "original": 4,
+    "candidate": 1
+  },
+  "milliseconds": {
+    "original": [
+      52.10850003641099,
+      76.04499999433756,
+      52.652500045951456,
+      60.72770000901073,
+      84.15479998802766,
+      75.95369999762625
+    ],
+    "candidate": [
+      15.123599965590984,
+      13.395799964200705,
+      11.082599987275898,
+      11.969999992288649,
+      14.960300002712756,
+      12.131800001952797
+    ]
+  },
+  "median_ms": {
+    "original": 68.34070000331849,
+    "candidate": 12.763799983076751
+  },
+  "exception_witness": "original raises RuntimeError; candidate returns true",
+  "decision": "reject: exception behavior differs"
+}

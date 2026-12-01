@@ -107,6 +107,7 @@ def test_audit5_v1_or_incomplete_offline_receipt_is_not_release_evidence():
         "workflow_passed": True, "e2e_cad_passed": True,
         "loopback_only": True, "external_network_connections": 0,
         "backend_process_tree_shutdown": True,
+        "pytorch_import_passed": True, "gpu_operation_passed": True,
     }
     assert _is_offline_cad_verified(valid)
     for field in valid:
@@ -117,6 +118,18 @@ def test_audit5_v1_or_incomplete_offline_receipt_is_not_release_evidence():
     assert not _is_offline_cad_verified(stale)
     smoke = dict(valid, workflow_level="BACKEND_STARTUP_SMOKE")
     assert not _is_offline_cad_verified(smoke)
+    assert not _is_offline_cad_verified({**valid, "gpu_operation_passed": False})
+
+
+def test_packaged_runtime_receipt_requires_torch_and_gpu_capabilities():
+    from scripts.verify_windows_release_receipts import packaged_runtime_capabilities
+
+    assert packaged_runtime_capabilities({"capabilities": {
+        "smart_reconstruction": True, "smart_gpu_reconstruction": True,
+    }}) == {"pytorch_import_passed": True, "gpu_operation_passed": True}
+    assert packaged_runtime_capabilities({"capabilities": {
+        "smart_reconstruction": False, "smart_gpu_reconstruction": False,
+    }}) == {"pytorch_import_passed": False, "gpu_operation_passed": False}
 
 
 def test_audit5_unidentified_build_does_not_have_invented_sha(tmp_path, monkeypatch):

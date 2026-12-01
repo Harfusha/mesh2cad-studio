@@ -1,0 +1,20 @@
+{
+  "workload": "synthetic four-photo real backend, stub stereo, real CPU hull",
+  "milliseconds": {
+    "original": [
+      618.3182999957353,
+      505.17009996110573,
+      534.6275999909267
+    ],
+    "candidate": [
+      282.4385999701917,
+      312.28399998508394,
+      309.84910001279786
+    ]
+  },
+  "median_ms": {
+    "original": 534.6275999909267,
+    "candidate": 309.84910001279786
+  },
+  "result": "complete backend result identical"
+}

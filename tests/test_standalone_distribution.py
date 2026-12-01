@@ -27,11 +27,14 @@ def test_wheel_contains_studio_assets_and_native_geometry():
     assert wheels, "Build the release wheel in dist/windows before distribution tests"
     with zipfile.ZipFile(wheels[-1]) as wheel:
         entries = set(wheel.namelist())
+        metadata = wheel.read(next(name for name in entries if name.endswith(".dist-info/WHEEL"))).decode("utf-8")
     assert any(name.endswith(".data/data/share/scan2cad/web/index.html") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/app.js") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/app/layout.mjs") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/scan2cad-build-metadata.json") for name in entries)
     assert any(name.endswith("scan2cad_recovery/scan2cad_geometry_core.dll") for name in entries)
+    assert "Root-Is-Purelib: false" in metadata
+    assert any(line.startswith("Tag: ") and line.endswith("-win_amd64") for line in metadata.splitlines())
 
 
 def test_supported_installer_manifest_matches_built_artifacts():

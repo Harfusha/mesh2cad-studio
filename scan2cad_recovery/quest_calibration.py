@@ -14,6 +14,7 @@ import math
 from typing import Any
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 DEFAULT_MIN_DEPTH_M: float = 0.15
 DEFAULT_MAX_DEPTH_M: float = 1.20
@@ -222,6 +223,7 @@ def compute_rigid_auto_snap(
     max_iterations: int = 35,
     convergence_tol_mm: float = 0.005,
     max_inlier_dist_mm: float = 4.0,
+    local_only: bool = False,
 ) -> dict[str, Any]:
     """Robust 6-DOF Auto-Snap aligning CAD reference to observed stereo points.
 
@@ -231,7 +233,7 @@ def compute_rigid_auto_snap(
     obs = np.asarray(observed_points_mm, dtype=np.float64)
     ref = np.asarray(reference_points_mm, dtype=np.float64)
 
-    if obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 4:
+    if obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 4 or not np.isfinite(obs).all():
         return {
             "status": "AUTO_SNAP_INSUFFICIENT_OBSERVED_POINTS",
             "transform_matrix": np.eye(4).ravel().tolist(),
@@ -239,7 +241,7 @@ def compute_rigid_auto_snap(
             "inlier_ratio": 0.0,
             "point_count": len(obs),
         }
-    if ref.ndim != 2 or ref.shape[1] != 3 or len(ref) < 4:
+    if ref.ndim != 2 or ref.shape[1] != 3 or len(ref) < 4 or not np.isfinite(ref).all():
         return {
             "status": "AUTO_SNAP_INSUFFICIENT_REFERENCE_POINTS",
             "transform_matrix": np.eye(4).ravel().tolist(),
@@ -248,107 +250,65 @@ def compute_rigid_auto_snap(
             "point_count": len(obs),
         }
 
-    # Bounded subsampling for fast interactive convergence in VR
-    if len(obs) > 800:
-        step = max(1, len(obs) // 800)
-        obs_sample = obs[::step][:800]
-    else:
-        obs_sample = obs
+    obs_sample = obs[np.linspace(0, len(obs) - 1, min(len(obs), 800), dtype=int)]
+    ref_sample = ref[np.linspace(0, len(ref) - 1, min(len(ref), 12000), dtype=int)]
+    tree = cKDTree(ref_sample)
+    seeds = [(np.eye(3), np.zeros(3))]
+    if not local_only:
+        obs_center, ref_center = obs_sample.mean(axis=0), ref_sample.mean(axis=0)
+        obs_axes = np.linalg.svd((obs_sample - obs_center).T @ (obs_sample - obs_center))[0]
+        ref_axes = np.linalg.svd((ref_sample - ref_center).T @ (ref_sample - ref_center))[0]
+        handedness = np.linalg.det(obs_axes @ ref_axes.T)
+        seeds.append((np.eye(3), obs_center - ref_center))
+        for first, second in [(1, 1), (1, -1), (-1, 1), (-1, -1)]:
+            rotation = (obs_axes * [first, second, first * second * handedness]) @ ref_axes.T
+            seeds.append((rotation, obs_center - rotation @ ref_center))
 
-    if len(ref) > 1200:
-        step_ref = max(1, len(ref) // 1200)
-        ref_sample = ref[::step_ref][:1200]
-    else:
-        ref_sample = ref
+    def matches(rotation, offset, points=obs_sample):
+        # Rigid distances are invariant in the reference frame, so the tree is built once.
+        return tree.query((points - offset) @ rotation)
 
-    # 1. Initial rough alignment using Centroid and PCA orientation
-    obs_center = obs_sample.mean(axis=0)
-    ref_center = ref_sample.mean(axis=0)
+    def score(distance):
+        return np.mean(np.minimum(distance, max_inlier_dist_mm * 2) ** 2)
 
-    obs_centered = obs_sample - obs_center
-    ref_centered = ref_sample - ref_center
-
-    # Principal axes via SVD of covariance
-    _, _, Vt_obs = np.linalg.svd(obs_centered.T @ obs_centered)
-    _, _, Vt_ref = np.linalg.svd(ref_centered.T @ ref_centered)
-
-    best_R = np.eye(3, dtype=np.float64)
-    best_init_err = float("inf")
-
-    # Evaluate the 4 proper rotation candidates from principal axes
-    for signs in [(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)]:
-        diag = np.diag(signs)
-        cand_R = (Vt_obs.T @ diag @ Vt_ref).T  # maps ref -> obs
-        if np.linalg.det(cand_R) < 0:
-            continue
-        test_pts = ref_centered @ cand_R.T
-        dists = np.min(
-            np.linalg.norm(obs_centered[:, None, :] - test_pts[None, :, :], axis=2),
-            axis=1,
-        )
-        err = float(np.mean(dists))
-        if err < best_init_err:
-            best_init_err = err
-            best_R = cand_R
-
-    current_R = best_R
-    current_t = obs_center - (ref_center @ current_R.T)
-
-    transformed_ref = (ref_sample @ current_R.T) + current_t
-
-    prev_error = float("inf")
+    ranked = sorted((score(matches(r, t)[0]), i) for i, (r, t) in enumerate(seeds))
+    best_error = float("inf")
     converged = False
-
-    for _ in range(max_iterations):
-        # 2. Nearest neighbor search (broadcasting with bounded memory chunks)
-        # Compute pairwise distances between obs_sample and transformed_ref
-        dists = np.linalg.norm(
-            obs_sample[:, None, :] - transformed_ref[None, :, :], axis=2
-        )
-        closest_indices = np.argmin(dists, axis=1)
-        matched_ref = transformed_ref[closest_indices]
-        point_dists = dists[np.arange(len(obs_sample)), closest_indices]
-
-        # Inlier filtering
-        inliers = point_dists <= max_inlier_dist_mm
-        if np.count_nonzero(inliers) < 4:
-            inliers = np.ones(len(obs_sample), dtype=bool)
-
-        p = matched_ref[inliers]
-        q = obs_sample[inliers]
-
-        mean_p = p.mean(axis=0)
-        mean_q = q.mean(axis=0)
-
-        p_centered = p - mean_p
-        q_centered = q - mean_q
-
-        # 3. Kabsch algorithm: compute optimal rotation R and translation t
-        H = p_centered.T @ q_centered
-        U, S, Vt = np.linalg.svd(H)
-        step_R = Vt.T @ U.T
-        if np.linalg.det(step_R) < 0:
-            Vt[-1, :] *= -1
-            step_R = Vt.T @ U.T
-
-        step_t = mean_q - (mean_p @ step_R.T)
-
-        # Update cumulative transformation
-        current_R = step_R @ current_R
-        current_t = (current_t @ step_R.T) + step_t
-        transformed_ref = (ref_sample @ current_R.T) + current_t
-
-        mean_error = float(np.mean(point_dists[inliers]))
-        if abs(prev_error - mean_error) < convergence_tol_mm:
-            converged = True
+    current_R, current_t = seeds[0]
+    for _, index in ranked[:3]:
+        rotation, offset = seeds[index]
+        distance, nearest = matches(rotation, offset)
+        error = score(distance)
+        stable = False
+        for _ in range(max_iterations):
+            gate = max_inlier_dist_mm if local_only else max(max_inlier_dist_mm, np.quantile(distance, .6))
+            keep = distance <= gate
+            p, q = ref_sample[nearest[keep]], obs_sample[keep]
+            if len(p) < 4:
+                break
+            p_center, q_center = p.mean(axis=0), q.mean(axis=0)
+            u, singular, vt = np.linalg.svd((p - p_center).T @ (q - q_center))
+            if singular[1] <= max(1e-8, singular[0] * 1e-4):
+                break
+            rotation_new = (vt.T * [1, 1, np.linalg.det(vt.T @ u.T)]) @ u.T
+            offset_new = q_center - rotation_new @ p_center
+            distance_new, nearest_new = matches(rotation_new, offset_new)
+            error_new = score(distance_new)
+            if error_new > error + 1e-9:
+                break
+            rotation, offset = rotation_new, offset_new
+            distance, nearest = distance_new, nearest_new
+            stable = abs(np.sqrt(error) - np.sqrt(error_new)) < convergence_tol_mm
+            error = error_new
+            if stable:
+                break
+        if error < best_error:
+            best_error = error
+            current_R, current_t, converged = rotation, offset, stable
+        if converged and best_error < convergence_tol_mm ** 2:
             break
-        prev_error = mean_error
 
-    # Final evaluation against full obs points
-    final_dists = np.linalg.norm(
-        obs[:, None, :] - ((ref_sample @ current_R.T) + current_t)[None, :, :], axis=2
-    )
-    min_dists = np.min(final_dists, axis=1)
+    min_dists, _ = matches(current_R, current_t, obs)
     inliers_final = min_dists <= max_inlier_dist_mm
     inlier_ratio = float(np.count_nonzero(inliers_final) / len(obs))
     rms_mm = (

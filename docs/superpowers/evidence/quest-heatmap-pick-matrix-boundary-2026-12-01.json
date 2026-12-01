@@ -1,0 +1,30 @@
+{
+  "checks": 360,
+  "pick_mismatches": 0,
+  "different_transform_points": 7495,
+  "boundary_mismatches": 1520,
+  "samples_ms": [
+    [
+      61.341300000000004,
+      32.124700000000004
+    ],
+    [
+      63.379000000000005,
+      29.2509
+    ],
+    [
+      55.1717,
+      25.3576
+    ],
+    [
+      78.9976,
+      27.401300000000003
+    ],
+    [
+      56.683400000000006,
+      31.3888
+    ]
+  ],
+  "unity_exit_code": 0,
+  "retained_temp": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-pick-0_vp2x7o"
+}

@@ -1,0 +1,15 @@
+{
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "scale": 100.0,
+  "input_vertices": 6475,
+  "samples_ms": [
+    182.1442000218667,
+    121.93500000284985,
+    125.3355999942869
+  ],
+  "median_ms": 125.3355999942869,
+  "voxel_count": 6463,
+  "surface_sha256": "413a7bde4c23f3298347235fca59680783ab23092f41cb7b0be2b3baae0b5277",
+  "profile": "         146711 function calls in 0.196 seconds\n\n   Ordered by: cumulative time\n   List reduced from 103 to 18 due to restriction <18>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.000    0.000    0.220    0.220 profile_evidence_ingest.py:31(run)\n        1    0.090    0.090    0.216    0.216 evidence_map.py:148(add_observation)\n        1    0.024    0.024    0.068    0.068 evidence_map.py:485(partition_regions)\n      148    0.004    0.000    0.012    0.000 _function_base_impl.py:2674(cov)\n    19389    0.012    0.000    0.012    0.000 {built-in method numpy.zeros}\n      742    0.009    0.000    0.009    0.000 {built-in method numpy.array}\n     6463    0.003    0.000    0.008    0.000 evidence_map.py:80(<lambda>)\n      148    0.001    0.000    0.007    0.000 _function_base_impl.py:439(average)\n     6463    0.003    0.000    0.007    0.000 evidence_map.py:83(<lambda>)\n     6463    0.003    0.000    0.006    0.000 evidence_map.py:99(<lambda>)\n      296    0.002    0.000    0.005    0.000 _methods.py:115(_mean)\n     6475    0.004    0.000    0.005    0.000 enum.py:193(__get__)\n      148    0.002    0.000    0.004    0.000 _linalg.py:1264(eigvalsh)\n      598    0.004    0.000    0.004    0.000 {method 'reduce' of 'numpy.ufunc' objects}\n      148    0.001    0.000    0.003    0.000 {built-in method builtins.sum}\n      148    0.001    0.000    0.003    0.000 fromnumeric.py:3699(mean)\n        1    0.000    0.000    0.003    0.003 evidence_map.py:749(get_surface_cloud)\n     6591    0.003    0.000    0.003    0.000 evidence_map.py:580(<genexpr>)\n\n\n",
+  "limitations": "fixture vertices (scale is artificial), one observation, no free-space carving, profile includes extraction"
+}

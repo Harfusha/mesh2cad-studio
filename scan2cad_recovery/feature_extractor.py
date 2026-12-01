@@ -12,6 +12,21 @@ from typing import Any
 import numpy as np
 
 
+def _classify_native_edge_groups(
+    groups: np.ndarray, normals: np.ndarray, valid_faces: np.ndarray, threshold: float
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    boundary = groups[groups[:, 4] == 1, :2]
+    pairs = groups[groups[:, 4] == 2, :4]
+    pairs = pairs[valid_faces[pairs[:, 2]] & valid_faces[pairs[:, 3]]]
+    first, second = pairs[:, 2], pairs[:, 3]
+    dots = np.einsum("ij,ij->i", normals[first], normals[second])
+    # Three unit-vector products and their sums can round differently from np.dot.
+    near = np.abs(dots - threshold) <= 16 * np.finfo(np.float64).eps
+    for i in np.flatnonzero(near | ~np.isfinite(dots)):
+        dots[i] = np.dot(normals[first[i]], normals[second[i]])
+    return list(map(tuple, pairs[dots < threshold, :2].tolist())), list(map(tuple, boundary.tolist()))
+
+
 class FeatureEdgeExtractor:
     """Extracts sharp crease edges and boundary loops from triangular meshes."""
 
@@ -52,29 +67,36 @@ class FeatureEdgeExtractor:
 
         # 2. Build edge-to-face adjacency map
         # Each triangle has 3 directed edges: (0,1), (1,2), (2,0)
-        edge_map: dict[tuple[int, int], list[int]] = {}
-        for face_idx, tri in enumerate(tris):
-            for k in range(3):
-                i0 = int(tri[k])
-                i1 = int(tri[(k + 1) % 3])
-                # Canonical undirected edge key (min, max)
-                edge_key = (min(i0, i1), max(i0, i1))
-                edge_map.setdefault(edge_key, []).append(face_idx)
+        groups = None
+        if 4096 <= len(tris) <= 250_000:
+            from scan2cad_recovery.rust_geometry import feature_edge_groups_rust
 
-        crease_edges: list[tuple[int, int]] = []
-        boundary_edges: list[tuple[int, int]] = []
+            groups = feature_edge_groups_rust(tris)
+        edge_map: dict[tuple[int, int], list[int]] = {}
+        if groups is None:
+            for face_idx, tri in enumerate(tris):
+                for k in range(3):
+                    i0 = int(tri[k])
+                    i1 = int(tri[(k + 1) % 3])
+                    edge_key = (min(i0, i1), max(i0, i1))
+                    edge_map.setdefault(edge_key, []).append(face_idx)
 
         # 3. Classify edges as crease or boundary
-        for (i0, i1), adjacent_faces in edge_map.items():
-            if len(adjacent_faces) == 1:
-                boundary_edges.append((i0, i1))
-            elif len(adjacent_faces) == 2:
-                f0, f1 = adjacent_faces
-                if valid_faces[f0] and valid_faces[f1]:
-                    dot = float(np.dot(face_normals[f0], face_normals[f1]))
-                    # When dot product < cos(threshold), angle exceeds threshold -> sharp crease
-                    if dot < self.threshold_cos:
-                        crease_edges.append((i0, i1))
+        if groups is not None:
+            crease_edges, boundary_edges = _classify_native_edge_groups(
+                groups, face_normals, valid_faces, self.threshold_cos
+            )
+        else:
+            crease_edges = []
+            boundary_edges = []
+            for edge, adjacent in edge_map.items():
+                if len(adjacent) == 1:
+                    boundary_edges.append(edge)
+                elif len(adjacent) == 2:
+                    f0, f1 = adjacent
+                    if valid_faces[f0] and valid_faces[f1]:
+                        if float(np.dot(face_normals[f0], face_normals[f1])) < self.threshold_cos:
+                            crease_edges.append(edge)
 
         # 4. Chain edges into continuous 3D polylines
         crease_polylines = self._chain_edges_to_polylines(
@@ -89,7 +111,7 @@ class FeatureEdgeExtractor:
             "threshold_deg": self.threshold_deg,
             "simplified": simplify,
             "tolerance_mm": simplify_tol_mm,
-            "total_edges": len(edge_map),
+            "total_edges": len(edge_map) if groups is None else len(groups),
             "crease_segments_count": len(crease_edges),
             "boundary_segments_count": len(boundary_edges),
             "crease_polylines": crease_polylines,
@@ -165,14 +187,12 @@ class FeatureEdgeExtractor:
 
                 curr = neighbor
                 while len(chain) < max_chain_len:
-                    next_nodes = [
-                        n
-                        for n in adj[curr]
-                        if (min(curr, n), max(curr, n)) not in visited_edges
-                    ]
-                    if not next_nodes:
+                    nxt = next(
+                        (n for n in adj[curr] if (min(curr, n), max(curr, n)) not in visited_edges),
+                        None,
+                    )
+                    if nxt is None:
                         break
-                    nxt = next_nodes[0]
                     visited_edges.add((min(curr, nxt), max(curr, nxt)))
                     chain.append(nxt)
                     curr = nxt

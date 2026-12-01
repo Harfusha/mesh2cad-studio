@@ -1,0 +1,74 @@
+{
+  "dll_sha256": "b7f191790c005bd8e3efb8d81e956aacf1756c0f9a82166d3b7f05c0bbd2a8dc",
+  "validation_sha256": "c80912c6152db4d9d3c83859a1de98504252458faaf8a1150e4907ee7ae79c90",
+  "bridge_sha256": "c612c17cb092ee52abd5a2644a44d17f4786c520c312ea4adf857e6ab24ad760",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "faces": 277805,
+  "observation_points": 498,
+  "native_calls": 9,
+  "semantic_receipt_and_candidate_parity": true,
+  "receipt": {
+    "candidate_id": "candidate",
+    "candidate_hash": "809343f735025d9e25006a811ca1dcdc57553451f1680e75f4278bd0a86f7a9c",
+    "evidence_snapshot_hash": "64b090edc306c9417ade314a69a52459311249e5c828835d47b7cde868c2b492",
+    "topology_status": "OPEN_SURFACE",
+    "source_fit_rms_mm": 0.00030523929047437715,
+    "source_fit_p95_mm": 0.0004955920587936627,
+    "source_fit_max_mm": 0.002414374246952557,
+    "model_to_source_rms_mm": 0.0059871243131404805,
+    "free_space_violation_rate": 0.0,
+    "unknown_critical_regions": 0,
+    "step_roundtrip": null,
+    "validation_status": "REVIEW_REQUIRED",
+    "export_eligible": false,
+    "reasons": [
+      "NONMANIFOLD_EDGES (3)"
+    ],
+    "details": {
+      "result_quality": {
+        "status": "OPEN_SURFACE",
+        "validation_status": "INSUFFICIENT_DATA",
+        "reason": "OPEN_SURFACE"
+      },
+      "mesh_boundary_edge_count": 446,
+      "mesh_nonmanifold_edge_count": 3,
+      "source_distance_method": "TRIANGLE_SURFACE",
+      "measured_surface_points": 369,
+      "candidate_sample_points": 2000,
+      "sensor_calibration_ids": [],
+      "source_lineage": {
+        "bunny": 1
+      },
+      "correlation_groups": [
+        "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad"
+      ]
+    }
+  },
+  "median_ms": {
+    "numpy": 2499.6896499942522,
+    "rust": 2499.572150001768
+  },
+  "samples_ms": {
+    "numpy": [
+      2583.7571000447497,
+      2832.422300009057,
+      2449.338899983559,
+      2577.634199988097,
+      2434.8291999776848,
+      2278.1431999756023,
+      2188.0889000021853,
+      2550.0404000049457
+    ],
+    "rust": [
+      2685.6514000101015,
+      2524.1700999904424,
+      2677.1412000525743,
+      2474.9742000130937,
+      2684.46680001216,
+      2161.4049000199884,
+      2319.663900008891,
+      2453.0187000054866
+    ]
+  },
+  "limits": "Eight warm paired runs on one CPU host; fixture-derived points are not independent measurements; receipt IDs intentionally excluded; no installed app, GPU or VR."
+}

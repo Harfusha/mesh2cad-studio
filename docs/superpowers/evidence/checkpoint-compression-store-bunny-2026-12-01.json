@@ -1,0 +1,50 @@
+{
+  "workload": "bunny mesh vertices and faces",
+  "samples": {
+    "default": [
+      {
+        "save_ms": 218.4971999959089,
+        "file_bytes": 859793
+      },
+      {
+        "save_ms": 236.8873000377789,
+        "file_bytes": 859793
+      },
+      {
+        "save_ms": 285.63659999053925,
+        "file_bytes": 859793
+      }
+    ],
+    "level_one": [
+      {
+        "save_ms": 79.55450000008568,
+        "file_bytes": 913520
+      },
+      {
+        "save_ms": 65.80940005369484,
+        "file_bytes": 913520
+      },
+      {
+        "save_ms": 109.1638000216335,
+        "file_bytes": 913520
+      }
+    ]
+  },
+  "median_save_ms": {
+    "default": 236.8873000377789,
+    "level_one": 79.55450000008568
+  },
+  "note": "actual store, fsync and load parity",
+  "fixture": "bunny",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "array_shapes": {
+    "vertices": [
+      34834,
+      3
+    ],
+    "faces": [
+      69451,
+      3
+    ]
+  }
+}

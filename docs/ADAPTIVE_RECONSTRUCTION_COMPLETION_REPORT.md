@@ -416,26 +416,26 @@ Tento běh ověřuje Windows build, čistou NSIS instalaci/odinstalaci, spuště
 - Po Clippy opravách a sestavení aktuální DLL: Rust `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --locked` (**34 passed**) a Python `tests/test_point_triangle_rust.py` (**9 passed**) prošly.
 - Tento lokální běh neobsahuje browser ani distribution markery a není GitHub CI receipt. CI pro dirty kandidát, skutečný Quest runtime, fyzický CMM/skener a CUDA-enabled finální Windows installer zůstávají samostatné otevřené brány.
 
-## 33. Source-matched Windows release candidate — 2026-11-30
+## 37. Source-matched Windows release candidate — 2026-11-30
 
 - Rebuilt the CUDA-enabled Python wheel, backend sidecar, Tauri shell, and NSIS installer in an isolated staging checkout after matching its Rust source to the current root `lib.rs` (SHA-256 `6d87fb1d4a93c59f0941f401a37228aead8c77cdebf31593de31cb90a7727139`).
 - Installer SHA-256: `86712a80eda23181500b072b9f55d8df4f3d3c52703b7529c94dbac77735ac85`. Sidecar SHA-256: `9b18106356cc1e8c658f6ac5a86b512954ad5277b8c0fcb4795ea23a36ee7eb0`; sidecar manifest size/hash verified. Wheel SHA-256: `d0a9f6e8656de2ac93b985da92c799825e9d70655fc6288d6822089f6d9606d2`; embedded geometry DLL SHA-256 `64103fedb3430a7cb9f8768643b8a1dd2eca57ec0664356cac7f7af2af2a44a3d` matches embedded and root build metadata. SBOM SHA-256 `8f4a6034f11c1d73b5cb1cfe856914bb96e329ce5cf6aee11d146898b8605d7a`; `uv.lock` SHA-256 `56bc01bac2fe7865f784e4ccf92b0e0c0349a547ac373fe8b83043aa38f7981f`.
 - Current-source validation: Rust `cargo fmt --check`, release `cargo clippy -- -D warnings`, and 36 Rust tests passed. Python scan-cleaning/adaptive-checkpoint tests passed 87/87; point-triangle/photo-depth ABI tests passed 13/13 against the synchronized root DLL.
 - Candidate output remains in `%TEMP%\scan2cad-release-candidate-fresh-1796030107917-985060861\dist\windows` and the NSIS bundle directory under `%TEMP%\scan2cad-release-target-exact-fresh-1796030107917-985060861`. Installer install/launch not run. CI, Quest runtime, physical metrology, and remaining A/B/C requirements remain open.
 
-## 34. Current full Python regression selection — 2026-11-30
+## 38. Current full Python regression selection — 2026-11-30
 
 - Command: `uv run --locked pytest -m "not browser and not distribution" --no-testmon --tb=short`.
 - Result: **2,798 passed, 6 skipped, 114 deselected, 3 warnings** in 1,612.16 s. No test failed. Warnings were Starlette/httpx and VTK deprecations.
 - This is current-checkout local evidence. It does not prove installer installation/launch, GitHub CI, Quest hardware acceptance, physical metrology, or the remaining A/B/C requirements.
 
-## 35. Current browser regression suite — 2026-11-30
+## 39. Current browser regression suite — 2026-11-30
 
 - Command: `uv run --locked pytest -m browser --no-testmon --tb=short`.
 - Result: **111 passed, 2,808 deselected, 1 warning** in 1,131.10 s. No browser test failed.
 - This covers the current browser marker suite; it does not prove Quest hardware, installer installation/launch, current-candidate GitHub CI, or physical metrology.
 
-## 36. A-15 Screened Poisson evidence — 2026-11-30
+## 40. A-15 Screened Poisson evidence — 2026-11-30
 
 - Live environment: PyMeshLab 2025.7.post1; `MeshSet.generate_surface_reconstruction_screened_poisson` is available. The existing B-10 synthetic dome case executes the real backend successfully.
 - The backend now reports `normal_source` (`ESTIMATED_MST` when observations omit normals) and `vertex_support_fraction`; the estimator computes PCA normals and propagates orientation over an MST.
@@ -444,10 +444,17 @@ Tento běh ověřuje Windows build, čistou NSIS instalaci/odinstalaci, spuště
 - `uv run --locked pytest tests/test_w2_reconstruction_algorithms.py::test_a15_poisson_failure_is_reported_without_hull_substitution tests/test_w2_reconstruction_algorithms.py::test_b10_a21_a22_envelope_poisson_and_multiscale_detail_transfer --no-testmon -q`: **2 passed**, 1 Starlette/httpx deprecation warning.
 - This closes A-15's local synthetic evidence items only; real-scan comparison and physical acceptance remain open.
 
-## 37. Current candidate Windows installation and offline CAD E2E — 2026-11-30
+## 41. Historical dirty-worktree Windows host smoke — 2026-11-30
 
-- `uv run --locked python scripts/verify_windows_release_receipts.py` exited 0 and generated PASS receipts for the current NSIS installer, SHA-256 `808a41cba43b1dc9df96fb396776697d13997d96181297e10bcadc6d24cedb52` (1,618,996,995 bytes), checked against `installer-release-manifest.json` and the bound SBOM.
-- Fresh current-worktree lint: `uv run --locked ruff check .` — **All checks passed**.
-- `evidence/windows_install_acceptance.json` records successful temporary install, launch, desktop restart/project persistence, process shutdown, and uninstall. `evidence/offline_acceptance.json` records offline CAD E2E PASS, loopback-only service, zero external connections, and clean process-tree shutdown. The previous 2026-11-29 receipts for installer SHA `41f0fbd8…` were preserved in `evidence/prior_install_receipts_2026-11-29_41f0fbd8/`.
-- This was `SELF_REPORTED_HOST_SMOKE`, not a clean VM: `clean_environment=false`, `vm_attestation_verified=false`. Runtime reported build SHA `f666258269df7526174585c7cdb8934f8480b609`, `source_dirty=true`, `SOURCE_REF_UNATTESTED`, and no working-tree manifest hash; therefore the receipt proves the tested package's host installation/runtime, not identity of every dirty source change.
-- GitHub CI for the dirty candidate, Quest headset runtime, and calibrated physical CMM/scanner acceptance remain open.
+- The saved receipts bind to installer SHA-256 `808a41cba43b1dc9df96fb396776697d13997d96181297e10bcadc6d24cedb52` (1,618,996,995 bytes). They record a temporary install, launch, desktop restart/project persistence, shutdown, uninstall, and a synthetic offline CAD route.
+- The saved `evidence/offline.log` contradicts its PASS receipt: `/version` reports `smart_reconstruction=false` and `smart_gpu_reconstruction=false`, while `Backend Startup Smoke Passed: True`. Both JSON receipts also omit `pytorch_import_passed` and `gpu_operation_passed`. The current release gate rejects them; they are historical host-smoke records, not passing evidence for the PyTorch/GPU acceptance gate.
+- This was `SELF_REPORTED_HOST_SMOKE`, not a clean VM. Runtime reported build SHA `f666258269df7526174585c7cdb8934f8480b609`, `source_dirty=true`, `SOURCE_REF_UNATTESTED`, and no working-tree manifest hash, so it does not prove that the tested package contains the later source fixes.
+- A fresh installer built from the current source, GitHub CI, Quest headset runtime, and calibrated physical CMM/scanner acceptance remain unverified.
+
+## 42. Frozen PyTorch/CUDA package audit — 2026-12-01
+
+- The saved dirty-worktree installer receipts remain rejected: their `/version` data reports smart reconstruction and smart GPU reconstruction as false, and they omit the required PyTorch/GPU fields.
+- A fresh temporary PyInstaller sidecar from the current worktree is **1,878,782,339 bytes (1.75 GiB)**. The package keeps `torch_cuda.dll` direct dependencies (`cudnn64_9.dll`, `cufft64_12.dll`, and `cusolver64_12.dll`) and excludes unused cuDNN algorithm engines to stay below the stated 2 GiB NSIS sidecar limit.
+- The frozen sidecar reported `smart_reconstruction=true` and `smart_gpu_reconstruction=true`. Health returned 200; `scripts.verify_windows_release_receipts.execute_offline_cad_workflow` passed; the process tree shut down cleanly.
+- A regression test prevents re-excluding the CUDA DLLs required by `torch_cuda.dll`; targeted packaging test, lint, and diff checks passed.
+- This is a temporary frozen sidecar host smoke, not an NSIS installer receipt, clean VM install, published CI run, Quest headset runtime, or physical CMM/scanner acceptance.

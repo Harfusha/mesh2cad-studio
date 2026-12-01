@@ -1,0 +1,25 @@
+{
+  "wheel_sha256": "83945816f44822df62622bb67daff1d16835dc2234ff44f4fd21101f54c03b54",
+  "dll_sha256": "01b9131a7f1921ac60fefb4495335c703a6852756516865ec397b561d9de53fe",
+  "source_sha256": {
+    "scan2cad_recovery/adaptive/validation.py": "9ac6d0ecbd112eef21da04af9e911b1b32e8b48c27d5627e2719003a1250a704",
+    "scan2cad_recovery/scan_cleaning.py": "d3c9c6c6c846c5c77b5cfeff4b4a8068f54787a574459c48e5b427d9b1978481",
+    "scan2cad_recovery/triangle_distance.py": "09483bcf6ce300cf7c08ecd298ab945ff33a788a80e289687c5464bad5ae0209",
+    "scan2cad_recovery/rust_geometry.py": "d424dce850c73bd7328ac305321e93c7eb55db299cc0337a4a088a411cb1799a",
+    "scan2cad_recovery/adaptive/contracts.py": "9462057b4e4d17ce75a48e0b66451c763c92a0fe96346fcb2d2e78ff7a5e0374"
+  },
+  "test_sha256": {
+    "test_validation_threshold_precision.py": "7ab34dbcb57771a9deb005e138aca5e6aeac9279b8c4a631ca547773b030bc3b",
+    "test_validation_surface_distance_precision.py": "e25725e416573c5e8d23e670de0ecfb3c70227f5b60b3fa32d18affa3d4554d9",
+    "test_closest_surface_precision.py": "de341e8de15e51fdc2fdbc20893949f7804e9c02857260c94eea727fab467526",
+    "test_qef_topology_validation.py": "fe6ad19f064c41604e265c81bb959c395b0997fdc6b33fd9ff734b313182cb5a",
+    "test_adaptive_validation_snapshot_hash.py": "67cd6eb834083cbe613e918c7f6dc41dd2a1c4f89bfd14749581870cd93838fb"
+  },
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "pytest_summary": "28 passed in 27.83s",
+  "installed_native_calls": {
+    "success": 1254,
+    "fallback": 0
+  },
+  "limits": "Offline isolated no-deps venv borrowing development dependencies; focused tests and fixture, not normal installation, physical accuracy, GPU or VR."
+}

@@ -68,15 +68,16 @@ namespace Scan2CAD
         {
             // Only capture undo/redo shortcuts when in inspection or editing modes
             // to avoid collision with live capture controller bindings
-            if (!CanUseHistory || !workspace.IsInspectionMode || (uiPointer != null && uiPointer.IsPointingAtUI)) return;
+            if (!CanUseHistory || !workspace.IsInspectionMode || !OVRManager.hasInputFocus ||
+                (uiPointer != null && uiPointer.IsPointingAtUI)) return;
 
             // Left X button triggers Undo
-            if (OVRInput.GetDown(OVRInput.Button.Three))
+            if (OVRInput.GetDown(OVRInput.RawButton.X, OVRInput.Controller.LTouch))
             {
                 Undo();
             }
             // Left Y button triggers Redo
-            else if (OVRInput.GetDown(OVRInput.Button.Four) &&
+            else if (OVRInput.GetDown(OVRInput.RawButton.Y, OVRInput.Controller.LTouch) &&
                 !(GetComponent<QuestHeatmapViewer>() is QuestHeatmapViewer comparison && comparison.enabled))
             {
                 Redo();

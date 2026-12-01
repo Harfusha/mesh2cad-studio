@@ -10,8 +10,8 @@ export function setupStudioNavigation(document, window) {
   const settings = $('settings-view');
   const links = [...nav.querySelectorAll('a[data-view]')];
   const setView = (requested, focus = false) => {
-    const view = requested === 'workspace' && editor?.dataset.hasProject !== 'true'
-      ? 'projects' : requested;
+    const needsProject = requested === 'workspace' && editor?.dataset.hasProject !== 'true';
+    const view = needsProject ? 'projects' : requested;
     if (overview) overview.hidden = view !== 'projects';
     if (settings) settings.hidden = view !== 'settings';
     if (editor) {
@@ -27,7 +27,7 @@ export function setupStudioNavigation(document, window) {
     if (view === 'workspace') window.dispatchEvent(new window.Event('resize'));
     if (focus) {
       const heading = { projects: 'projects-overview-title', workspace: 'workspace-title', settings: 'settings-title' }[view];
-      $(heading)?.focus?.({ preventScroll: true });
+      ($(needsProject ? 'projects-overview-name' : heading) || $(heading))?.focus?.({ preventScroll: true });
     }
   };
   const viewForHash = hash => {
@@ -39,7 +39,9 @@ export function setupStudioNavigation(document, window) {
     const link = event.target.closest('a[data-view]');
     if (!link) return;
     event.preventDefault?.();
-    if (link.hash && window.location.hash !== link.hash) window.history?.pushState(null, '', link.hash);
+    const hash = link.dataset.view === 'workspace' && editor?.dataset.hasProject !== 'true'
+      ? '#projects-overview' : link.hash;
+    if (hash && window.location.hash !== hash) window.history?.pushState(null, '', hash);
     setView(link.dataset.view, true);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
@@ -63,6 +65,8 @@ export function setWorkspaceStage(document, stage) {
   if (tools) {
     const available = [...tools.querySelectorAll('.context-tool')].some(panel => !panel.hidden);
     tools.hidden = !available;
+    const shortcut = document.getElementById('workspace-stage-tools');
+    if (shortcut) shortcut.hidden = !available;
   }
   // Each task starts at its heading; reopening a tool in the same task preserves scroll.
   if (changed) {
@@ -112,6 +116,7 @@ export function setupEditorWorkspace(document) {
     // Keep selecting a saved version separate from editing or approving it.
     const review = $('wizard-review-quality') || $('wizard-step-4');
     const approval = document.createElement('section');
+    approval.id = 'candidate-approval';
     approval.className = 'candidate-review-controls';
     for (const id of ['candidate-confirm', 'candidate-cannot-confirm-reason']) {
       const control = $(id);
@@ -153,6 +158,16 @@ export function setupEditorWorkspace(document) {
     if (summary) { summary.dataset.i18n = 'tools.clean'; summary.textContent = t('tools.clean'); labels.push([summary, 'tools.clean']); }
   }
   if (tools) inspector.append(tools);
+  const toolShortcut = $('workspace-stage-tools');
+  tools?.addEventListener('toggle', () => toolShortcut?.setAttribute('aria-expanded', String(tools.open)));
+  toolShortcut?.addEventListener('click', () => {
+    if (!tools || tools.hidden) return;
+    tools.open = !tools.open;
+    if (!tools.open) return;
+    const summary = tools.querySelector('summary');
+    summary?.scrollIntoView({ block: 'nearest' });
+    summary?.focus({ preventScroll: true });
+  });
   if (settings) {
     const ai = $('studio-settings-panel');
     if (ai) settings.append(ai);

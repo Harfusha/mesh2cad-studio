@@ -1,0 +1,28 @@
+{
+  "points": 6475,
+  "faces": 12946,
+  "patches": 1425,
+  "native_calls": 4275,
+  "fuzz_cases": 1020,
+  "result_sha256": "49da4d0a25d9ae50f99b0c1b58147107136a20fe05388eb03e827524362ea89f",
+  "parity": true,
+  "samples_ms": {
+    "baseline": [
+      511.4154000184499,
+      506.9843999808654,
+      497.9934999719262
+    ],
+    "candidate": [
+      435.8277000137605,
+      431.55530001968145,
+      386.41249999636784
+    ]
+  },
+  "median_ms": {
+    "baseline": 506.9843999808654,
+    "candidate": 431.55530001968145
+  },
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "fixture": "fandisk",
+  "missing": false
+}

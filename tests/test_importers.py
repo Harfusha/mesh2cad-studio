@@ -23,12 +23,12 @@ pytestmark = pytest.mark.unit
 
 def test_ply_intake_fast_counts_match_original_with_malformed_faces(tmp_path):
     code = inspect.getsource(importers._ply_intake_counts)
-    marker = 'if len(face_element["properties"]) == 1:'
+    marker = 'if len(list_properties) == 1:'
     assert code.count(marker) == 1
     namespace = dict(vars(importers))
     exec(
         compile(
-            code.replace(marker, 'if False and len(face_element["properties"]) == 1:'),
+            code.replace(marker, 'if False and len(list_properties) == 1:'),
             importers.__file__,
             "exec",
         ),
@@ -73,6 +73,53 @@ def test_ply_intake_fast_counts_match_original_with_malformed_faces(tmp_path):
                         index_name,
                         variant,
                     )
+
+
+def test_ply_metadata_face_scalars_match_original_on_mutations(tmp_path):
+    code = inspect.getsource(importers._ply_intake_counts)
+    marker = ('if len(list_properties) == 1:' if 'if len(list_properties) == 1:' in code
+              else 'if len(face_element["properties"]) == 1:')
+    assert code.count(marker) == 1
+    namespace = dict(vars(importers))
+    exec(compile(code.replace(marker, 'if False:', 1), importers.__file__, 'exec'), namespace)
+    baseline = namespace['_ply_intake_counts']
+    source = tmp_path / 'metadata.ply'
+    rng = np.random.default_rng(20261202)
+    for scalar_first in (True, False):
+        scalars = b'property uchar red\nproperty float quality\n'
+        indices = b'property list uchar int vertex_indices\n'
+        props = scalars + indices if scalar_first else indices + scalars
+        face = struct.pack('<BfBiii', 31, 0.5, 3, 0, 1, 2) if scalar_first else struct.pack('<BiiiBf', 3, 0, 1, 2, 31, 0.5)
+        header = (b'ply\nformat binary_little_endian 1.0\nelement vertex 3\n'
+                  b'property float x\nproperty float y\nproperty float z\nelement face 4\n' + props + b'end_header\n')
+        data = header + struct.pack('<9f', *([0] * 9)) + face * 4
+        for mutation in range(150):
+            candidate = bytearray(data)
+            if mutation == 1:
+                candidate = candidate[: int(rng.integers(len(header) + 36, len(candidate)))]
+            elif mutation > 1:
+                candidate[int(rng.integers(len(header) + 36, len(candidate)))] = int(rng.integers(256))
+            source.write_bytes(candidate)
+            assert importers._ply_intake_counts(source) == baseline(source), (scalar_first, mutation)
+
+
+def test_ply_metadata_face_scalars_fallback_preserves_polygons_and_truncation(tmp_path):
+    source = tmp_path / 'metadata-boundary.ply'
+    header = (b'ply\nformat binary_little_endian 1.0\nelement vertex 3\n'
+              b'property float x\nproperty float y\nproperty float z\nelement face 65537\n'
+              b'property list uchar int vertex_indices\nproperty uchar red\nend_header\n')
+    vertices = struct.pack('<9f', *([0] * 9))
+    triangle = struct.pack('<BiiiB', 3, 0, 1, 2, 10)
+    quad = struct.pack('<BiiiiB', 4, 0, 1, 2, 0, 10)
+    source.write_bytes(header + vertices + triangle * 65536 + quad)
+    assert importers._ply_intake_counts(source) == (3, 65538)
+    source.write_bytes(header + vertices + triangle * 65536 + triangle[:1])
+    assert importers._ply_intake_counts(source) == (3, None)
+    source.write_bytes(header + vertices + triangle * 65536 + triangle[:-1])
+    assert importers._ply_intake_counts(source) == (3, None)
+    metadata = scan_intake_metadata(source, 'ply')
+    assert metadata['triangle_count'] is None
+    assert metadata['triangle_count_status'] == 'UNAVAILABLE'
 
 
 def test_binary_ply_fast_faces_match_original_parser_on_mutations(tmp_path):
@@ -159,21 +206,67 @@ def test_binary_ply_fast_faces_match_original_parser_on_mutations(tmp_path):
                     )
 
 
-def test_binary_ply_batched_faces_preserve_error_order_and_chunk_boundaries(tmp_path):
+@pytest.mark.parametrize("count_name,count_fmt,index_name,index_fmt", [
+    ("uchar", "B", "int", "i"), ("short", "h", "ushort", "H"),
+    ("uint", "I", "uint", "I"), ("int", "i", "char", "b"),
+])
+def test_binary_ply_face_scalar_properties_match_original_on_mutations(
+    tmp_path, count_name, count_fmt, index_name, index_fmt,
+):
+    code = inspect.getsource(importers.read_ply_with_metadata)
+    marker = 'and element["name"] == "face"'
+    assert code.count(marker) == 1
+    namespace = dict(vars(importers))
+    exec(compile(code.replace(marker, 'and False ' + marker, 1), importers.__file__, 'exec'), namespace)
+    baseline = namespace["read_ply_with_metadata"]
+    source = tmp_path / "faces.ply"
+    rng = np.random.default_rng(20261202)
+    list_property = f"property list {count_name} {index_name} vertex_indices\n".encode()
+    scalar_property = b"property uchar red\nproperty float quality\n"
+    vertices = struct.pack("<9f", *([0] * 9))
+
+    def outcome(reader):
+        try:
+            points, metadata = reader(source)
+            return ("ok", points.tobytes(), metadata)
+        except ScanError as exc:
+            return ("error", str(exc))
+
+    for scalar_first in (True, False):
+        props = scalar_property + list_property if scalar_first else list_property + scalar_property
+        face = (struct.pack("<Bf" + count_fmt + index_fmt * 3, 31, 0.5, 3, 0, 1, 2)
+                if scalar_first else struct.pack("<" + count_fmt + index_fmt * 3 + "Bf", 3, 0, 1, 2, 31, 0.5))
+        header = (b"ply\nformat binary_little_endian 1.0\nelement vertex 3\n"
+                  b"property float x\nproperty float y\nproperty float z\nelement face 4\n" + props + b"end_header\n")
+        data = header + vertices + face * 4
+        for mutation in range(100):
+            candidate = bytearray(data)
+            if mutation == 1:
+                candidate = candidate[: int(rng.integers(len(header) + len(vertices), len(candidate)))]
+            elif mutation > 1:
+                candidate[int(rng.integers(len(header) + len(vertices), len(candidate)))] = int(rng.integers(256))
+            source.write_bytes(candidate)
+            assert outcome(importers.read_ply_with_metadata) == outcome(baseline), (scalar_first, mutation)
+
+
+@pytest.mark.parametrize("scalar", [False, True])
+def test_binary_ply_batched_faces_preserve_error_order_and_chunk_boundaries(tmp_path, scalar):
     header = (
         b"ply\nformat binary_little_endian 1.0\n"
         b"element vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
-        b"element face 65537\nproperty list uchar int vertex_indices\nend_header\n"
+        b"element face 65537\nproperty list uchar int vertex_indices\n"
+        + (b"property uchar red\n" if scalar else b"") + b"end_header\n"
     )
     vertices = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
-    face = struct.pack("<Biii", 3, 0, 1, 2)
+    extra = b"\x11" if scalar else b""
+    face = struct.pack("<Biii", 3, 0, 1, 2) + extra
     source = tmp_path / "many.ply"
     source.write_bytes(header + vertices + face * 65537)
     points = importers.read_ply(source)
     np.testing.assert_array_equal(points, [[0, 0, 0], [1, 0, 0], [0, 1, 0]])
 
-    invalid_index = struct.pack("<Biii", 3, 0, 1, 3)
-    invalid_count = struct.pack("<Biiii", 4, 0, 1, 2, 0)
+    invalid_index = struct.pack("<Biii", 3, 0, 1, 3) + extra
+    invalid_count = struct.pack("<Biiii", 4, 0, 1, 2, 0) + extra
     source.write_bytes(header + vertices + face * 65535 + invalid_index + invalid_count)
     with pytest.raises(ScanError, match="INVALID_PLY_FACE_INDEX"):
         importers.read_ply(source)
@@ -727,6 +820,22 @@ def test_binary_stl_rejects_non_finite_vertex_coordinates(tmp_path, value):
 
     with pytest.raises(ScanError, match="INVALID_TRIANGLES"):
         load_scan(source, "stl")
+
+
+@pytest.mark.parametrize(
+    ("normal_z", "height", "rejected"),
+    [(1.0, 1.0, False), (-1.0, 1.0, True), (-1e-7, 1.0, False), (-1.0, 0.0, False)],
+)
+def test_binary_stl_normal_validation_with_mixed_faces(tmp_path, normal_z, height, rejected):
+    source = tmp_path / "mixed.stl"
+    good = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+    face = struct.pack("<12fH", 0, 0, normal_z, 0, 0, 0, 1, 0, 0, 0, height, 0, 0)
+    source.write_bytes(b"binary STL".ljust(80, b" ") + struct.pack("<I", 2) + good + face)
+    if rejected:
+        with pytest.raises(ScanError, match="INCONSISTENT_NORMALS"):
+            load_scan(source, "stl")
+    else:
+        assert load_scan(source, "stl").shape == (35_000, 3)
 
 
 def test_ascii_stl_rejects_non_finite_vertex_before_mesh_parser(tmp_path, monkeypatch):

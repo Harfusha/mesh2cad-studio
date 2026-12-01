@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from scan2cad_recovery.quest_dense_preview import dense_review_points
+from scan2cad_recovery.quest_capture_region import CaptureRegion
 from scan2cad_recovery.quest_live import _merge_review_stereo
 
 pytestmark = pytest.mark.unit
@@ -52,6 +53,25 @@ def test_dense_two_eye_checked_stereo_recovers_unverified_planar_points():
     points = np.asarray(result["xyz_mm"]).reshape((-1, 3))
     assert abs(float(np.median(points[:, 2]))) < 10
     assert np.quantile(abs(points[:, 2]), .95) < 10
+
+
+def test_dense_crop_preserves_geometry_and_three_dimensional_depth_limit():
+    pytest.importorskip("cv2")
+    rng = np.random.default_rng(42)
+    left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
+    right = np.zeros_like(left)
+    right[:, :-50] = left[:, 50:]
+    arguments = _frame(-.03), _frame(.03), _jpeg(left), _jpeg(right)
+    area = {"mode": "box", "box_to_stage": _pose(.08, .6), "half_size_m": [.09, .07, .04]}
+    response = dense_review_points(*arguments, region=CaptureRegion.parse(area))
+    assert response["status"] == "EXPERIMENTAL_DENSE_STEREO_POINTS"
+    points = np.reshape(response["xyz_mm"], (-1, 3))
+    assert np.all(np.abs(points[:, 0] - 80) <= 90)
+    assert np.all(np.abs(points[:, 1]) <= 70)
+    assert np.quantile(np.abs(points[:, 2]), .95) < 10
+    far = {**area, "box_to_stage": _pose(.08, .85)}
+    rejected = dense_review_points(*arguments, region=CaptureRegion.parse(far))
+    assert rejected["point_count"] == 0
 
 
 @pytest.mark.parametrize("change,reason", [

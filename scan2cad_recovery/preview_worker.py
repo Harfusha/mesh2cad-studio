@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import tempfile
 import numpy as np
-from .importers import load_scan, ScanError, MAX_BYTES
+from .importers import load_scan, load_ply_for_preview, ScanError, MAX_BYTES
 from .frame_registration import transform_points, verify_document, RegistrationError
 from .path_policy import open_confined, resolve_approved_path, verify_open_handle
 from .upload_guard import validate_scan_signature
@@ -35,7 +35,11 @@ def preview(
         raise ValueError("INVALID_PREVIEW_BUDGET")
     if type(max_mesh_faces) is not int or not 0 <= max_mesh_faces <= 500_000:
         raise ValueError("INVALID_VR_MESH_BUDGET")
-    pts = transform_points(load_scan(path, kind) * scale, registration)
+    if kind == "ply" and max_mesh_faces:
+        source_points, preview_faces = load_ply_for_preview(path)
+    else:
+        source_points, preview_faces = load_scan(path, kind), None
+    pts = transform_points(source_points * scale, registration)
     lower = pts.min(axis=0)
     upper = pts.max(axis=0)
     source = "ALL_RAW_PLY_POINTS"
@@ -47,12 +51,15 @@ def preview(
         # Binary STL stores three independent vertex records per triangle.
         # Welding duplicates first keeps large real-world scans below the
         # preview vertex budget while preserving their exact mesh envelope.
-        mesh = trimesh.load(
-            path,
-            file_type=kind,
-            force="mesh" if kind in ("obj", "stl") else None,
-            process=True,
-        )
+        if preview_faces is not None:
+            mesh = trimesh.Trimesh(vertices=source_points, faces=preview_faces, process=True)
+        else:
+            mesh = trimesh.load(
+                path,
+                file_type=kind,
+                force="mesh" if kind in ("obj", "stl") else None,
+                process=True,
+            )
         # PLY can contain only points; do not force an invented triangle mesh.
         if kind == "ply" and (not hasattr(mesh, "faces") or len(mesh.faces) == 0):
             mesh = None
@@ -106,22 +113,29 @@ def preview(
                     seed=42,
                     max_display_faces=max_mesh_faces,
                     max_display_points=max_points,
+                    _round_vertices=True,
                 )
                 sampled_mesh = {
-                    "display_vertices": np.asarray(mesh_result["display_vertices"])
-                    .round(5)
-                    .tolist(),
+                    "display_vertices": mesh_result["display_vertices"],
                     "display_faces": mesh_result["display_faces"],
                     "display_triangle_count": len(mesh_result["display_faces"]),
                     "display_mesh_source_face_count": source_faces,
                     "display_mesh_lod": "REAL_SOURCE_TRIANGLES_SAMPLED_NOT_COMPLETE",
                 }
-    from .viewer_preview import sample_point_cloud_feature_aware
+    if len(pts) <= max_points and roi is None:
+        if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) == 0:
+            raise ValueError("POINTS_MUST_BE_NONEMPTY_NX3")
+        if not np.isfinite(pts).all():
+            raise ValueError("POINTS_CONTAIN_NONFINITE_VALUES")
+        sample_res = {"sampling_method": "IDENTITY_WITHIN_BUDGET"}
+        sampled = pts.round(5)
+    else:
+        from .viewer_preview import sample_point_cloud_feature_aware
 
-    sample_res = sample_point_cloud_feature_aware(
-        pts, max_points=max_points, roi_box=roi
-    )
-    sampled = np.asarray(sample_res["display_points"], dtype=np.float64)
+        sample_res = sample_point_cloud_feature_aware(
+            pts, max_points=max_points, roi_box=roi
+        )
+        sampled = np.asarray(sample_res["display_points"], dtype=np.float64)
     return {
         **(sampled_mesh or {}),
         "status": "PREVIEW_ONLY",

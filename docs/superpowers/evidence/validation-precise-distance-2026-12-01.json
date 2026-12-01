@@ -1,0 +1,103 @@
+{
+  "dll_sha256": "17fc415357e203452a9aa827e4105401a9450fe250ccef3408b96be7d4d6fea2",
+  "validation_sha256": "ce0f8c95f7d704948f4339295f47bcb466a4f91099e89516ddb5e3cdcdd2e646",
+  "scan_cleaning_sha256": "ccd0e8414190ffc3bd2ef695ae3ac679ce7e8ddf6b3bc61e86e51f6802fb95e6",
+  "dispatch": {
+    "native_calls": 354,
+    "native_fallbacks": 0,
+    "numpy_calls": 0
+  },
+  "cases": {
+    "fandisk.ply": {
+      "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+      "faces": 12947,
+      "input_points": 500,
+      "outcomes": {
+        "old": {
+          "validation_status": "REVIEW_REQUIRED",
+          "export_eligible": false,
+          "snapshot_hash": "484c61a29c88fbf0c87ccf45ee9c8e3b348514b933739eae376e6234d4113cfa",
+          "rms": 0.0010114586493139757,
+          "p95": 0.0018620129388795177,
+          "max": 0.003179938896519731,
+          "nonmanifold_edges": 3
+        },
+        "corrected": {
+          "validation_status": "REVIEW_REQUIRED",
+          "export_eligible": false,
+          "snapshot_hash": "484c61a29c88fbf0c87ccf45ee9c8e3b348514b933739eae376e6234d4113cfa",
+          "rms": 0.0010113542991610086,
+          "p95": 0.0018620129388795266,
+          "max": 0.0031799388965197462,
+          "nonmanifold_edges": 3
+        }
+      },
+      "median_ms": {
+        "old": 108.85779996169731,
+        "corrected": 112.82829998526722
+      },
+      "samples_ms": {
+        "old": [
+          96.67599998647347,
+          101.33510001469404,
+          108.85779996169731,
+          117.96479998156428,
+          121.89790001139045
+        ],
+        "corrected": [
+          111.2365000299178,
+          117.63819999760017,
+          112.41850000806153,
+          112.82829998526722,
+          142.64449995243922
+        ]
+      }
+    },
+    "bunny.ply": {
+      "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+      "faces": 69452,
+      "input_points": 500,
+      "outcomes": {
+        "old": {
+          "validation_status": "REVIEW_REQUIRED",
+          "export_eligible": false,
+          "snapshot_hash": "8d4f3e53ca6e4f21a3805d309c73fc42370ef90b550217eec9916eb5055da2ff",
+          "rms": 0.001060907014835911,
+          "p95": 0.0022524561188665615,
+          "max": 0.003622473392434105,
+          "nonmanifold_edges": 3
+        },
+        "corrected": {
+          "validation_status": "REVIEW_REQUIRED",
+          "export_eligible": false,
+          "snapshot_hash": "8d4f3e53ca6e4f21a3805d309c73fc42370ef90b550217eec9916eb5055da2ff",
+          "rms": 0.001060607992634673,
+          "p95": 0.002252456118866561,
+          "max": 0.0036224733924340993,
+          "nonmanifold_edges": 3
+        }
+      },
+      "median_ms": {
+        "old": 504.2886000010185,
+        "corrected": 398.7296000123024
+      },
+      "samples_ms": {
+        "old": [
+          504.2886000010185,
+          487.60450002737343,
+          604.0301999892108,
+          495.24530000053346,
+          507.60120002087206
+        ],
+        "corrected": [
+          430.4017999675125,
+          365.8248000429012,
+          454.0898000122979,
+          398.7296000123024,
+          381.4340000390075
+        ]
+      }
+    }
+  },
+  "limits": "Five warm paired CPU runs, fixture-derived jittered points, one host; source-fit numbers intentionally change; no independent physical accuracy, installed app or GPU/VR."
+}

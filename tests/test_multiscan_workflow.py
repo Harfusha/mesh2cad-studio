@@ -2183,7 +2183,7 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path):
 
 def test_multiscan_http_propose_preview_confirm(tmp_path):
     from fastapi.testclient import TestClient
-    from scan2cad_recovery.api import create_app
+    from scan2cad_recovery.api import SMART_GPU_RECONSTRUCTION_AVAILABLE, create_app
 
     store, project, ids = _project(tmp_path, first_scale=0.8, second_scale=0.8032)
     token = "multiscan-test-" + "t" * 40
@@ -2195,10 +2195,8 @@ def test_multiscan_http_propose_preview_confirm(tmp_path):
         from scan2cad_recovery.general_reconstruction import HAS_OCP
 
         assert version["capabilities"]["cad_reconstruction"] is HAS_OCP
-        import importlib.util
-
         assert version["capabilities"]["smart_gpu_reconstruction"] is (
-            HAS_OCP and importlib.util.find_spec("torch") is not None
+            SMART_GPU_RECONSTRUCTION_AVAILABLE
         )
         api_version = client.get("/api/v1/version", headers=headers)
         assert api_version.status_code == 200
@@ -2479,6 +2477,47 @@ def test_multiscan_point_limit_preserves_small_views_and_is_deterministic():
     assert np.array_equal(points, repeated)
 
 
+def test_confirm_three_scans_enforces_sampling_limit(tmp_path, monkeypatch):
+    import scan2cad_recovery.multiscan_workflow as workflow
+
+    store, project, ids = _project(tmp_path)
+    third_id = ident("asset")
+    source = load_scan(store.path(project, f"raw/{ids[0]}.ply"), "ply")
+    staged = tmp_path / "third.ply"
+    write_binary_ply(staged, source.astype(np.float32))
+    relative = f"raw/{third_id}.ply"
+    digest = store.publish(project, relative, staged)
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+            (third_id, project, "ply", relative, digest, "third.ply", utc()),
+        )
+        _insert_confirmed_calibration(connection, project, third_id)
+    ids.append(third_id)
+    source_bytes = [store.path(project, f"raw/{asset_id}.ply").read_bytes() for asset_id in ids]
+
+    original = workflow._balanced_multiscan_points
+    monkeypatch.setattr(workflow, "_load_surface_mesh", lambda *_: None)
+
+    def limited_and_repeatable(rows, transforms):
+        points, metadata = original(rows, transforms, max_points=101, prefer_gpu=False)
+        repeated, repeated_metadata = original(rows, transforms, max_points=101, prefer_gpu=False)
+        np.testing.assert_array_equal(points, repeated)
+        assert metadata == repeated_metadata
+        return points, metadata
+
+    monkeypatch.setattr(workflow, "_balanced_multiscan_points", limited_and_repeatable)
+    proposal = propose_multiscan(store, project, 5, ids)
+    confirmed = confirm_multiscan(store, project, proposal["workflow_id"], proposal["revision"], True)
+
+    assert confirmed["merged_point_count"] == 101
+    assert confirmed["point_sampling"]["sampled_point_counts"] == [34, 34, 33]
+    assert confirmed["source_asset_ids"] == ids
+    assert [store.path(project, f"raw/{asset_id}.ply").read_bytes() for asset_id in ids] == source_bytes
+    merged = load_scan(store.path(project, f"raw/{confirmed['derived_asset_id']}.ply"), "ply")
+    assert len(merged) == 101
+
+
 def test_multiscan_voxel_averages_match_scalar_accumulation(monkeypatch):
     import inspect
     import scan2cad_recovery.multiscan_workflow as workflow
@@ -2502,6 +2541,20 @@ def test_multiscan_voxel_averages_match_scalar_accumulation(monkeypatch):
         actual, actual_meta = workflow._balanced_multiscan_points(rows, transforms, max_points=3000, prefer_gpu=False)
         np.testing.assert_array_equal(actual, expected)
         assert actual_meta == expected_meta
+
+
+def test_multiscan_small_voxels_do_not_cold_load_rust(monkeypatch):
+    import scan2cad_recovery.multiscan_workflow as workflow
+
+    points = np.random.default_rng(42).normal(size=(30, 3))
+    calls = []
+    monkeypatch.setattr(workflow, "rust_library_loaded", lambda: False)
+    monkeypatch.setattr(workflow, "voxel_downsample_rust", lambda *_: calls.append(1))
+    workflow._balanced_multiscan_points([{"points": points}], [np.eye(4)], max_points=15, prefer_gpu=False)
+    assert calls == []
+    monkeypatch.setattr(workflow, "rust_library_loaded", lambda: True)
+    workflow._balanced_multiscan_points([{"points": points}], [np.eye(4)], max_points=15, prefer_gpu=False)
+    assert calls
 
 
 def test_multiscan_native_voxels_match_numpy_fallback(monkeypatch):

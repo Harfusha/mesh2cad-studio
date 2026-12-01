@@ -1,0 +1,43 @@
+{
+  "platform": "Windows-10-10.0.26300-SP0",
+  "numpy": "2.4.6",
+  "repeats": 13,
+  "cases": {
+    "20mm-xyz-cube.stl": {
+      "baseline_ms": 9.073099994566292,
+      "current_ms": 7.8776999725960195,
+      "speedup": 1.1517448019255219,
+      "exact_parity": true
+    },
+    "featuretype.stl": {
+      "baseline_ms": 11.567699955776334,
+      "current_ms": 9.694000007584691,
+      "speedup": 1.1932845003843242,
+      "exact_parity": true
+    },
+    "octagonal_pocket.stl": {
+      "baseline_ms": 10.457800002768636,
+      "current_ms": 9.628499974496663,
+      "speedup": 1.0861297222276127,
+      "exact_parity": true
+    },
+    "teapot.stl": {
+      "baseline_ms": 9.527099959086627,
+      "current_ms": 8.55030003003776,
+      "speedup": 1.1142415968582744,
+      "exact_parity": true
+    },
+    "repeated-100000.stl": {
+      "baseline_ms": 55.48440001439303,
+      "current_ms": 48.72259998228401,
+      "speedup": 1.1387815928248426,
+      "exact_parity": true
+    },
+    "repeated-500000.stl": {
+      "baseline_ms": 203.0209000222385,
+      "current_ms": 179.11750002531335,
+      "speedup": 1.1334509469680352,
+      "exact_parity": true
+    }
+  }
+}

@@ -33,7 +33,7 @@ from .multiscan_registration import (
 from .scan_units import normalize_scan_points
 from .store import Conflict, Corrupt, ident, utc
 from .gpu_runtime import cuda_is_usable
-from .rust_geometry import voxel_downsample_rust
+from .rust_geometry import rust_library_loaded, voxel_downsample_rust
 
 
 MAX_MULTISCAN_ASSETS = 8
@@ -1533,7 +1533,7 @@ def _balanced_multiscan_points(
         share = max(1, remaining // len(active))
         next_active = []
         for index in active:
-            allocation = min(input_counts[index] - quotas[index], share)
+            allocation = min(input_counts[index] - quotas[index], share, remaining)
             quotas[index] += allocation
             remaining -= allocation
             if quotas[index] < input_counts[index]:
@@ -1544,6 +1544,11 @@ def _balanced_multiscan_points(
     voxel_sizes = []
     backends = []
     for source_index, (cloud, quota) in enumerate(zip(clouds, quotas)):
+        if quota == 0:
+            sampled.append(cloud[:0])
+            voxel_sizes.append(0.0)
+            backends.append("none")
+            continue
         if len(cloud) <= quota:
             sampled.append(cloud)
             voxel_sizes.append(0.0)
@@ -1581,7 +1586,8 @@ def _balanced_multiscan_points(
                 except Exception:
                     # Device, driver, or allocation failure uses the deterministic CPU path.
                     pass
-            native = voxel_downsample_rust(cloud, size)
+            # shortcut: cold Rust loading loses on tiny clouds; remeasure on other hardware.
+            native = voxel_downsample_rust(cloud, size) if len(cloud) >= 256 or rust_library_loaded() else None
             if native is not None:
                 return native, "cpu"
             voxel_coordinates = np.floor(cloud / size).astype(np.int64)

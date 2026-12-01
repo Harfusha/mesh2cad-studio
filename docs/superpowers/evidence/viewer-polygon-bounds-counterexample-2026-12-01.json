@@ -1,0 +1,1 @@
+{"polygon":[[0,0],[1e+200,0],[0,1e+200]],"point":[2e+200,5e+199,1],"baseline":[[2e+200,5e+199,1]],"prototype":[],"reason":"overflow changes ray-crossing result"}

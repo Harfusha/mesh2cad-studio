@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from queue import Empty, Queue
 import threading
 import time
 
@@ -8,11 +9,115 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import PLY
+from conftest import PLY, project_and_import
 from scan2cad_recovery import api
 from scan2cad_recovery.store import Store, utc
 
 pytestmark = pytest.mark.integration
+
+
+def test_reconstruction_jobs_queue_projects_in_order(fixture_client, monkeypatch):
+    client, _ = fixture_client
+    jobs = {}
+    releases = {}
+    entered = Queue()
+
+    class ControlledEngine:
+        def process_and_reconstruct(self, source, _output, *, progress_callback, **_):
+            project_id = source.parent.parent.name
+            entered.put(project_id)
+            if not releases[project_id].wait(15):
+                raise TimeoutError("Test did not release the worker")
+            progress_callback({
+                "type": "STAGE_STARTED", "stage": "point_cloud_analyzed",
+                "completed_stages": 1, "total_stages": 7,
+            })
+            raise RuntimeError("Controlled worker finished")
+
+    monkeypatch.setattr(api, "SMART_RECONSTRUCTION_AVAILABLE", True)
+    monkeypatch.setattr(api, "_new_smart_gpu_engine", ControlledEngine)
+
+    def job_url(project_id):
+        return f"/api/v1/projects/{project_id}/smart-gpu/reconstruction-jobs"
+
+    def chooser_statuses():
+        result = client.get("/api/v1/quest/projects")
+        assert result.status_code == 200, result.text
+        return {row["id"]: row["reconstruction_status"] for row in result.json()["projects"]}
+
+    projects = []
+    for _ in range(5):
+        pid, aid = project_and_import(client)
+        calibrated = client.post(f"/api/v1/projects/{pid}/calibrate", json={
+            "expected_revision": 1, "asset_id": aid,
+            "scale_mm_per_source_unit": 1.0, "reference_id": "independent-measurement",
+            "user_confirmed": True,
+        })
+        assert calibrated.status_code == 200, calibrated.text
+        releases[pid] = threading.Event()
+        projects.append((pid, aid))
+
+    try:
+        for index, (pid, aid) in enumerate(projects):
+            request = {"expected_revision": 2, "asset_id": aid, "user_confirmed": True}
+            if index == 1:
+                declined = client.post(job_url(pid), json=request)
+                assert declined.status_code == 409, declined.text
+                assert declined.json()["error"]["code"] == "RECONSTRUCTION_JOB_ALREADY_RUNNING"
+                unconfirmed = client.post(job_url(pid) + "?queue_if_busy=true",
+                                          json={**request, "user_confirmed": False})
+                assert unconfirmed.status_code == 409, unconfirmed.text
+                assert unconfirmed.json()["error"]["code"] == "CAD_CONFIRMATION_REQUIRED"
+            url = job_url(pid) + "?queue_if_busy=true"
+            admitted = client.post(url, json=request)
+            assert admitted.status_code == 202, admitted.text
+            job = admitted.json()
+            assert job["status"] == ("RUNNING" if index == 0 else "QUEUED")
+            assert job["project_id"] == pid
+            jobs[pid] = job["id"]
+            if index == 0:
+                assert entered.get(timeout=5) == pid
+            repeated = client.post(url, json=request)
+            assert repeated.status_code == 202, repeated.text
+            assert repeated.json()["id"] == job["id"]
+
+        first, second, cancelled, fourth, fifth = (pid for pid, _ in projects)
+        assert chooser_statuses() == {
+            first: "RUNNING", second: "QUEUED", cancelled: "QUEUED",
+            fourth: "QUEUED", fifth: "QUEUED",
+        }
+        assert client.get(f"{job_url(first)}/{jobs[second]}").status_code == 404
+        assert client.get(f"{job_url(first)}/{jobs[second]}/events").status_code == 404
+        catalog = client.get(f"/api/v1/projects/{second}/quest/workspace/catalog").json()
+        queued = next(row for row in catalog["workflows"] if row["workflow_id"] == jobs[second])
+        assert queued["status"] == "QUEUED"
+        assert queued["asset_id"] == projects[1][1]
+        assert not queued.get("result_candidate_id")
+
+        assert client.post(f"/api/v1/workflows/{jobs[cancelled]}/cancel").json()["status"] == "CANCELLED"
+        assert chooser_statuses()[cancelled] == ""
+        assert client.post(f"/api/v1/workflows/{jobs[first]}/pause").json()["status"] == "PAUSE_REQUESTED"
+        with pytest.raises(Empty):
+            entered.get_nowait()
+        for active, successor in ((first, second), (second, fourth), (fourth, fifth)):
+            releases[active].set()
+            assert entered.get(timeout=5) == successor
+            assert chooser_statuses()[successor] == "RUNNING"
+
+        releases[fifth].set()
+        deadline = time.monotonic() + 5
+        while client.get(f"{job_url(fifth)}/{jobs[fifth]}").json()["status"] == "RUNNING":
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert chooser_statuses() == {
+            first: "PAUSED", second: "FAILED_TERMINAL", cancelled: "",
+            fourth: "FAILED_TERMINAL", fifth: "FAILED_TERMINAL",
+        }
+        with pytest.raises(Empty):
+            entered.get_nowait()
+    finally:
+        for release in releases.values():
+            release.set()
 
 
 def test_reconstruction_job_pause_and_resume_uses_saved_stage(fixture_client, monkeypatch):
@@ -251,14 +356,34 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
             break
         time.sleep(0.01)
     assert status['status'] == 'COMPLETED'
+    catalog = client.get(f'/api/v1/projects/{pid}/quest/workspace/catalog').json()
+    completed = next(row for row in catalog['workflows'] if row['workflow_id'] == job_id)
+    assert completed['asset_id'] == asset['asset_id']
+    assert completed['result_candidate_id'] == status['result']['candidate_id']
+    projects = client.get('/api/v1/quest/projects').json()['projects']
+    assert next(row for row in projects if row['id'] == pid)['reconstruction_status'] == 'COMPLETED'
     assert calls == ([] if open_draft else [1.0])
     assert phase_preparations == ['mesh_prepared']
     assert len(open_surface_preflights) == (2 if open_draft else 1)
 
 
-def test_app_restart_marks_running_job_interrupted_and_resumable(fixture_client):
+def test_app_restart_recovers_queued_job_and_interrupts_running_job(fixture_client, monkeypatch):
     client, root = fixture_client
     pid = client.post('/api/v1/projects',json={'name':'Restart recovery'}).json()['id']
+    queued_project, queued_asset = project_and_import(client)
+    queued_job = 'wf-restart-queued'
+    calibrated = client.post(f'/api/v1/projects/{queued_project}/calibrate', json={
+        'expected_revision': 1, 'asset_id': queued_asset,
+        'scale_mm_per_source_unit': 1.0, 'reference_id': 'independent-measurement',
+        'user_confirmed': True,
+    })
+    assert calibrated.status_code == 200, calibrated.text
+    queued_request = {'expected_revision': 2, 'asset_id': queued_asset, 'user_confirmed': True}
+    queued_payload = {
+        'asset_id': queued_asset,
+        'candidate_id': 'cad-queued-on-restart',
+        'request': queued_request,
+    }
     store = Store(root)
     with store.connect() as connection:
         now = utc()
@@ -267,6 +392,19 @@ def test_app_restart_marks_running_job_interrupted_and_resumable(fixture_client)
             ('wf-restart-test',pid,'SMART_GPU_RECONSTRUCTION','RUNNING','mesh_prepared',
              '{"progress":{"stage":"mesh_prepared"},"last_saved_stage":"primitives_segmented"}',now,now),
         )
+        connection.execute(
+            'INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+            (queued_job, queued_project, 'SMART_GPU_RECONSTRUCTION', 'QUEUED', 'scan_loaded',
+             json.dumps(queued_payload), now, now),
+        )
+
+    class RestartedEngine:
+        def process_and_reconstruct(self, source, _output, **_):
+            assert source.parent.parent.name == queued_project
+            raise RuntimeError('Worker recovered from queue')
+
+    monkeypatch.setattr(api, 'SMART_RECONSTRUCTION_AVAILABLE', True)
+    monkeypatch.setattr(api, '_new_smart_gpu_engine', RestartedEngine)
 
     token = 'restart-test-' + ('R' * 40)
     app = api.create_app(root, token)
@@ -274,6 +412,16 @@ def test_app_restart_marks_running_job_interrupted_and_resumable(fixture_client)
         status = reopened.get(
             f'/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/wf-restart-test'
         )
+        deadline = time.monotonic() + 5
+        while True:
+            recovered = reopened.get(
+                f'/api/v1/projects/{queued_project}/smart-gpu/reconstruction-jobs/{queued_job}'
+            ).json()
+            if recovered['status'] == 'FAILED_TERMINAL':
+                break
+            assert time.monotonic() < deadline, recovered
+            time.sleep(0.01)
+        assert recovered['error']['code'] == 'RuntimeError'
 
     assert status.status_code == 200, status.text
     assert status.json()['status'] == 'INTERRUPTED'

@@ -1,0 +1,100 @@
+{
+  "workload": "synthetic images; real dense stereo and CPU hull; thread count requested via OpenCV",
+  "samples": {
+    "1": [
+      {
+        "opencv_reported_threads": 1,
+        "original_ms": [
+          301.11940001370385,
+          265.71680000051856,
+          195.89829997858033
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      },
+      {
+        "opencv_reported_threads": 1,
+        "original_ms": [
+          674.8298999737017,
+          273.03240000037476,
+          193.69529996765777
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      }
+    ],
+    "2": [
+      {
+        "opencv_reported_threads": 2,
+        "original_ms": [
+          213.18770002108067,
+          223.2293999986723,
+          211.60969999618828
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      },
+      {
+        "opencv_reported_threads": 2,
+        "original_ms": [
+          304.25109999487177,
+          385.898599983193,
+          233.12889999942854
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      }
+    ],
+    "4": [
+      {
+        "opencv_reported_threads": 4,
+        "original_ms": [
+          190.19049999769777,
+          205.1606000168249,
+          293.3558999793604
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      },
+      {
+        "opencv_reported_threads": 4,
+        "original_ms": [
+          215.91830003308132,
+          358.60060004051775,
+          212.0584999793209
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      }
+    ],
+    "8": [
+      {
+        "opencv_reported_threads": 8,
+        "original_ms": [
+          218.6239999718964,
+          273.0720000108704,
+          222.60170005029067
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      },
+      {
+        "opencv_reported_threads": 8,
+        "original_ms": [
+          285.75660003116354,
+          544.2934000166133,
+          233.8354000239633
+        ],
+        "signature": "a979adc0602ac0d01dbe0c2eac0412ebb96a3d4bcd0b7831ce9e033556961c1b",
+        "points": 49920
+      }
+    ]
+  },
+  "median_ms": {
+    "1": 269.37460000044666,
+    "2": 228.17914999905042,
+    "4": 213.98840000620112,
+    "8": 253.45370001741685
+  },
+  "distinct_signatures": 1
+}

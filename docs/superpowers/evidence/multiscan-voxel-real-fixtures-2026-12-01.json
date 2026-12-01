@@ -1,0 +1,29 @@
+{
+  "scenario": "CPU balanced sampling from two checked-in scan point-cloud fixtures",
+  "fixtures": [
+    {
+      "path": "fixtures/real_scans/bunny.ply",
+      "points": 35947,
+      "sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad"
+    },
+    {
+      "path": "fixtures/real_scans/fandisk.ply",
+      "points": 6475,
+      "sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34"
+    }
+  ],
+  "max_points_total": 8000,
+  "runs_per_backend": 11,
+  "warmups_per_backend": 1,
+  "numpy_median_ms": 93.38049998041242,
+  "rust_median_ms": 12.56840000860393,
+  "numpy_p95_ms": 101.1224000249058,
+  "rust_p95_ms": 14.909600024111569,
+  "speedup": 7.429784214099414,
+  "exact_points_and_metadata": true,
+  "rust_dll": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "rust_dll_sha256": "d37b13e46dd47d3ad177f4160f01bd971d958a5c1f238a63809e7930d7a26b25",
+  "limitations": [
+    "Different source objects stress per-view voxel sampling, not pairwise registration or physical scan accuracy."
+  ]
+}

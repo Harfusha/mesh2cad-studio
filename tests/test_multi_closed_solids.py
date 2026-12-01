@@ -15,6 +15,29 @@ from scan2cad_recovery.smart_cad_engine import (
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for face counts")
+def test_direct_face_count_matches_cadquery_on_compounds():
+    import cadquery as cq
+    from scan2cad_recovery.smart_cad_engine import _count_unique_faces
+
+    first = cq.Workplane("XY").box(2, 2, 2).val()
+    second = cq.Workplane("XY").box(3, 3, 3).translate((5, 0, 0)).val()
+    curved = cq.Workplane("XY").circle(4).extrude(6).faces(">Z").workplane().hole(2).val()
+    for shape in (first, second, curved, cq.Compound.makeCompound((first, second)), cq.Compound.makeCompound((first, first)), cq.Compound.makeCompound((curved, first.Faces()[0]))):
+        assert _count_unique_faces(shape) == len(shape.Faces())
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP roundtrip")
+def test_step_roundtrip_rejects_compound_with_loose_face(tmp_path):
+    import cadquery as cq
+
+    solid = cq.Workplane("XY").box(2, 2, 2).val()
+    loose = cq.Workplane("XY").box(1, 1, 1).translate((5, 0, 0)).val().Faces()[0]
+    path = tmp_path / "loose.step"
+    cq.exporters.export(cq.Compound.makeCompound((solid, loose)), str(path))
+    assert validate_step_roundtrip(path) is False
+
+
 def test_disconnected_closed_meshes_are_reported_as_multiple_closed_components():
     trimesh = pytest.importorskip("trimesh")
     first = trimesh.creation.box(extents=(2, 2, 2))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import threading
 import time
 
 import cadquery as cq
@@ -24,6 +25,7 @@ from scan2cad_recovery.adaptive.contracts import (
 from scan2cad_recovery.adaptive.decision.decision_engine import DecisionResponse
 from scan2cad_recovery.adaptive.pipeline import AdaptiveReconstructionPipeline, _CLARIFICATION_SPECS
 from scan2cad_recovery.adaptive.workflow_service import get_adaptive_workflow_status
+from scan2cad_recovery.adaptive import workflow_service
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.cli import main as cli_main
 from scan2cad_recovery.store import Store, ident, utc
@@ -91,6 +93,34 @@ def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration(
     )
     assert measured[0].metadata["registration_workflow_id"] == "registration-1"
     assert measured[1].metadata["source_asset_sha256"] == "b" * 64
+
+
+def test_adaptive_pipeline_checks_dimension_range_after_scale():
+    from scan2cad_recovery.adaptive.contracts import sha256_of_array
+
+    points = np.asarray(
+        [[x, y, z] for x in np.linspace(0, 100_000, 10)
+         for y in np.linspace(0, 80_000, 10) for z in (0, 10_000)],
+        dtype=np.float32,
+    )
+    pipeline = AdaptiveReconstructionPipeline()
+    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
+        selected_option=ActionKind.STOP.value, action_id="stop", backend_id="system",
+    )
+
+    result = pipeline.run(
+        points,
+        scale_receipt={
+            "asset_hash": sha256_of_array(points), "scale": 0.001,
+            "units": "mm", "status": "USER_CONFIRMED", "reference_id": "mm",
+            "verified": True,
+        },
+        max_steps=1,
+    )
+
+    assert result.status != "FAILED"
+    measured = next(iter(result.evidence_map.observations.values())).samples
+    np.testing.assert_allclose(measured.max(axis=0) - measured.min(axis=0), [100, 80, 10])
 
 
 def test_adaptive_pipeline_keeps_unconsumed_object_intent_in_review():
@@ -273,6 +303,59 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path):
         # Same geometry hash -> identical candidate preserved without duplication!
         assert resumed["candidate_id"] == first_res["candidate_id"]
         assert before_cids == after_cids
+
+
+def test_adaptive_workflow_does_not_publish_after_project_revision_changes(tmp_path, monkeypatch):
+    data_dir = tmp_path / "stale_inputs"
+    exported = threading.Event()
+    continue_publish = threading.Event()
+    real_export = workflow_service._export_candidate_to_files
+
+    def pause_after_export(*args, **kwargs):
+        result = real_export(*args, **kwargs)
+        exported.set()
+        assert continue_publish.wait(30), "test did not release candidate publication"
+        return result
+
+    monkeypatch.setattr(workflow_service, "_export_candidate_to_files", pause_after_export)
+    app = create_app(data_dir, token=_TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        project = client.post("/api/v1/projects", json={"name": "Stale Inputs"}, headers=_AUTH_HEADERS).json()
+        pid, revision = project["id"], project["revision"]
+        upload = client.post(
+            f"/api/v1/projects/{pid}/upload?expected_revision={revision}&filename=plate.ply",
+            content=_PLATE_FIXTURE.read_bytes(), headers=_AUTH_HEADERS,
+        )
+        assert upload.status_code == 201
+        asset_id, revision = upload.json()["asset_id"], upload.json()["revision"]
+        calibration = client.post(
+            f"/api/v1/projects/{pid}/calibrate",
+            json={"asset_id": asset_id, "expected_revision": revision,
+                  "scale_mm_per_source_unit": 1.0, "reference_id": "cmm_bar_01",
+                  "user_confirmed": True},
+            headers=_AUTH_HEADERS,
+        )
+        assert calibration.status_code == 200
+        revision = calibration.json()["revision"]
+        workflow = client.post(
+            f"/api/v1/projects/{pid}/workflows",
+            json={"workflow_type": "ADAPTIVE_RECONSTRUCTION", "parameters": {"max_steps": 3}},
+            headers=_AUTH_HEADERS,
+        ).json()
+        assert exported.wait(30), "workflow did not reach candidate publication"
+
+        changed = client.post(
+            f"/api/v1/projects/{pid}/constraints",
+            json={"expected_revision": revision, "type": "HARD", "target": "extent_x_mm",
+                  "operator": "==", "value": 50},
+            headers=_AUTH_HEADERS,
+        )
+        assert changed.status_code == 201
+        continue_publish.set()
+
+        status = _wait_workflow_settled(client, pid, workflow["id"], timeout_s=30.0)
+        assert status["status"] == "FAILED_TERMINAL"
+        assert client.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json() == []
 
 
 def test_f031_f069_f070_action_handlers_prior_candidates_and_rollback():

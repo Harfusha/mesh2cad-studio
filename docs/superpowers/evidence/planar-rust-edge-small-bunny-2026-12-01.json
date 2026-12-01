@@ -1,0 +1,28 @@
+{
+  "points": 34834,
+  "faces": 69451,
+  "patches": 4096,
+  "native_calls": 12291,
+  "fuzz_cases": 1000,
+  "result_sha256": "f4f6c7942741c01d099fd04f0da23a1edc56829e7bfd38c51bf3dc2747d5fe0f",
+  "parity": true,
+  "samples_ms": {
+    "baseline": [
+      2077.195900026709,
+      2470.721100049559,
+      2249.451700015925
+    ],
+    "candidate": [
+      1866.3562000147067,
+      2232.1034999913536,
+      1745.4981000046246
+    ]
+  },
+  "median_ms": {
+    "baseline": 2249.451700015925,
+    "candidate": 1866.3562000147067
+  },
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "fixture": "bunny",
+  "missing": false
+}

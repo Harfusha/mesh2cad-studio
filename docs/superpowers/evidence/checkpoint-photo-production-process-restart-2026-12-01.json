@@ -1,0 +1,12 @@
+{
+  "production": {
+    "crash_exit": 71,
+    "resume_exit": 0,
+    "checkpoint_file_bytes": 1926498,
+    "checkpoint_resumed": true,
+    "image_and_mask_arrays_preserved": true,
+    "backend_calls": 1,
+    "result_status": "REVIEW_REQUIRED"
+  },
+  "limitations": "synthetic image; stub decision and backend"
+}

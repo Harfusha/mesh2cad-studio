@@ -1,0 +1,133 @@
+{
+  "dll_sha256": "043d6baa415ccc315bd3e1f5480b52b5a485db14cc5228c830c02250f9288c5f",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "surface_backends_sha256": "a18a2a0e789a17e31af07bc74b6b0a156b0e021d8938fe74b03eac628eabdc83",
+  "resolution": 32,
+  "raw_and_processed_arrays_equal": true,
+  "nonmanifold_edges": [
+    {
+      "cells": [
+        [
+          9,
+          5,
+          8
+        ],
+        [
+          10,
+          5,
+          8
+        ]
+      ],
+      "incidence": 4,
+      "crossing_grid_edges": [
+        [
+          1,
+          10,
+          5,
+          8
+        ],
+        [
+          1,
+          10,
+          5,
+          9
+        ],
+        [
+          2,
+          10,
+          5,
+          8
+        ],
+        [
+          2,
+          10,
+          6,
+          8
+        ]
+      ]
+    },
+    {
+      "cells": [
+        [
+          16,
+          7,
+          8
+        ],
+        [
+          17,
+          7,
+          8
+        ]
+      ],
+      "incidence": 4,
+      "crossing_grid_edges": [
+        [
+          1,
+          17,
+          7,
+          8
+        ],
+        [
+          1,
+          17,
+          7,
+          9
+        ],
+        [
+          2,
+          17,
+          7,
+          8
+        ],
+        [
+          2,
+          17,
+          8,
+          8
+        ]
+      ]
+    },
+    {
+      "cells": [
+        [
+          22,
+          16,
+          20
+        ],
+        [
+          22,
+          16,
+          19
+        ]
+      ],
+      "incidence": 4,
+      "crossing_grid_edges": [
+        [
+          0,
+          22,
+          16,
+          20
+        ],
+        [
+          0,
+          22,
+          17,
+          20
+        ],
+        [
+          1,
+          22,
+          16,
+          20
+        ],
+        [
+          1,
+          23,
+          16,
+          20
+        ]
+      ]
+    }
+  ],
+  "limits": "Fixture vertices and computed normals; CPU; does not determine the correct surface topology."
+}

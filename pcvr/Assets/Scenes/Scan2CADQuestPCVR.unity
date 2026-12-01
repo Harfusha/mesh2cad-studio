@@ -568,7 +568,6 @@ MonoBehaviour:
   realtimeStreamer: {fileID: 1931778917}
   inHandCapture: {fileID: 1931778918}
   sourceOverlay: {fileID: 1931778911}
-  cropBox: {fileID: 185684488}
   pointBrush: {fileID: 185684487}
   featureLines: {fileID: 1931778920}
   directModeler: {fileID: 1931778909}
@@ -600,7 +599,6 @@ MonoBehaviour:
   workspace: {fileID: 1931778914}
   caliper: {fileID: 185684490}
   radiusGauge: {fileID: 185684489}
-  cropBox: {fileID: 185684488}
   pointBrush: {fileID: 185684487}
   heatmapViewer: {fileID: 185684486}
   featureLines: {fileID: 1931778920}
@@ -655,35 +653,6 @@ MonoBehaviour:
   undoManager: {fileID: 1931778913}
   erasedPointsCount: 0
   isBrushing: 0
---- !u!114 &185684488
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 185684481}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5e94b8680b3afc49ba0f5e84e11810b, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::Scan2CAD.Quest3DCropBox
-  boxCenter: {x: 0, y: 0, z: 0}
-  boxExtents: {x: 0.15, y: 0.15, z: 0.15}
-  wireframeRenderer: {fileID: 0}
-  cornerHandles:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  wireframeMaterial: {fileID: 0}
-  boxColor: {r: 0.2, g: 0.8, b: 1, a: 0.8}
-  captureBridge: {fileID: 1931778912}
-  undoManager: {fileID: 1931778913}
-  isCroppingActive: 1
 --- !u!114 &185684489
 MonoBehaviour:
   m_ObjectHideFlags: 0

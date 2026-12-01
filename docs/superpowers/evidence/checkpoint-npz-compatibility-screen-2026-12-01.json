@@ -1,0 +1,6 @@
+{
+  "serial_cases": 50,
+  "concurrent_cases": 50,
+  "comparison": "dtype, shape, contents and Fortran layout match each original input",
+  "limits": "in-memory NPZ only; no concurrent store writes or forced IO failure"
+}

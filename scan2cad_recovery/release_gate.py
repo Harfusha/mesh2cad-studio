@@ -170,6 +170,8 @@ def _is_offline_cad_verified(receipt: dict | None) -> bool:
         and receipt.get("loopback_only") is True
         and receipt.get("external_network_connections") == 0
         and receipt.get("backend_process_tree_shutdown") is True
+        and receipt.get("pytorch_import_passed") is True
+        and receipt.get("gpu_operation_passed") is True
     )
 
 
@@ -185,6 +187,8 @@ def _is_clean_install_verified(receipt: dict | None, is_clean_vm: bool) -> bool:
         and receipt.get("desktop_lifecycle_passed") is True
         and receipt.get("desktop_restart_passed") is True
         and receipt.get("desktop_project_persistence_passed") is True
+        and receipt.get("pytorch_import_passed") is True
+        and receipt.get("gpu_operation_passed") is True
     )
 
 
@@ -205,7 +209,8 @@ def _verified_release_receipt(
         return None
     if (
         not isinstance(receipt, dict)
-        or receipt.get("schema_version") not in (1, 2)
+        or type(receipt.get("schema_version")) is not int
+        or receipt.get("schema_version") != 2
         or receipt.get("status") != "PASS"
     ):
         return None

@@ -200,3 +200,15 @@ def test_cad_candidate_preview(client_env):
     assert bindings is not None and len(bindings) == len(pv_data["display_faces"])
     assert any(binding and binding["parameter_key"] == "hole_diameter"
                and binding["surface_type"] == "CYLINDER" for binding in bindings)
+
+    from scan2cad_recovery.quest_workspace_api import pack_vr_preview
+
+    revision = c.get(f"/api/v1/projects/{pid}", headers=headers).json()["revision"]
+    vr = c.get(
+        f"/api/v1/projects/{pid}/quest/workspace/models/cad/{cid}?max_points=500",
+        headers=headers,
+    )
+    assert vr.status_code == 200, vr.text
+    assert vr.json() == pack_vr_preview(pv_data, model_type="CAD_CANDIDATE", model_id=cid)
+    assert any(binding["parameter_key"] == "hole_diameter" for binding in vr.json()["display_face_bindings"])
+    assert c.get(f"/api/v1/projects/{pid}", headers=headers).json()["revision"] == revision

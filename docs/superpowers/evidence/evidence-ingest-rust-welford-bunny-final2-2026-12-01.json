@@ -1,0 +1,30 @@
+{
+  "source_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "dll_sha256": "91abcde3e377bc96e922b398348a9921802c88a9aba6a4816a05bd4ba277716f",
+  "input_points": 34834,
+  "voxel_count": 15736,
+  "runs": 3,
+  "full_map_parity": "exact discrete state, means, cloud, region bounds; float stats rtol 1e-6, absolute <=1e-7 (confidence <=1e-8)",
+  "python_ms": {
+    "median": 585.9295999980532,
+    "p95": 623.6758700222708,
+    "samples": [
+      627.8699000249617,
+      564.0063000028022,
+      585.9295999980532
+    ]
+  },
+  "rust_aggregate_ms": {
+    "median": 355.77540000667796,
+    "p95": 377.2268100059591,
+    "samples": [
+      354.75850000511855,
+      379.61030000587925,
+      355.77540000667796
+    ]
+  },
+  "native_calls": 4,
+  "median_speedup": 1.6469086957306638,
+  "threshold_points": 16384,
+  "limitations": "Bunny fixture scaled by 1000, measured-only new map without normals/covariance/free-space carving, one CPU host"
+}

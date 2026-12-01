@@ -1,0 +1,7 @@
+{
+  "seed": 42,
+  "samples": 10000,
+  "bit_mismatches": 2175,
+  "max_absolute_difference": 9.5367431640625e-07,
+  "limits": "random vectors, not a reconstruction accuracy measurement"
+}

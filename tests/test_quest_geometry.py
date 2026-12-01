@@ -14,6 +14,7 @@ from scan2cad_recovery.quest_stereo_preview import (
     provisional_stereo_points, _camera_projection, _epipolar_consistency,
 )
 from scan2cad_recovery.quest_capture import CaptureError
+from scan2cad_recovery.quest_capture_region import CaptureRegion
 
 pytestmark = pytest.mark.unit
 
@@ -62,6 +63,56 @@ def test_sparse_stereo_recovers_synthetic_planar_feature_geometry():
     # Object coordinate origin is the 600mm-away textured plane.
     assert abs(float(np.median(points[:, 2]))) < 10
     assert max(np.max(abs(points), axis=0)) < 400
+
+
+def test_sparse_region_restores_keypoint_offsets_and_rejects_points_behind_box():
+    pytest.importorskip("cv2")
+    rng = np.random.default_rng(42)
+    left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
+    right = np.zeros_like(left)
+    right[:, :-50] = left[:, 50:]
+    parameters = _camera("left", -.03), _camera("right", .03), _jpeg(left), _jpeg(right)
+    box = {"mode": "box", "box_to_stage": _matrix(x=.08, z=.6), "half_size_m": [.09, .07, .04]}
+    observed = provisional_stereo_points(*parameters, region=CaptureRegion.parse(box))
+    assert observed["point_count"] >= 12
+    points = np.reshape(observed["xyz_mm"], (-1, 3))
+    assert np.all(np.abs(points[:, 0] - 80) <= 90)
+    assert np.all(np.abs(points[:, 1]) <= 70)
+    assert abs(float(np.median(points[:, 2]))) < 2
+    # One pixel of disparity at 600 mm is about 12 mm of depth.
+    assert np.quantile(np.abs(points[:, 2]), .95) < 16
+    far = {**box, "box_to_stage": _matrix(x=.08, z=.85)}
+    assert provisional_stereo_points(*parameters, region=CaptureRegion.parse(far))["point_count"] == 0
+
+
+def test_markerless_tracker_follows_a_rotating_texture_in_synthetic_stereo_images():
+    cv2 = pytest.importorskip("cv2")
+    from scan2cad_recovery.quest_object_tracking import QuestObjectTracker
+
+    left = np.random.default_rng(42).integers(0, 256, (480, 640), dtype=np.uint8)
+    left = cv2.GaussianBlur(left, (5, 5), 1.1)
+    cameras = _camera("left", -.03), _camera("right", .03)
+
+    def observe(image):
+        right = np.zeros_like(image)
+        right[:, :-50] = image[:, 50:]
+        observation = provisional_stereo_points(*cameras, _jpeg(image), _jpeg(right), stage_features=True)
+        assert observation["status"] == "STEREO_FEATURES_AVAILABLE", observation
+        return observation["stage_points"], observation["descriptors"]
+
+    initial = np.asarray(_matrix(z=.6))
+    stage, descriptors = observe(left)
+    tracker = QuestObjectTracker(stage - initial[:3, 3])
+    assert tracker.observe(stage, descriptors, initial) == pytest.approx(initial)
+
+    image_rotation = cv2.getRotationMatrix2D((345, 240), 14, 1)
+    turned = cv2.warpAffine(left, image_rotation, (640, 480))
+    recovered = tracker.observe(*observe(turned), initial)
+    assert recovered is not None
+    expected = np.deg2rad(14)
+    assert recovered[1, 0] == pytest.approx(np.sin(expected), abs=.035)
+    assert recovered[0, 0] == pytest.approx(np.cos(expected), abs=.035)
+    assert recovered[:3, 3] == pytest.approx(initial[:3, 3], abs=.009)
 
 
 def test_sparse_stereo_rejects_unsynchronized_or_degenerate_pairs():

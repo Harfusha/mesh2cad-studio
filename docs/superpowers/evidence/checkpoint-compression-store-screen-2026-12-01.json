@@ -1,0 +1,37 @@
+{
+  "workload": "synthetic float32 cloud, random photo and binary mask; actual store, fsync and load parity",
+  "samples": {
+    "default": [
+      {
+        "save_ms": 535.2074999827892,
+        "file_bytes": 6226521
+      },
+      {
+        "save_ms": 514.4356000237167,
+        "file_bytes": 6226521
+      },
+      {
+        "save_ms": 510.91299997642636,
+        "file_bytes": 6226521
+      }
+    ],
+    "level_one": [
+      {
+        "save_ms": 309.9186000181362,
+        "file_bytes": 6294807
+      },
+      {
+        "save_ms": 335.0695000262931,
+        "file_bytes": 6294807
+      },
+      {
+        "save_ms": 342.47610002057627,
+        "file_bytes": 6294807
+      }
+    ]
+  },
+  "median_save_ms": {
+    "default": 514.4356000237167,
+    "level_one": 335.0695000262931
+  }
+}

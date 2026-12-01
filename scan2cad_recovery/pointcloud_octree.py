@@ -172,8 +172,8 @@ class PointCloudOctreeBuilder:
                 step = max(1, n_node // self.max_points)
                 keep_mask = np.zeros(n_node, dtype=bool)
                 keep_mask[::step] = True
-                stored_pts = node_pts[keep_mask]
-                stored_cols = node_cols[keep_mask] if node_cols is not None else None
+                stored_pts = node_pts[::step]
+                stored_cols = node_cols[::step] if node_cols is not None else None
 
                 # Child points
                 child_pts = node_pts[~keep_mask]

@@ -1,0 +1,1523 @@
+{
+  "schema_version": 1,
+  "scope": "pytest main process; spawned subprocesses are not profiled",
+  "pytest_args": [
+    "--strict-markers",
+    "-m",
+    "unit",
+    "--no-testmon",
+    "--tb=short",
+    "-q",
+    "tests\\test_multiscan_registration.py"
+  ],
+  "pytest_exit_code": 0,
+  "python": "3.11.9",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "profiled_production_function_count": 167,
+  "total_profile_seconds": 34.73727499999997,
+  "functions": [
+    {
+      "file": "api.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0002302,
+      "cumulative_seconds": 30.433979400000002
+    },
+    {
+      "file": "general_reconstruction.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.00014350000000000002,
+      "cumulative_seconds": 15.9809531
+    },
+    {
+      "file": "routes/scans.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.9900000000000006e-05,
+      "cumulative_seconds": 4.6747706
+    },
+    {
+      "file": "multiscan_workflow.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.43e-05,
+      "cumulative_seconds": 4.6570893
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.9500000000000005e-05,
+      "cumulative_seconds": 4.6505384
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 210,
+      "function": "propose_pairwise_alignment",
+      "primitive_calls": 8,
+      "calls": 8,
+      "self_seconds": 0.040899200000000004,
+      "cumulative_seconds": 0.7923332000000001
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 176,
+      "function": "_refine",
+      "primitive_calls": 24,
+      "calls": 24,
+      "self_seconds": 0.4245259,
+      "cumulative_seconds": 0.6335018
+    },
+    {
+      "file": "gpu_runtime.py",
+      "line": 6,
+      "function": "cuda_is_usable",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 1.4200000000000001e-05,
+      "cumulative_seconds": 0.203488
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 35,
+      "function": "_points",
+      "primitive_calls": 17,
+      "calls": 17,
+      "self_seconds": 0.0005412,
+      "cumulative_seconds": 0.173652
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 86,
+      "function": "_voxel_grid_representatives",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.004307200000000001,
+      "cumulative_seconds": 0.1351042
+    },
+    {
+      "file": "routes/photos.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.5900000000000005e-05,
+      "cumulative_seconds": 0.1184438
+    },
+    {
+      "file": "reference_photos.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.44e-05,
+      "cumulative_seconds": 0.0958629
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 163,
+      "function": "_rigid_fit",
+      "primitive_calls": 576,
+      "calls": 576,
+      "self_seconds": 0.0244137,
+      "cumulative_seconds": 0.09112590000000001
+    },
+    {
+      "file": "routes/projects.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.25e-05,
+      "cumulative_seconds": 0.0695847
+    },
+    {
+      "file": "contracts.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.00022830000000000002,
+      "cumulative_seconds": 0.0600822
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 69,
+      "function": "_farthest_point_sample",
+      "primitive_calls": 6,
+      "calls": 6,
+      "self_seconds": 0.0005586,
+      "cumulative_seconds": 0.0489947
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 556,
+      "function": "farthest_point_sample_indices_rust",
+      "primitive_calls": 6,
+      "calls": 6,
+      "self_seconds": 0.022867400000000003,
+      "cumulative_seconds": 0.0484361
+    },
+    {
+      "file": "routes/workflows.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.9100000000000003e-05,
+      "cumulative_seconds": 0.0320517
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 138,
+      "function": "_get_rust_lib",
+      "primitive_calls": 6,
+      "calls": 6,
+      "self_seconds": 0.0001133,
+      "cumulative_seconds": 0.0245011
+    },
+    {
+      "file": "runtime_identity.py",
+      "line": 30,
+      "function": "runtime_identity",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.4e-05,
+      "cumulative_seconds": 0.0200478
+    },
+    {
+      "file": "services/__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.4900000000000002e-05,
+      "cumulative_seconds": 0.0168429
+    },
+    {
+      "file": "adaptive/__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.2600000000000001e-05,
+      "cumulative_seconds": 0.0158978
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.41e-05,
+      "cumulative_seconds": 0.014035
+    },
+    {
+      "file": "store.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.5600000000000005e-05,
+      "cumulative_seconds": 0.0137353
+    },
+    {
+      "file": "artifact_registry.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.15e-05,
+      "cumulative_seconds": 0.0098204
+    },
+    {
+      "file": "adaptive/workflow_service.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.11e-05,
+      "cumulative_seconds": 0.0089564
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 146,
+      "function": "_principal_axes",
+      "primitive_calls": 14,
+      "calls": 14,
+      "self_seconds": 0.00042,
+      "cumulative_seconds": 0.0078451
+    },
+    {
+      "file": "services/project_service.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.340000000000001e-05,
+      "cumulative_seconds": 0.0043146
+    },
+    {
+      "file": "calibration.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.34e-05,
+      "cumulative_seconds": 0.0040713
+    },
+    {
+      "file": "tessellated_step.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.91e-05,
+      "cumulative_seconds": 0.0039218000000000005
+    },
+    {
+      "file": "constraint_engine.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.63e-05,
+      "cumulative_seconds": 0.0038936
+    },
+    {
+      "file": "services/scan_service.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.1400000000000001e-05,
+      "cumulative_seconds": 0.0020744
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 154,
+      "function": "_initial_rotations",
+      "primitive_calls": 30,
+      "calls": 30,
+      "self_seconds": 0.0005775,
+      "cumulative_seconds": 0.0018119000000000002
+    },
+    {
+      "file": "geometry.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.2400000000000002e-05,
+      "cumulative_seconds": 0.0017529000000000002
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 320,
+      "function": "<genexpr>",
+      "primitive_calls": 60,
+      "calls": 60,
+      "self_seconds": 7.740000000000001e-05,
+      "cumulative_seconds": 0.0017183
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 200,
+      "function": "_same_pose",
+      "primitive_calls": 36,
+      "calls": 36,
+      "self_seconds": 0.0004842,
+      "cumulative_seconds": 0.0016409
+    },
+    {
+      "file": "services/cad_service.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.02e-05,
+      "cumulative_seconds": 0.0015436
+    },
+    {
+      "file": "scan_units.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.41e-05,
+      "cumulative_seconds": 0.0013549
+    },
+    {
+      "file": "scale_metadata.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.3100000000000002e-05,
+      "cumulative_seconds": 0.0012754
+    },
+    {
+      "file": "orchestrator.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.52e-05,
+      "cumulative_seconds": 0.001271
+    },
+    {
+      "file": "services/metrology_service.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 8.200000000000001e-06,
+      "cumulative_seconds": 0.0012526
+    },
+    {
+      "file": "routes/context.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.3e-05,
+      "cumulative_seconds": 0.0012234000000000001
+    },
+    {
+      "file": "runtime_identity.py",
+      "line": 12,
+      "function": "_build_metadata",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.7600000000000003e-05,
+      "cumulative_seconds": 0.0009273
+    },
+    {
+      "file": "reconstruction/mesh_conditioning.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0006839000000000001,
+      "cumulative_seconds": 0.0006864000000000001
+    },
+    {
+      "file": "importers.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.54e-05,
+      "cumulative_seconds": 0.0006753
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.4200000000000004e-05,
+      "cumulative_seconds": 0.0005363000000000001
+    },
+    {
+      "file": "reconstruction_checkpoints.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.11e-05,
+      "cumulative_seconds": 0.00045910000000000005
+    },
+    {
+      "file": "contracts.py",
+      "line": 353,
+      "function": "RebuildPlate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 8.31e-05,
+      "cumulative_seconds": 0.00041860000000000004
+    },
+    {
+      "file": "contracts.py",
+      "line": 196,
+      "function": "ApprovedPlate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.51e-05,
+      "cumulative_seconds": 0.0003751
+    },
+    {
+      "file": "contracts.py",
+      "line": 29,
+      "function": "ReconstructionAssessment",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.0600000000000005e-05,
+      "cumulative_seconds": 0.0003687
+    },
+    {
+      "file": "contracts.py",
+      "line": 290,
+      "function": "ApprovedSleeve",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.04e-05,
+      "cumulative_seconds": 0.00026920000000000004
+    },
+    {
+      "file": "contracts.py",
+      "line": 140,
+      "function": "Calibrate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.2700000000000003e-05,
+      "cumulative_seconds": 0.0002663
+    },
+    {
+      "file": "contracts.py",
+      "line": 513,
+      "function": "CadCompileRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.9e-06,
+      "cumulative_seconds": 0.0002503
+    },
+    {
+      "file": "result_quality.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.600000000000001e-06,
+      "cumulative_seconds": 0.00021620000000000002
+    },
+    {
+      "file": "contracts.py",
+      "line": 307,
+      "function": "ApprovedBracket",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.67e-05,
+      "cumulative_seconds": 0.00021040000000000002
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 115,
+      "function": "_find_rust_library",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.7e-06,
+      "cumulative_seconds": 0.00020140000000000002
+    },
+    {
+      "file": "contracts.py",
+      "line": 408,
+      "function": "ConfirmFrame",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.8200000000000002e-05,
+      "cumulative_seconds": 0.0001853
+    },
+    {
+      "file": "contracts.py",
+      "line": 376,
+      "function": "DistanceReference",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.65e-05,
+      "cumulative_seconds": 0.00018150000000000002
+    },
+    {
+      "file": "contracts.py",
+      "line": 328,
+      "function": "ApprovedGeneralArbitrary",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.34e-05,
+      "cumulative_seconds": 0.0001652
+    },
+    {
+      "file": "contracts.py",
+      "line": 498,
+      "function": "ConstraintCreateRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.3800000000000002e-05,
+      "cumulative_seconds": 0.0001482
+    },
+    {
+      "file": "contracts.py",
+      "line": 471,
+      "function": "AiRepairRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.2400000000000002e-05,
+      "cumulative_seconds": 0.0001463
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 79,
+      "function": "EvidenceKind",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.9000000000000005e-06,
+      "cumulative_seconds": 0.0001437
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 104,
+      "function": "ActionKind",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.2e-06,
+      "cumulative_seconds": 0.0001366
+    },
+    {
+      "file": "contracts.py",
+      "line": 166,
+      "function": "SharedScaleCalibration",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.0700000000000001e-05,
+      "cumulative_seconds": 0.00011690000000000001
+    },
+    {
+      "file": "contracts.py",
+      "line": 390,
+      "function": "MultiCalibrate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 8.7e-06,
+      "cumulative_seconds": 8.08e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 493,
+      "function": "QuestionResolveRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.200000000000001e-06,
+      "cumulative_seconds": 6.37e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 519,
+      "function": "CadScriptCompileRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.100000000000001e-06,
+      "cumulative_seconds": 6.18e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 92,
+      "function": "FailureCause",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.5000000000000004e-06,
+      "cumulative_seconds": 6.18e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 129,
+      "function": "ConfirmCandidate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.000000000000001e-06,
+      "cumulative_seconds": 6.03e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 136,
+      "function": "CandidateRepresentation",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.5000000000000004e-06,
+      "cumulative_seconds": 5.7600000000000004e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 218,
+      "function": "ApprovedParametricFamily",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.2400000000000002e-05,
+      "cumulative_seconds": 5.5700000000000005e-05
+    },
+    {
+      "file": "mesh_acceleration.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.54e-05,
+      "cumulative_seconds": 4.4000000000000006e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 127,
+      "function": "TargetProfile",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3e-06,
+      "cumulative_seconds": 4.2800000000000004e-05
+    },
+    {
+      "file": "services/project_service.py",
+      "line": 17,
+      "function": "ProjectEventModel",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.100000000000001e-06,
+      "cumulative_seconds": 3.94e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 460,
+      "function": "AiCopilotRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.8e-06,
+      "cumulative_seconds": 3.79e-05
+    },
+    {
+      "file": "multiscan_workflow.py",
+      "line": 215,
+      "function": "_SurfaceEquivalence",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.3e-06,
+      "cumulative_seconds": 3.71e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 136,
+      "function": "ProjectCreate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.7e-06,
+      "cumulative_seconds": 3.68e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 346,
+      "function": "SmartGpuReconstructRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.9e-06,
+      "cumulative_seconds": 3.5600000000000005e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 181,
+      "function": "Analyze",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.800000000000001e-06,
+      "cumulative_seconds": 3.34e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 456,
+      "function": "AiInterpretRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.000000000000001e-06,
+      "cumulative_seconds": 3.16e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 483,
+      "function": "WorkflowCreateRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.4e-06,
+      "cumulative_seconds": 2.85e-05
+    },
+    {
+      "file": "mesh_quality_budget.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.3e-06,
+      "cumulative_seconds": 2.68e-05
+    },
+    {
+      "file": "frame_registration.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.15e-05,
+      "cumulative_seconds": 2.6600000000000003e-05
+    },
+    {
+      "file": "upload_guard.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.5e-06,
+      "cumulative_seconds": 2.4e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 199,
+      "function": "Candidate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.1900000000000001e-05,
+      "cumulative_seconds": 2.2800000000000002e-05
+    },
+    {
+      "file": "store.py",
+      "line": 57,
+      "function": "Store",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.7e-06,
+      "cumulative_seconds": 2.1400000000000002e-05
+    },
+    {
+      "file": "reconstruction/geometric_evidence.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.66e-05,
+      "cumulative_seconds": 2.09e-05
+    },
+    {
+      "file": "reconstruction/errors.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.500000000000001e-06,
+      "cumulative_seconds": 2.05e-05
+    },
+    {
+      "file": "routes/events.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.3500000000000001e-05,
+      "cumulative_seconds": 1.95e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 9,
+      "function": "Strict",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.100000000000001e-06,
+      "cumulative_seconds": 1.6400000000000002e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 147,
+      "function": "Observation",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 8.3e-06,
+      "cumulative_seconds": 1.63e-05
+    },
+    {
+      "file": "compiler_candidate.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.4900000000000001e-05,
+      "cumulative_seconds": 1.62e-05
+    },
+    {
+      "file": "planar_patches.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.16e-05,
+      "cumulative_seconds": 1.56e-05
+    },
+    {
+      "file": "services/project_service.py",
+      "line": 10,
+      "function": "ProjectModel",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.3e-06,
+      "cumulative_seconds": 1.56e-05
+    },
+    {
+      "file": "routes/system.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.2e-06,
+      "cumulative_seconds": 1.39e-05
+    },
+    {
+      "file": "scale_transfer.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.1700000000000001e-05,
+      "cumulative_seconds": 1.3100000000000002e-05
+    },
+    {
+      "file": "geometry_evidence.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.3100000000000002e-05,
+      "cumulative_seconds": 1.3100000000000002e-05
+    },
+    {
+      "file": "routes/ai.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9e-06,
+      "cumulative_seconds": 1.29e-05
+    },
+    {
+      "file": "services/metrology_service.py",
+      "line": 9,
+      "function": "MetrologyReportModel",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.3e-06,
+      "cumulative_seconds": 1.25e-05
+    },
+    {
+      "file": "contracts.py",
+      "line": 401,
+      "function": "BackupExport",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.2000000000000004e-06,
+      "cumulative_seconds": 1.2100000000000001e-05
+    },
+    {
+      "file": "services/cad_service.py",
+      "line": 9,
+      "function": "CadCandidateModel",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.3e-06,
+      "cumulative_seconds": 1.2100000000000001e-05
+    },
+    {
+      "file": "orchestrator.py",
+      "line": 45,
+      "function": "WorkflowContext",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.5000000000000004e-06,
+      "cumulative_seconds": 1.18e-05
+    },
+    {
+      "file": "path_policy.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.16e-05,
+      "cumulative_seconds": 1.16e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 338,
+      "function": "ClarificationRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.1e-06,
+      "cumulative_seconds": 1.16e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 174,
+      "function": "Region",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.600000000000001e-06,
+      "cumulative_seconds": 1.15e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 320,
+      "function": "Action",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.2e-06,
+      "cumulative_seconds": 1.11e-05
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 504,
+      "function": "BackendResult",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.8e-06,
+      "cumulative_seconds": 1.11e-05
+    },
+    {
+      "file": "services/scan_service.py",
+      "line": 11,
+      "function": "ScanIntakeModel",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.3e-06,
+      "cumulative_seconds": 1.09e-05
+    },
+    {
+      "file": "mesh_components.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.000000000000001e-06,
+      "cumulative_seconds": 1.04e-05
+    },
+    {
+      "file": "candidate_comparison.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.02e-05,
+      "cumulative_seconds": 1.02e-05
+    },
+    {
+      "file": "runtime_identity.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.9e-06,
+      "cumulative_seconds": 9.9e-06
+    },
+    {
+      "file": "mesh_sections.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.6e-06,
+      "cumulative_seconds": 9.800000000000001e-06
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 447,
+      "function": "ExecutionReceipt",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.6e-06,
+      "cumulative_seconds": 8.900000000000001e-06
+    },
+    {
+      "file": "contracts.py",
+      "line": 508,
+      "function": "ConstraintSolveRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.7e-06,
+      "cumulative_seconds": 7.4e-06
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 469,
+      "function": "ValidationReceipt",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.9e-06,
+      "cumulative_seconds": 7.100000000000001e-06
+    },
+    {
+      "file": "contracts.py",
+      "line": 467,
+      "function": "AiHypothesesRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.5e-06,
+      "cumulative_seconds": 6.8e-06
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 491,
+      "function": "ReconstructionRequest",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.4e-06,
+      "cumulative_seconds": 6.8e-06
+    },
+    {
+      "file": "package_resources.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.300000000000001e-06,
+      "cumulative_seconds": 6.300000000000001e-06
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 376,
+      "function": "CapabilityReport",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.7e-06,
+      "cumulative_seconds": 5.7000000000000005e-06
+    },
+    {
+      "file": "worker_environment.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.500000000000001e-06,
+      "cumulative_seconds": 5.500000000000001e-06
+    },
+    {
+      "file": "constraint_engine.py",
+      "line": 21,
+      "function": "Constraint",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.1e-06,
+      "cumulative_seconds": 5.1e-06
+    },
+    {
+      "file": "artifact_registry.py",
+      "line": 138,
+      "function": "<genexpr>",
+      "primitive_calls": 12,
+      "calls": 12,
+      "self_seconds": 4.6e-06,
+      "cumulative_seconds": 4.6e-06
+    },
+    {
+      "file": "gpu_runtime.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.6e-06,
+      "cumulative_seconds": 4.6e-06
+    },
+    {
+      "file": "multiscan_registration.py",
+      "line": 342,
+      "function": "<lambda>",
+      "primitive_calls": 24,
+      "calls": 24,
+      "self_seconds": 4.1000000000000006e-06,
+      "cumulative_seconds": 4.1000000000000006e-06
+    },
+    {
+      "file": "services/scan_service.py",
+      "line": 24,
+      "function": "ScanService",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.9e-06,
+      "cumulative_seconds": 3.9e-06
+    },
+    {
+      "file": "services/metrology_service.py",
+      "line": 21,
+      "function": "MetrologyService",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.1000000000000004e-06,
+      "cumulative_seconds": 3.1000000000000004e-06
+    },
+    {
+      "file": "contracts.py",
+      "line": 95,
+      "function": "ReconstructionAssessmentPayload",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.7e-06,
+      "cumulative_seconds": 2.7e-06
+    },
+    {
+      "file": "multiscan_workflow.py",
+      "line": 44,
+      "function": "AlignmentViewState",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.3e-06,
+      "cumulative_seconds": 2.3e-06
+    },
+    {
+      "file": "constraint_engine.py",
+      "line": 65,
+      "function": "ConstraintSolver",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.9e-06,
+      "cumulative_seconds": 1.9e-06
+    },
+    {
+      "file": "reconstruction_checkpoints.py",
+      "line": 45,
+      "function": "ReconstructionCheckpointStore",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.8000000000000001e-06,
+      "cumulative_seconds": 1.8000000000000001e-06
+    },
+    {
+      "file": "routes/context.py",
+      "line": 12,
+      "function": "ApiContext",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.7e-06,
+      "cumulative_seconds": 1.7e-06
+    },
+    {
+      "file": "adaptive/contracts.py",
+      "line": 365,
+      "function": "ResourceEstimate",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.7e-06,
+      "cumulative_seconds": 1.7e-06
+    },
+    {
+      "file": "constraint_engine.py",
+      "line": 55,
+      "function": "ParameterSpec",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.7e-06,
+      "cumulative_seconds": 1.7e-06
+    },
+    {
+      "file": "scan_units.py",
+      "line": 11,
+      "function": "NormalizedScan",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.5e-06,
+      "cumulative_seconds": 1.5e-06
+    },
+    {
+      "file": "services/project_service.py",
+      "line": 26,
+      "function": "ProjectService",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.5e-06,
+      "cumulative_seconds": 1.5e-06
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 19,
+      "function": "BoundingBoxResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.4000000000000001e-06,
+      "cumulative_seconds": 1.4000000000000001e-06
+    },
+    {
+      "file": "mesh_quality_budget.py",
+      "line": 11,
+      "function": "FaceBudgetExhausted",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.3e-06,
+      "cumulative_seconds": 1.3e-06
+    },
+    {
+      "file": "artifact_registry.py",
+      "line": 17,
+      "function": "ArtifactType",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.2000000000000002e-06,
+      "cumulative_seconds": 1.2000000000000002e-06
+    },
+    {
+      "file": "multiscan_workflow.py",
+      "line": 69,
+      "function": "_MeshMergeFallback",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.2000000000000002e-06,
+      "cumulative_seconds": 1.2000000000000002e-06
+    },
+    {
+      "file": "services/cad_service.py",
+      "line": 20,
+      "function": "CadService",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.1e-06,
+      "cumulative_seconds": 1.1e-06
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 46,
+      "function": "CylinderRansacResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.0000000000000002e-06,
+      "cumulative_seconds": 1.0000000000000002e-06
+    },
+    {
+      "file": "orchestrator.py",
+      "line": 91,
+      "function": "WorkflowInstance",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.0000000000000002e-06,
+      "cumulative_seconds": 1.0000000000000002e-06
+    },
+    {
+      "file": "reconstruction/errors.py",
+      "line": 5,
+      "function": "GeneralReconstructionError",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.000000000000001e-07,
+      "cumulative_seconds": 9.000000000000001e-07
+    },
+    {
+      "file": "api.py",
+      "line": 106,
+      "function": "ReconstructionPauseRequested",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 9.000000000000001e-07,
+      "cumulative_seconds": 9.000000000000001e-07
+    },
+    {
+      "file": "calibration.py",
+      "line": 17,
+      "function": "ReferenceConflict",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 8.000000000000001e-07,
+      "cumulative_seconds": 8.000000000000001e-07
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 36,
+      "function": "PlaneRansacResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 8.000000000000001e-07,
+      "cumulative_seconds": 8.000000000000001e-07
+    },
+    {
+      "file": "result_quality.py",
+      "line": 11,
+      "function": "ReconstructionQuality",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.000000000000001e-07,
+      "cumulative_seconds": 7.000000000000001e-07
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 69,
+      "function": "SphereRansacResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.000000000000001e-07,
+      "cumulative_seconds": 7.000000000000001e-07
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 80,
+      "function": "BatchNearestResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.000000000000001e-07,
+      "cumulative_seconds": 7.000000000000001e-07
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 90,
+      "function": "Circle2DResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 7.000000000000001e-07,
+      "cumulative_seconds": 7.000000000000001e-07
+    },
+    {
+      "file": "reference_photos.py",
+      "line": 28,
+      "function": "ReferencePhotoError",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.000000000000001e-07,
+      "cumulative_seconds": 6.000000000000001e-07
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 60,
+      "function": "DeviationStatsResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.000000000000001e-07,
+      "cumulative_seconds": 6.000000000000001e-07
+    },
+    {
+      "file": "rust_geometry.py",
+      "line": 100,
+      "function": "SymmetryEvalResultC",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 6.000000000000001e-07,
+      "cumulative_seconds": 6.000000000000001e-07
+    },
+    {
+      "file": "result_quality.py",
+      "line": 19,
+      "function": "SourceValidationSummary",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.000000000000001e-07,
+      "cumulative_seconds": 5.000000000000001e-07
+    },
+    {
+      "file": "geometry.py",
+      "line": 8,
+      "function": "GeometryError",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 5.000000000000001e-07,
+      "cumulative_seconds": 5.000000000000001e-07
+    },
+    {
+      "file": "api.py",
+      "line": 110,
+      "function": "ReconstructionCancelRequested",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "importers.py",
+      "line": 13,
+      "function": "ScanError",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "store.py",
+      "line": 53,
+      "function": "Corrupt",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "store.py",
+      "line": 49,
+      "function": "Conflict",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "frame_registration.py",
+      "line": 14,
+      "function": "RegistrationError",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "upload_guard.py",
+      "line": 13,
+      "function": "UploadRejected",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "tessellated_step.py",
+      "line": 16,
+      "function": "TessellatedStepError",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "constraint_engine.py",
+      "line": 15,
+      "function": "ConstraintConflictError",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 4.0000000000000003e-07,
+      "cumulative_seconds": 4.0000000000000003e-07
+    },
+    {
+      "file": "__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.0000000000000004e-07,
+      "cumulative_seconds": 3.0000000000000004e-07
+    },
+    {
+      "file": "studio_security.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.0000000000000004e-07,
+      "cumulative_seconds": 3.0000000000000004e-07
+    },
+    {
+      "file": "routes/__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 3.0000000000000004e-07,
+      "cumulative_seconds": 3.0000000000000004e-07
+    },
+    {
+      "file": "reconstruction/__init__.py",
+      "line": 1,
+      "function": "<module>",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.0000000000000002e-07,
+      "cumulative_seconds": 2.0000000000000002e-07
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "samples_ms": {
+    "baseline": [
+      70.71980001637712,
+      74.71020001685247,
+      72.5897999946028,
+      75.97530004568398,
+      76.50850003119558,
+      77.41369999712333,
+      91.72089997446164
+    ],
+    "premesh": [
+      72.05239997711033,
+      67.9546999745071,
+      71.34530000621453,
+      71.85209996532649,
+      69.33199998456985,
+      72.22080003703013,
+      77.87119998829439
+    ]
+  },
+  "median_ms": {
+    "baseline": 75.97530004568398,
+    "premesh": 71.85209996532649
+  },
+  "cases": [
+    {
+      "vertices_equal": true,
+      "faces_equal": true,
+      "bindings_equal": true,
+      "baseline_vertices": 2048,
+      "premesh_vertices": 2048,
+      "baseline_faces": 2044,
+      "premesh_faces": 2044
+    },
+    {
+      "vertices_equal": true,
+      "faces_equal": true,
+      "bindings_equal": true,
+      "baseline_vertices": 2048,
+      "premesh_vertices": 2048,
+      "baseline_faces": 2044,
+      "premesh_faces": 2044
+    },
+    {
+      "vertices_equal": true,
+      "faces_equal": true,
+      "bindings_equal": true,
+      "baseline_vertices": 2048,
+      "premesh_vertices": 2048,
+      "baseline_faces": 2044,
+      "premesh_faces": 2044
+    },
+    {
+      "vertices_equal": true,
+      "faces_equal": true,
+      "bindings_equal": true,
+      "baseline_vertices": 2048,
+      "premesh_vertices": 2048,
+      "baseline_faces": 2044,
+      "premesh_faces": 2044
+    },
+    {
+      "vertices_equal": true,
+      "faces_equal": true,
+      "bindings_equal": true,
+      "baseline_vertices": 2048,
+      "premesh_vertices": 2048,
+      "baseline_faces": 2044,
+      "premesh_faces": 2044
+    },
+    {
+      "vertices_equal": true,
+      "faces_equal": true,
+      "bindings_equal": true,
+      "baseline_vertices": 2048,
+      "premesh_vertices": 2048,
+      "baseline_faces": 2044,
+      "premesh_faces": 2044
+    },
+    {
+      "vertices_equal": true,
+      "faces_equal": true,
+      "bindings_equal": true,
+      "baseline_vertices": 2048,
+      "premesh_vertices": 2048,
+      "baseline_faces": 2044,
+      "premesh_faces": 2044
+    }
+  ]
+}

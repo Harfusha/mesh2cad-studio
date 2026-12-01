@@ -28,6 +28,7 @@ let reconstructionPollGeneration = 0;
 const reconstructionCommands = new Set();
 let feedbackMessage = null;
 let feedbackKind = 'info';
+let feedbackShown = false;
 function syncWorkspaceVisibility(){
  const editor=$('editor-panel');
  if(editor){editor.dataset.hasProject=String(Boolean(state.project));editor.hidden=!state.project||editor.dataset.active!=='true'}
@@ -37,6 +38,7 @@ syncWorkspaceVisibility();
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
 let candidatePreviewGeneration=0;
+let assetPreviewGeneration=0;
 window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
@@ -85,12 +87,13 @@ function renderWorkflowFeedback(){
  const feedback=$('workflow-feedback');
  if(feedback){
   bindText(feedback,()=>message);
-  feedback.hidden=!message||(feedbackKind==='info'&&message===$('workflow-stage-help')?.textContent);
+  feedback.hidden=!feedbackShown||!message||(feedbackKind==='info'&&message===$('workflow-stage-help')?.textContent);
   feedback.dataset.kind=feedbackKind;feedback.setAttribute('role',feedbackKind==='error'?'alert':'status');
  }
 }
 function report(message,kind='info'){
  feedbackMessage=typeof message==='function'?message:()=>String(message??'');feedbackKind=kind;
+ feedbackShown=true;
  renderWorkflowFeedback();
 }
 function controls(){
@@ -110,7 +113,7 @@ function controls(){
  $('analyze').disabled=!state.asset||derived;
  $('load-proposal').disabled=!state.asset||derived;
  $('build').disabled=!state.proposal;
- $('load-exports').disabled=!state.project;
+ $('load-exports').disabled=!state.project||!$('candidate-list').value;
  $('refresh-candidates').disabled=!state.project;
  $('load-candidate').disabled=!state.project||!$('candidate-list').value;
  $('continue-candidate').disabled=!state.project||!$('candidate-list').value;
@@ -132,6 +135,7 @@ function controls(){
  updateWizardRunAvailability();renderProjectResume();
 }
 function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=null;state.candidate=null;state.designProposal=null;state.cleanWorkflow=null;
+ if($('wizard-model-identity'))$('wizard-model-identity').hidden=true;
  bindText($('da-report'),()=>t("app.clearDraft.no.proposal.loaded.yet"));$('da-mounts').value='';
  $('da-build-confirm').checked=false;$('da-unknown-ack').checked=false;
  bindText($('da-validation'),()=>t("app.clearDraft.confirm.the.proposal.before.creating.cad"));$('da-downloads').replaceChildren();
@@ -154,7 +158,7 @@ function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=nu
  if($('hub-code-status'))bindText($('hub-code-status'),()=>'');
  if($('hub-code-deviation-badge')){bindText($('hub-code-deviation-badge'),()=>'');$('hub-code-deviation-badge').className='hub-code-deviation-badge';$('hub-code-deviation-badge').hidden=true;}
  for(const id of ['hub-export-step','hub-export-stl','hub-export-dxf','hub-export-script','hub-copy-script'])if($(id))$(id).disabled=true;
- for(const id of ['metric-extents','metric-volume','metric-mass','metric-overhangs'])if($(id))bindText($(id),()=>'—');
+ for(const id of ['metric-extents','metric-volume'])if($(id))bindText($(id),()=>'—');
  controls()}
 function clearAsset(){resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=null;state.reconstructionJob=null;state.reconstructionJobId=null;state.reconstructionPrompt=null;state.workflowBusy=false;bindText($('asset'),()=>t("app.clearAsset.no.scan.selected.yet"));
  $('asset-list').replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),''));clearDraft()}
@@ -351,18 +355,20 @@ function renderProjectsOverview(projects){
  if($('projects-overview-clear'))$('projects-overview-clear').hidden=!query;
  for(const project of matching){
   const card=document.createElement('article');card.className='projects-overview-card';card.dataset.projectId=project.id;
-  const title=document.createElement('h3');bindText(title,()=>projectChoiceName(project));card.append(title);
-  if(project.id===state.project?.id){const badge=document.createElement('span');badge.className='project-current-badge';bindText(badge,()=>t('home.currentProject'));card.append(badge);}
+  const identity=document.createElement('div');identity.className='project-card-identity';
+  const title=document.createElement('h3');bindText(title,()=>projectChoiceName(project));identity.append(title);
+  if(project.id===state.project?.id){const badge=document.createElement('span');badge.className='project-current-badge';bindText(badge,()=>t('home.currentProject'));identity.append(badge);}
   const created=Date.parse(project.created_at);
   if(Number.isFinite(created)){
    const detail=document.createElement('p'),date=document.createElement('time');date.dateTime=project.created_at;
    bindText(date,()=>t('home.created',{date:new Intl.DateTimeFormat(getIntlLocale(),{dateStyle:'medium'}).format(created)}));
-   detail.append(date);card.append(detail);
+   detail.append(date);identity.append(detail);
   }
   const open=document.createElement('button');open.type='button';open.dataset.openProject=project.id;open.dataset.projectName=project.name;
   bindAttribute(open,'aria-label',()=>t('app.renderProjectsOverview.open.project.2797e6',{p1:projectChoiceName(project)}));
+  open.className='quiet-button';
   open.onclick=()=>void openProject(project.id,{enterWorkspace:true});
-  card.append(open);list.append(card);
+  card.append(identity,open);list.append(card);
  }
  syncProjectActions();
  if(focusedProject){const button=[...list.querySelectorAll('[data-open-project]')].find(item=>item.dataset.openProject===focusedProject);button?.focus({preventScroll:true});}
@@ -820,10 +826,14 @@ async function savePhotoAnnotation(){
 }
 async function uploadReferencePhotos(files){
  if(!state.project)throw localizedError(()=>(t("copy.upload.a.scan.first")));
+ const projectId=state.project.id,projectGeneration=projectSelectionGeneration;
+ let expectedRevision=revision();
  for(const file of files){
-  const result=await api(`/projects/${state.project.id}/reference-photos?expected_revision=${revision()}&filename=${encodeURIComponent(file.name)}`,'POST',await file.arrayBuffer(),true);
-  updateRevision(result.revision);
+  const result=await api(`/projects/${projectId}/reference-photos?expected_revision=${expectedRevision}&filename=${encodeURIComponent(file.name)}`,'POST',await file.arrayBuffer(),true);
+  expectedRevision=result.revision;
+  if(state.project?.id===projectId&&projectSelectionGeneration===projectGeneration)updateRevision(result.revision);
  }
+ if(state.project?.id!==projectId||projectSelectionGeneration!==projectGeneration)return;
  await refreshReferencePhotos();
  report(()=>t("app.uploadReferencePhotos.photos.added.these.are.visual.references.not.scale",{p1:files.length}));
 }
@@ -832,6 +842,7 @@ function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();w
  document.querySelectorAll('.scale-preset-btn').forEach(btn=>{btn.classList.remove('is-selected');btn.setAttribute('aria-pressed','false')});
  for(const id of ['wizard-scale-input','wizard-scale-reference','wizard-custom-scale-input','wizard-custom-scale-reference'])if($(id))$(id).value='';
  if($('wizard-custom-scale-panel'))$('wizard-custom-scale-panel').hidden=true;
+ resetScaleCalculator();
  bindText($('frame-report'),()=>t("app.selectAsset.model.alignment.is.not.confirmed"));$('frame-confirm').checked=false;
  bindText($('calibration-report'),()=>a.source_kind==='DERIVED_CAD'?t("app.selectAsset.derived.model.units.mm.this.is.not.a"):a.calibrated?t("app.selectAsset.scale.is.saved.in.the.project"):t("app.selectAsset.scale.is.not.confirmed"));
  bindText($('asset'),()=>a.original_name);controls();updateWizardRunAvailability()}
@@ -882,8 +893,20 @@ function renderCandidates(list){
    :t("app.refreshCandidates.proposal",{p1:index+1}));
   menu.add(translatedOption(()=>label(),candidate.candidate_id));
  }
- if(list.some(c=>c.candidate_id===keep))menu.value=keep;
+ if(list.some(c=>c.candidate_id===state.candidate?.candidate_id))menu.value=state.candidate.candidate_id;
+ else if(list.some(c=>c.candidate_id===keep))menu.value=keep;
+ updateModelIdentity();
  controls();
+}
+function updateModelIdentity(doc=state.candidate){
+ const identity=$('wizard-model-identity');
+ if(!identity)return;
+ if(!doc?.candidate_id){identity.hidden=true;return;}
+ const index=[...$('candidate-list').options].findIndex(option=>option.value===doc.candidate_id);
+ const sourceName=doc.source_asset_name||
+  (state.asset&&state.asset.asset_id===doc.lineage?.source_asset_id?state.asset.original_name:null);
+ bindText(identity,()=>`${sourceName||t('viewer.model')} · v${index>=0?index+1:1}`);
+ identity.hidden=false;
 }
 function renderSavedSurfaceQuestions(questions,assets,projectId){
  const section=$('wizard-saved-questions'),host=$('wizard-saved-questions-list');
@@ -1375,6 +1398,7 @@ async function loadCandidatePreviews(doc,projectId,id,isCurrent){
 function renderCandidate(doc){
  const compiled=window.Scan2CADErrorCopy?.isCompilerCandidate(doc)===true;
  state.candidate=doc;
+ updateModelIdentity(doc);
  if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
  $('cad-autotune').hidden=compiled||doc.cad_ir?.family!=='PLATE_FOUR_HOLES';
  window.scan2cadViewer?.cancelCadFeatureSelection?.();
@@ -1396,6 +1420,8 @@ function renderCandidate(doc){
  const cannotConfirmReason=()=>(window.Scan2CADErrorCopy?.candidateCannotConfirmReason?window.Scan2CADErrorCopy.candidateCannotConfirmReason(doc):'');
  const cannotConfirmEl=$('candidate-cannot-confirm-reason');
  if(cannotConfirmEl){
+  const reasonContainer=$(open?'wizard-open-surface-help':'candidate-approval');
+  if(reasonContainer&&cannotConfirmEl.parentElement!==reasonContainer)reasonContainer.append(cannotConfirmEl);
   if(!confirmable&&cannotConfirmReason()){
    bindText(cannotConfirmEl,()=>cannotConfirmReason());
    cannotConfirmEl.hidden=false;
@@ -1405,12 +1431,10 @@ function renderCandidate(doc){
    bindText(cannotConfirmEl,()=>'');
   }
  }
- if($('editor-open-surface-help'))$('editor-open-surface-help').hidden=!open;
  const deviation=doc.validation?.simplification_deviation?.max_mm;
  const planarFitDeviation=doc.validation?.planar_patch_aggregation?.max_projection_mm;
  const qualityReview=doc.validation?.simplification_quality_review?.status==='REVIEW_REQUIRED';
- bindText($('lineage'),()=>assessmentCopy()+(open?t("app.renderCandidate.the.model.is.an.open.surface.missing.areas"):
-  t("app.renderCandidate.the.model.is.saved.as.a.candidate.for"))+
+ bindText($('lineage'),()=>assessmentCopy()+t("app.renderCandidate.the.model.is.saved.as.a.candidate.for")+
   (compiled?t('compiler.originHelp'):doc.lineage?.parent_candidate_id?t("app.renderCandidate.created.by.editing.an.earlier.model"):t("app.renderCandidate.the.original.scan.is.preserved"))+
   (Number.isFinite(deviation)?t("app.renderCandidate.estimated.maximum.simplification.deviation.from.samples.mm.this",{p1:deviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'')+
   (Number.isFinite(planarFitDeviation)&&planarFitDeviation>0?t("app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not",{p1:planarFitDeviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'')+
@@ -1547,16 +1571,18 @@ $('backup-export').onclick=()=>run(async()=>{
 });
 $('scan-view-load').onclick=()=>run(async()=>{
  if(!state.project||!state.asset)throw localizedError(()=>(t("copy.choose.a.scan.first")));
- await loadAssetPreview(state.asset.asset_id);
+ if(!await loadAssetPreview(state.asset.asset_id))return;
  report(()=>t("app.module.scan.preview")+window.scan2cadViewer.displayedCount+t("app.module.points.dimensions.are.approximate"));
 });
 async function loadAssetPreview(assetId, options={}){
  if(!state.project||!assetId)throw localizedError(()=>(t("copy.choose.a.scan.first")));
  const projectId=state.project.id,projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
+ const previewGeneration=++assetPreviewGeneration;
  if(!options.cleaning)invalidateCleaningReview();
  if(assetId===$('asset-list')?.value)resetCleaningRegionsForAsset();
  const doc=await api(`/projects/${projectId}/assets/${assetId}/preview?max_points=3000${options.cleaning?'&scan_frame=true':''}`);
- if(state.project?.id!==projectId||projectSelectionGeneration!==projectGeneration||candidateSelectionGeneration!==candidateGeneration)return null;
+ if(previewGeneration!==assetPreviewGeneration||state.project?.id!==projectId||
+  projectSelectionGeneration!==projectGeneration||candidateSelectionGeneration!==candidateGeneration)return null;
  if(options.generation!==undefined&&options.generation!==cleanGeneration)return null;
  window.scan2cadViewer.setPreview(doc);
  if(assetId===$('asset-list')?.value)renderCleaningRegionStrokes();
@@ -1637,10 +1663,8 @@ async function openSavedScan(id){
   bindText($('wizard-stat-name'),()=>t('copy.scan')+asset.original_name);
   bindText($('wizard-stat-details'),()=>asset.source_kind==='DERIVED_CAD'?t('app.module.derived.model.in.mm.this.is.not.a'):asset.calibrated?t('app.selectAsset.scale.is.saved.in.the.project'):t('app.module.scale.is.not.confirmed.yet'));
   setWizardStep(2);
-  const photos=await refreshReferencePhotos();
-  if(!isCurrent())return;
-  await loadAssetPreview(id);
-  if(isCurrent())report(()=>t('app.module.scan.and.reference.data.loaded.reference.photos')+photos.length+'.');
+  const [photos,preview]=await Promise.all([refreshReferencePhotos(),loadAssetPreview(id)]);
+  if(preview&&isCurrent())report(()=>t('app.module.scan.and.reference.data.loaded.reference.photos')+photos.length+'.');
  },isCurrent);
 }
 $('asset-list').onchange=()=>openSavedScan($('asset-list').value);
@@ -1740,9 +1764,17 @@ $('build').onclick=()=>run(async()=>{
  report(()=>t("app.module.step.export.and.reimport.completed.surface.observation.evidence"));
 });
 $('load-exports').onclick=()=>run(async()=>{
- const list=await api(`/projects/${state.project.id}/cad/candidates`);
- if(!list.length)throw localizedError(()=>(t("app.module.this.project.has.no.saved.exports")));
- showDownloads(list[list.length-1].artifacts);await refreshCandidates();
+  const projectId=state.project?.id,candidateId=$('candidate-list').value;
+  const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
+  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&
+   candidateSelectionGeneration===candidateGeneration&&$('candidate-list').value===candidateId;
+  if(!projectId||!candidateId)throw localizedError(()=>(t("app.module.choose.a.model.to.edit")));
+  const candidate=await readCandidateForReview(projectId,candidateId);
+  if(!isCurrent())return;
+  await refreshCandidates();
+  if(!isCurrent())return;
+  renderReviewedCandidate(candidate,candidate.validation);
+  void loadCandidatePreviews(candidate,projectId,candidateId,isCurrent);
  report(()=>t("app.module.saved.exports.restored.from.project.files"));
 });
 $('refresh-candidates').onclick=()=>run(async()=>{
@@ -1769,7 +1801,7 @@ $('candidate-list').onchange=()=>{
  candidateSelectionGeneration++;
  window.scan2cadViewer?.clearNbvOverlay?.();
  $('cad-autotune').hidden=true;
- state.candidate=null;$('rebuild-params').replaceChildren();
+ state.candidate=null;updateModelIdentity();$('rebuild-params').replaceChildren();
  if(pendingCopilotChange?.stale&&pendingCopilotChange.rebaseReady){
   pendingCopilotChange.rebaseCandidateId=$('candidate-list').value;
   $('copilot-change-rebase').disabled=!pendingCopilotChange.rebaseCandidateId;
@@ -1818,17 +1850,24 @@ $('rebuild').onclick=()=>run(async()=>{
   if(Math.abs(value-previous)>1e-8)changes[key]=value;
  }
  if(!Object.keys(changes).length)throw localizedError(()=>(t("app.module.no.parameters.have.changed")));
- const parent=state.candidate.candidate_id;
- const result=await api(`/projects/${state.project.id}/cad/candidates/${parent}/rebuild`,'POST',{
+ const projectId=state.project.id,parent=state.candidate.candidate_id;
+ const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
+ const sameProject=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration;
+ const sameSelection=()=>sameProject()&&candidateSelectionGeneration===candidateGeneration;
+ const result=await api(`/projects/${projectId}/cad/candidates/${parent}/rebuild`,'POST',{
    expected_revision:revision(),changes,unlock_parameters:Object.keys(changes),user_confirmed:true});
- updateRevision(result.revision);$('rebuild-confirm').checked=false;$('unlock-edited').checked=false;
+ if(!sameProject())return;
+ if(result.revision>revision())updateRevision(result.revision);
+ if(!sameSelection()||state.candidate?.candidate_id!==parent){await refreshCandidates();return;}
+ $('rebuild-confirm').checked=false;$('unlock-edited').checked=false;
  bindText($('validation'),()=>JSON.stringify(result.validation,null,2));
  showDownloads(result.artifacts);await refreshCandidates();
- $('candidate-list').value=result.candidate_id;
- const updated=await api(`/projects/${state.project.id}/cad/candidates/${result.candidate_id}`);
- updated.validation=await api(`/projects/${state.project.id}/cad/candidates/${result.candidate_id}/validate`,'GET',null,false,30_000);
- updated.result_assessment=updated.validation?.result_assessment??null;
- renderCandidate(updated);
+ if(!sameSelection()||state.candidate?.candidate_id!==parent)return;
+ const updated=await readCandidateForReview(projectId,result.candidate_id);
+ if(!sameSelection()||state.candidate?.candidate_id!==parent)return;
+ renderReviewedCandidate(updated,updated.validation);
+ void loadCandidatePreviews(updated,projectId,result.candidate_id,
+  ()=>sameSelection()&&state.candidate?.candidate_id===result.candidate_id);
  report(()=>t("app.module.new.cad.model")+result.candidate_id+t("app.module.created.original")+parent+t("app.module.preserved"));
 });
 if($('candidate-confirm'))$('candidate-confirm').onclick=()=>run(async()=>{
@@ -1962,21 +2001,31 @@ if($('metrology-cert-view'))$('metrology-cert-view').onclick=()=>run(async()=>{
  if(!w)throw localizedError(()=>(t("app.module.allow.a.new.window.to.open.the.report")));
  report(()=>t("app.module.the.iso.2768.inspection.report.opened.in.a"));
 });
-$('ai-check-status').onclick=()=>run(async()=>{
- const [aiData,mcpData]=await Promise.all([api('/ai/models'),api('/mcp/status')]);
- $('ai-model-list').replaceChildren();
- for(const m of aiData.models){
-  const opt=translatedOption(()=>`${m.model_id} (${m.runtime})`,m.model_id);
-  if(m.model_id===aiData.active_model)opt.selected=true;
-  $('ai-model-list').appendChild(opt);
- }
- const ollamaText=()=>(aiData.ollama_probe?.online?t("app.module.ollama.v.active",{p1:aiData.ollama_probe.version}):t("copy.ollama.unavailable"));
-  const agentText=()=>(t("app.module.agent.connection.unverified"));
- const vramText=aiData.vram_budget?` · GPU: ${aiData.vram_budget.device_name} (${aiData.vram_budget.usable_budget_mb} MiB VRAM)`:'';
- bindText($('ai-status-badge'),()=>t("app.module.model.mcp.tools",{p1:aiData.active_model,p2:ollamaText(),p3:vramText,p4:agentText(),p5:mcpData.tools_count}));
+$('ai-check-status').onclick=async()=>{
+ const button=$('ai-check-status'),status=$('ai-status-badge'),inventory=$('ai-model-inventory');
+ if(button.disabled)return;
+ button.disabled=true;
+ inventory.hidden=true;
+ bindText(status,()=>t('settings.aiChecking'));
+ try{
+  const [aiData,mcpData]=await Promise.all([api('/ai/models'),api('/mcp/status')]);
+  $('ai-model-list').replaceChildren(...aiData.models.map(model=>{
+   const item=document.createElement('li');
+   item.textContent=`${model.model_id} (${model.runtime})`;
+   return item;
+  }));
+  inventory.hidden=aiData.models.length===0;
+  const ollamaText=()=>aiData.ollama_probe?.online?t("app.module.ollama.v.active",{p1:aiData.ollama_probe.version}):t("copy.ollama.unavailable");
+  const vramText=aiData.vram_budget?` · GPU: ${aiData.vram_budget.device_name} (${aiData.vram_budget.usable_budget_mb} MiB VRAM)`:'';
+  bindText(status,()=>t("app.module.model.mcp.tools",{p1:aiData.active_model,p2:ollamaText(),p3:vramText,p4:t("app.module.agent.connection.unverified"),p5:mcpData.tools_count}));
   bindText($('ai-report'),()=>t("app.module.the.application.offers.mcp.tools.agent.connectivity.cannot",{p1:mcpData.tools_count}));
-  report(()=>t("app.module.ai.status.and.available.mcp.tools.loaded.agent"));
-});
+ }catch(error){
+  bindText(status,()=>t('settings.aiCheckFailed'));
+  bindText($('ai-report'),()=>projectErrorMessage(error));
+ }finally{
+  button.disabled=false;
+ }
+};
 $('ai-interpret-btn').onclick=()=>run(async()=>{
  const text=$('ai-intent-text').value.trim();
  if(!text)throw localizedError(()=>(t("app.module.describe.your.design.intent")));
@@ -2097,17 +2146,21 @@ if($('compiler-build'))$('compiler-build').onclick=()=>{
 };
 
 let termWs=null;
+let termDisconnectRequested=false;
 function termConnect(){
- if(termWs){termWs.close();termWs=null;}
  const proto=location.protocol==='https:'?'wss:':'ws:';
  const url=`${proto}//${location.host}/api/v1/terminal/ws`;
+ let failed=false;
+ termDisconnectRequested=false;
  bindText($('terminal-status'),()=>t("app.termConnect.connecting"));
  $('terminal-status').className='status terminal-status is-connecting';
+ bindText($('terminal-connect-btn'),()=>t("app.termConnect.disconnect.terminal"));
  termWs=new WebSocket(url);
  termWs.onopen=()=>{
   bindText($('terminal-status'),()=>t("app.termConnect.connected"));
   $('terminal-status').className='status terminal-status is-connected';
-  bindText($('terminal-connect-btn'),()=>t("app.termConnect.disconnect.terminal"));
+  $('terminal-input').disabled=$('terminal-send-btn').disabled=false;
+  $('terminal-screen').removeAttribute('data-i18n');
   $('terminal-screen').textContent='';
  };
  termWs.onmessage=(e)=>{
@@ -2115,16 +2168,19 @@ function termConnect(){
   screen.textContent+=e.data;
   screen.scrollTop=screen.scrollHeight;
  };
- termWs.onclose=()=>{
-  bindText($('terminal-status'),()=>t("ui.terminal-status.disconnected"));
-  $('terminal-status').className='status terminal-status';
+ termWs.onclose=event=>{
+  if(!termDisconnectRequested&&(failed||event.code===1011)){
+   bindText($('terminal-status'),()=>t("app.termConnect.connection.error"));
+   $('terminal-status').className='status terminal-status is-error';
+  }else{
+   bindText($('terminal-status'),()=>t("ui.terminal-status.disconnected"));
+   $('terminal-status').className='status terminal-status';
+  }
+  $('terminal-input').disabled=$('terminal-send-btn').disabled=true;
   bindText($('terminal-connect-btn'),()=>t("app.termConnect.connect.terminal"));
   termWs=null;
  };
- termWs.onerror=()=>{
-  bindText($('terminal-status'),()=>t("app.termConnect.connection.error"));
-  $('terminal-status').className='status terminal-status is-error';
- };
+ termWs.onerror=()=>{failed=true;};
 }
 
 function termSend(){
@@ -2141,8 +2197,9 @@ function termSend(){
 }
 
 if($('terminal-connect-btn'))$('terminal-connect-btn').onclick=()=>{
- if(termWs)termWs.close();
- else termConnect();
+ if(!termWs){termConnect();return;}
+ termDisconnectRequested=true;
+ termWs.close();
 };
 if($('terminal-clear-btn'))$('terminal-clear-btn').onclick=()=>{
  $('terminal-screen').textContent='';
@@ -2180,9 +2237,7 @@ function renderWorkflowState() {
   bindAttribute(node,"title",()=>reason?t(reason):t('workflow.stage'+i));
   if(i===currentWizardStep)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');
  }
- const stageName=()=>(t('workflow.stage'+currentWizardStep));
- if($('wizard-badge'))bindText($('wizard-badge'),()=>t('workflow.step',{step:currentWizardStep,name:stageName()}));
- if($('workflow-stage-title'))bindText($('workflow-stage-title'),()=>stageName());
+ if($('workflow-stage-title'))bindText($('workflow-stage-title'),()=>t('workflow.heading'+currentWizardStep));
  const helpKey=['workflow.importHelp','workflow.prepareHelp','workflow.buildHelp','workflow.reviewHelp'][currentWizardStep-1];
  if($('workflow-stage-help'))bindText($('workflow-stage-help'),()=>t(helpKey));
  const next=nextAction(workflow,currentWizardStep);
@@ -2191,7 +2246,7 @@ function renderWorkflowState() {
  if(nextButton){
   bindText(nextButton,()=>t(next.key));nextButton.dataset.action=next.action;nextButton.disabled=next.disabled===true;
   // Each stage has one primary operation; this control adds navigation or recovery only.
-  nextButton.hidden=(currentWizardStep===1&&!workflow.hasScan)||currentWizardStep===2||
+  nextButton.hidden=(currentWizardStep===1&&!workflow.hasScan)||currentWizardStep===2||currentWizardStep===4||
    (currentWizardStep===3&&next.action!=='capability');
   if($('workflow-next'))$('workflow-next').hidden=nextButton.hidden;
  }
@@ -2202,7 +2257,8 @@ function renderWorkflowState() {
   build.disabled=!workflow.canBuild;
   const label=build.querySelector('span')||build;bindText(label,()=>t(workflow.failed?'workflow.retry':'workflow.build'));
  }
- if($('wizard-build-intro'))$('wizard-build-intro').hidden=workflow.processing||workflow.paused||workflow.failed;
+ if($('wizard-build-intro'))$('wizard-build-intro').hidden=workflow.processing||workflow.paused||workflow.failed||
+  (currentWizardStep===3&&next.action==='capability');
  if($('wizard-build-progress'))$('wizard-build-progress').hidden=!state.reconstructionJob&&!state.workflowBusy;
  if($('wizard-reconstruction-retry')){$('wizard-reconstruction-retry').hidden=!workflow.failed;$('wizard-reconstruction-retry').disabled=!workflow.canBuild;}
  if($('viewer-empty-state'))$('viewer-empty-state').hidden=workflow.hasScan||workflow.hasCandidate;
@@ -2223,6 +2279,7 @@ window.jumpToWizardStep = n => {
  if(!canVisitStage(flow,n)){
   const reason=flow.stageReasons[n-1]||'workflow.needScan';report(()=>t(reason));return;
  }
+ if(n!==currentWizardStep)feedbackShown=false;
  setWizardStep(n);
 };
 for(const step of [1,2,3,4]){
@@ -2245,7 +2302,6 @@ $('workflow-next-action')?.addEventListener('click',()=>{
  else if(next.action==='build')$('wizard-run-btn')?.click();
  else if(next.action==='resume')$('wizard-reconstruction-resume')?.click();
  else if(next.action==='capability')void checkMultiscanCapability();
- else if(next.action==='exports')$('wizard-downloads-grid')?.querySelector('button:not(:disabled)')?.focus();
 });
 $('wizard-reconstruction-retry')?.addEventListener('click',()=>$('wizard-run-btn')?.click());
 onLocaleChange(()=>{renderWorkflowState();renderWorkflowFeedback();if(state.reconstructionJob)renderReconstructionProgress(state.reconstructionJob);});
@@ -2255,6 +2311,7 @@ setupToolFinder(document,window,{
   workflow:workflowReadiness(),stage:currentWizardStep,
   derived:state.asset?.source_kind==='DERIVED_CAD',
   hasPhotos:!!$('reference-compare')&&!$('reference-compare').hidden,
+  canMeasurePreview:$('caliper-toggle')?.disabled===false,
  }),
  navigateStage:stage=>window.jumpToWizardStep(stage),
 });
@@ -2330,6 +2387,7 @@ async function uploadScanFile(file) {
  if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
  if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
  if ($('wizard-custom-scale-panel')) $('wizard-custom-scale-panel').hidden = true;
+ resetScaleCalculator();
  run(async () => {
   report(()=>t("app.uploadScanFile.starting.upload.of",{p1:file.name}));
   if ($('wizard-upload-progress')) {
@@ -2825,6 +2883,7 @@ document.querySelectorAll('.scale-preset-btn').forEach(btn => {
   if ($('wizard-custom-scale-panel')) $('wizard-custom-scale-panel').hidden = true;
   if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
   if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
+  resetScaleCalculator();
   updateWizardRunAvailability();
  };
 });
@@ -2840,12 +2899,13 @@ if ($('wizard-custom-scale-toggle')) $('wizard-custom-scale-toggle').onclick = (
  if (panel.hidden) {
   if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
   if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
+  resetScaleCalculator();
  } else {
   if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
   if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
   if ($('wizard-scale-input')) $('wizard-scale-input').value = '';
   if ($('wizard-scale-reference')) $('wizard-scale-reference').value = '';
-  $('wizard-custom-scale-input')?.focus();
+  $('wizard-scale-calculator-details')?.querySelector('summary')?.focus();
  }
  updateWizardRunAvailability();
 };
@@ -2856,8 +2916,44 @@ function updateCustomScale(){
  if ($('wizard-scale-reference')) $('wizard-scale-reference').value = $('wizard-custom-scale-reference')?.value.trim() || '';
  updateWizardRunAvailability();
 }
-if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').addEventListener('input', updateCustomScale);
+$('wizard-custom-scale-input')?.addEventListener('input',()=>{
+ $('wizard-scale-calculator-status').hidden=true;
+ updateCustomScale();
+});
 if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').addEventListener('input', updateCustomScale);
+
+function resetScaleCalculator(){
+ $('wizard-scale-calculator')?.reset();
+ if($('wizard-scale-calculator-details'))$('wizard-scale-calculator-details').open=false;
+ if($('wizard-scale-calculator-status'))$('wizard-scale-calculator-status').hidden=true;
+}
+
+$('wizard-scale-calculator-details')?.addEventListener('toggle',event=>{
+ if(event.currentTarget.open)$('wizard-scale-calculator')?.scrollIntoView({block:'nearest'});
+});
+
+$('wizard-scale-calculator')?.addEventListener('input',()=>{
+ const status=$('wizard-scale-calculator-status');
+ if(!status.hidden&&status.dataset.kind==='success'){
+  $('wizard-custom-scale-input').value='';
+  updateCustomScale();
+ }
+ status.hidden=true;
+});
+
+$('wizard-scale-calculator')?.addEventListener('submit',event=>{
+ event.preventDefault();
+ const scanLength=$('wizard-scale-scan-length').valueAsNumber;
+ const partLength=$('wizard-scale-part-length').valueAsNumber;
+ const scale=partLength/scanLength,status=$('wizard-scale-calculator-status');
+ const valid=scanLength>0&&partLength>0&&Number.isFinite(scale)&&scale>=0.000001&&scale<=1_000_000;
+ status.hidden=false;
+ status.dataset.kind=valid?'success':'error';
+ bindText(status,()=>t(valid?'prepare.calculatedScale':'prepare.invalidLengths'));
+ if(!valid)return;
+ $('wizard-custom-scale-input').value=String(scale);
+ updateCustomScale();
+});
 
 function referenceIsEstimated(reference){
  const normalized=String(reference||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -2865,6 +2961,7 @@ function referenceIsEstimated(reference){
 }
 function updateWizardRunAvailability(){
  if($('wizard-scale-entry'))$('wizard-scale-entry').hidden=!!state.asset?.calibrated;
+ $('wizard-custom-scale-toggle')?.setAttribute('aria-expanded',String($('wizard-custom-scale-panel')?.hidden===false));
  const reference=$('wizard-scale-reference')?.value.trim()||'';
  if($('wizard-scale-estimate-warning'))$('wizard-scale-estimate-warning').hidden=state.asset?.calibrated||!referenceIsEstimated(reference);
  renderWorkflowState();
@@ -3043,6 +3140,14 @@ function renderWizardDownloads(recDoc) {
  const grid = $('wizard-downloads-grid');
  if (!grid) return;
  grid.replaceChildren();
+ const otherFormats = document.createElement('details');
+ otherFormats.className = 'export-formats';
+ otherFormats.id = 'wizard-other-downloads';
+ const formatLabel = document.createElement('summary');
+ bindText(formatLabel,()=>t('review.otherFormats'));
+ const formatList = document.createElement('div');
+ formatList.className = 'export-format-list';
+ otherFormats.append(formatLabel,formatList);
  const pid = state.project.id;
  const cid = recDoc.candidate_id;
  const arts = recDoc.artifacts || {};
@@ -3126,7 +3231,11 @@ function renderWizardDownloads(recDoc) {
   content.append(title, description);
   card.append(icon, content);
   card.onclick = () => downloadFileFromUrl(it.url, it.filename, it.sha256, it.integrityRequired);
-  grid.appendChild(card);
+  (it.primary ? grid : formatList).appendChild(card);
+ }
+ if(formatList.childElementCount){
+  otherFormats.open=!grid.querySelector('.is-primary');
+  grid.appendChild(otherFormats);
  }
  updateProExportHub(recDoc);
 }
@@ -3152,16 +3261,6 @@ function updateProExportHub(recDoc){
  }
  if($('metric-extents'))bindText($('metric-extents'),()=>ext);
  if($('metric-volume'))bindText($('metric-volume'),()=>volStr);
- if($('metric-mass'))bindText($('metric-mass'),()=>t("app.updateProExportHub.no.material.selected"));
- const dfmBadge=$('metric-dfm-badge');
- const overhangEl=$('metric-overhangs');
- if(isOpenSurfaceCandidate(recDoc)){
-  if(dfmBadge){bindText(dfmBadge,()=>t("app.updateProExportHub.surface.open"));dfmBadge.className='metric-badge metric-badge-warn';}
-  if(overhangEl)bindText(overhangEl,()=>t("app.updateProExportHub.review.required"));
- }else{
-  if(dfmBadge){bindText(dfmBadge,()=>t("copy.manufacturability.not.assessed"));dfmBadge.className='metric-badge metric-badge-warn';}
-  if(overhangEl)bindText(overhangEl,()=>t("copy.not.assessed"));
- }
  if($('hub-export-step')){
   const stepArt=arts['model.step'];
   $('hub-export-step').disabled=!stepArt;
@@ -3533,18 +3632,10 @@ async function confirmCopilotChange() {
    });
    if(!isCurrent())return;
    updateRevision(result.revision);
-   state.candidate = {
-    ...state.candidate,
-    candidate_id: result.candidate_id,
-    artifacts: result.artifacts,
-    validation: result.validation,
-   };
-   await loadModelPreview(pending.projectId,result.candidate_id,isCurrent);
+   const candidate=await readCandidateForReview(pending.projectId,result.candidate_id);
    if(!isCurrent())return;
-   renderWizardDownloads({candidate_id: result.candidate_id, artifacts: result.artifacts});
-   if (result.validation?.volume_mm3 && $('m-stat-volume')) {
-    bindText($('m-stat-volume'),()=>`${Math.round(result.validation.volume_mm3).toLocaleString()} mm³`);
-   }
+   renderCandidate(candidate);setWizardResultCopy(candidate);renderWizardDownloads(candidate);setWizardStep(4);
+   void loadCandidatePreviews(candidate,pending.projectId,result.candidate_id,isCurrent);
    pendingCopilotChange = null;
    $('copilot-change-review').hidden = true;
    const candidates = await refreshCandidates();

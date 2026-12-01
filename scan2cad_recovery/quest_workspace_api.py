@@ -1,16 +1,18 @@
-"""Read-only VR workspace facade over the *existing* Scan2CAD preview engine.
+"""VR workspace facade over the existing Scan2CAD preview engine.
 
 The desktop project remains the source of truth. These endpoints expose bounded,
-explicitly labelled source/CAD preview geometry and project navigation to Unity;
-they do not perform reconstruction, alter data or certify measurements.
+explicitly labelled source/CAD preview geometry, symmetry review settings and
+project navigation. Workspace operations do not change source or CAD geometry.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 import re
+import tempfile
 from collections.abc import Callable
 from typing import Any
 
@@ -18,9 +20,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .store import Store
 from .quest_observations import parse_provisional_ply
+from .quest_supplement_asset import SUPPLEMENT_UNITS_REFERENCE
 
 MAX_VR_TRIANGLES = 500000
 MAX_VR_POINTS = 500000
+VR_PROJECT_BATCH_SIZE = 128
 
 
 def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
@@ -54,6 +58,19 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
         for entry in data:
             if not isinstance(entry, list) or len(entry) != 3:
                 raise ValueError("VR_PREVIEW_GEOMETRY_INVALID")
+            if integers and type(entry) is list:
+                a, b, c = entry
+                if type(a) is not int or a < 0 or type(b) is not int or b < 0 or type(c) is not int or c < 0:
+                    raise ValueError("VR_PREVIEW_INDEX_INVALID")
+                packed.extend((a, b, c))
+                continue
+            if (not integers and type(entry) is list and type(entry[0]) is float
+                    and type(entry[1]) is float and type(entry[2]) is float):
+                a, b, c = entry
+                if not (-1e9 <= a <= 1e9 and -1e9 <= b <= 1e9 and -1e9 <= c <= 1e9):
+                    raise ValueError("VR_PREVIEW_GEOMETRY_INVALID")
+                packed.extend((a, b, c))
+                continue
             for coord in entry:
                 if integers:
                     if type(coord) is not int or coord < 0:
@@ -79,6 +96,22 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
         for triangle_index, binding in enumerate(bindings):
             if binding is None:
                 continue
+            if type(binding) is dict:
+                feature_id = binding.get("feature_id")
+                parameter_key = binding.get("parameter_key")
+                surface_type = binding.get("surface_type")
+                if (
+                    type(feature_id) is str and feature_id
+                    and type(parameter_key) is str and parameter_key
+                    and type(surface_type) is str and surface_type
+                ):
+                    display_bindings.append({
+                        "triangle_index": triangle_index,
+                        "feature_id": feature_id,
+                        "parameter_key": parameter_key,
+                        "surface_type": surface_type,
+                    })
+                    continue
             if (
                 not isinstance(binding, dict)
                 or not all(
@@ -95,7 +128,7 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
             })
     if triangle_indices and not xyz_vertices:
         raise ValueError("VR_PREVIEW_GEOMETRY_INVALID")
-    if any(i >= len(vertices) for i in triangle_indices):
+    if triangle_indices and max(triangle_indices) >= len(vertices):
         raise ValueError("VR_PREVIEW_INDEX_OUT_OF_RANGE")
     if len(triangle_indices) % 3:
         raise ValueError("VR_PREVIEW_INDEX_INVALID")
@@ -143,21 +176,46 @@ def register_quest_workspace_routes(
     navigator = APIRouter(prefix="/api/v1/quest", dependencies=[Depends(auth)])
 
     @navigator.get("/projects")
-    def vr_projects() -> dict:
+    def vr_projects(cursor: str | None = Query(default=None, max_length=128)) -> dict:
         # A bounded project chooser. VR does not need to deserialize every
         # event, workflow payload, original asset or absolute path at startup.
+        where = ""
+        parameters: tuple[str, ...] = ()
+        if cursor is not None:
+            created_at, _, project_id = cursor.partition("|")
+            if not created_at or not project_id or "|" in project_id:
+                raise HTTPException(422, detail={"code": "INVALID_PROJECT_CURSOR"})
+            where = "WHERE (p.created_at, p.id) < (?, ?)"
+            parameters = (created_at, project_id)
         with store.connect() as c:
             projects = c.execute(
-                "SELECT id,name,revision FROM projects "
-                "ORDER BY created_at DESC,id DESC LIMIT 129"
+                "SELECT p.id,p.name,p.revision,p.created_at,COALESCE((SELECT CASE "
+                "WHEN w.status IN ('PAUSE_REQUESTED','CANCEL_REQUESTED') THEN 'RUNNING' "
+                "WHEN w.status='INTERRUPTED' THEN 'PAUSED' "
+                "WHEN w.status IN ('QUEUED','RUNNING','PAUSED','FAILED_TERMINAL','COMPLETED') "
+                "THEN w.status ELSE '' END "
+                "FROM workflows w WHERE w.project_id=p.id AND w.type='SMART_GPU_RECONSTRUCTION' "
+                "ORDER BY CASE WHEN w.status IN ('QUEUED','RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED') "
+                "THEN 0 ELSE 1 END,w.updated_at DESC,w.rowid DESC LIMIT 1), '') AS reconstruction_status "
+                f"FROM projects p {where} ORDER BY p.created_at DESC,p.id DESC LIMIT ?",
+                (*parameters, VR_PROJECT_BATCH_SIZE + 1),
             ).fetchall()
+        has_more = len(projects) > VR_PROJECT_BATCH_SIZE
+        page = projects[:VR_PROJECT_BATCH_SIZE]
+        next_cursor = f"{page[-1]['created_at']}|{page[-1]['id']}" if has_more else None
         return {
             "schema": "scan2cad.vr.projects.v1",
             "projects": [
-                {"id": r["id"], "name": r["name"][:120], "revision": r["revision"]}
-                for r in projects[:128]
+                {
+                    "id": r["id"],
+                    "name": r["name"][:120],
+                    "revision": r["revision"],
+                    "reconstruction_status": r["reconstruction_status"],
+                }
+                for r in page
             ],
-            "truncated": len(projects) > 128,
+            "truncated": has_more,
+            "next_cursor": next_cursor,
         }
 
     router = APIRouter(
@@ -176,7 +234,7 @@ def register_quest_workspace_routes(
             project = store.project(c, pid)
             asset_rows = c.execute(
                 "SELECT a.id,a.original_name,a.kind,a.sha256,"
-                "c.asset_id AS calibrated FROM assets a "
+                "c.asset_id AS calibrated,c.reference_id FROM assets a "
                 "LEFT JOIN calibrations c ON c.asset_id=a.id "
                 "WHERE a.project_id=? ORDER BY a.created_at,a.id LIMIT 128",
                 (pid,),
@@ -195,16 +253,23 @@ def register_quest_workspace_routes(
             ).fetchall()
             review_rows = c.execute(
                 "SELECT id,payload FROM workflows WHERE project_id=? "
-                "AND type='QUEST_CAPTURE' ORDER BY created_at DESC LIMIT 48",
+                "AND type='QUEST_CAPTURE' ORDER BY created_at DESC,rowid DESC LIMIT 48",
                 (pid,),
             ).fetchall()
             reviews = []
+            seen_sessions = set()
             for review in review_rows:
                 try:
                     state = json.loads(review["payload"])
                 except (TypeError, ValueError):
                     continue
                 observed = state.get("provisional_observations")
+                evidence = state.get("adaptive_evidence")
+                if evidence:
+                    session = evidence["session_id"]
+                    if session in seen_sessions:
+                        continue
+                    seen_sessions.add(session)
                 if (
                     isinstance(observed, dict)
                     and observed.get("status") == "REVIEW_ONLY"
@@ -218,12 +283,20 @@ def register_quest_workspace_routes(
                             "artifact_id": observed["artifact_id"],
                             "sha256": observed["sha256"],
                             "point_count": observed["point_count"],
-                            "accepted": bool(state.get("accepted_as_asset_id")),
+                            "accepted": bool(state.get("supplement_asset_id") or state.get("accepted_as_asset_id")),
+                            "adaptive_supplement": bool(evidence),
                         }
                     )
             workflow_rows = c.execute(
-                "SELECT id,type,status,current_step,updated_at FROM workflows "
-                "WHERE project_id=? ORDER BY updated_at DESC LIMIT 24",
+                "SELECT id,type,status,current_step, "
+                "CASE WHEN type='SMART_GPU_RECONSTRUCTION' AND json_valid(payload) "
+                "THEN json_extract(payload,'$.asset_id') END AS asset_id, "
+                "CASE WHEN type='SMART_GPU_RECONSTRUCTION' AND status='COMPLETED' AND json_valid(payload) "
+                "THEN json_extract(payload,'$.result.candidate_id') END AS result_candidate_id "
+                "FROM workflows WHERE project_id=? "
+                "ORDER BY CASE WHEN type='SMART_GPU_RECONSTRUCTION' "
+                "AND status IN ('QUEUED','RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED','PAUSED','INTERRUPTED') "
+                "THEN 0 ELSE 1 END,updated_at DESC,rowid DESC LIMIT 24",
                 (pid,),
             ).fetchall()
             pending_questions = c.execute(
@@ -242,6 +315,7 @@ def register_quest_workspace_routes(
                     "kind": x["kind"],
                     "sha256": x["sha256"],
                     "calibrated": x["calibrated"] is not None,
+                    "quest_supplement": x["reference_id"] == SUPPLEMENT_UNITS_REFERENCE,
                 }
                 for x in asset_rows
             ],
@@ -264,6 +338,14 @@ def register_quest_workspace_routes(
                     "type": x["type"][:80],
                     "status": x["status"][:80],
                     "step": (x["current_step"] or "")[:80],
+                    **(
+                        {
+                            "asset_id": x["asset_id"],
+                            "result_candidate_id": x["result_candidate_id"],
+                        }
+                        if x["type"] == "SMART_GPU_RECONSTRUCTION"
+                        else {}
+                    ),
                 }
                 for x in workflow_rows
             ],
@@ -304,6 +386,59 @@ def register_quest_workspace_routes(
             return pack_vr_preview(
                 preview, model_type="CAD_CANDIDATE", model_id=candidate_id
             )
+        except ValueError as exc:
+            raise HTTPException(422, detail={"code": str(exc)}) from exc
+
+    @router.post("/models/{model_kind}/{model_id}/symmetry")
+    def workspace_symmetry(pid: str, model_kind: str, model_id: str, body: dict | None = None):
+        from .quest_symmetry import symmetry_candidates
+
+        body = body or {}
+        pattern = {"source": r"asset-[0-9a-f]{24}", "cad": r"cad-[0-9a-f]{24}"}.get(model_kind)
+        if pattern is None or not re.fullmatch(pattern, model_id):
+            raise HTTPException(422, detail={"code": "INVALID_SYMMETRY_MODEL"})
+        edited = body.get("axis")
+        if (edited is not None and not isinstance(edited, dict)) or (body.get("save") is True and not edited):
+            raise HTTPException(422, detail={"code": "QUEST_SYMMETRY_AXIS_INVALID"})
+        axis_id = edited.get("id", "manual") if edited is not None else None
+        if edited is not None and (not isinstance(axis_id, str) or not re.fullmatch(r"manual|suggested-[0-7]", axis_id)):
+            raise HTTPException(422, detail={"code": "QUEST_SYMMETRY_AXIS_INVALID"})
+        try:
+            source = (
+                scan_preview(pid, model_id, max_points=12000, scan_frame=False)
+                if model_kind == "source" else candidate_preview(pid, model_id, max_points=12000)
+            )
+            points = source.get("display_points") or source.get("display_vertices") or []
+            if len(points) < 12 or len(points) > 12000:
+                raise ValueError("QUEST_SYMMETRY_GEOMETRY_REQUIRED")
+            model_frame = [source.get(key) for key in ("source_sha256", "registration_sha256", "scale_mm_per_source_unit", "units", "frame_id")]
+            axes = symmetry_candidates(points, edited)
+            if edited is not None:
+                axes[0]["id"] = axis_id
+                if body.get("save") is True:
+                    config = store.path(pid, f"config/quest-symmetry-{model_id}-{axis_id}.json")
+                    config.parent.mkdir(parents=True, exist_ok=True)
+                    record = json.dumps({"model_frame": model_frame, "axis": axes[0]}, allow_nan=False)
+                    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=config.parent, delete=False) as staged:
+                        name = Path(staged.name)
+                        staged.write(record)
+                    try:
+                        os.replace(name, config)
+                    finally:
+                        name.unlink(missing_ok=True)
+            else:
+                by_id = {f"suggested-{i}": {**axis, "id": f"suggested-{i}"} for i, axis in enumerate(axes)}
+                for key in ("manual", *(f"suggested-{i}" for i in range(8))):
+                    config = store.path(pid, f"config/quest-symmetry-{model_id}-{key}.json")
+                    try:
+                        if config.stat().st_size <= 4096:
+                            saved = json.loads(config.read_text(encoding="utf-8"))
+                            if saved["model_frame"] == model_frame:
+                                by_id[key] = {**saved["axis"], "id": key}
+                    except (KeyError, OSError, ValueError, TypeError):
+                        pass
+                axes = list(by_id.values())
+            return {"model_id": model_id, "axes": axes, "geometry_changed": False}
         except ValueError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
@@ -350,6 +485,20 @@ def register_quest_workspace_routes(
             )
         step = max(1, math.ceil(len(cloud) / max_points))
         samples = cloud[::step][:max_points].tolist()
+        base_count = 0
+        evidence = payload.get("adaptive_evidence")
+        if evidence:
+            kept = max(1, max_points // 3)
+            samples = samples[::max(1, math.ceil(len(samples) / kept))][:kept]
+            source = scan_preview(pid, payload["scan_asset_id"], max_points=max(100, max_points - len(samples)), scan_frame=True)
+            if (
+                source.get("source_sha256") != payload["scan_sha256"]
+                or source.get("scale_mm_per_source_unit") != evidence["source_scale"]
+            ):
+                raise HTTPException(409, detail={"code": "QUEST_SUPPLEMENT_SOURCE_CHANGED"})
+            base = source.get("display_points", [])[:max_points - len(samples)]
+            base_count = len(base)
+            samples = base + samples
         result = pack_vr_preview(
             {
                 "status": "PREVIEW_ONLY",
@@ -361,7 +510,19 @@ def register_quest_workspace_routes(
             model_type="QUEST_OBSERVATION",
             model_id=workflow_id,
         )
-        result["accepted"] = bool(payload.get("accepted_as_asset_id"))
+        result["accepted"] = bool(payload.get("supplement_asset_id") or payload.get("accepted_as_asset_id"))
+        result["supplement_base_points"] = base_count
+        coverage = evidence.get("coverage_overlay") if evidence else None
+        if coverage:
+            result["coverage_overlay"] = {
+                **coverage,
+                # Persisted live hints are Unity object-local. The workspace
+                # model uses the same right-handed coordinates as the source.
+                **{
+                    key: [value if index % 3 != 2 else -value for index, value in enumerate(coverage[key])]
+                    for key in ("single_view_xyz_mm", "open_edge_xyz_mm")
+                },
+            }
         result["original_scan_preserved"] = True
         return result
 

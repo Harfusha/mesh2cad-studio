@@ -1,0 +1,16 @@
+{
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "scale": 100.0,
+  "copies": 20,
+  "input_vertices": 129500,
+  "samples_ms": [
+    1498.7480999552645,
+    1408.1203000387177,
+    1562.5060999882407
+  ],
+  "median_ms": 1498.7480999552645,
+  "voxel_count": 6463,
+  "surface_sha256": "413a7bde4c23f3298347235fca59680783ab23092f41cb7b0be2b3baae0b5277",
+  "profile": "         1376814 function calls in 2.633 seconds\n\n   Ordered by: cumulative time\n   List reduced from 103 to 18 due to restriction <18>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.000    0.000    2.659    2.659 profile_evidence_ingest.py:35(run)\n        1    2.134    2.134    2.654    2.654 evidence_map.py:148(add_observation)\n   129500    0.092    0.000    0.118    0.000 enum.py:193(__get__)\n   388616    0.093    0.000    0.093    0.000 {method 'add' of 'set' objects}\n        1    0.026    0.026    0.081    0.081 evidence_map.py:485(partition_regions)\n   129799    0.054    0.000    0.054    0.000 {method 'get' of 'dict' objects}\n   130095    0.037    0.000    0.037    0.000 {built-in method builtins.max}\n   123185    0.032    0.000    0.032    0.000 multiarray.py:748(dot)\n   129944    0.029    0.000    0.029    0.000 {built-in method builtins.min}\n   129500    0.026    0.000    0.026    0.000 enum.py:1257(value)\n   137169    0.021    0.000    0.021    0.000 {built-in method builtins.len}\n      148    0.006    0.000    0.019    0.000 _function_base_impl.py:2674(cov)\n    19389    0.013    0.000    0.013    0.000 {built-in method numpy.zeros}\n      148    0.001    0.000    0.013    0.000 _function_base_impl.py:439(average)\n      598    0.012    0.000    0.012    0.000 {method 'reduce' of 'numpy.ufunc' objects}\n      742    0.009    0.000    0.009    0.000 {built-in method numpy.array}\n     6463    0.004    0.000    0.009    0.000 evidence_map.py:80(<lambda>)\n     6463    0.003    0.000    0.007    0.000 evidence_map.py:83(<lambda>)\n\n\n",
+  "limitations": "fixture vertices (scale is artificial), one observation, no free-space carving, profile includes extraction"
+}

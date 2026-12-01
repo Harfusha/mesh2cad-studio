@@ -19,7 +19,7 @@ import zipfile
 import numpy as np
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
 from .quest_capture import (
     CaptureError,
@@ -32,12 +32,15 @@ from .quest_capture import (
 )
 from .quest_stereo_preview import provisional_stereo_points
 from .quest_dense_preview import dense_review_points
+from .quest_capture_region import CaptureRegion
 from .quest_fusion import BoundedReviewFusion
 from .quest_marker_tracking import parse_marker_settings, track_stereo_marker
+from .quest_object_tracking import QuestObjectTracker
+from .quest_adaptive_supplement import AdaptiveSupplement
 from .hand_segmentation import filter_hand_points
 from .quest_calibration import compute_rigid_auto_snap
 from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
-from .store import Conflict, Corrupt
+from .store import Conflict, Corrupt, ident
 
 MAX_LIVE_MESSAGE = 4 * 1024 * 1024
 MAX_JPEG_BYTES = 1024 * 1024
@@ -213,6 +216,7 @@ def _flush(
     frames: list[dict],
     blobs: dict[str, bytes],
     points: list[float] | None = None,
+    adaptive_evidence: dict | None = None,
 ) -> dict:
     if not frames:
         return {"revision": revision, "frame_count": 0}
@@ -234,11 +238,12 @@ def _flush(
             for frame in frames:
                 archive.writestr(frame["file"], blobs[frame["file"]])
         return import_capture_bundle(
-            store, project_id, revision, path, observed_points_unity_mm=points
+            store, project_id, revision, path, observed_points_unity_mm=points,
+            adaptive_evidence=adaptive_evidence,
         )
 
 
-def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
+def register_quest_live_routes(app: FastAPI, store, auth_token: str, source_preview) -> None:
     @app.websocket("/api/v1/projects/{pid}/quest/live")
     async def quest_live(websocket: WebSocket, pid: str):
         # Link Unity runs on the same Windows host as Scan2CAD. Do not expose
@@ -270,6 +275,21 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         asset = None
         mode = None
         timestamp_source = None
+        supplement = None
+        supplement_context = {}
+        last_batch_id = None
+
+        def capture_points():
+            return supplement.confirmed_points() if supplement is not None else fusion.snapshot()
+
+        def capture_evidence():
+            if supplement is None:
+                return None
+            return {
+                **supplement_context,
+                **supplement.summary(),
+                "coverage_overlay": supplement.coverage_overlay(),
+            }
 
         async def receive() -> dict:
             wire = await websocket.receive_text()
@@ -286,9 +306,30 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         try:
             start = await asyncio.wait_for(receive(), timeout=10)
             asset, revision, mode, timestamp_source = _valid_start(start)
+            pose_updates = start.get("pose_updates", False)
+            if not isinstance(pose_updates, bool):
+                raise CaptureError("QUEST_POSE_UPDATES_INVALID")
             min_laplacian_variance = float(start.get("min_laplacian_variance", 0.0))
             hybrid_tracking = bool(start.get("hybrid_tracking", True))
             marker = parse_marker_settings(start.get("marker"))
+            markerless = start.get("track_object_features", False)
+            if type(markerless) is not bool or (markerless and (marker is not None or mode != "BARE_HAND_KEYFRAME")):
+                raise CaptureError("QUEST_MARKERLESS_MODE_REQUIRED")
+            adaptive = start.get("adaptive_supplement", False)
+            if type(adaptive) is not bool or (adaptive and not (markerless or marker is not None or mode == "STATIC")):
+                raise CaptureError("QUEST_SUPPLEMENT_REQUIRES_TRACKING_OR_STATIONARY_PART")
+            if adaptive:
+                hybrid_tracking = False
+            fit_pending = start.get("fit_marker_to_initial_pose", False)
+            if type(fit_pending) is not bool or (
+                fit_pending and (marker is None or "markers" in marker)
+            ):
+                raise CaptureError("QUEST_MARKER_FIT_REQUIRES_SINGLE_TAG")
+            fits_marker_to_initial_pose = fit_pending
+            if fit_pending:
+                marker["object_to_marker"] = np.eye(4).tolist()
+                # A moving part cannot use its last position when the tag is lost.
+                hybrid_tracking = False
             if mode in ("OBJECT_POSE_PER_FRAME", "FIDUCIAL_PUCK") and marker is None:
                 raise CaptureError("QUEST_MOVING_OBJECT_TRACKER_REQUIRED")
             if marker is not None and mode not in (
@@ -300,11 +341,42 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 store.check(c, pid, revision)
                 source = store.row(c, "assets", asset, pid)
                 store.verify_checked(pid, source["relative_path"], source["sha256"])
+                if adaptive:
+                    calibration = c.execute(
+                        "SELECT scale,reference_id FROM calibrations WHERE project_id=? AND asset_id=?", (pid, asset)
+                    ).fetchone()
+                    if calibration is None or calibration["reference_id"] == "CAD_EXPORT_MM":
+                        raise CaptureError("QUEST_SUPPLEMENT_SOURCE_REQUIRED")
+                    supplement_context = {
+                        "session_id": ident("quest-session"), "source_scale": calibration["scale"],
+                        "calibration_reference": calibration["reference_id"],
+                    }
+            object_tracker = None
+            if markerless or adaptive:
+                try:
+                    reference = await asyncio.to_thread(source_preview, pid, asset, max_points=12000)
+                except HTTPException as exc:
+                    raise CaptureError("QUEST_MARKERLESS_REFERENCE_REQUIRED") from exc
+                if reference.get("status") != "PREVIEW_ONLY" or reference.get("frame_id") != "SCAN_CALIBRATED":
+                    raise CaptureError("QUEST_MARKERLESS_REFERENCE_REQUIRED")
+                reference_points = np.asarray(reference["xyz_mm"]).reshape(-1, 3) * [0.001, 0.001, -0.001]
+                if markerless:
+                    object_tracker = QuestObjectTracker(reference_points)
+                if adaptive:
+                    edges = np.asarray(reference.get("open_boundary_xyz_mm", [])).reshape(-1, 3)
+                    supplement = AdaptiveSupplement(reference_points * 1000, open_edges_mm=edges * [1, 1, -1])
+                with store.connect() as c:
+                    store.check(c, pid, revision)
             await websocket.send_json(
                 {
                     "type": "ready",
                     "revision": revision,
                     "status": "LIVE_CAPTURE_READY",
+                    "fits_marker_to_initial_pose": fits_marker_to_initial_pose,
+                    "tracks_object_features": markerless,
+                    "pose_updates": pose_updates and (marker is not None or object_tracker is not None),
+                    "supports_capture_region": True,
+                    "adaptive_supplement": adaptive,
                     "geometry_changed": False,
                     "cad_export_allowed": False,
                 }
@@ -322,13 +394,16 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         timestamp_source,
                         frames,
                         blobs,
-                        fusion.snapshot(),
+                        capture_points(),
+                        capture_evidence(),
                     )
                     await websocket.send_json(
                         {
                             "type": "finished",
                             "revision": result["revision"],
-                            "workflow_id": result.get("workflow_id"),
+                            "workflow_id": result.get("workflow_id") or last_batch_id,
+                            "pair_count": pair_count,
+                            "adaptive": supplement.summary() if supplement is not None else None,
                             "status": "REVIEW_REQUIRED",
                             "geometry_changed": False,
                             "cad_export_allowed": False,
@@ -342,7 +417,14 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     # batches, so the latest review artifact includes all views.
                     await websocket.close(code=1000)
                     return
-                if pair_count >= MAX_SESSION_PAIRS:
+                pose_only = message.get("pose_only", False)
+                region = CaptureRegion.parse(message["capture_region"]) if "capture_region" in message else None
+                region_options = {"region": region} if region is not None else {}
+                if not isinstance(pose_only, bool) or (
+                    pose_only and not (pose_updates and (marker is not None or object_tracker is not None))
+                ):
+                    raise CaptureError("QUEST_POSE_UPDATES_INVALID")
+                if not pose_only and pair_count >= MAX_SESSION_PAIRS:
                     raise CaptureError("QUEST_LIVE_SESSION_PAIR_LIMIT")
                 pair, pair_blobs = _validate_pair(
                     message, asset, mode, timestamp_source
@@ -353,7 +435,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         <= last_accepted_timestamp_us[frame["eye"]]
                     ):
                         raise CaptureError("QUEST_STEREO_FRAME_REPLAYED")
-                if min_laplacian_variance > 0.0:
+                if not pose_only and min_laplacian_variance > 0.0:
                     left_f = next(f for f in pair if f["eye"] == "left")
                     right_f = next(f for f in pair if f["eye"] == "right")
                     sharp_l, var_l = _check_image_sharpness(
@@ -405,16 +487,69 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     "status": "MANUAL_OR_STATIC_REVIEW",
                     "geometry_verified": False,
                 }
+                tracked_preview = None
+                if object_tracker is not None:
+                    left = next(f for f in pair if f["eye"] == "left")
+                    right = next(f for f in pair if f["eye"] == "right")
+                    tracked_preview = {"reason": "CAMERA_RIG_SUSPECT"}
+                    if _stereo_rig_quality(pair)["status"] != "CAMERA_RIG_SUSPECT":
+                        tracked_preview = await asyncio.to_thread(
+                            provisional_stereo_points, left, right, pair_blobs[left["file"]],
+                            pair_blobs[right["file"]], stage_features=True, **region_options,
+                        )
+                    stage_points = tracked_preview.pop("stage_points", None)
+                    descriptors = tracked_preview.pop("descriptors", None)
+                    pixels = tracked_preview.pop("pixels", None)
+                    gray = tracked_preview.pop("gray", None)
+                    if stage_points is None:
+                        object_tracker.miss()
+                        pose = None
+                    else:
+                        pose = await asyncio.to_thread(
+                            object_tracker.observe, stage_points, descriptors, np.asarray(left["object_to_stage"]),
+                            pixels=pixels, gray=gray,
+                        )
+                    if pose is None:
+                        tracking = {"status": "TRACKING_LOST", "reason": tracked_preview.get("reason", "OBJECT_FEATURES_UNCERTAIN")}
+                    else:
+                        for frame in pair:
+                            frame["object_to_stage"] = pose.tolist()
+                        tracking = {
+                            "status": "STEREO_FEATURES_TRACKED_REVIEW" if object_tracker.measurement_verified
+                            else "STEREO_FEATURES_PREVIEW_ONLY",
+                            "object_to_stage": pose.ravel().tolist(),
+                            "geometry_verified": False,
+                        }
+                        if not pose_only and object_tracker.measurement_verified:
+                            xyz = object_tracker.review_points(stage_points, pose) * 1000
+                            tracked_preview.update(
+                                status="EXPERIMENTAL_STEREO_POINTS", point_count=len(xyz),
+                                xyz_mm=xyz.round(2).ravel().tolist(),
+                            )
                 if marker is not None:
+                    manual_pose = pair[0]["object_to_stage"] if fit_pending else None
                     pair, tracking = await asyncio.to_thread(
-                        track_stereo_marker, pair, pair_blobs, marker
+                        track_stereo_marker, pair, pair_blobs, marker, **region_options,
                     )
                     if tracking["status"] == "STEREO_MARKER_TRACKED_REVIEW":
+                        if fit_pending:
+                            # The first detection uses identity, so its pose is the tag's.
+                            # Keep the manually placed part fixed on that frame.
+                            marker = parse_marker_settings({
+                                **marker,
+                                "object_to_marker": np.linalg.solve(
+                                    pair[0]["object_to_stage"], manual_pose
+                                ).tolist(),
+                            })
+                            for frame in pair:
+                                frame["object_to_stage"] = manual_pose
+                            tracking["object_to_stage"] = np.asarray(manual_pose).ravel().tolist()
+                            fit_pending = False
                         last_tracked_object_pose = np.asarray(
                             pair[0]["object_to_stage"], dtype=np.float64
                         )
                     else:
-                        if hybrid_tracking and last_tracked_object_pose is not None:
+                        if hybrid_tracking and region is None and not pose_updates and last_tracked_object_pose is not None:
                             pair[0]["object_to_stage"] = (
                                 last_tracked_object_pose.tolist()
                             )
@@ -427,33 +562,38 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                                 "marker_lost": True,
                                 "geometry_verified": False,
                             }
-                        else:
-                            await websocket.send_json(
-                                {
-                                    "type": "feedback",
-                                    "status": "TRACKING_REQUIRED",
-                                    "pair_count": pair_count,
-                                    "revision": revision,
-                                    "tracking": tracking,
-                                    "stereo_preview": {
-                                        "status": "PREVIEW_UNAVAILABLE",
-                                        "xyz_mm": [],
-                                        "point_count": 0,
-                                        "certified": False,
-                                    },
-                                    "geometry_changed": False,
-                                    "cad_export_allowed": False,
-                                }
-                            )
-                            continue
+                if pose_only or tracking["status"] == "STEREO_FEATURES_PREVIEW_ONLY":
+                    for frame in pair:
+                        last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]
+                    await websocket.send_json({
+                        "type": "feedback", "status": "POSE_UPDATE", "tracking": tracking,
+                        "revision": revision, "pair_count": pair_count,
+                        "geometry_changed": False, "cad_export_allowed": False,
+                    })
+                    continue
+                if (marker is not None or object_tracker is not None) and tracking["status"] not in (
+                    "STEREO_MARKER_TRACKED_REVIEW", "HYBRID_FALLBACK_REVIEW", "STEREO_FEATURES_TRACKED_REVIEW",
+                ):
+                    await websocket.send_json(
+                        {
+                            "type": "feedback",
+                            "status": "TRACKING_REQUIRED",
+                            "pair_count": pair_count,
+                            "revision": revision,
+                            "tracking": tracking,
+                            "stereo_preview": {
+                                "status": "PREVIEW_UNAVAILABLE",
+                                "xyz_mm": [],
+                                "point_count": 0,
+                                "certified": False,
+                            },
+                            "geometry_changed": False,
+                            "cad_export_allowed": False,
+                        }
+                    )
+                    continue
                 for frame in pair:
                     last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]
-                frames.extend(pair)
-                blobs.update(pair_blobs)
-                recent.extend(pair)
-                recent = recent[-24:]
-                pair_count += 1
-                guide = next_view({"frames": recent})
                 rig_quality = _stereo_rig_quality(pair)
                 left = next(f for f in pair if f["eye"] == "left")
                 right = next(f for f in pair if f["eye"] == "right")
@@ -466,6 +606,8 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         "point_count": 0,
                         "certified": False,
                     }
+                elif tracked_preview is not None:
+                    preview = tracked_preview
                 else:
                     preview = await asyncio.to_thread(
                         provisional_stereo_points,
@@ -473,8 +615,12 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         right,
                         pair_blobs[left["file"]],
                         pair_blobs[right["file"]],
+                        **region_options,
                     )
-                if preview.get("status") == "EXPERIMENTAL_STEREO_POINTS":
+                if preview.get("status") == "EXPERIMENTAL_STEREO_POINTS" and (
+                    (supplement is None and object_tracker is None)
+                    or (supplement is not None and supplement.new_angle(left))
+                ):
                     # Sparse epipolar matches are a prerequisite for attempting
                     # dense rectified disparity. No new points when pose/texture
                     # verification failed; dense output is review-only.
@@ -484,23 +630,24 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         right,
                         pair_blobs[left["file"]],
                         pair_blobs[right["file"]],
+                        **region_options,
                     )
                     preview = _merge_review_stereo(preview, dense)
-                    if mode == "BARE_HAND_KEYFRAME" and preview.get("xyz_mm"):
+                    if supplement is None and mode == "BARE_HAND_KEYFRAME" and preview.get("xyz_mm"):
                         pts = np.asarray(preview["xyz_mm"]).reshape(-1, 3)
                         clean_pts, _ = filter_hand_points(pts, envelope_radius_mm=300.0)
                         prior = fusion.snapshot()
                         if len(prior) >= 20 and len(clean_pts) >= 20:
-                            snap = compute_rigid_auto_snap(clean_pts, np.asarray(prior))
+                            snap = compute_rigid_auto_snap(clean_pts, np.asarray(prior), local_only=True)
                             if snap.get("status") == "AUTO_SNAP_CONVERGED":
-                                R = np.asarray(
-                                    snap["rotation_matrix"], dtype=np.float64
-                                )
-                                t = np.asarray(
-                                    snap["translation_vector_mm"], dtype=np.float64
-                                )
-                                clean_pts = (clean_pts @ R.T) + t
-                                preview["auto_snap"] = snap
+                                transform = np.asarray(snap["transform_matrix"]).reshape(4, 4)
+                                rotation, offset = transform[:3, :3], transform[:3, 3]
+                                center_shift = (rotation - np.eye(3)) @ np.mean(clean_pts, axis=0) + offset
+                                if np.linalg.norm(center_shift) <= 4 and np.trace(rotation) >= 1 + 2 * np.cos(np.deg2rad(5)):
+                                    clean_pts = (clean_pts - offset) @ rotation
+                                    preview["auto_snap"] = snap
+                                else:
+                                    preview["alignment"] = "ALIGNMENT_UNCERTAIN"
                             else:
                                 preview["alignment"] = "ALIGNMENT_UNCERTAIN"
                         preview["xyz_mm"] = clean_pts.ravel().tolist()
@@ -508,9 +655,23 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     # Retain a bounded, deterministic sample of all accepted
                     # object-local views. Old photo batches are immutable, and
                     # each new workflow contains an updated cumulative cloud.
+                decision = "LIVE_REVIEW_ONLY"
+                if region is not None and not preview.get("point_count"):
+                    decision = "CAPTURE_REGION_NO_SURFACE"
+                elif supplement is not None:
+                    decision = supplement.observe(left, preview.get("xyz_mm", []))
+                elif preview.get("status") == "EXPERIMENTAL_STEREO_POINTS":
                     fusion.add(preview["xyz_mm"])
                 commit = None
-                if pair_count % FLUSH_AFTER_PAIRS == 0:
+                used = decision != "CAPTURE_REGION_NO_SURFACE" and (supplement is None or decision == "VIEW_USED")
+                if used:
+                    frames.extend(pair)
+                    blobs.update(pair_blobs)
+                    recent.extend(pair)
+                    recent = recent[-24:]
+                    pair_count += 1
+                guide = supplement.next_view() if supplement is not None else next_view({"frames": recent})
+                if used and pair_count % FLUSH_AFTER_PAIRS == 0:
                     commit = await asyncio.to_thread(
                         _flush,
                         store,
@@ -521,22 +682,26 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         timestamp_source,
                         frames,
                         blobs,
-                        fusion.snapshot(),
+                        capture_points(),
+                        capture_evidence(),
                     )
                     revision = commit["revision"]
+                    last_batch_id = commit["workflow_id"]
                     frames.clear()
                     blobs.clear()
                     # Do not reset the session-wide voxel fusion here.
                 await websocket.send_json(
                     {
                         "type": "feedback",
-                        "status": "LIVE_REVIEW_ONLY",
+                        "status": decision,
                         "pair_count": pair_count,
                         "revision": revision,
                         "next_view": guide,
                         "stereo_preview": preview,
                         "tracking": tracking,
                         "rig_quality": rig_quality,
+                        "adaptive": supplement.summary() if supplement is not None else None,
+                        "coverage_overlay": supplement.coverage_overlay() if supplement is not None else None,
                         "committed_workflow_id": commit.get("workflow_id")
                         if commit
                         else None,
@@ -596,7 +761,8 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         timestamp_source,
                         frames,
                         blobs,
-                        fusion.snapshot(),
+                        capture_points(),
+                        capture_evidence(),
                     )
                 except (
                     CaptureError,

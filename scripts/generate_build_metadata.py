@@ -28,11 +28,12 @@ def generate(root: Path, output: Path, geometry_runtime: Path | None = None) -> 
 
     geometry = geometry_runtime or root / "scan2cad_recovery" / "scan2cad_geometry_core.dll"
     geometry_hash = hashlib.sha256(geometry.read_bytes()).hexdigest() if geometry.is_file() else None
-    adaptive = root / "scan2cad_recovery" / "adaptive"
+    package = root / "scan2cad_recovery"
     records = [
-        f"{path.relative_to(adaptive).as_posix()}:{hashlib.sha256(path.read_bytes()).hexdigest()}"
-        for path in sorted(adaptive.rglob("*.py"))
+        f"{path.relative_to(package).as_posix()}:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+        for path in sorted(package.rglob("*.py"))
     ]
+    records.append(f"geometry_core_sha256:{geometry_hash or 'unavailable'}")
     adaptive_hash = hashlib.sha256("\n".join(records).encode("utf-8")).hexdigest()
     metadata = {
         "schema_version": 1,

@@ -1,0 +1,171 @@
+{
+  "wheel_sha256": "61220069a766be5f6e2706d02bc79497e974270904bf14f4d7ea9103fafa5761",
+  "modes": {
+    "fallback": {
+      "native_calls": [
+        0,
+        0,
+        0
+      ],
+      "capture_calls": [
+        null
+      ],
+      "mesh_hash": "2dd05e33932182ce57834f72e982ca539855cd8688b0a324b095e4d6604d738d",
+      "metadata": {
+        "schema_version": 1,
+        "build_sha": "9dcfd89e9aaa433d65576adea5b6d0635c099592",
+        "product_version": "1.0.0",
+        "engine_version": "0.6.0",
+        "source_dirty": true,
+        "geometry_core_sha256": "a44a31f3207a1d18effa3e98e364d58864000d0dccabb71d0f4b61f0f1428150",
+        "adaptive_pipeline_sha256": "efdd489cbb9f0ef010181228ad627d161775571cbd584f23bb55f2e0edd8f21b"
+      }
+    },
+    "rust": {
+      "native_calls": [
+        51,
+        18,
+        17
+      ],
+      "capture_calls": [
+        69451
+      ],
+      "mesh_hash": "2dd05e33932182ce57834f72e982ca539855cd8688b0a324b095e4d6604d738d",
+      "metadata": {
+        "schema_version": 1,
+        "build_sha": "9dcfd89e9aaa433d65576adea5b6d0635c099592",
+        "product_version": "1.0.0",
+        "engine_version": "0.6.0",
+        "source_dirty": true,
+        "geometry_core_sha256": "a44a31f3207a1d18effa3e98e364d58864000d0dccabb71d0f4b61f0f1428150",
+        "adaptive_pipeline_sha256": "efdd489cbb9f0ef010181228ad627d161775571cbd584f23bb55f2e0edd8f21b"
+      }
+    }
+  },
+  "exact_preview_parity": true,
+  "http_upload": {
+    "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-candidate-u2fwlvz3\\venv\\Lib\\site-packages\\scan2cad_recovery\\rust_geometry.py",
+    "native_calls": {
+      "fallback": [
+        0,
+        0,
+        0
+      ],
+      "rust": [
+        34,
+        9,
+        17
+      ]
+    },
+    "source_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+    "point_sha256": "6cd94bf51a4589c230c2d7bc92c44fe62137e8d3ae50b6d71aeedfcb45aeb280",
+    "parity": true,
+    "invalid_status": 422,
+    "studio_assets": 21,
+    "quest_preview_sha256": "6e944ec65f3c6dafd53b7005ab4e8083fe44108e47d0e313500866a9ff1ca01a",
+    "quest_points": 120,
+    "quest_mesh_vertices": 208353,
+    "quest_mesh_triangles": 69451,
+    "quest_metrics": {
+      "fallback": {
+        "overlay_ms": 1114.0956000308506,
+        "model_ms": 2929.150599986315,
+        "model_bytes": 6509225,
+        "pack_ms": 93.74669997487217
+      },
+      "rust": {
+        "overlay_ms": 916.4656999637373,
+        "model_ms": 2588.8491999940015,
+        "model_bytes": 6509225,
+        "pack_ms": 96.85009997338057
+      }
+    },
+    "quest_cad_triangles": 2044,
+    "quest_cad_bindings": 1008,
+    "quest_cad_parity": true,
+    "cad_request_ms": {
+      "pc": 225.53399996832013,
+      "quest": 132.35639996128157
+    },
+    "cad_stages_ms": {
+      "compile": [
+        32.31649997178465,
+        19.912099989596754
+      ],
+      "bindings": [
+        2.4532999959774315,
+        2.3927000002004206
+      ],
+      "tessellate": [
+        53.75869997078553,
+        49.40160003025085
+      ],
+      "sample": [
+        3.8954000337980688,
+        3.492899995762855
+      ]
+    },
+    "cad_paired_ms": {
+      "baseline": [
+        183.301700046286,
+        222.97309996793047,
+        229.58019998623058,
+        238.0381000111811,
+        242.4403000040911,
+        211.9785000104457,
+        193.80150001961738
+      ],
+      "direct": [
+        159.02760002063587,
+        191.28850003471598,
+        214.91859998786822,
+        345.0351000064984,
+        211.97629999369383,
+        214.27689999109134,
+        211.92709996830672
+      ]
+    },
+    "cad_paired_median_ms": {
+      "baseline": 222.97309996793047,
+      "direct": 211.97629999369383
+    }
+  },
+  "topology": {
+    "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-candidate-u2fwlvz3\\venv\\Lib\\site-packages\\scan2cad_recovery\\smart_cad_engine.py",
+    "viewer_module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-candidate-u2fwlvz3\\venv\\Lib\\site-packages\\scan2cad_recovery\\viewer_preview.py",
+    "transition_module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-candidate-u2fwlvz3\\venv\\Lib\\site-packages\\scan2cad_recovery\\reconstruction\\geometric_evidence.py",
+    "signatures_module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-candidate-u2fwlvz3\\venv\\Lib\\site-packages\\scan2cad_recovery\\mesh_components.py",
+    "signature_components": 2500,
+    "euler_batch_calls": 0,
+    "euler_native_faces": [
+      5000
+    ],
+    "boundary_search_calls": 3,
+    "boundary_native_edges": [
+      10000
+    ],
+    "full_boundary_calls": [
+      5000,
+      "invalid"
+    ],
+    "large_unsigned_boundary_parity": true,
+    "split_edge_rejected": true,
+    "transition_faces": 8192,
+    "transition_adjacencies": 12288,
+    "transition_pair_calls": 1,
+    "transition_average_calls": 486,
+    "transition_native_weighted_groups": [
+      2048,
+      1040
+    ],
+    "transition_parity": true,
+    "rounded_fillets": 65,
+    "contact_index_calls": 65,
+    "open_components": 2,
+    "invalid_index_rejected": true,
+    "cad_faces": 520,
+    "cad_binding_parity": true,
+    "early_face_limit": true
+  },
+  "browser": null
+}

@@ -24,10 +24,15 @@ def main():
     )
     parser.add_argument("--repeats", type=int, default=21)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--fixture", type=Path)
+    parser.add_argument("--large-grid", action="store_true")
+    parser.add_argument("--face-copies", type=int, default=1)
     args = parser.parse_args()
     dll = args.dll.resolve(strict=True)
-    if args.repeats < 1:
-        parser.error("--repeats must be positive")
+    if args.repeats < 1 or args.face_copies < 1:
+        parser.error("--repeats and --face-copies must be positive")
+    if args.fixture and args.large_grid:
+        parser.error("choose a fixture or the large grid")
 
     rust_geometry._RUST_LIB = None
     rust_geometry._find_rust_library = lambda: dll
@@ -35,16 +40,42 @@ def main():
     if lib is None or not hasattr(lib, "s2c_rust_classify_triangle_visibility_batch"):
         raise RuntimeError(f"DLL does not expose visibility batch: {dll}")
 
-    vertices, faces = _scene()
+    if args.fixture:
+        import numpy as np
+        import trimesh
+
+        mesh = trimesh.load(args.fixture, file_type="ply", force="mesh", process=True)
+        vertices = np.asarray(mesh.vertices, dtype=np.float64)
+        vertices = (vertices - (vertices.min(axis=0) + vertices.max(axis=0)) / 2) * (
+            0.5 / np.ptp(vertices, axis=0).max()
+        ) + np.array([1.0, 1.0, 2.0])
+        faces = np.asarray(mesh.faces, dtype=np.int64)
+    elif args.large_grid:
+        import numpy as np
+
+        nx, ny = 276, 201
+        x, y = np.meshgrid(np.linspace(0.45, 1.55, nx), np.linspace(0.45, 1.55, ny))
+        vertices = np.column_stack((x.ravel(), y.ravel(), np.full(nx * ny, 2.0)))
+        first = (np.arange(ny - 1)[:, None] * nx + np.arange(nx - 1)).ravel()
+        faces = np.stack((np.column_stack((first, first + 1, first + nx)),
+                          np.column_stack((first + 1, first + nx + 1, first + nx))),
+                         axis=1).reshape(-1, 3)
+    else:
+        vertices, faces = _scene()
+    if args.face_copies > 1:
+        import numpy as np
+
+        points_per_copy = len(vertices)
+        faces = np.concatenate([faces + i * points_per_copy for i in range(args.face_copies)])
+        vertices = np.concatenate([vertices + [0.0, 0.0, 0.1 * i] for i in range(args.face_copies)])
     classify = photo_projection.classify_triangle_visibility_batch_rust
-    calls = 0
+    calls = []
 
     def require_batch(*values):
-        nonlocal calls
         result = classify(*values)
         if result is None:
             raise RuntimeError("Batched visibility unexpectedly fell back")
-        calls += 1
+        calls.append(len(values[0]))
         return result
 
     backends = {
@@ -61,7 +92,7 @@ def main():
     for name, enabled in backends.items():
         select(enabled)
         results[name] = _run(vertices, faces)
-    calls = 0
+    calls.clear()
 
     for repeat in range(args.repeats):
         names = tuple(backends)
@@ -79,6 +110,8 @@ def main():
 
     if results["per_triangle_rust"] != results["batch_rust"]:
         raise AssertionError("Batched visibility changed photo projection output")
+    if len(calls) < args.repeats:
+        raise AssertionError("Batched visibility was not used for every measured run")
     medians = {name: statistics.median(values) for name, values in timings.items()}
     payload = {
         "benchmark": "photo projection per-triangle versus batched Rust visibility sampling",
@@ -99,9 +132,21 @@ def main():
             )
         ],
         "exact_result_parity": True,
-        "batch_rust_ffi_calls": calls,
+        "batch_rust_ffi_calls": len(calls),
+        "batch_face_counts": calls,
+        "face_copies": args.face_copies,
+        "large_grid": args.large_grid,
         "rust_dll": str(dll),
         "rust_dll_sha256": hashlib.sha256(dll.read_bytes()).hexdigest(),
+        "fixture": str(args.fixture) if args.fixture else None,
+        "fixture_sha256": hashlib.sha256(args.fixture.read_bytes()).hexdigest() if args.fixture else None,
+        "result_sha256": hashlib.sha256(json.dumps(results["batch_rust"], sort_keys=True).encode()).hexdigest(),
+        "status": results["batch_rust"].get("status"),
+        "regions": [
+            {key: region.get(key) for key in ("visible_face_count", "ambiguous_face_count",
+                                               "occluded_face_count", "mask_sha256")}
+            for region in results["batch_rust"].get("regions", [])
+        ],
     }
     output = json.dumps(payload, indent=2) + "\n"
     if args.output:

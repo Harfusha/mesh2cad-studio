@@ -157,7 +157,7 @@ def test_pending_create_accepts_one_post_and_translates_its_pending_state(guided
     assert page.locator("#projects-overview-create").get_attribute("aria-busy") == "true"
     assert "Creating project" in page.locator("#projects-create-feedback").inner_text()
     page.locator("#studio-language").select_option("cs")
-    assert "Vytváření projektu" in page.locator("#projects-create-feedback").inner_text()
+    assert "Vytváříme projekt" in page.locator("#projects-create-feedback").inner_text()
     assert page.locator("#projects-overview-name").input_value() == "Single submission"
 
     response = pending[0].fetch()

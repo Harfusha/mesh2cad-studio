@@ -1,0 +1,18 @@
+{
+  "before": {
+    "failure_code": "INSUFFICIENT_TRIANGULATED_CORRESPONDENCES",
+    "mask_recomputations": 0,
+    "mask_sums": [
+      0,
+      0
+    ]
+  },
+  "after": {
+    "failure_code": "INSUFFICIENT_TRIANGULATED_CORRESPONDENCES",
+    "mask_recomputations": 2,
+    "mask_sums": [
+      65280,
+      65280
+    ]
+  }
+}

@@ -1,0 +1,178 @@
+{
+  "feature_limit_per_image": 40,
+  "repeats": 3,
+  "samples_ms": {
+    "dense": [
+      3566.6921000229195,
+      3245.413800003007,
+      2980.343399976846
+    ],
+    "sparse": [
+      552.727100031916,
+      480.5002000066452,
+      553.9957000291906
+    ],
+    "grouped_dense": [
+      861.422699992545,
+      1215.0992999668233,
+      806.5626999596134
+    ],
+    "grouped_hand": [
+      1056.3711000140756,
+      709.6190000302158,
+      615.9038999467157
+    ]
+  },
+  "median_ms": {
+    "dense": 3245.413800003007,
+    "sparse": 552.727100031916,
+    "grouped_dense": 861.422699992545,
+    "grouped_hand": 709.6190000302158
+  },
+  "diagnostics": {
+    "dense": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.25447410097464673,
+      "scale_status": "UP_TO_SCALE"
+    },
+    "sparse": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.39871134931208835,
+      "scale_status": "UP_TO_SCALE"
+    },
+    "grouped_dense": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.25447410097464673,
+      "scale_status": "UP_TO_SCALE"
+    },
+    "grouped_hand": {
+      "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+      "bundle_adjusted": true,
+      "recovered_camera_count": 3,
+      "landmark_count": 58,
+      "reprojection_error_before_px": 0.4378174581925017,
+      "reprojection_error_after_px": 0.25447410097464673,
+      "scale_status": "UP_TO_SCALE"
+    }
+  },
+  "work": {
+    "dense": [
+      {
+        "calls": 9174,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 9174,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 9174,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      }
+    ],
+    "sparse": [
+      {
+        "calls": 600,
+        "nfev": 60,
+        "njev": 60,
+        "cost": 23.525875161222878,
+        "status": 0
+      },
+      {
+        "calls": 600,
+        "nfev": 60,
+        "njev": 60,
+        "cost": 23.525875161222878,
+        "status": 0
+      },
+      {
+        "calls": 600,
+        "nfev": 60,
+        "njev": 60,
+        "cost": 23.525875161222878,
+        "status": 0
+      }
+    ],
+    "grouped_dense": [
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      }
+    ],
+    "grouped_hand": [
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      },
+      {
+        "calls": 550,
+        "nfev": 60,
+        "njev": 49,
+        "cost": 9.584046073894495,
+        "status": 0
+      }
+    ]
+  },
+  "landmark_max_abs_difference": 61.67329406738281,
+  "landmark_rms_difference": 11.265788919874506,
+  "landmark_coordinate_rms": 11.954597117135437,
+  "camera_translation_max_abs_differences": [
+    0.0,
+    0.3469345760875158,
+    0.9868996260371888
+  ],
+  "exact_point_parity": false,
+  "grouped_dense_max_abs_difference": 0.0,
+  "grouped_dense_exact_point_parity": true,
+  "grouped_hand_max_abs_difference": 0.0,
+  "grouped_hand_exact_point_parity": true,
+  "note": "Synthetic capped-feature screen; sparse solver changes optimization trajectory."
+}

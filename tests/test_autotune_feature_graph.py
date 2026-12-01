@@ -39,11 +39,11 @@ def _plate_ir(length: float = 80.0) -> dict:
                 "operation": "HOLE_PATTERN",
                 "depends_on": ["base"],
                 "target": "base",
-                "rows": 2,
-                "columns": 2,
-                "diameter": "hole_diameter",
-                "pitch_x": "pitch_x",
-                "pitch_y": "pitch_y",
+                "parameters": {
+                    "diameter": "hole_diameter",
+                    "pitch_x": "pitch_x",
+                    "pitch_y": "pitch_y",
+                },
                 "depth_mode": "THROUGH",
             },
         ],
@@ -102,6 +102,6 @@ def test_autotune_rejects_a_different_feature_graph():
     from scan2cad_recovery.autotune import autotune_candidate
 
     source = _plate_ir()
-    source["features"][1]["columns"] = 1
+    source["features"][1]["parameters"]["diameter"] = "other"
     with pytest.raises(ValueError, match="AUTOTUNE_FEATURE_GRAPH_UNSUPPORTED"):
         autotune_candidate(source, np.zeros((32, 3)))

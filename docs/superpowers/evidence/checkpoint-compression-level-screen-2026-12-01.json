@@ -1,0 +1,62 @@
+{
+  "workload": "synthetic float32 cloud, random RGB photo and binary mask; in-memory NPZ",
+  "samples": {
+    "1": [
+      {
+        "write_ms": 251.90270005259663,
+        "read_verify_ms": 96.56030003679916,
+        "bytes": 6294531
+      },
+      {
+        "write_ms": 267.1602999907918,
+        "read_verify_ms": 82.08880003076047,
+        "bytes": 6294531
+      },
+      {
+        "write_ms": 269.4005999946967,
+        "read_verify_ms": 77.03530002618209,
+        "bytes": 6294531
+      }
+    ],
+    "6": [
+      {
+        "write_ms": 449.9203000450507,
+        "read_verify_ms": 85.08250000886619,
+        "bytes": 6226245
+      },
+      {
+        "write_ms": 443.2496000081301,
+        "read_verify_ms": 71.51099998736754,
+        "bytes": 6226245
+      },
+      {
+        "write_ms": 472.61630004504696,
+        "read_verify_ms": 55.6860999786295,
+        "bytes": 6226245
+      }
+    ],
+    "9": [
+      {
+        "write_ms": 5571.921000024304,
+        "read_verify_ms": 73.02830001572147,
+        "bytes": 6217763
+      },
+      {
+        "write_ms": 5759.37529996736,
+        "read_verify_ms": 68.91420000465587,
+        "bytes": 6217763
+      },
+      {
+        "write_ms": 6054.367000004277,
+        "read_verify_ms": 54.00510004255921,
+        "bytes": 6217763
+      }
+    ]
+  },
+  "median_write_ms": {
+    "1": 267.1602999907918,
+    "6": 449.9203000450507,
+    "9": 5759.37529996736
+  },
+  "note": "read timing includes bytewise parity checks; not full checkpoint or filesystem"
+}

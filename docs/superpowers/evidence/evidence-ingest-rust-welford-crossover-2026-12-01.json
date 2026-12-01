@@ -1,0 +1,77 @@
+{
+  "source_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "dll_sha256": "d629759d60c622d847fff6eeb940b714dd6851b27a205cf3c32d202444c2ec2e",
+  "paired_runs_per_size": 3,
+  "sizes": [
+    {
+      "points": 4096,
+      "voxels": 3805,
+      "python_median_ms": 79.71099996939301,
+      "rust_median_ms": 81.07970003038645,
+      "python_samples_ms": [
+        79.24959994852543,
+        79.71099996939301,
+        117.91400000220165
+      ],
+      "rust_samples_ms": [
+        68.028699955903,
+        138.24810000369325,
+        81.07970003038645
+      ],
+      "median_speedup": 0.9831190783823759
+    },
+    {
+      "points": 8192,
+      "voxels": 7084,
+      "python_median_ms": 211.84709999943152,
+      "rust_median_ms": 182.18980001984164,
+      "python_samples_ms": [
+        211.84709999943152,
+        227.20620001200587,
+        152.92000002227724
+      ],
+      "rust_samples_ms": [
+        215.22980002919212,
+        96.48560005007312,
+        182.18980001984164
+      ],
+      "median_speedup": 1.1627824388432284
+    },
+    {
+      "points": 16384,
+      "voxels": 12135,
+      "python_median_ms": 330.4659000132233,
+      "rust_median_ms": 253.91219998709857,
+      "python_samples_ms": [
+        351.8139999941923,
+        320.26459998451173,
+        330.4659000132233
+      ],
+      "rust_samples_ms": [
+        253.91219998709857,
+        248.6365000368096,
+        261.0650999704376
+      ],
+      "median_speedup": 1.3014967379669604
+    },
+    {
+      "points": 34834,
+      "voxels": 15736,
+      "python_median_ms": 464.3540999968536,
+      "rust_median_ms": 350.01560003729537,
+      "python_samples_ms": [
+        464.3540999968536,
+        641.7269000085071,
+        441.0143999848515
+      ],
+      "rust_samples_ms": [
+        350.01560003729537,
+        296.8403000268154,
+        380.2900000009686
+      ],
+      "median_speedup": 1.3266668684120797
+    }
+  ],
+  "parity": "exact counts, means, state, cloud, region bounds; float stats rtol 1e-6/abs 1e-7 and confidence abs 1e-8",
+  "limitations": "evenly sampled Bunny vertices scaled to mm; one CPU host; measured-only new maps with no normals/covariance/free-space rays"
+}

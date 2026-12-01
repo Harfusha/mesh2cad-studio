@@ -1,0 +1,52 @@
+.                                                                        [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Ostatní\Scan2Cad\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 1.57s
+{
+  "wheel": "scan2cad_recovery_module-0.6.0-py3-none-win_amd64.whl",
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "runtime": {
+    "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-wheel-smoke-lmlqi68h\\extracted\\scan2cad_recovery\\rust_geometry.py",
+    "dll": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-wheel-smoke-lmlqi68h\\extracted\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+    "stl_export": true,
+    "stl_dispatch_and_parity": true,
+    "plane_dispatch_and_parity": true,
+    "cold_threshold_and_parity": true
+  },
+  "preview_worker_dispatch_and_parity": true,
+  "ascii_ply_worker_dispatch_and_parity": true,
+  "preview_worker_ms": {
+    "numpy": [
+      3291.0928999772295,
+      2167.556800006423,
+      2458.3346000290476,
+      1621.2616000557318,
+      2023.3121999772266
+    ],
+    "rust": [
+      3355.1757000386715,
+      2795.259399979841,
+      1037.9833999904804,
+      1587.4159000231884,
+      1797.3954000044614
+    ]
+  },
+  "preview_worker_median_ms": {
+    "numpy": 2167.556800006423,
+    "rust": 1797.3954000044614
+  },
+  "metadata": {
+    "schema_version": 1,
+    "build_sha": "9dcfd89e9aaa433d65576adea5b6d0635c099592",
+    "product_version": "1.0.0",
+    "engine_version": "0.6.0",
+    "source_dirty": true,
+    "geometry_core_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+    "adaptive_pipeline_sha256": "845a6a190704be79572469e8ea697d5a82e8bf49a0514c1176a36a0bd621b2b3"
+  },
+  "exported_wheel": null
+}

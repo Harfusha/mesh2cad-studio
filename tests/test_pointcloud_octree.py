@@ -94,6 +94,24 @@ def test_pointcloud_octree_builder(tmp_path: Path):
     assert has_color == 0
 
 
+@pytest.mark.parametrize("count", [4, 10])
+@pytest.mark.parametrize("with_colors", [False, True])
+def test_octree_root_retains_order_with_strided_points_and_colors(tmp_path, count, with_colors):
+    import struct
+
+    points = np.arange(count * 3, dtype=np.float32).reshape(count, 3)[::-1]
+    colors = np.arange(count * 3, dtype=np.uint8).reshape(count, 3)[::-1] if with_colors else None
+    builder = PointCloudOctreeBuilder(tmp_path / "octree", max_points_per_node=3, max_depth=2)
+    meta = builder.build(points, colors)
+    step = max(1, count // 3)
+    expected_points = points[::step]
+    expected = struct.pack("<IB", len(expected_points), int(with_colors)) + expected_points.tobytes()
+    if with_colors:
+        expected += colors[::step].tobytes()
+    assert builder.get_node_bytes("r") == expected
+    assert meta["nodes"]["r"]["point_count"] == len(expected_points)
+
+
 def test_octree_error_guards(tmp_path: Path):
     builder = PointCloudOctreeBuilder(output_dir=tmp_path / "octree_err")
     with pytest.raises(OctreeError, match="CANNOT_BUILD_OCTREE_FROM_EMPTY"):

@@ -1,0 +1,10 @@
+{
+  "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-feature-wheel-idvdisbu\\scan2cad_recovery\\rust_geometry.py",
+  "native_calls": [
+    0
+  ],
+  "faces": 4096,
+  "exact_parity": true,
+  "result_sha256": "ba46c571050c778b14c089082b00300e58a4ba86f7c2de71fca2ca97cd2456cf",
+  "wheel_sha256": "679fc0fffd5c83dd99183c195be5350450b30d5d92a31b42024b624d355e1ae7"
+}

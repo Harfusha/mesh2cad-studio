@@ -1,0 +1,12 @@
+{
+  "unity_exit_code": 0,
+  "unity_result": "PASS",
+  "request_result": "Success",
+  "content_encoding": "gzip",
+  "decoded_json_characters": 587950,
+  "decoded_vertex_values": 120000,
+  "payload_bytes": 587950,
+  "gzip_bytes": 175122,
+  "request_accept_encoding": "deflate, gzip",
+  "passed": true
+}

@@ -1,0 +1,174 @@
+{
+  "fixture": "fixtures\\real_scans\\fandisk.ply",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "source_sha256": "9de675b5808e8ae26ae1ecbc849103a4a9f45cc2d1431cb097a0cf8965e74f28",
+  "library": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "library_sha256": "d37b13e46dd47d3ad177f4160f01bd971d958a5c1f238a63809e7930d7a26b25",
+  "tolerance": 1e-05,
+  "faces": 12946,
+  "patches": 1425,
+  "profiled_wall_ms": 740.3003000072204,
+  "note": "One warm cProfile instrumented call; timings are not uninstrumented benchmark results.",
+  "top_cumulative": [
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\planar_patches.py",
+      "line": 81,
+      "function": "group_coplanar_triangle_patches",
+      "calls": 1,
+      "total_seconds": 0.029689200000000002,
+      "cumulative_seconds": 0.7394762
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\planar_patches.py",
+      "line": 234,
+      "function": "emit_or_split",
+      "calls": 1701,
+      "total_seconds": 0.0717412,
+      "cumulative_seconds": 0.6829708
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\planar_patches.py",
+      "line": 18,
+      "function": "_boundary_loops",
+      "calls": 1425,
+      "total_seconds": 0.0948524,
+      "cumulative_seconds": 0.37775420000000004
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\lib\\_arraysetops_impl.py",
+      "line": 145,
+      "function": "unique",
+      "calls": 3126,
+      "total_seconds": 0.0197451,
+      "cumulative_seconds": 0.21381920000000001
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\lib\\_arraysetops_impl.py",
+      "line": 350,
+      "function": "_unique1d",
+      "calls": 3126,
+      "total_seconds": 0.0419216,
+      "cumulative_seconds": 0.10462270000000001
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\linalg\\_linalg.py",
+      "line": 1667,
+      "function": "svd",
+      "calls": 1701,
+      "total_seconds": 0.0456985,
+      "cumulative_seconds": 0.07098220000000001
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\_methods.py",
+      "line": 115,
+      "function": "_mean",
+      "calls": 3355,
+      "total_seconds": 0.0216796,
+      "cumulative_seconds": 0.05477460000000001
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'reduce' of 'numpy.ufunc' objects>",
+      "calls": 10204,
+      "total_seconds": 0.050570500000000004,
+      "cumulative_seconds": 0.050570500000000004
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\mesh_components.py",
+      "line": 10,
+      "function": "connected_face_components",
+      "calls": 457,
+      "total_seconds": 0.0074057,
+      "cumulative_seconds": 0.048576600000000004
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\numeric.py",
+      "line": 1493,
+      "function": "moveaxis",
+      "calls": 2853,
+      "total_seconds": 0.014291300000000002,
+      "cumulative_seconds": 0.0480107
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 66,
+      "function": "_wrapreduction",
+      "calls": 3129,
+      "total_seconds": 0.0095828,
+      "cumulative_seconds": 0.033181100000000005
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'mean' of 'numpy.ndarray' objects>",
+      "calls": 1929,
+      "total_seconds": 0.0017334000000000002,
+      "cumulative_seconds": 0.0321796
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\lib\\_arraysetops_impl.py",
+      "line": 335,
+      "function": "reshape_uniq",
+      "calls": 1425,
+      "total_seconds": 0.0049099,
+      "cumulative_seconds": 0.0305523
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\rust_geometry.py",
+      "line": 1447,
+      "function": "connected_face_components_fast",
+      "calls": 457,
+      "total_seconds": 0.0140026,
+      "cumulative_seconds": 0.0300161
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 2436,
+      "function": "any",
+      "calls": 3256,
+      "total_seconds": 0.0053025,
+      "cumulative_seconds": 0.027496800000000002
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 3699,
+      "function": "mean",
+      "calls": 1426,
+      "total_seconds": 0.0031425000000000003,
+      "cumulative_seconds": 0.027470900000000003
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\numeric.py",
+      "line": 1431,
+      "function": "normalize_axis_tuple",
+      "calls": 5706,
+      "total_seconds": 0.018887400000000002,
+      "cumulative_seconds": 0.0267351
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.sorted>",
+      "calls": 38879,
+      "total_seconds": 0.0161046,
+      "cumulative_seconds": 0.0257515
+    },
+    {
+      "file": "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 86,
+      "function": "_wrapreduction_any_all",
+      "calls": 3712,
+      "total_seconds": 0.0074035,
+      "cumulative_seconds": 0.025211800000000003
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'sort' of 'numpy.ndarray' objects>",
+      "calls": 5008,
+      "total_seconds": 0.024683,
+      "cumulative_seconds": 0.024683
+    }
+  ]
+}

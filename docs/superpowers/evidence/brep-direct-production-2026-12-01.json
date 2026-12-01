@@ -1,0 +1,212 @@
+{
+  "plate": {
+    "samples_ms": {
+      "baseline": [
+        68.40390001889318,
+        86.08349994756281,
+        71.20340003166348,
+        83.83399999001995,
+        81.07509999535978,
+        77.18139997450635,
+        75.48890000907704
+      ],
+      "candidate": [
+        47.78129997430369,
+        57.26090003736317,
+        58.3051000139676,
+        56.93759996211156,
+        57.524200004991144,
+        53.87870001140982,
+        65.97609998425469
+      ]
+    },
+    "median_ms": {
+      "baseline": 77.18139997450635,
+      "candidate": 57.26090003736317
+    },
+    "cases": [
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 2044
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 2044
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 2044
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 2044
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 2044
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 2044
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 2044
+      }
+    ]
+  },
+  "sleeve": {
+    "samples_ms": {
+      "baseline": [
+        31.909800018183887,
+        27.568700024858117,
+        30.32530000200495,
+        31.76089999033138,
+        29.24120001262054,
+        23.53220002260059,
+        23.428200045600533
+      ],
+      "candidate": [
+        22.810399997979403,
+        23.819399997591972,
+        22.340700030326843,
+        25.81859997007996,
+        23.313700046855956,
+        18.31579999998212,
+        18.25180003652349
+      ]
+    },
+    "median_ms": {
+      "baseline": 29.24120001262054,
+      "candidate": 22.810399997979403
+    },
+    "cases": [
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 1008
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 1008
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 1008
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 1008
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 1008
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 1008
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 1008
+      }
+    ]
+  },
+  "sphere": {
+    "samples_ms": {
+      "baseline": [
+        94.44019995862618,
+        115.13429996557534,
+        116.35090003255755,
+        120.8673000219278,
+        106.50069999974221,
+        99.78160000173375,
+        101.39299998991191
+      ],
+      "candidate": [
+        87.70189998904243,
+        103.58280001673847,
+        97.74890000699088,
+        86.43500000471249,
+        84.58680001785979,
+        89.1810999601148,
+        87.50249998411164
+      ]
+    },
+    "median_ms": {
+      "baseline": 106.50069999974221,
+      "candidate": 87.70189998904243
+    },
+    "cases": [
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 8002
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 8002
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 8002
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 8002
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 8002
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 8002
+      },
+      {
+        "vertices_equal": true,
+        "faces_equal": true,
+        "bindings_equal": true,
+        "faces": 8002
+      }
+    ]
+  }
+}

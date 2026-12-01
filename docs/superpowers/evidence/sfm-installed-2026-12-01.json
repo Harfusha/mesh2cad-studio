@@ -1,0 +1,42 @@
+{
+  "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-sfm-95omcug7\\venv\\Lib\\site-packages\\scan2cad_recovery\\adaptive\\photogrammetry.py",
+  "results": {
+    "2": {
+      "status": "SUCCESS",
+      "diagnostics": {
+        "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+        "bundle_adjusted": true,
+        "recovered_camera_count": 2,
+        "landmark_count": 32,
+        "reprojection_error_before_px": 0.3393792770786779,
+        "reprojection_error_after_px": 0.16437125737875555,
+        "scale_status": "UP_TO_SCALE"
+      },
+      "jacobian_calls": 46,
+      "dense_ms": 1409.223299997393,
+      "grouped_ms": 317.39380001090467,
+      "exact_parity": true,
+      "points_sha256": "e21349925f28fae1db1856050281ae6d46436bc38568d3b6dd0292dd03421c86"
+    },
+    "4": {
+      "status": "SUCCESS",
+      "diagnostics": {
+        "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+        "bundle_adjusted": true,
+        "recovered_camera_count": 4,
+        "landmark_count": 58,
+        "reprojection_error_before_px": 0.3989544083321129,
+        "reprojection_error_after_px": 0.24131288966773298,
+        "scale_status": "UP_TO_SCALE"
+      },
+      "jacobian_calls": 44,
+      "dense_ms": 3534.8452999605797,
+      "grouped_ms": 848.4324999735691,
+      "exact_parity": true,
+      "points_sha256": "b8c0f702778dd74e28cafb770123622993658f3ee4a9b5dcc4c85f3a383aae5a"
+    }
+  },
+  "wheel_sha256": "4a40e3b6f218c831eb9d00166f6376767422942f33a2cbcf2f285d9caa5622b0",
+  "fixture_sha256": "df49d5b1219109c7668195d22337e6a8b45df1e0349fd69860ea464f59cf85bc",
+  "dependencies": "borrowed from development environment"
+}

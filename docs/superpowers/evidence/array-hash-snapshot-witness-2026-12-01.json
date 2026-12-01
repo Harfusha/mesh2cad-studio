@@ -1,0 +1,5 @@
+{
+  "original": "hash of pre-mutation snapshot",
+  "buffer": "hash of post-mutation contents",
+  "method": "interposed hash update synchronizes mutation before reading payload"
+}

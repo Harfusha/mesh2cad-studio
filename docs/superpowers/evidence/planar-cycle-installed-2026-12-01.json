@@ -1,0 +1,19 @@
+{
+  "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-heatmap-f9td7fk_\\venv\\Lib\\site-packages\\scan2cad_recovery\\heatmap_generator.py",
+  "points": 35947,
+  "ply_sha256": "edbadeb8107e828f51723791b6a15aba758767131ebfd5a7786bbbdfa5510a19",
+  "exact_parity": true,
+  "float32_tolerance_percent": 33.33,
+  "float32_green_points": 30,
+  "large_rms": 7.071067811865476e+152,
+  "planar_loops": 101,
+  "planar_parity": true,
+  "small_native_graphs": 378,
+  "fandisk_patches": 1425,
+  "fandisk_native_calls": 456,
+  "fandisk_native_edge_calls": 1425,
+  "fandisk_large_edge_calls": 10,
+  "fandisk_largest_native_faces": 3020,
+  "wheel_sha256": "5c282dec423e83702e81affd6a5795a1eefeca792245d76171011f54544a7100",
+  "dependencies": "borrowed from development environment"
+}

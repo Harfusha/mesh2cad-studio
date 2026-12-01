@@ -174,7 +174,7 @@ test('opens a saved candidate only from its integrity-checked stored validation'
 test('a validated solid remains a reviewable CAD candidate', () => {
   const copy = candidateResultCopy({validation:{status:'VALID',solid_count:1}});
   assert.equal(copy.state,'candidate');
-  assert.equal(copy.title,'Model připraven ke kontrole');
+  assert.equal(copy.title,'Model čeká na vaši kontrolu');
 });
 
 test('warns when an open-surface draft exceeds its sampled simplification limit', () => {

@@ -12,6 +12,7 @@ from ..rust_geometry import (
     sensor_ray_voxels_cuda,
     sensor_ray_voxels_rust,
     unique_voxel_first_indices,
+    voxel_welford_rust,
 )
 from .contracts import (
     Candidate,
@@ -175,9 +176,9 @@ class EvidenceMap:
                     f"OBSERVATION_COORDINATES_OUT_OF_RANGE_MM (max={float(np.max(np.abs(raw_samples))):.1f})"
                 )
 
-        cam_pos = obs.metadata.get("camera_position") or obs.metadata.get(
-            "sensor_origin"
-        )
+        cam_pos = obs.metadata.get("camera_position")
+        if cam_pos is None:
+            cam_pos = obs.metadata.get("sensor_origin")
         cam_arr: np.ndarray | None = None
         if cam_pos is not None:
             cam_arr = np.asarray(cam_pos, dtype=np.float32).reshape(-1)
@@ -240,8 +241,66 @@ class EvidenceMap:
 
         # 1. Integrate points into strictly separated measured / prior voxel layers
         vcoords = np.floor(pts * self.inv_voxel_size).astype(np.int32)
-        for i in range(len(pts)):
-            coord = (int(vcoords[i, 0]), int(vcoords[i, 1]), int(vcoords[i, 2]))
+        should_carve = (
+            carve_free_space
+            and cam_arr is not None
+            and obs.evidence_kind
+            in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
+            and bool(obs.sensor_calibration_id)
+        )
+        aggregates = None
+        if (
+            len(pts) >= 16_384
+            and not self.voxels
+            and not self.regions
+            and is_measured_obs
+            and normals is None
+            and cov_arr is None
+            and fallback_cov == 0.0
+            and not should_carve
+        ):
+            aggregates = voxel_welford_rust(pts, vcoords)
+
+        integration_pts = pts
+        integration_vcoords = vcoords
+        if aggregates is not None:
+            agg_coords, agg_means, agg_m2, agg_counts = aggregates
+            for i, raw_coord in enumerate(agg_coords):
+                coord = tuple(int(value) for value in raw_coord)
+                point_count = int(agg_counts[i])
+                if len(self.voxels) >= self.max_voxels:
+                    self.dropped_new_voxels += point_count
+                    continue
+                voxel = EvidenceVoxel(coord=coord, state=VoxelState.OBSERVED_SURFACE)
+                voxel.evidence_kinds.add(obs.evidence_kind)
+                voxel.observation_ids.add(obs.id)
+                voxel.source_observation_ids[obs.id] = obs.evidence_kind.value
+                voxel.is_measured = True
+                voxel.point_count = point_count
+                voxel.mean_position = agg_means[i].copy()
+                voxel.welford_m2 = float(agg_m2[i])
+                voxel.variance = voxel.welford_m2 / point_count
+                voxel.independent_groups.add(group_key)
+                n_indep = len(voxel.independent_groups)
+                base_weight = (
+                    0.85
+                    if obs.evidence_kind == EvidenceKind.MULTIVIEW_TRIANGULATED
+                    else 1.0
+                )
+                var_penalty = 1.0 / (1.0 + 0.1 * max(0.0, voxel.variance))
+                voxel.confidence = min(
+                    1.0, (1.0 - (0.55**n_indep)) * base_weight * var_penalty
+                )
+                self.voxels[coord] = voxel
+            integration_pts = pts[:0]
+            integration_vcoords = vcoords[:0]
+
+        for i in range(len(integration_pts)):
+            coord = (
+                int(integration_vcoords[i, 0]),
+                int(integration_vcoords[i, 1]),
+                int(integration_vcoords[i, 2]),
+            )
             voxel = self.voxels.get(coord)
             if voxel is None:
                 if len(self.voxels) >= self.max_voxels:
@@ -274,12 +333,12 @@ class EvidenceMap:
                 voxel.is_measured = True
                 prev_n = voxel.point_count
                 voxel.point_count = prev_n + 1
-                delta = pts[i] - voxel.mean_position
+                delta = integration_pts[i] - voxel.mean_position
                 voxel.mean_position = voxel.mean_position + delta / float(
                     voxel.point_count
                 )
                 if prev_n > 0:
-                    delta2 = pts[i] - voxel.mean_position
+                    delta2 = integration_pts[i] - voxel.mean_position
                     voxel.welford_m2 += float(np.dot(delta, delta2))
                 pt_cov = float(cov_arr[i]) if cov_arr is not None else fallback_cov
                 voxel.sensor_variance += (pt_cov - voxel.sensor_variance) / float(
@@ -330,7 +389,7 @@ class EvidenceMap:
                 voxel.prior_point_count += 1
                 w_p = 1.0 / float(voxel.prior_point_count)
                 voxel.prior_mean_position = (
-                    voxel.prior_mean_position * (1.0 - w_p) + pts[i] * w_p
+                    voxel.prior_mean_position * (1.0 - w_p) + integration_pts[i] * w_p
                 )
                 voxel.prior_confidence = (
                     min(0.75, voxel.prior_confidence + 0.05)
@@ -339,13 +398,6 @@ class EvidenceMap:
                 )
 
         # 2. Carve free space ONLY with calibrated metric ray provenance (F-010)
-        should_carve = (
-            carve_free_space
-            and cam_arr is not None
-            and obs.evidence_kind
-            in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
-            and bool(obs.sensor_calibration_id)
-        )
         if should_carve and cam_arr is not None:
             self._carve_sensor_rays(
                 cam_arr, pts, obs.id, calibration_id=obs.sensor_calibration_id

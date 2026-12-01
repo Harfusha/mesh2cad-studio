@@ -275,6 +275,7 @@ def import_capture_bundle(
     path: Path,
     *,
     observed_points_unity_mm: list[float] | None = None,
+    adaptive_evidence: dict | None = None,
 ) -> dict:
     manifest, frames = inspect_bundle(path)
     with store.transaction() as c:
@@ -282,9 +283,15 @@ def import_capture_bundle(
         asset = store.row(c, "assets", manifest["scan_asset_id"], project_id)
         store.verify_checked(project_id, asset["relative_path"], asset["sha256"])
         cal = c.execute(
-            "SELECT scale FROM calibrations WHERE asset_id=? AND project_id=?",
+            "SELECT scale, reference_id FROM calibrations WHERE asset_id=? AND project_id=?",
             (asset["id"], project_id),
         ).fetchone()
+        if adaptive_evidence is not None and (
+            cal is None
+            or cal["scale"] != adaptive_evidence["source_scale"]
+            or cal["reference_id"] != adaptive_evidence["calibration_reference"]
+        ):
+            raise Conflict("QUEST_SUPPLEMENT_CALIBRATION_CHANGED")
         prior = {
             row["sha256"]: row["id"]
             for row in c.execute(
@@ -371,6 +378,8 @@ def import_capture_bundle(
                 "next_view": next_view(manifest),
                 "provisional_observations": provisional_artifact,
             }
+            if adaptive_evidence is not None:
+                payload["adaptive_evidence"] = adaptive_evidence
             c.execute(
                 "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
                 "VALUES(?,?,?,?,?,?,?,?)",

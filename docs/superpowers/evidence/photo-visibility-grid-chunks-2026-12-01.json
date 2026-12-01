@@ -1,0 +1,43 @@
+{
+  "benchmark": "photo projection per-triangle versus batched Rust visibility sampling",
+  "faces": 110000,
+  "image": [
+    1000,
+    1000
+  ],
+  "repeats": 1,
+  "python": "3.11.9",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "seconds": {
+    "per_triangle_rust": [
+      16.485935000004247
+    ],
+    "batch_rust": [
+      0.536609300004784
+    ]
+  },
+  "median_seconds": {
+    "per_triangle_rust": 16.485935000004247,
+    "batch_rust": 0.536609300004784
+  },
+  "per_triangle_to_batch_speedup": 30.72241759480738,
+  "paired_speedups": [
+    30.72241759480738
+  ],
+  "exact_result_parity": true,
+  "batch_rust_ffi_calls": 2,
+  "batch_face_counts": [
+    100000,
+    10000
+  ],
+  "face_copies": 1,
+  "large_grid": true,
+  "rust_dll": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-grid-6b02111b11114ffd9b6aa44cf7b6eaa5\\geometry.dll",
+  "rust_dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "fixture": null,
+  "fixture_sha256": null,
+  "result_sha256": "e6b62dbdc47349d7786268b2085e2d43d075cd2aaf6a3dd14556fa46a555e697",
+  "status": "PHOTO_MASK_RLE_LIMIT_EXCEEDED",
+  "regions": []
+}

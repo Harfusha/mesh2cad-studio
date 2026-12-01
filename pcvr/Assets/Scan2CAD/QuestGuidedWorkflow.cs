@@ -59,7 +59,7 @@ namespace Scan2CAD.PCVR
                 (type == "SMART_GPU_RECONSTRUCTION" && status == "INTERRUPTED");
             if (action != "cancel") return false;
             if (type == "SMART_GPU_RECONSTRUCTION")
-                return status == "RUNNING" || status == "PAUSE_REQUESTED" || status == "PAUSED" || status == "INTERRUPTED";
+                return status == "QUEUED" || status == "RUNNING" || status == "PAUSE_REQUESTED" || status == "PAUSED" || status == "INTERRUPTED";
             return status != "COMPLETED" && status != "FAILED_TERMINAL" && status != "CANCELLED";
         }
 

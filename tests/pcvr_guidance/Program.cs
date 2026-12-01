@@ -86,6 +86,9 @@ foreach (string page in pages)
 Check(QuestHudText.Pages("").Count == 1, "An empty diagnostic still has a stable page");
 Check(QuestHudText.ShortLabel("  My scan\nfinal  ") == "My scan final", "Breadcrumbs cannot inject additional rows");
 Check(QuestHudText.ShortLabel("🧩🧩🧩🧩🧩", 4) == "🧩🧩🧩…", "Friendly identity truncation respects grapheme boundaries");
+Check(QuestHudText.ShortLabel("Cafe\u0301", 5) == "Cafe\u0301", "Short combining sequences remain unchanged");
+Check(QuestHudText.ShortLabel("🧩A", 3) == "🧩A", "Short surrogate pairs remain unchanged");
+Check(QuestHudText.ShortLabel("abcdef", 4) == "abc…", "Long ASCII labels are truncated");
 
 Check(!QuestWorkspaceRefresh.IsBlocking(false, false, true, false, false), "Quiet catalog polling does not block the user's tools or review");
 Check(QuestWorkspaceRefresh.IsBlocking(false, false, true, true, false), "Explicit catalog loading retains its operation guard");

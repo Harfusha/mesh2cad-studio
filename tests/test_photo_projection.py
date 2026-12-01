@@ -107,6 +107,52 @@ def test_photo_region_proposal_keeps_nearest_observed_face_and_marks_occlusion()
     assert np.array_equal(faces, original_faces)
 
 
+def test_visibility_batches_and_mid_batch_failure_match_scalar(monkeypatch):
+    from pathlib import Path
+    from scan2cad_recovery import rust_geometry
+
+    dll = Path(__file__).resolve().parents[1] / "crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll"
+    if dll.is_file():
+        monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: dll)
+    monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
+    if not rust_geometry.triangle_visibility_batch_rust_available():
+        pytest.skip("Rust visibility batch export unavailable")
+    monkeypatch.setattr(photo_projection, "_FACE_CHUNK_SIZE", 2)
+    vertices = np.vstack([_face_at_projected(depth, center, center)
+                          for center in (0.46, 0.50, 0.54) for depth in (2.0, 4.0)])
+    faces = np.arange(18, dtype=np.int64).reshape(-1, 3)
+
+    def run():
+        return propose_photo_region_projection(vertices, faces, [_annotation()], _pose(),
+                                               image_width=1000, image_height=1000)
+
+    monkeypatch.setattr(photo_projection, "triangle_visibility_batch_rust_available", lambda: False)
+    expected = run()
+    assert expected["status"] == "READY_FOR_REVIEW"
+    assert expected["regions"][0]["visible_face_indices"] == [0, 2, 4]
+    assert expected["regions"][0]["occluded_face_indices"] == [1, 3, 5]
+    native = photo_projection.classify_triangle_visibility_batch_rust
+    calls = []
+
+    def observed(*args):
+        calls.append(len(args[0]))
+        return native(*args)
+
+    monkeypatch.setattr(photo_projection, "triangle_visibility_batch_rust_available", lambda: True)
+    monkeypatch.setattr(photo_projection, "classify_triangle_visibility_batch_rust", observed)
+    assert run() == expected
+    assert calls == [2, 2, 2]
+    calls.clear()
+
+    def fail_second(*args):
+        calls.append(len(args[0]))
+        return None if len(calls) == 2 else native(*args)
+
+    monkeypatch.setattr(photo_projection, "classify_triangle_visibility_batch_rust", fail_second)
+    assert run() == expected
+    assert calls == [2, 2]
+
+
 def test_photo_visibility_matches_independent_pixel_ray_oracle():
     triangle_uv = [
         [(0.46, 0.46), (0.54, 0.46), (0.50, 0.54)],

@@ -1,0 +1,12 @@
+{
+  "cases": {
+    "missing_payload": "rejected",
+    "removed_reference": "rejected",
+    "wrong_dtype": "rejected",
+    "wrong_rank": "rejected",
+    "unknown_field": "rejected",
+    "metadata_collision": "rejected",
+    "extra_payload": "rejected"
+  },
+  "limitations": "controlled in-memory corruption, not cryptographic integrity"
+}

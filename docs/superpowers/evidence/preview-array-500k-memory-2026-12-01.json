@@ -1,0 +1,101 @@
+{
+  "points": 500000,
+  "exact_byte_parity": true,
+  "wheel_sha256": "6e1f585666e7639b2cfd332f6cfb98c44f3508b25c962e98f092d32b0a75c4b6",
+  "dependencies": "borrowed from development environment",
+  "result_sha256": "aa88737a1b73946c3876b5b03bf19c6e238694fc173139e290aa4eb9a3c26af2",
+  "samples_ms": {
+    "baseline": [
+      1517.1708000125363,
+      1723.10970001854,
+      1859.8913000314496
+    ],
+    "candidate": [
+      767.4087999621406,
+      757.8747000079602,
+      842.9722000146285
+    ]
+  },
+  "scipy_loaded": {
+    "baseline": [
+      true,
+      true,
+      true
+    ],
+    "candidate": [
+      false,
+      false,
+      false
+    ]
+  },
+  "process_memory_bytes": {
+    "baseline": [
+      {
+        "before": {
+          "working_set": 32141312,
+          "peak_working_set": 33001472
+        },
+        "after": {
+          "working_set": 64139264,
+          "peak_working_set": 310509568
+        }
+      },
+      {
+        "before": {
+          "working_set": 31473664,
+          "peak_working_set": 31473664
+        },
+        "after": {
+          "working_set": 64016384,
+          "peak_working_set": 310329344
+        }
+      },
+      {
+        "before": {
+          "working_set": 31268864,
+          "peak_working_set": 31268864
+        },
+        "after": {
+          "working_set": 64065536,
+          "peak_working_set": 310325248
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "before": {
+          "working_set": 30343168,
+          "peak_working_set": 30343168
+        },
+        "after": {
+          "working_set": 33820672,
+          "peak_working_set": 179388416
+        }
+      },
+      {
+        "before": {
+          "working_set": 30408704,
+          "peak_working_set": 30408704
+        },
+        "after": {
+          "working_set": 33918976,
+          "peak_working_set": 179494912
+        }
+      },
+      {
+        "before": {
+          "working_set": 30453760,
+          "peak_working_set": 30453760
+        },
+        "after": {
+          "working_set": 33435648,
+          "peak_working_set": 179367936
+        }
+      }
+    ]
+  },
+  "median_ms": {
+    "baseline": 1723.10970001854,
+    "candidate": 767.4087999621406
+  }
+}

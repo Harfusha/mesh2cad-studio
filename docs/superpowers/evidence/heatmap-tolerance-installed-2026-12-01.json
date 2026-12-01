@@ -1,0 +1,10 @@
+{
+  "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-installed-heatmap-q5_rwyg_\\venv\\Lib\\site-packages\\scan2cad_recovery\\heatmap_generator.py",
+  "points": 35947,
+  "ply_sha256": "edbadeb8107e828f51723791b6a15aba758767131ebfd5a7786bbbdfa5510a19",
+  "exact_parity": true,
+  "float32_tolerance_percent": 33.33,
+  "float32_green_points": 30,
+  "wheel_sha256": "bfbecb9611b12cd9814953499ca1023912db1510fe3e3039b9626b7ddf5164c2",
+  "dependencies": "borrowed from development environment"
+}

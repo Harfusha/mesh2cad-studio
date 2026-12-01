@@ -1124,6 +1124,7 @@ def _closest_surface_distances(
     *,
     initial_neighbors: int = 8,
     max_neighbors: int = 2048,
+    point_batch_size: int | None = None,
 ):
     """Return conservative point-to-triangle distances with a bounded exact search.
 
@@ -1134,7 +1135,7 @@ def _closest_surface_distances(
     completeness mask distinguishes exact results from conservative upper bounds
     when the configured work cap is reached.
     """
-    from trimesh.triangles import closest_point
+    from .triangle_distance import point_triangle_distances_safe
 
     points = np.asarray(points, dtype=np.float64)
     triangles = np.asarray(triangles, dtype=np.float64)
@@ -1155,50 +1156,57 @@ def _closest_surface_distances(
         or not isinstance(max_neighbors, int)
         or initial_neighbors < 1
         or max_neighbors < initial_neighbors
+        or (point_batch_size is not None and (isinstance(point_batch_size, bool) or not isinstance(point_batch_size, int) or point_batch_size < 1))
     ):
         raise ValueError("MESH_SAMPLING_BUDGET_INVALID")
+
+    origin = triangles[0, 0].copy()
+    with np.errstate(over="ignore", invalid="ignore"):
+        points = points - origin
+        triangles = triangles - origin
+    if not np.isfinite(points).all() or not np.isfinite(triangles).all():
+        raise ValueError("MESH_SAMPLING_GEOMETRY_INVALID")
 
     centers = triangles.mean(axis=1)
     radii = np.linalg.norm(triangles - centers[:, None, :], axis=2).max(axis=1)
     maximum_radius = float(radii.max(initial=0.0))
+    triangle_scale = max(float(np.max(np.abs(triangles), initial=0.0)), 1.0)
     tree = cKDTree(centers)
     result = np.full(len(points), np.inf, dtype=np.float64)
     complete = np.zeros(len(points), dtype=bool)
-    active = np.arange(len(points), dtype=np.int64)
     face_count = len(triangles)
     search_limit = min(face_count, max_neighbors)
-    neighbors = min(face_count, initial_neighbors)
-
-    while len(active):
-        center_distances, face_ids = tree.query(points[active], k=neighbors, workers=1)
-        center_distances = np.asarray(center_distances, dtype=np.float64).reshape(
-            len(active), neighbors
-        )
-        face_ids = np.asarray(face_ids, dtype=np.int64).reshape(len(active), neighbors)
-        candidates = triangles[face_ids].reshape(-1, 3, 3)
-        repeated_points = np.repeat(points[active], neighbors, axis=0)
-        candidate_distances = rust_geometry.point_triangle_distances_rust(
-            repeated_points, candidates
-        )
-        if candidate_distances is None:
-            nearest = closest_point(candidates, repeated_points)
-            candidate_distances = np.linalg.norm(
-                nearest - repeated_points, axis=1
+    batch_size = point_batch_size or max(len(points), 1)
+    for batch_start in range(0, len(points), batch_size):
+        active = np.arange(batch_start, min(batch_start + batch_size, len(points)), dtype=np.int64)
+        coordinate_scale = max(triangle_scale, float(np.max(np.abs(points[active]), initial=0.0)))
+        neighbors = min(face_count, initial_neighbors)
+        while len(active):
+            center_distances, face_ids = tree.query(points[active], k=neighbors, workers=1)
+            center_distances = np.asarray(center_distances, dtype=np.float64).reshape(
+                len(active), neighbors
             )
-        candidate_distances = candidate_distances.reshape(len(active), neighbors)
-        best = candidate_distances.min(axis=1)
-        result[active] = best
+            face_ids = np.asarray(face_ids, dtype=np.int64).reshape(len(active), neighbors)
+            candidates = triangles[face_ids].reshape(-1, 3, 3)
+            repeated_points = np.repeat(points[active], neighbors, axis=0)
+            candidate_distances = point_triangle_distances_safe(repeated_points, candidates)
+            candidate_distances = candidate_distances.reshape(len(active), neighbors)
+            best = candidate_distances.min(axis=1)
+            result[active] = best
 
-        # Any unvisited triangle has centroid distance >= the last returned
-        # centroid. Its surface is no closer than centroid distance - radius.
-        proved = center_distances[:, -1] - maximum_radius >= best - 1e-12
-        if neighbors == face_count:
-            proved[:] = True
-        complete[active[proved]] = True
-        active = active[~proved]
-        if not len(active) or neighbors >= search_limit:
-            break
-        neighbors = min(search_limit, neighbors * 2)
+            # Any unvisited triangle has centroid distance >= the last returned
+            # centroid. Its surface is no closer than centroid distance - radius.
+            margin = 32 * np.finfo(np.float64).eps * np.maximum.reduce(
+                [center_distances[:, -1], np.full(len(active), maximum_radius), best, np.full(len(active), coordinate_scale)]
+            )
+            proved = center_distances[:, -1] - maximum_radius > best + margin
+            if neighbors == face_count:
+                proved[:] = True
+            complete[active[proved]] = True
+            active = active[~proved]
+            if not len(active) or neighbors >= search_limit:
+                break
+            neighbors = min(search_limit, neighbors * 2)
 
     return result, complete
 
@@ -2937,6 +2945,8 @@ def propose_rotational_mesh(
         nearby = trees[q].query_ball_point(expected.mean(axis=0), tolerance)
         if len(nearby) > 64:
             return None
+        if not nearby and normals_safe:
+            return []
         normal = np.cross(expected[1] - expected[0], expected[2] - expected[0])
         normal /= np.linalg.norm(normal)
         found = []
@@ -2972,6 +2982,16 @@ def propose_rotational_mesh(
                 np.array([ab, bc, ca]),
             ),
         )
+        expected_parts = np.asarray([tri, *(part for pattern in patterns for part in pattern)])
+        normals_safe = False
+        try:
+            with np.errstate(all="raise"):
+                check_normals = np.cross(expected_parts[:, 1] - expected_parts[:, 0],
+                                         expected_parts[:, 2] - expected_parts[:, 0])
+                check_normals /= np.linalg.norm(check_normals, axis=1)[:, None]
+                normals_safe = bool(np.isfinite(check_normals).all())
+        except FloatingPointError:
+            pass
         groups = []
         ambiguous = False
         has_split = False

@@ -1,0 +1,16 @@
+{
+  "mode": "rust",
+  "faces": 69451,
+  "edges": 104288,
+  "before": {
+    "working_set": 101863424,
+    "peak_working_set": 143634432
+  },
+  "after": {
+    "working_set": 105848832,
+    "peak_working_set": 143634432
+  },
+  "samples": 16,
+  "sampled_peak_working_set": 137629696,
+  "sampled_peak_increment": 35766272
+}

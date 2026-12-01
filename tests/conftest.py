@@ -121,7 +121,10 @@ def reveal_studio_control(page, selector):
     # XPath returns ancestors in document order: open the outside disclosure first.
     for disclosure in target.locator('xpath=ancestor::details').all():
         if disclosure.get_attribute('open') is None:
-            disclosure.locator(':scope > summary').click()
+            if disclosure.get_attribute('id') == 'advanced-tools-section':
+                page.locator('#workspace-stage-tools').click()
+            else:
+                disclosure.locator(':scope > summary').click()
     return target
 
 
@@ -158,7 +161,7 @@ def open_existing_project_in_browser(page, project_id):
         return
     advanced = page.locator('#advanced-tools-section')
     if advanced.get_attribute('open') is None:
-        advanced.locator(':scope > summary').click()
+        page.locator('#workspace-stage-tools').click()
     page.locator('#scan-cleaning-panel > summary').wait_for(state='visible')
 
 

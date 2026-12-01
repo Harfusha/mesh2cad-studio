@@ -34,10 +34,20 @@ def test_all_explicit_ui_translation_references_exist():
         source = path.read_text(encoding="utf-8")
         keys = re.findall(r'QuestUiText\.T\(\s*"(\w+)"', source)
         if path.name == 'QuestCaptureHud.cs':
-            keys += re.findall(r'(?:Action|UnitButton)\([^,]+,\s*"(\w+)"', source)
+            keys += re.findall(r'Action\([^,]+,\s*"(\w+)"', source)
+            keys += re.findall(r'UnitButton\(\s*"(\w+)"', source)
         if path.name == 'QuestHeatmapViewer.cs':
             keys += re.findall(r'Set(?:Status|Probe)\(\s*"(\w+)"', source)
         assert set(keys) <= messages.keys(), (path.name, set(keys) - messages.keys())
+
+
+def test_compact_hud_surfaces_pairing_and_capture_status():
+    hud = (SOURCES / "QuestCaptureHud.cs").read_text(encoding="utf-8")
+    compact = hud.split("private string CompactInstruction()", 1)[1].split("private string CompactIdentity()", 1)[0]
+    assert compact.index('QuestUiText.T("pair_first")') < compact.index('QuestUiText.T("project_first")')
+    assert 'Label(compactPanel.transform, TaskHeading' in hud
+    assert "compactStatus.text = captureStatus ??" in hud
+    assert 'status.text = compactStatus.text = QuestUiText.T("export_saved")' in hud
 
 
 def test_scene_keeps_service_references_and_removes_serialized_button_wall():
@@ -74,6 +84,8 @@ def test_ui_pointer_cancels_without_firing_when_focus_or_target_is_lost():
     assert 'ReleasePress(false)' in source
     assert 'allowClick && pressed == release && pressed.activeInHierarchy' in source
     assert 'OnApplicationFocus(bool focused)' in source
+    assert 'waitForTriggerRelease = true;' in source
+    assert '!wasPressed && !waitForTriggerRelease' in source
     assert 'FindHit(secondaryCanvas' in source
     for name in ('QuestPointBrush', 'QuestDirectModeler', 'QuestVirtualCaliper', 'QuestRadiusGauge'):
         source = (SOURCES / f'{name}.cs').read_text()
@@ -96,9 +108,29 @@ def test_review_text_has_bounded_pages_and_explicit_actions():
     assert 'reviewText.text = reviewPages.Count == 0 ? "" : reviewPages[reviewPage]' in hud
     assert 'RequiresReview && !ReviewFullyShown' in hud
     assert 'highestReviewPage = Math.Max(highestReviewPage, reviewPage)' in hud
-    assert 'if (text.Length > 0) detailsOpen = false;' in hud
+    assert 'if (text.Length > 0) surface = Surface.Task;' in hud
     assert 'workspace.ObservationReviewPending' in hud
     assert 'CancelObservationReview' in hud
+
+
+def test_review_confirmation_requires_the_visible_review_panel():
+    hud = (SOURCES / "QuestCaptureHud.cs").read_text(encoding="utf-8")
+    action = hud.split("public void PrimaryAction()", 1)[1].split("private void RefreshPresentation()", 1)[0]
+    assert action.index("RequiresReview && !ReviewVisible") < action.index("RequiresReview && !ReviewFullyShown")
+    assert "private bool ReviewVisible => reviewPanel != null && reviewPanel.activeInHierarchy" in hud
+    assert "highestReviewPage = -1" in hud
+    assert "reviewPanel.activeInHierarchy && reviewPages.Count > 0" in hud
+
+
+def test_headset_workspace_modes_keep_task_review_and_tools_on_separate_surfaces():
+    hud = (SOURCES / "QuestCaptureHud.cs").read_text(encoding="utf-8")
+    assert "enum Surface { Task, Tools, Navigation, Details }" in hud
+    assert "taskPanel.SetActive(surface == Surface.Task && !showReview)" in hud
+    assert "reviewPanel.SetActive(showReview)" in hud
+    assert "toolsPanel.SetActive(surface == Surface.Tools && !RequiresReview)" in hud
+    assert "navigationPanel.SetActive(surface == Surface.Navigation && !RequiresReview)" in hud
+    assert "detailsPanel.SetActive(surface == Surface.Details)" in hud
+    assert "if (RequiresReview) OpenWorkspace(); else PrimaryAction();" in hud
 
 
 def test_observation_review_cannot_transfer_to_a_different_project_revision_or_capture():
@@ -121,6 +153,37 @@ def test_controller_shortcuts_respect_ui_focus_and_distance_probe_ownership():
     assert 'comparison.enabled' in undo
     wrist = (SOURCES / 'QuestWristMenu.cs').read_text()
     assert 'undoManager.CanUseHistory && undoManager.CanUndo' in wrist
+
+
+def test_project_picker_owns_controller_input_and_has_four_project_slots():
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text(encoding='utf-8')
+    wrist = (SOURCES / 'QuestWristMenu.cs').read_text(encoding='utf-8')
+    update = hud.split('private void Update()', 1)[1].split('private void ControllerAdvance()', 1)[0]
+    assert 'ProjectPageSize = 4' in hud
+    assert 'else if (ProjectPickerVisible) UpdateProjectPickerInput();' in update
+    assert update.index('UpdateProjectPickerInput();') < update.index('ControllerAdvance();')
+    assert 'inspectionModeLastFrame && CanOpenProjects' in update
+    assert 'projectStickEngaged' in update and 'stick.sqrMagnitude' in update
+    assert 'workspace.OpenProjectAt(index)' in hud and 'workspace.CreateProject()' in hud
+    assert 'workspace.ActiveProjectIndex' in hud and 'workspace.ProjectStatusAt(index)' in hud
+    open_project = hud.split('private void OpenProject(int index)', 1)[1].split('private void CreateProjectFromPicker()', 1)[0]
+    assert open_project.index('displayedProjectIds[index % ProjectPageSize] != workspace.ProjectIdAt(index)') < open_project.index('workspace.OpenProjectAt(index)')
+    assert 'ProjectPickerVisible || Measuring' in hud
+    assert 'hud.OpenProjects()' in wrist
+
+
+def test_project_stage_is_restored_and_background_reconstruction_keeps_picker_available():
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text(encoding='utf-8')
+    restore = hud.split('private void RestoreTaskStage()', 1)[1].split('private void RefreshPresentation()', 1)[0]
+    assert 'projectStages.TryGetValue(lastProject' in restore
+    assert 'workspace.OpensAtCompletedCandidate' in restore
+    assert 'orchestrator.StageBlockedReason(' in restore
+    assert 'projectStages[lastProject] = Stage' in hud
+    primary = hud.split('private bool PrimaryEnabled()', 1)[1].split('public void PrimaryAction()', 1)[0]
+    assert 'if (ReconstructionInProgress) return false;' in primary
+    assert 'workspace.SelectedReconstructionLabel' in hud
+    can_open = hud.split('public bool CanOpenProjects =>', 1)[1].split(';', 1)[0]
+    assert 'IsInspectionMode' in can_open and 'Busy' not in can_open
 
 
 def test_job_controls_use_selected_job_state_and_show_confirmation():
@@ -150,7 +213,7 @@ def test_quiet_catalog_refresh_defers_activity_and_does_not_set_foreground_busy(
     assert 'StartCoroutine(FetchCatalog(false, false))' in workspace
     assert 'localInteractionActive()' in workspace
     assert 'viewport.IsManipulating' in workspace
-    assert 'workspace.BindInteractionState(() => Measuring || Editing || JigActive' in hud
+    assert 'workspace.BindInteractionState(() => ProjectPickerVisible || Measuring || Editing || JigActive' in hud
     fetch = workspace[workspace.index('private IEnumerator FetchCatalog'):workspace.index('private string SelectedIdentifier')]
     assert fetch.index('(!foreground && (!CanPollCatalog || catalogRefreshQueued))') > fetch.index('yield return request.SendWebRequest()')
     assert 'QuestWorkspaceRefresh.CanAcceptCatalog' in fetch

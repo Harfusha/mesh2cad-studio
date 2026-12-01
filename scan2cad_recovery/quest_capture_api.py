@@ -20,6 +20,7 @@ from .quest_capture import (
     accept_provisional_observations,
 )
 from .store import Conflict, Corrupt
+from .quest_supplement_asset import build_supplement_asset
 
 
 class AcceptProvisionalObservations(BaseModel):
@@ -109,5 +110,19 @@ def register_quest_capture_routes(app, store, auth) -> None:
             raise HTTPException(409, detail={"code": str(exc)}) from exc
         except KeyError as exc:
             raise HTTPException(404, detail={"code": str(exc)}) from exc
+
+    @router.post("/captures/{workflow_id}/supplement", status_code=201)
+    def prepare_quest_supplement(pid: str, workflow_id: str, body: AcceptProvisionalObservations):
+        try:
+            return build_supplement_asset(
+                store, pid, workflow_id, body.expected_revision, body.artifact_sha256,
+                body.user_confirmed, body.risk_acknowledged,
+            )
+        except (Conflict, Corrupt) as exc:
+            raise HTTPException(409, detail={"code": str(exc)}) from exc
+        except KeyError as exc:
+            raise HTTPException(404, detail={"code": "QUEST_CAPTURE_NOT_FOUND"}) from exc
+        except ValueError as exc:
+            raise HTTPException(422, detail={"code": str(exc)}) from exc
 
     app.include_router(router)

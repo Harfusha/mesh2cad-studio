@@ -29,7 +29,6 @@ namespace Scan2CAD
         [SerializeField] private QuestRealtimeStreamer realtimeStreamer;
         [SerializeField] private QuestInHandCapture inHandCapture;
         [SerializeField] private QuestSourceScanOverlay sourceOverlay;
-        [SerializeField] private Quest3DCropBox cropBox;
         [SerializeField] private QuestPointBrush pointBrush;
         [SerializeField] private QuestFeatureLineOverlay featureLines;
         [SerializeField] private QuestDirectModeler directModeler;
@@ -92,7 +91,6 @@ namespace Scan2CAD
             if (sourceOverlay != null) sourceOverlay.gameObject.SetActive(true);
 
             // STAGE 2: CLEAN
-            if (cropBox != null) cropBox.enabled = false;
             if (pointBrush != null) pointBrush.enabled = false;
 
             // STAGE 3: CAD

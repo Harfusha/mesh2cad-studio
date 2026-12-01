@@ -105,6 +105,7 @@ class Store:
                 FOREIGN KEY(project_id) REFERENCES projects(id));
             CREATE TABLE IF NOT EXISTS constraints(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,target TEXT NOT NULL,operator TEXT NOT NULL,value TEXT,source TEXT NOT NULL,description TEXT,created_at TEXT NOT NULL,
                 FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE INDEX IF NOT EXISTS idx_projects_created ON projects(created_at,id);
             CREATE INDEX IF NOT EXISTS idx_events_project_seq ON events(project_id,sequence);
             CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id);
             CREATE INDEX IF NOT EXISTS idx_questions_project ON questions(project_id);

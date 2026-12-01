@@ -1,0 +1,126 @@
+{
+  "faces": 69451,
+  "two_face_groups": 2110,
+  "samples_ms": {
+    "baseline": [
+      100.26219999417663,
+      98.55100000277162,
+      92.799499980174,
+      96.90290002617985,
+      91.93100000265986,
+      97.97370003070682,
+      99.09910004353151
+    ],
+    "rust": [
+      0.7944999961182475,
+      0.5751000135205686,
+      0.7704999879933894,
+      0.25510002160444856,
+      0.7276000105775893,
+      0.194900028873235,
+      0.7075999747030437
+    ]
+  },
+  "median_ms": {
+    "baseline": 97.97370003070682,
+    "rust": 0.7075999747030437
+  },
+  "full_detector_samples_ms": {
+    "baseline": [
+      506.68420002330095,
+      571.5227000182495,
+      524.0342000033706,
+      477.85409999778494,
+      541.7926000081934
+    ],
+    "rust": [
+      426.2021000031382,
+      465.4747000313364,
+      408.95850001834333,
+      407.00760000618175,
+      388.236099970527
+    ]
+  },
+  "full_detector_median_ms": {
+    "baseline": 524.0342000033706,
+    "rust": 408.95850001834333
+  },
+  "bitwise_stage_parity": true,
+  "random_groups_bitwise_parity": 1000,
+  "exact_detector_parity": true,
+  "additional_cases": {
+    "rounded:-1.0": {
+      "faces": 64,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "rounded:0.0": {
+      "faces": 64,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "rounded:1.0": {
+      "faces": 64,
+      "fillets": 1,
+      "grooves": 0,
+      "exact": true
+    },
+    "groove:-1.0": {
+      "faces": 68,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "groove:0.0": {
+      "faces": 68,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "groove:1.0": {
+      "faces": 68,
+      "fillets": 0,
+      "grooves": 1,
+      "exact": true
+    },
+    "many_parts:-1.0": {
+      "faces": 4160,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "many_parts:0.0": {
+      "faces": 4160,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "many_parts:1.0": {
+      "faces": 4160,
+      "fillets": 65,
+      "grooves": 0,
+      "exact": true
+    },
+    "sphere:-1.0": {
+      "faces": 5120,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "sphere:0.0": {
+      "faces": 5120,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    },
+    "sphere:1.0": {
+      "faces": 5120,
+      "fillets": 0,
+      "grooves": 0,
+      "exact": true
+    }
+  },
+  "limitations": "Prototype only; production ABI and broader real scans untested."
+}

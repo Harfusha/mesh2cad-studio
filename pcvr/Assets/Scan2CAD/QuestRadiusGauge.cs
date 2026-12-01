@@ -126,12 +126,12 @@ namespace Scan2CAD
             if (!controllerInputEnabled || probeTip == null || (uiPointer != null && uiPointer.IsPointingAtUI)) return;
 
             // A records a probe point; the right trigger remains owned by the UI.
-            if (OVRInput.GetDown(OVRInput.Button.One))
+            if (OVRInput.GetDown(OVRInput.RawButton.A, OVRInput.Controller.RTouch))
             {
                 RecordCurrentProbePoint();
             }
-            // Secondary hand grip resets the gauge points
-            else if (OVRInput.GetDown(OVRInput.Button.SecondaryHandTrigger))
+            // The right grip resets the gauge points while the gauge is active.
+            else if (OVRInput.GetDown(OVRInput.Button.PrimaryHandTrigger, OVRInput.Controller.RTouch))
             {
                 ResetGauge();
             }

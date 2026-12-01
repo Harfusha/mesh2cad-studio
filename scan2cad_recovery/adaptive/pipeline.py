@@ -352,16 +352,6 @@ class AdaptiveReconstructionPipeline:
                     status="FAILED",
                     diagnostics={**diagnostics, "error": str(exc)},
                 )
-        extents = pts.max(axis=0) - pts.min(axis=0)
-        if np.any(extents > 50_000) or np.any(extents < 0):
-            return AdaptivePipelineResult(
-                status="FAILED",
-                diagnostics={
-                    **diagnostics,
-                    "error": "INPUT_COORDINATES_OUT_OF_RANGE_MM",
-                },
-            )
-
         scan_hash = sha256_of_array(pts)
         diagnostics["scan_hash"] = scan_hash
 
@@ -394,6 +384,11 @@ class AdaptiveReconstructionPipeline:
                     **diagnostics,
                     "error": "TRANSFORMED_SCAN_OUT_OF_RANGE_MM",
                 },
+            )
+        if np.any(pts.max(axis=0) - pts.min(axis=0) > 50_000):
+            return AdaptivePipelineResult(
+                status="FAILED",
+                diagnostics={**diagnostics, "error": "TRANSFORMED_SCAN_OUT_OF_RANGE_MM"},
             )
 
         if checkpoint_store is None and self.checkpoint_dir is not None:

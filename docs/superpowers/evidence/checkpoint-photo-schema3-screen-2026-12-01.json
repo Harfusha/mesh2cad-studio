@@ -1,0 +1,7 @@
+{
+  "v2": "readable with original list behavior and user dictionary intact",
+  "v3": "photo arrays byte-identical through real file store; user dictionary intact",
+  "missing_ref": "rejected",
+  "old_reader_v3": "rejected explicitly",
+  "limitations": "prototype only; broader malformed input and complete pipeline not covered"
+}

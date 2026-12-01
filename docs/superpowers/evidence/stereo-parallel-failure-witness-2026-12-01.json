@@ -1,0 +1,13 @@
+{
+  "matcher_calls": {
+    "original": [
+      "left"
+    ],
+    "parallel": [
+      "left",
+      "right"
+    ]
+  },
+  "exception": "RuntimeError: controlled left matcher failure",
+  "note": "fake matcher; demonstrates side-effect and work difference"
+}

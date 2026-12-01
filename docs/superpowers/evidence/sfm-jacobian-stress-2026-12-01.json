@@ -1,0 +1,80 @@
+{
+  "points": 500,
+  "observations": 4000,
+  "free_cameras": 5,
+  "samples": {
+    "dense": [
+      {
+        "ms": 970.8326000254601,
+        "peak_working_set_bytes": 369303552,
+        "sha256": "dd543d61d8177f4b49f8952422927d93b7c9ab1ac156fb043d41d4421afd5a2d",
+        "residual_calls": 1531,
+        "shape": [
+          8000,
+          1530
+        ]
+      },
+      {
+        "ms": 938.7965999776497,
+        "peak_working_set_bytes": 372338688,
+        "sha256": "dd543d61d8177f4b49f8952422927d93b7c9ab1ac156fb043d41d4421afd5a2d",
+        "residual_calls": 1531,
+        "shape": [
+          8000,
+          1530
+        ]
+      },
+      {
+        "ms": 1527.3351999931037,
+        "peak_working_set_bytes": 372379648,
+        "sha256": "dd543d61d8177f4b49f8952422927d93b7c9ab1ac156fb043d41d4421afd5a2d",
+        "residual_calls": 1531,
+        "shape": [
+          8000,
+          1530
+        ]
+      }
+    ],
+    "grouped": [
+      {
+        "ms": 34.599300008267164,
+        "peak_working_set_bytes": 168566784,
+        "sha256": "dd543d61d8177f4b49f8952422927d93b7c9ab1ac156fb043d41d4421afd5a2d",
+        "residual_calls": 10,
+        "shape": [
+          8000,
+          1530
+        ]
+      },
+      {
+        "ms": 29.906600015237927,
+        "peak_working_set_bytes": 168452096,
+        "sha256": "dd543d61d8177f4b49f8952422927d93b7c9ab1ac156fb043d41d4421afd5a2d",
+        "residual_calls": 10,
+        "shape": [
+          8000,
+          1530
+        ]
+      },
+      {
+        "ms": 33.260700001847,
+        "peak_working_set_bytes": 168484864,
+        "sha256": "dd543d61d8177f4b49f8952422927d93b7c9ab1ac156fb043d41d4421afd5a2d",
+        "residual_calls": 10,
+        "shape": [
+          8000,
+          1530
+        ]
+      }
+    ]
+  },
+  "median_ms": {
+    "dense": 970.8326000254601,
+    "grouped": 33.260700001847
+  },
+  "median_peak_bytes": {
+    "dense": 372338688,
+    "grouped": 168484864
+  },
+  "note": "Synthetic dependency-local residual; peak is whole process, measured before hashing."
+}

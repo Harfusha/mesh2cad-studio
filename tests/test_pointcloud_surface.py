@@ -24,6 +24,22 @@ def _open_sphere_points():
     return points[points[:, 2] < 0.72]
 
 
+def test_planar_fallback_retains_points_and_leaves_an_unobserved_hole_open():
+    from scan2cad_recovery.pointcloud_surface import _supported_planar_patches, _supported_planar_triangles
+
+    grid = np.asarray([[x, y, 0.0] for x in range(-20, 21, 2) for y in range(-20, 21, 2)
+                       if x**2 + y**2 >= 9**2])
+    faces = _supported_planar_triangles(grid)
+    assert len(faces) > 400
+    centers = grid[faces].mean(axis=1)
+    assert np.min(np.linalg.norm(centers[:, :2], axis=1)) > 8.0
+    layers = np.vstack([grid, grid + [0, 0, 2]])
+    assert len(_supported_planar_triangles(layers)) == 0
+    patches = _supported_planar_patches(layers)
+    assert len(patches) == 2 * len(faces)
+    assert np.all(np.ptp(layers[patches][:, :, 2], axis=1) == 0)
+
+
 def test_ball_pivoting_keeps_large_unobserved_cap_open():
     points = _open_sphere_points()
 

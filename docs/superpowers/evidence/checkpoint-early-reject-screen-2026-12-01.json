@@ -1,0 +1,19 @@
+{
+  "workload": "synthetic 1M float32 points and oversized metadata, rejected save",
+  "milliseconds": {
+    "previous": [
+      494.6458000340499,
+      525.1493999967352,
+      594.448400021065
+    ],
+    "current": [
+      2.0363000221550465,
+      2.1243999944999814,
+      2.698299998883158
+    ]
+  },
+  "median_ms": {
+    "previous": 525.1493999967352,
+    "current": 2.1243999944999814
+  }
+}

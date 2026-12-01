@@ -1,0 +1,53 @@
+{
+  "source_sha256": "59855f4da44ea1735b155029d7a958efd7ead631900fb334f26596300b5611bd",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "results": {
+    "1": {
+      "milliseconds": {
+        "original": [
+          205.15499997418374,
+          140.15849999850616,
+          125.87739998707548
+        ],
+        "candidate": [
+          106.81430000113323,
+          193.44100001035258,
+          156.11949999583885
+        ]
+      },
+      "median_ms": {
+        "original": 140.15849999850616,
+        "candidate": 156.11949999583885
+      },
+      "signature_sha256": {
+        "original": "67f96e7330367485f37e9cf94a366b9a0d18ca888b72b514880052cd8ee588c7",
+        "candidate": "6099514c81c0a0b94cbc2120cec3082fdf7e335ccc7244a839d4949bffb6f820"
+      },
+      "signatures_match": false
+    },
+    "20": {
+      "milliseconds": {
+        "original": [
+          1646.775599976536,
+          1694.0468999673612,
+          1507.042100012768
+        ],
+        "candidate": [
+          1627.3287999792956,
+          1548.8861000048928,
+          1374.8283000313677
+        ]
+      },
+      "median_ms": {
+        "original": 1646.775599976536,
+        "candidate": 1548.8861000048928
+      },
+      "signature_sha256": {
+        "original": "41c80f8d7990d24df2a0fb7cac7dad88708009064b47e8a7725b163fd4ce2acf",
+        "candidate": "120472b014a1ab45e9698337e1c4d1df2e66bc9925dc5c50bcb1caa4b4b12a31"
+      },
+      "signatures_match": false
+    }
+  },
+  "limits": "one measured observation, artificial scaling/repetition, no carving; results compared on selected map fields"
+}

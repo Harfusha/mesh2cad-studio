@@ -132,7 +132,10 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
             cached_knn_times.append(time.perf_counter() - t0)
 
         # Exactness verification
-        assert torch.allclose(dists_cpu, dists_cached, atol=1e-5), "Cached kNN distance mismatch!"
+        if not torch.allclose(dists_cpu, dists_cached, atol=1e-5) or not torch.equal(
+            idxs_cpu, idxs_cached
+        ):
+            raise AssertionError("Cached kNN distance or neighbor index mismatch!")
 
         gpu_knn_record = None
         cpu_sampled_knn_record = None

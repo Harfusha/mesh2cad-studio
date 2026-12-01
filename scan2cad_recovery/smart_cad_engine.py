@@ -106,6 +106,16 @@ def _prepare_with_adaptive_detail(vertices, faces, *, prepare):
     )
 
 
+def _count_unique_faces(shape) -> int:
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp
+    from OCP.TopTools import TopTools_IndexedMapOfShape
+
+    faces = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(shape.wrapped, TopAbs_FACE, faces)
+    return faces.Extent()
+
+
 def validate_step_roundtrip(path: Path) -> bool:
     """Reopen STEP and validate every closed solid represented in the shape."""
     if not HAS_OCP or not path.is_file() or path.stat().st_size == 0:
@@ -116,10 +126,10 @@ def validate_step_roundtrip(path: Path) -> bool:
         if not shape.isValid() or not solids:
             return False
         volumes = [float(solid.Volume()) for solid in solids]
-        represented_faces = sum(len(solid.Faces()) for solid in solids)
+        represented_faces = sum(_count_unique_faces(solid) for solid in solids)
         return (
             all(solid.isValid() for solid in solids)
-            and len(shape.Faces()) == represented_faces
+            and _count_unique_faces(shape) == represented_faces
             and all(math.isfinite(volume) and volume > 0 for volume in volumes)
         )
     except Exception:
@@ -198,7 +208,17 @@ def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
     if len(open_edges) > 256:
         open_edges = open_edges[np.linspace(0, len(open_edges) - 1, 256, dtype=int)]
     preview = np.asarray(mesh.vertices)[open_edges].mean(axis=1).tolist()
-    components = mesh.split(only_watertight=False)
+    if (
+        (boundary_edges or nonmanifold_edges)
+        and np.min(mesh.faces) >= 0
+        and np.max(mesh.faces) < len(mesh.vertices)
+        and np.isfinite(mesh.vertices).all()
+    ):
+        components = trimesh.graph.connected_components(
+            edges=mesh.face_adjacency, nodes=np.arange(len(mesh.faces)), min_len=1
+        )
+    else:
+        components = mesh.split(only_watertight=False)
     closed_component_count = 0
     if boundary_edges == 0 and nonmanifold_edges == 0:
         closed_component_count = sum(

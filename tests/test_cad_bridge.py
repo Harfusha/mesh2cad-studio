@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import pytest
 from scan2cad_recovery.cad_bridge import FreeCadScriptBridge
+from scan2cad_recovery.cad_worker import build as build_plate
 
 pytestmark = pytest.mark.unit
 
@@ -113,3 +115,24 @@ def test_freecad_bridge_compiles_plate_hole_pattern_links():
 def test_freecad_bridge_never_invents_missing_plate_dimensions():
     with pytest.raises(ValueError, match="PARAMETERS_UNAVAILABLE"):
         FreeCadScriptBridge({}, family="GENERAL_ARBITRARY").generate_freecad_script()
+
+
+def test_freecad_bridge_compiles_the_cad_workers_plate_ir(tmp_path: Path):
+    output = tmp_path / "plate"
+    build_plate(
+        {
+            "length": 60,
+            "width": 40,
+            "thickness": 5,
+            "hole_diameter": 5,
+            "pitch_x": 40,
+            "pitch_y": 20,
+        },
+        output,
+    )
+    cad_ir = json.loads((output / "model.cad.json").read_text(encoding="utf-8"))
+
+    script = FreeCadScriptBridge(cad_ir, family="PLATE_FOUR_HOLES").generate_freecad_script()
+
+    assert "solids[0] = solids[0].cut" in script
+    assert compile(script, "<string>", "exec")

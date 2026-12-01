@@ -373,10 +373,16 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                     viewer.setUnknownRegions([{min:[0,0,0],max:[10,10,10],
                         reason:'UNOBSERVED_SOURCE_SURFACE'}]);
                 }""")
-                coverage_legend=page.locator('#scan-unknown-regions').text_content()
-                assert 'Pozorováno: 24 bodů' in coverage_legend
-                assert 'odhady: 1 · neznámé: 1 · zakryté: nezjištěno · doplněno: 1' in coverage_legend
-                assert 'nejde o doplněný povrch' in coverage_legend
+                coverage=page.locator('#viewer-geometry-details')
+                assert coverage.is_visible()
+                assert coverage.get_attribute('open') is None
+                coverage.locator('summary').click()
+                coverage_counts=coverage.locator('#viewer-geometry-counts').inner_text()
+                assert 'Ze skenu máme 24 bodů' in coverage_counts
+                assert 'odhadnuté 1, neznámé 1, doplněné 1' in coverage_counts
+                assert 'Rozsah zakrytí neznáme' in coverage_counts
+                assert 'Čárkovaný obrys' in coverage.locator('#viewer-geometry-note').inner_text()
+                coverage.locator('summary').click()
                 reveal_studio_control(page, '#analyze').click()
                 wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
                 assert abs(float(page.locator('#value-hole_diameter').input_value())-5)<.01
@@ -497,10 +503,10 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert page.locator('#candidate-list option').count()==3
                 wait_for_browser_condition(page, "document.querySelector('#lineage').textContent.includes('úpravou předchozího modelu')")
                 assert 'Kontrola: Platná' in page.locator('#lineage').text_content()
-                reveal_studio_control(page, '#load-exports').click()
-                wait_for_browser_condition(page, "document.querySelectorAll('#downloads a').length===6" )
+                restored_step=page.locator('#wizard-downloads-grid button.is-primary')
+                restored_step.wait_for(state='visible')
                 with page.expect_download() as rebuilt_download:
-                    page.locator('#downloads a').filter(has_text='model.step').click()
+                    restored_step.click()
                 updated_file=tmp_path/'rebuilt_via_browser.step'
                 rebuilt_download.value.save_as(updated_file)
                 import cadquery as cq
@@ -531,10 +537,11 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 reveal_studio_control(page, '#load-candidate').click()
                 wait_for_browser_condition(page, "document.querySelector('#lineage').textContent.includes('úpravou předchozího modelu')")
                 reveal_studio_control(page, '#load-exports').click()
-                wait_for_browser_condition(page, "document.querySelectorAll('#downloads a').length===6" )
+                restored_step=page.locator('#wizard-downloads-grid button.is-primary')
+                restored_step.wait_for(state='visible')
                 assert 'Kontrola: Platná' in page.locator('#lineage').text_content()
                 with page.expect_download() as rebuilt_download:
-                    page.locator('#downloads a').filter(has_text='model.step').click()
+                    restored_step.click()
                 updated_file=tmp_path/'rebuilt_via_browser.step'
                 rebuilt_download.value.save_as(updated_file)
                 import cadquery as cq
@@ -563,10 +570,12 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 page.wait_for_function("assetId => state.asset?.asset_id === assetId && document.querySelector('#step-node-3').getAttribute('aria-disabled') === 'false'", arg=selected_asset)
                 reveal_studio_control(page, '#load-proposal').click()
                 wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
-                reveal_studio_control(page, '#load-exports').click()
-                wait_for_browser_condition(page, "document.querySelectorAll('#downloads a').length===6")
                 reveal_studio_control(page, '#refresh-candidates').click()
                 wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
+                reveal_studio_control(page, '#candidate-list').select_option(index=2)
+                reveal_studio_control(page, '#load-exports').click()
+                page.locator('#wizard-downloads-grid button.is-primary').wait_for(state='visible')
+                page.wait_for_function("() => !document.querySelector('#viewer-mode-model').disabled", timeout=30_000)
                 if os.environ.get('SCAN2CAD_GUI_SCREENSHOT'):
                     out=Path(os.environ['SCAN2CAD_GUI_SCREENSHOT']);out.parent.mkdir(parents=True,exist_ok=True)
                     page.screenshot(path=str(out),full_page=True)
@@ -988,8 +997,8 @@ def test_open_surface_mesh_is_reviewable_in_browser(tmp_path):
             assert page.locator('#candidate-confirm').is_hidden()
             page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
             page.locator('#editor-panel').wait_for(state='visible')
-            assert not page.locator('#candidate-cannot-confirm-reason').is_hidden()
-            assert 'Pro schválení jako uzavřeného tělesa doplňte skeny zakrytých stran' in page.locator('#candidate-cannot-confirm-reason').text_content()
+            assert reveal_studio_control(page, '#candidate-cannot-confirm-reason').is_visible()
+            assert 'přidejte skeny zakrytých stran' in page.locator('#candidate-cannot-confirm-reason').text_content()
             assert 'otevřený povrch' in page.locator('#candidate-cannot-confirm-reason').text_content().lower()
             page.locator('#pipeline-wizard').wait_for(state='visible')
             assert 'neznám' in page.locator('#wizard-success-desc').inner_text().lower()
@@ -1658,6 +1667,16 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
                 page.locator('#studio-language').select_option('cs')
                 select_saved_project_in_browser(page,project['id'])
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('Fixture cut review')")
+                initial_preview = []
+                preview_url = f"/assets/{asset['asset_id']}/preview?max_points=3000"
+
+                def hold_initial_preview(route):
+                    if route.request.url.endswith(preview_url):
+                        initial_preview.append(route)
+                    else:
+                        route.continue_()
+
+                page.route("**/assets/*/preview?*", hold_initial_preview)
                 page.locator('#wizard-scan-select').select_option(asset['asset_id'])
                 page.locator('#wizard-open-scan').click()
                 wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
@@ -1702,6 +1721,12 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
                 wait_for_browser_condition(
                     page, "document.querySelector('#scan-viewport-status').textContent.includes('Možný výsledek:')"
                 )
+                assert len(initial_preview) == 1
+                with page.expect_response(lambda response: response.url.endswith(preview_url)) as response:
+                    initial_preview[0].continue_()
+                response.value.finished()
+                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                assert "Možný výsledek:" in page.locator("#scan-viewport-status").inner_text()
                 reveal_studio_control(page, '#clean-show-before').click()
                 wait_for_browser_condition(
                     page, "document.querySelector('#scan-viewport-status').textContent.includes('Před úpravou:')"
@@ -2515,7 +2540,7 @@ def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_pr
             download_info.value.save_as(downloaded_path)
             assert downloaded_path.stat().st_size > 100
 
-            # 5. Advanced inspector / Candidate history: check "Pro schválení jako uzavřeného tělesa doplňte skeny zakrytých stran" explanation
+            # 5. Advanced inspector / Candidate history: explain which scans are missing.
             show_sources_in_browser(page)
             nav = page.get_by_role('navigation', name='Hlavní navigace')
             nav.get_by_role('link', name='Pracovní prostor').click()
@@ -2525,8 +2550,8 @@ def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_pr
             reveal_studio_control(page, '#load-candidate').click()
 
             assert page.locator('#candidate-confirm').is_hidden()
-            assert not page.locator('#candidate-cannot-confirm-reason').is_hidden()
-            assert 'Pro schválení jako uzavřeného tělesa doplňte skeny zakrytých stran' in page.locator('#candidate-cannot-confirm-reason').text_content()
+            assert reveal_studio_control(page, '#candidate-cannot-confirm-reason').is_visible()
+            assert 'přidejte skeny zakrytých stran' in page.locator('#candidate-cannot-confirm-reason').text_content()
             assert 'otevřený povrch' in page.locator('#candidate-cannot-confirm-reason').text_content().lower()
 
             # 6. Return to saved project

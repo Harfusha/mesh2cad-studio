@@ -1,0 +1,37 @@
+{
+  "input": "two synthetic 480x640 BGR images and uint8 masks",
+  "serialization_ms": {
+    "original": [
+      3485.991500027012,
+      3458.7901999475434,
+      4292.649899958633
+    ],
+    "candidate": [
+      0.8578000124543905,
+      0.4515000036917627,
+      0.9698999929241836
+    ]
+  },
+  "restoration_ms": {
+    "original": [
+      1310.5205000028946,
+      1141.7231000377797,
+      1550.8027999894693
+    ],
+    "candidate": [
+      50.28159997891635,
+      0.692599976900965,
+      93.2533000013791
+    ]
+  },
+  "median_serialization_ms": {
+    "original": 3485.991500027012,
+    "candidate": 0.8578000124543905
+  },
+  "median_restoration_ms": {
+    "original": 1310.5205000028946,
+    "candidate": 50.28159997891635
+  },
+  "candidate": "image and mask restored as byte-identical uint8 arrays",
+  "limitations": "prototype adds a new metadata marker, has not been tested with on-disk checkpoint compatibility or marker collisions"
+}

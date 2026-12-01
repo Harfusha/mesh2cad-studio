@@ -931,10 +931,12 @@ def test_open_surface_draft_in_browser(tmp_path):
             page.locator('#wizard-run-btn:not(:disabled)').wait_for(state='attached')
             page.locator('#wizard-run-btn').click()
             page.locator('#wizard-step-4').wait_for(state='visible',timeout=90000)
-            assert 'otevřený povrch' in page.locator('#wizard-success-desc').inner_text()
+            assert page.locator('#wizard-success-title').inner_text().startswith('Otevřený povrch')
             assert 'neznámá' in page.locator('#wizard-success-desc').inner_text()
             assert page.get_by_role('button',name='2D DXF Výkres (.dxf)').count()==0
-            assert 'nejde o parametrický model' in page.locator('#wizard-downloads-grid').inner_text()
+            page.locator('#wizard-other-downloads > summary').click()
+            script = page.get_by_role('button', name='Skript CadQuery (.py)')
+            assert 'neobsahuje upravitelné parametry' in script.inner_text()
             button=page.get_by_role('button',name='Otevřený povrch (STEP)')
             with page.expect_download() as downloaded:button.click()
             step=tmp_path/'draft.step';downloaded.value.save_as(step)
@@ -969,7 +971,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             page.locator('#wizard-open-model').click()
             page.locator('#wizard-step-4').wait_for(state='visible',timeout=15000)
             assert page.locator('#wizard-step-4').is_visible(),f"{page.locator('#wizard-saved-status').inner_text()} responses={validation_responses} errors={page_errors} console={console_errors}"
-            assert 'otevřený povrch' in page.locator('#wizard-success-desc').inner_text()
+            assert page.locator('#wizard-success-title').inner_text().startswith('Otevřený povrch')
             assert page.get_by_role('button',name='Otevřený povrch (STEP)').count()==1
             reveal_studio_control(page,'#refresh-candidates').click()
             page.locator('#candidate-list option:nth-child(2)').wait_for(state='attached')
@@ -982,7 +984,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             assert validation_assessment.get('geometry_status')=='OPEN_SURFACE', {
                 key:validation_body.get(key) for key in ('status','reason','validation_kind','surface_representation','step_roundtrip_valid','solid_count','volume_mm3','brep_valid','step_geometry_match')
             }|{'result_assessment':validation_assessment}
-            assert 'otevřený povrch' in lineage, (
+            assert 'Geometrie: Otevřený povrch' in lineage, (
                 f'lineage={lineage!r}; saved_status={page.locator("#wizard-saved-status").inner_text()!r}; '
                 f'validation_responses={validation_responses}; errors={page_errors}; console={console_errors}'
             )

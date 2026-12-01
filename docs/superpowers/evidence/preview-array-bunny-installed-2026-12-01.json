@@ -1,0 +1,103 @@
+{
+  "points": 35947,
+  "fixture": "bunny",
+  "input_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "exact_byte_parity": true,
+  "wheel_sha256": "6e1f585666e7639b2cfd332f6cfb98c44f3508b25c962e98f092d32b0a75c4b6",
+  "dependencies": "borrowed from development environment",
+  "result_sha256": "ed956846f3a28bf15a6d533da44f3544f7dd3aef776844801b0f96ab305b0297",
+  "samples_ms": {
+    "baseline": [
+      2775.359299965203,
+      504.512999963481,
+      521.7110999510624
+    ],
+    "candidate": [
+      116.13989999750629,
+      119.05799998203292,
+      112.4829999753274
+    ]
+  },
+  "scipy_loaded": {
+    "baseline": [
+      true,
+      true,
+      true
+    ],
+    "candidate": [
+      false,
+      false,
+      false
+    ]
+  },
+  "process_memory_bytes": {
+    "baseline": [
+      {
+        "before": {
+          "working_set": 31989760,
+          "peak_working_set": 32727040
+        },
+        "after": {
+          "working_set": 66236416,
+          "peak_working_set": 80412672
+        }
+      },
+      {
+        "before": {
+          "working_set": 31334400,
+          "peak_working_set": 31334400
+        },
+        "after": {
+          "working_set": 65540096,
+          "peak_working_set": 79785984
+        }
+      },
+      {
+        "before": {
+          "working_set": 31285248,
+          "peak_working_set": 31285248
+        },
+        "after": {
+          "working_set": 65671168,
+          "peak_working_set": 79704064
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "before": {
+          "working_set": 30425088,
+          "peak_working_set": 30425088
+        },
+        "after": {
+          "working_set": 33878016,
+          "peak_working_set": 43659264
+        }
+      },
+      {
+        "before": {
+          "working_set": 30351360,
+          "peak_working_set": 30351360
+        },
+        "after": {
+          "working_set": 33792000,
+          "peak_working_set": 43642880
+        }
+      },
+      {
+        "before": {
+          "working_set": 30355456,
+          "peak_working_set": 30355456
+        },
+        "after": {
+          "working_set": 33529856,
+          "peak_working_set": 43491328
+        }
+      }
+    ]
+  },
+  "median_ms": {
+    "baseline": 521.7110999510624,
+    "candidate": 116.13989999750629
+  }
+}

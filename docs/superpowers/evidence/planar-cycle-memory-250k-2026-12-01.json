@@ -1,0 +1,49 @@
+{
+  "faces": 250000,
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "source_sha256": "9baf9c1c074a90ea04052a3142857c0a117fe6275bb8852e0fa4b4bf05d5458b",
+  "observations": {
+    "baseline": [
+      {
+        "ms": 1442.724799970165,
+        "peak_working_set_bytes": 158117888,
+        "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174"
+      },
+      {
+        "ms": 1651.3743000105023,
+        "peak_working_set_bytes": 157904896,
+        "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174"
+      },
+      {
+        "ms": 1321.0681999917142,
+        "peak_working_set_bytes": 157933568,
+        "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174"
+      }
+    ],
+    "candidate": [
+      {
+        "ms": 628.1191000016406,
+        "peak_working_set_bytes": 128598016,
+        "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174"
+      },
+      {
+        "ms": 773.4534000046551,
+        "peak_working_set_bytes": 128294912,
+        "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174"
+      },
+      {
+        "ms": 581.0475000180304,
+        "peak_working_set_bytes": 128606208,
+        "sha256": "715e44a9200203a6aca1f4686eb3d2ff296084bdbc66c9961a9761fcf36fc174"
+      }
+    ]
+  },
+  "median_ms": {
+    "baseline": 1442.724799970165,
+    "candidate": 628.1191000016406
+  },
+  "median_peak_bytes": {
+    "baseline": 157933568,
+    "candidate": 128598016
+  }
+}

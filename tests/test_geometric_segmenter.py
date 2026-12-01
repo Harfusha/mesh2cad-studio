@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import math
+import inspect
+import textwrap
+import types
 import numpy as np
 import pytest
 
@@ -69,3 +72,65 @@ def test_geometric_segmenter_is_repeatable_without_global_rng_state():
 
     assert first["primitives"] == second["primitives"]
     assert observed_global_random == expected_global_random
+
+
+def test_plane_ransac_scalar_cross_preserves_numpy_results_and_rng():
+    import scan2cad_recovery.geometric_segmenter as module
+
+    source = textwrap.dedent(inspect.getsource(GeometricPointSegmenter._fit_plane_ransac))
+    start = source.index("norm = np.array(\n")
+    end = source.index("\n        norm_len =", start)
+    namespace = dict(vars(module))
+    exec(compile(source[:start] + "norm = np.cross(v1, v2)" + source[end:], module.__file__, "exec"), namespace)
+    baseline = namespace["_fit_plane_ransac"]
+    generator = np.random.default_rng(20261202)
+    planar = generator.normal(size=(500, 3))
+    planar[:, 2] *= 0.02
+    cases = [planar, generator.normal(size=(300, 3)), np.zeros((50, 3)), np.column_stack([np.arange(30), np.zeros((30, 2))])]
+    segmenter = GeometricPointSegmenter(distance_threshold_mm=0.03, min_inliers=15)
+    for points in cases:
+        for seed in range(5):
+            old_rng, new_rng = np.random.default_rng(seed), np.random.default_rng(seed)
+            expected = baseline(segmenter, points, old_rng)
+            actual = segmenter._fit_plane_ransac(points, new_rng)
+            assert all(np.array_equal(a, b) for a, b in zip(expected, actual))
+            assert old_rng.bit_generator.state == new_rng.bit_generator.state
+    current = segmenter.segment(planar)
+    segmenter._fit_plane_ransac = types.MethodType(baseline, segmenter)
+    assert segmenter.segment(planar) == current
+
+
+@pytest.mark.parametrize("kind", ["plane"])
+def test_ransac_deferred_indices_match_previous_selection_and_rng(kind):
+    import scan2cad_recovery.geometric_segmenter as module
+
+    method = getattr(GeometricPointSegmenter, f"_fit_{kind}_ransac")
+    source = textwrap.dedent(inspect.getsource(method))
+    indent = "        " if kind == "plane" else "            "
+    distances = "dists" if kind == "plane" else "dists_2d"
+    current = (f"mask = {distances} <= self.distance_threshold\n"
+               f"{indent}if np.count_nonzero(mask) > len(best_inliers):\n"
+               f"{indent}    best_inliers = np.flatnonzero(mask)")
+    previous = (f"inliers = np.where({distances} <= self.distance_threshold)[0]\n"
+                f"{indent}if len(inliers) > len(best_inliers):\n"
+                f"{indent}    best_inliers = inliers")
+    assert source.count(current) == 1
+    namespace = dict(vars(module))
+    exec(compile(source.replace(current, previous), module.__file__, "exec"), namespace)
+    baseline = namespace[f"_fit_{kind}_ransac"]
+    rng = np.random.default_rng(970)
+    angles = np.linspace(0, 2 * np.pi, 500, endpoint=False)
+    cylinder = np.column_stack((10 * np.cos(angles), 10 * np.sin(angles), rng.uniform(-5, 5, len(angles))))
+    cases = [cylinder, rng.normal(size=(500, 3)), np.zeros((50, 3)), np.tile(cylinder[:5], (50, 1))]
+    for threshold in (0.0, 0.05, 100.0):
+        segmenter = GeometricPointSegmenter(distance_threshold_mm=threshold)
+        for points in cases:
+            for seed in range(5):
+                old_rng, new_rng = np.random.default_rng(seed), np.random.default_rng(seed)
+                expected, actual = baseline(segmenter, points, old_rng), method(segmenter, points, new_rng)
+                assert np.array_equal(expected[0], actual[0])
+                if kind == "plane":
+                    assert np.array_equal(expected[1], actual[1])
+                else:
+                    assert expected[1] == actual[1]
+                assert old_rng.bit_generator.state == new_rng.bit_generator.state

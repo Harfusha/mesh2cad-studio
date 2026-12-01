@@ -24,11 +24,11 @@ _PLATE_FEATURES = [
         "operation": "HOLE_PATTERN",
         "depends_on": ["base"],
         "target": "base",
-        "rows": 2,
-        "columns": 2,
-        "diameter": "hole_diameter",
-        "pitch_x": "pitch_x",
-        "pitch_y": "pitch_y",
+        "parameters": {
+            "diameter": "hole_diameter",
+            "pitch_x": "pitch_x",
+            "pitch_y": "pitch_y",
+        },
         "depth_mode": "THROUGH",
     },
 ]

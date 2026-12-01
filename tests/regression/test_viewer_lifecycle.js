@@ -73,7 +73,9 @@ let bufferUploads = 0;
 let drawCalls = 0;
 let nextBuffer = 0;
 let glLost = false;
+let failUpload = false;
 const uploadedLengths = [];
+const uploadedValues = [];
 let viewportSize = null;
 const gl = {
   COMPILE_STATUS: 1, LINK_STATUS: 2, VERTEX_SHADER: 3, FRAGMENT_SHADER: 4,
@@ -90,7 +92,8 @@ const gl = {
   useProgram() {}, uniform3fv() {}, uniform1f() {}, uniform1i() {}, uniform3f() {},
   getAttribLocation: () => 0, enableVertexAttribArray() {}, bindBuffer() {},
   bufferData(target, data) {
-    if (!glLost) { bufferUploads += 1; uploadedLengths.push(data.length); }
+    if (failUpload) throw new Error('simulated upload failure');
+    if (!glLost) { bufferUploads += 1; uploadedLengths.push(data.length); uploadedValues.push(Array.from(data)); }
   }, vertexAttribPointer() {},
   drawArrays() { drawCalls += 1; }, drawElements() { drawCalls += 1; },
 };
@@ -99,17 +102,30 @@ const viewerWindow = fakeTarget();
 viewerWindow.devicePixelRatio = 2;
 viewerWindow.Scan2CADViewerLifecycle = {attachViewerLifecycle};
 viewerWindow.ResizeObserver = FakeResizeObserver;
+const heatmapMode = fakeTarget();
+heatmapMode.value = 'scan';
+heatmapMode.querySelector = () => ({setAttribute() {}, removeAttribute() {}});
 const viewerDocument = {
   getElementById(id) {
     if (id === 'scan-viewport') return viewerCanvas;
     if (id === 'scan-viewport-status') return viewerStatus;
+    if (id === 'viewer-heatmap-mode') return heatmapMode;
     return null;
   },
   querySelectorAll: () => [],
 };
-vm.runInNewContext(fs.readFileSync(require.resolve('../../web/viewer.js'), 'utf8'), {
+const i18n = require('../../web/app/i18n-core.js');
+i18n.setLocale('cs');
+const viewerSource = fs.readFileSync(require.resolve('../../web/viewer.js'), 'utf8');
+const exposedViewerSource = viewerSource.replace(
+  ' window.scan2cadViewer={',
+  ' window.__testSelectFace=index=>{selectedCadFeatureId=null;selectedCadFaceIndex=index;draw()};\n window.scan2cadViewer={',
+);
+assert.notEqual(exposedViewerSource, viewerSource, 'test hook attaches inside the viewer closure');
+vm.runInNewContext(exposedViewerSource, {
   window: viewerWindow,
   document: viewerDocument,
+  Scan2CADI18n: i18n,
   console,
 });
 viewerWindow.scan2cadViewer.setPreview({
@@ -141,3 +157,83 @@ assert.ok(bufferUploads >= uploadsBeforeRestore + 4, 'viewer reuploads current p
 assert.ok(uploadedLengths.slice(uploadsBeforeRestore).includes(3), 'viewer reuploads the latest CPU preview');
 assert.ok(drawCalls > drawsBeforeRestore, 'viewer draws again after WebGL restoration');
 assert.match(viewerStatus.textContent, /1 z 1 bodů/, 'viewer keeps status for data received while context was lost');
+
+const group = [[1.25, -0, 3.5], [4, 5, 6]];
+viewerWindow.scan2cadViewer.setDeviationHeatmap({
+  points: group, groups: [group, [], [], [], []], totalCount: 2, maxDeviationMm: 1,
+});
+assert.deepEqual(uploadedValues.at(-1), Array.from(new Float32Array(group.flat())), 'heatmap buffer matches flat Float32 data');
+group[0][0] = 9.5;
+viewerWindow.scan2cadViewer.setView('front');
+assert.deepEqual(uploadedValues.at(-1), Array.from(new Float32Array(group.flat())), 'redraw observes later data changes');
+const sparse = [[4, , 6]];
+viewerWindow.scan2cadViewer.setDeviationHeatmap({
+  points: sparse, groups: [sparse, [], [], [], []], totalCount: 1, maxDeviationMm: 1,
+});
+assert.deepEqual(uploadedValues.at(-1), Array.from(new Float32Array(sparse.flat())), 'sparse data preserves existing flattening');
+glLost = true;
+viewerCanvas.dispatch('webglcontextlost', {preventDefault() {}});
+glLost = false;
+viewerCanvas.dispatch('webglcontextrestored');
+assert.deepEqual(uploadedValues.at(-1), Array.from(new Float32Array(sparse.flat())), 'restored context receives current heatmap data');
+
+viewerWindow.scan2cadViewer.clearDeviationHeatmap();
+viewerWindow.scan2cadViewer.setCadPreview({
+  status: 'PREVIEW_ONLY', units: 'source_units',
+  display_vertices: [[0,0,0],[1,0,0],[0,1,0],[1,1,0]],
+  display_faces: [[0,1,2],[1,3,2]],
+  display_face_bindings: [
+    {feature_id:'A', parameter_key:'a'}, {feature_id:'B', parameter_key:'b'},
+  ],
+});
+assert.equal(viewerWindow.scan2cadViewer.selectCadFeature('A'), true);
+assert.deepEqual(uploadedValues.at(-1), [0,0,0,1,0,0,0,1,0]);
+const featureUploads = bufferUploads;
+viewerWindow.scan2cadViewer.setView('front');
+assert.equal(bufferUploads, featureUploads, 'camera redraw reuses the selected feature buffer');
+viewerWindow.__testSelectFace(1);
+assert.deepEqual(uploadedValues.at(-1), [1,0,0,1,1,0,0,1,0], 'individual face overwrites the highlight buffer');
+assert.equal(viewerWindow.scan2cadViewer.selectCadFeature('A'), true);
+assert.deepEqual(uploadedValues.at(-1), [0,0,0,1,0,0,0,1,0], 'feature is reuploaded after individual face');
+assert.equal(viewerWindow.scan2cadViewer.selectCadFeature('B'), true);
+assert.deepEqual(uploadedValues.at(-1), [1,0,0,1,1,0,0,1,0], 'feature change uploads new geometry');
+failUpload = true;
+assert.throws(() => viewerWindow.scan2cadViewer.selectCadFeature('A'), /simulated upload failure/);
+failUpload = false;
+viewerWindow.scan2cadViewer.setView('front');
+assert.deepEqual(uploadedValues.at(-1), [0,0,0,1,0,0,0,1,0], 'returning to a feature restores its geometry');
+viewerWindow.scan2cadViewer.setCadPreview({
+  status:'PREVIEW_ONLY', units:'source_units',
+  display_vertices:[[10,0,0],[11,0,0],[10,1,0]], display_faces:[[0,1,2]],
+  display_face_bindings:[{feature_id:'A', parameter_key:'a'}],
+});
+assert.equal(viewerWindow.scan2cadViewer.selectCadFeature('A'), true);
+assert.deepEqual(uploadedValues.at(-1), [10,0,0,11,0,0,10,1,0], 'replacement mesh invalidates cached feature');
+glLost = true;
+viewerCanvas.dispatch('webglcontextlost', {preventDefault() {}});
+glLost = false;
+viewerCanvas.dispatch('webglcontextrestored');
+assert.deepEqual(uploadedValues.at(-1), [10,0,0,11,0,0,10,1,0], 'context restore reuploads selected feature');
+
+let boundedCandidates = null;
+viewerWindow.Scan2CADViewerPicking = {
+  pickProjectedFeaturePoints(candidates, _triangles, _bindings, _project, _tolerance, _id, cache) {
+    boundedCandidates = candidates;
+    assert.equal(cache, true);
+    return [];
+  },
+};
+viewerWindow.scan2cadViewer.setPreview({
+  status:'PREVIEW_ONLY', units:'mm', frame_id:'PART_LOCAL', sampling_resolution_mm:0.1,
+  display_points:[[1.29,0,0],[1.31,0,0],[-0.29,0,0],[-0.31,0,0],[10,0,0]],
+  bounds:{min:[-1,-1,-1],max:[11,1,1],extents:[12,2,2]},
+});
+viewerWindow.scan2cadViewer.setCadPreview({
+  status:'PREVIEW_ONLY', units:'mm', frame_id:'PART_LOCAL', sampling_resolution_mm_estimate:0.1,
+  display_vertices:[[0,0,0],[1,0,0],[0,1,0],[10,0,0],[11,0,0],[10,1,0]],
+  display_faces:[[0,1,2],[3,4,5]],
+  display_face_bindings:[{feature_id:'A',parameter_key:'a'},{feature_id:'B',parameter_key:'b'}],
+});
+assert.equal(viewerWindow.scan2cadViewer.selectCadFeature('A'), true);
+assert.deepEqual(Array.from(boundedCandidates, point => Array.from(point)), [[1.29,0,0],[-0.29,0,0]],
+  'only scan points in selected feature bounds plus tolerance reach the picker');

@@ -1,0 +1,49 @@
+{
+  "source_sha256": "b0601c58f4b18e2d7c7c93a9d3dbae6b1291526020fe73d13e3aa8046b3349a0",
+  "dll_sha256": "d47fd9334ed3a84e301c0f37b4ac6e9cf82389d4c2694d674045c6cbe21b8966",
+  "source_bytes": 22000165,
+  "points": 500000,
+  "triangles": 2000000,
+  "point_sha256": "83ba029cffb4ac516a93af45dea0b2af289967ef9ad55524839772c8e1cc7f4d",
+  "samples": {
+    "python": [
+      {
+        "import_ms": 4010.9598999843,
+        "metadata_ms": 1165.6206999905407
+      },
+      {
+        "import_ms": 4141.821899975184,
+        "metadata_ms": 1136.6840999689884
+      },
+      {
+        "import_ms": 3880.3678000112996,
+        "metadata_ms": 1416.075000015553
+      }
+    ],
+    "rust": [
+      {
+        "import_ms": 619.1085999598727,
+        "metadata_ms": 308.0758000141941
+      },
+      {
+        "import_ms": 676.2438000296243,
+        "metadata_ms": 350.04839999601245
+      },
+      {
+        "import_ms": 647.7428999496624,
+        "metadata_ms": 309.34410000918433
+      }
+    ]
+  },
+  "median_ms": {
+    "python": {
+      "import_ms": 4010.9598999843,
+      "metadata_ms": 1165.6206999905407
+    },
+    "rust": {
+      "import_ms": 647.7428999496624,
+      "metadata_ms": 309.34410000918433
+    }
+  },
+  "exact_parity": true
+}

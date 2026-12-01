@@ -73,7 +73,7 @@ class HeatmapGenerator:
                 from .metrology_benchmark import compute_point_to_mesh_distance
 
                 distances = compute_point_to_mesh_distance(
-                    pts, ref_mesh, batch_size=8192
+                    pts, ref_mesh, batch_size=512
                 )
             except (ImportError, ModuleNotFoundError) as exc:
                 raise ValueError("EXACT_MESH_DISTANCE_UNAVAILABLE") from exc
@@ -101,20 +101,34 @@ class HeatmapGenerator:
         # 2. Statistics
         v_min = float(np.min(distances))
         v_max = float(np.max(distances))
-        rms_dev = float(np.sqrt(np.mean(distances**2)))
-        in_tol_count = int(np.sum(distances <= self.tolerance_band_mm))
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            rms_dev = float(np.sqrt(np.mean(distances**2)))
+        if not math.isfinite(rms_dev) or (rms_dev == 0.0 and v_max > 0.0):
+            scaled = distances.astype(np.float64, copy=False) / v_max
+            rms_dev = v_max * float(np.sqrt(np.mean(scaled**2)))
+        comparison_distances = distances.astype(np.float64, copy=False)
+        in_tol_count = int(np.sum(comparison_distances <= self.tolerance_band_mm))
         in_tol_pct = float(in_tol_count / n * 100.0)
 
         # 3. Compute vertex colors
         colors = np.empty((n, 4), dtype=np.uint8)
         colors[:, 3] = 255  # alpha
-        for i, val in enumerate(distances):
-            r, g, b = _scalar_to_rgb(
-                float(val), v_min, v_max, tol=self.tolerance_band_mm
-            )
-            colors[i, 0] = r
-            colors[i, 1] = g
-            colors[i, 2] = b
+        if n < 64:
+            for i, val in enumerate(distances):
+                r, g, b = _scalar_to_rgb(
+                    float(val), v_min, v_max, tol=self.tolerance_band_mm
+                )
+                colors[i, 0] = r
+                colors[i, 1] = g
+                colors[i, 2] = b
+        else:
+            outside = comparison_distances > self.tolerance_band_mm
+            span = max(v_max - self.tolerance_band_mm, 1e-6)
+            t = np.clip((comparison_distances[outside] - self.tolerance_band_mm) / span, 0.0, 1.0)
+            colors[:, :3] = (30, 220, 30)
+            colors[outside, 0] = 255
+            colors[outside, 1] = (220 * (1.0 - t)).astype(np.uint8)
+            colors[outside, 2] = 0
 
         # 4. Optional PLY export
         if output_ply_path:
@@ -136,11 +150,13 @@ class HeatmapGenerator:
                 "end_header",
             ]
             lines = ["\n".join(header)]
-            for i in range(n):
-                lines.append(
-                    f"{pts[i, 0]:.4f} {pts[i, 1]:.4f} {pts[i, 2]:.4f} "
-                    f"{colors[i, 0]} {colors[i, 1]} {colors[i, 2]}"
-                )
+            for start in range(0, n, 4096):
+                point_rows = pts[start : start + 4096].tolist()
+                color_rows = colors[start : start + 4096].tolist()
+                lines.append("\n".join(
+                    f"{x:.4f} {y:.4f} {z:.4f} {r} {g} {b}"
+                    for (x, y, z), (r, g, b, _alpha) in zip(point_rows, color_rows)
+                ))
             out_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         return {

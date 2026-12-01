@@ -1,0 +1,8 @@
+{
+  "checkpoint_file_bytes": 1906799,
+  "checkpoint_resumed": true,
+  "backend_calls": 2,
+  "image_and_mask_arrays_preserved": true,
+  "result_status": "REVIEW_REQUIRED",
+  "limitations": "synthetic images; deterministic stub decision and backend; prototype monkeypatch"
+}

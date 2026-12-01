@@ -1,0 +1,74 @@
+* Getting build dependencies for wheel...
+* Building wheel...
+.                                                                        [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Ostatní\Scan2Cad\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 0.53s
+{
+  "wheel": "scan2cad_recovery_module-0.6.0-py3-none-win_amd64.whl",
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "runtime": {
+    "module": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-wheel-smoke-bdmabmk8\\extracted\\scan2cad_recovery\\rust_geometry.py",
+    "dll": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-wheel-smoke-bdmabmk8\\extracted\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+    "stl_export": true,
+    "stl_dispatch_and_parity": true,
+    "plane_dispatch_and_parity": true,
+    "cold_threshold_and_parity": true
+  },
+  "preview_worker_dispatch_and_parity": true,
+  "ascii_ply_worker_dispatch_and_parity": true,
+  "preview_worker_ms": {
+    "numpy": [
+      5863.90759999631
+    ],
+    "rust": [
+      5557.70050000865
+    ]
+  },
+  "preview_worker_main_ms": {
+    "numpy": [
+      4094.8675999534316
+    ],
+    "rust": [
+      3712.3068000073545
+    ]
+  },
+  "preview_worker_phase_ms": {
+    "numpy": [
+      {
+        "preview_wall": 4002.038899983745,
+        "preview_cpu": 765.625,
+        "main_cpu": 796.875,
+        "viewer_import_wall": 3843.0082999984734,
+        "viewer_import_cpu": 531.25
+      }
+    ],
+    "rust": [
+      {
+        "preview_wall": 3675.0860000029206,
+        "preview_cpu": 687.5,
+        "main_cpu": 703.125,
+        "viewer_import_wall": 3538.3886000490747,
+        "viewer_import_cpu": 468.75
+      }
+    ]
+  },
+  "preview_worker_median_ms": {
+    "numpy": 5863.90759999631,
+    "rust": 5557.70050000865
+  },
+  "metadata": {
+    "schema_version": 1,
+    "build_sha": "9dcfd89e9aaa433d65576adea5b6d0635c099592",
+    "product_version": "1.0.0",
+    "engine_version": "0.6.0",
+    "source_dirty": true,
+    "geometry_core_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+    "adaptive_pipeline_sha256": "b9194a38827f3c3c0b26f0710528b5677e9296dfaed7b7516330a898a4ea99b9"
+  },
+  "exported_wheel": "C:\\Ostatn\u00ed\\Scan2Cad\\dist\\codex-candidate-ply-scalars-20261201\\scan2cad_recovery_module-0.6.0-py3-none-win_amd64.whl"
+}

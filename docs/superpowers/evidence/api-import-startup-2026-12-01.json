@@ -1,0 +1,123 @@
+{
+  "method": "five fresh child processes; Python -X importtime; CUDA hidden to avoid external GPU lease contention",
+  "python": "3.11.9",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "child_command": [
+    "C:\\Ostatn\u00ed\\Scan2Cad\\.venv\\Scripts\\python.exe",
+    "-X",
+    "importtime",
+    "-c",
+    "import scan2cad_recovery.api"
+  ],
+  "samples_wall_ms": [
+    29947.23759999033,
+    13561.70329998713,
+    10496.506699942984,
+    10244.994900014717,
+    17561.041500011925
+  ],
+  "median_wall_ms": 13561.70329998713,
+  "p95_wall_ms": 27469.998379994646,
+  "top_importtime_rows_last_run": [
+    {
+      "self_us": 117832,
+      "cumulative_us": 15955140,
+      "module": "scan2cad_recovery.api"
+    },
+    {
+      "self_us": 4565537,
+      "cumulative_us": 8043586,
+      "module": "torch"
+    },
+    {
+      "self_us": 2949,
+      "cumulative_us": 4592030,
+      "module": "scan2cad_recovery.general_reconstruction"
+    },
+    {
+      "self_us": 4865,
+      "cumulative_us": 3118014,
+      "module": "cadquery"
+    },
+    {
+      "self_us": 4186,
+      "cumulative_us": 1633565,
+      "module": "scan2cad_recovery.routes.scans"
+    },
+    {
+      "self_us": 16810,
+      "cumulative_us": 1608171,
+      "module": "scan2cad_recovery.multiscan_workflow"
+    },
+    {
+      "self_us": 7524,
+      "cumulative_us": 1589335,
+      "module": "scan2cad_recovery.multiscan_registration"
+    },
+    {
+      "self_us": 7930,
+      "cumulative_us": 1578513,
+      "module": "scipy.optimize"
+    },
+    {
+      "self_us": 1910,
+      "cumulative_us": 1456056,
+      "module": "trimesh"
+    },
+    {
+      "self_us": 2434,
+      "cumulative_us": 1365419,
+      "module": "torch.export"
+    },
+    {
+      "self_us": 1948,
+      "cumulative_us": 1233516,
+      "module": "torch.export.decomp_utils"
+    },
+    {
+      "self_us": 34,
+      "cumulative_us": 1231569,
+      "module": "torch._export.utils"
+    },
+    {
+      "self_us": 1769,
+      "cumulative_us": 1231535,
+      "module": "torch._export"
+    },
+    {
+      "self_us": 2497,
+      "cumulative_us": 1220488,
+      "module": "torch._export.wrappers"
+    },
+    {
+      "self_us": 7251,
+      "cumulative_us": 1215229,
+      "module": "cadquery.occ_impl.geom"
+    },
+    {
+      "self_us": 23,
+      "cumulative_us": 1210689,
+      "module": "torch._higher_order_ops.flat_apply"
+    },
+    {
+      "self_us": 1514,
+      "cumulative_us": 1210667,
+      "module": "torch._higher_order_ops"
+    },
+    {
+      "self_us": 33117,
+      "cumulative_us": 1175612,
+      "module": "cadquery.occ_impl.shapes"
+    },
+    {
+      "self_us": 4156,
+      "cumulative_us": 1151968,
+      "module": "torch._higher_order_ops.invoke_subgraph"
+    },
+    {
+      "self_us": 1889,
+      "cumulative_us": 1147812,
+      "module": "torch.utils._debug_mode"
+    }
+  ]
+}

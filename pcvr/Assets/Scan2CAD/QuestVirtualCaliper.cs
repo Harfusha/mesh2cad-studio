@@ -95,7 +95,8 @@ namespace Scan2CAD
         private void CheckCaliperInput()
         {
             // A is the documented measurement shortcut; the trigger belongs to UI/model tools.
-            if ((uiPointer == null || !uiPointer.IsPointingAtUI) && OVRInput.GetDown(OVRInput.Button.One))
+            if ((uiPointer == null || !uiPointer.IsPointingAtUI) &&
+                OVRInput.GetDown(OVRInput.RawButton.A, OVRInput.Controller.RTouch))
             {
                 SubmitCalibrationMeasurement();
             }

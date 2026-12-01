@@ -1,0 +1,136 @@
+{
+  "logical_cpu_count": 16,
+  "initial_affinity_cpu_count": 16,
+  "dll_sha256": "043d6baa415ccc315bd3e1f5480b52b5a485db14cc5228c830c02250f9288c5f",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "surface_backends_sha256": "32c7ee5a057ea8bbf0de25d513ec930610ee14c62eda2b9b4f9b0567e710d682",
+  "resolution": 32,
+  "native_calls": {
+    "qef_edge_cell_groups_rust": 112,
+    "qef_cell_grouped_rust": 112,
+    "qef_dual_contouring_faces_rust": 112
+  },
+  "cases": {
+    "available_cpus_1": {
+      "affinity_cpu_count": 16,
+      "concurrent_calls": 1,
+      "median_batch_ms": {
+        "serial_grid": 234.36509998282418,
+        "production_policy": 125.1928000128828
+      },
+      "batch_samples_ms": {
+        "serial_grid": [
+          234.36509998282418,
+          201.45150000462309,
+          266.5218000183813
+        ],
+        "production_policy": [
+          179.0616000071168,
+          125.1928000128828,
+          109.2746999929659
+        ]
+      }
+    },
+    "available_cpus_2": {
+      "affinity_cpu_count": 16,
+      "concurrent_calls": 2,
+      "median_batch_ms": {
+        "serial_grid": 317.00649997219443,
+        "production_policy": 132.80700001632795
+      },
+      "batch_samples_ms": {
+        "serial_grid": [
+          341.55950002605096,
+          317.00649997219443,
+          291.47890000604093
+        ],
+        "production_policy": [
+          132.80700001632795,
+          125.61280000954866,
+          177.5986000429839
+        ]
+      }
+    },
+    "available_cpus_4": {
+      "affinity_cpu_count": 16,
+      "concurrent_calls": 4,
+      "median_batch_ms": {
+        "serial_grid": 266.6365999612026,
+        "production_policy": 177.32339998474345
+      },
+      "batch_samples_ms": {
+        "serial_grid": [
+          257.3710000142455,
+          266.6365999612026,
+          283.5075000184588
+        ],
+        "production_policy": [
+          188.177399977576,
+          177.32339998474345,
+          155.87499999674037
+        ]
+      }
+    },
+    "two_cpu_affinity_1": {
+      "affinity_cpu_count": 2,
+      "concurrent_calls": 1,
+      "median_batch_ms": {
+        "serial_grid": 2563.9315999578685,
+        "production_policy": 1609.0449999901466
+      },
+      "batch_samples_ms": {
+        "serial_grid": [
+          1797.630199987907,
+          2563.9315999578685,
+          4058.657600020524
+        ],
+        "production_policy": [
+          896.9516000361182,
+          1609.0449999901466,
+          1669.7188000543974
+        ]
+      }
+    },
+    "two_cpu_affinity_2": {
+      "affinity_cpu_count": 2,
+      "concurrent_calls": 2,
+      "median_batch_ms": {
+        "serial_grid": 4113.575300027151,
+        "production_policy": 1265.947200008668
+      },
+      "batch_samples_ms": {
+        "serial_grid": [
+          4715.996599989012,
+          4113.575300027151,
+          844.0441000275314
+        ],
+        "production_policy": [
+          970.982400001958,
+          1405.171899998095,
+          1265.947200008668
+        ]
+      }
+    },
+    "two_cpu_affinity_4": {
+      "affinity_cpu_count": 2,
+      "concurrent_calls": 4,
+      "median_batch_ms": {
+        "serial_grid": 3380.0531000015326,
+        "production_policy": 2415.5044999788515
+      },
+      "batch_samples_ms": {
+        "serial_grid": [
+          2767.9938000510447,
+          3380.0531000015326,
+          3514.88169998629
+        ],
+        "production_policy": [
+          2777.405300003011,
+          2168.3291000081226,
+          2415.5044999788515
+        ]
+      }
+    }
+  },
+  "limits": "Synthetic thread concurrency of one fixture on one Windows host; affinity applies only to this benchmark process; not app request scheduling or GPU/VR."
+}

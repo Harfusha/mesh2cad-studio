@@ -1,6 +1,4 @@
-// Optional thumbstick-driven alignment of an existing Scan2CAD preview.
-// Align the digital mesh to a STATIC physical part before capturing frames.
-// This is manual registration, not marker tracking or metrology.
+// Rigid placement of the calibrated overlay over a stationary physical part.
 using UnityEngine;
 
 namespace Scan2CAD.PCVR
@@ -12,10 +10,50 @@ namespace Scan2CAD.PCVR
         [SerializeField, Range(0.005f, 0.4f)] private float movementMetersPerSecond = 0.06f;
         [SerializeField, Range(2f, 120f)] private float rotationDegreesPerSecond = 25f;
         [SerializeField] private bool controlsEnabled = true;
+        private OVRInput.Controller heldHand;
+        private Vector3 gripOffset;
+        private Quaternion gripRotation;
+        private bool waitForGripRelease;
+        public bool IsLocked { get; private set; }
+        internal Transform Head => head;
+        internal bool ToolOwnsInput { get; set; }
+
+        public void LockPlacement()
+        {
+            IsLocked = true;
+            heldHand = OVRInput.Controller.None;
+        }
+
+        public void ReleasePlacement()
+        {
+            IsLocked = false;
+            heldHand = OVRInput.Controller.None;
+        }
+
+        private void OnDisable() => heldHand = OVRInput.Controller.None;
 
         private void Update()
         {
-            if (!controlsEnabled || alignedObject == null || head == null) return;
+            if (ToolOwnsInput) waitForGripRelease = true;
+            if (IsLocked || ToolOwnsInput || !controlsEnabled || alignedObject == null || head == null || !OVRManager.hasInputFocus)
+            {
+                heldHand = OVRInput.Controller.None;
+                return;
+            }
+            if (waitForGripRelease)
+            {
+                waitForGripRelease = OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, OVRInput.Controller.LTouch) >= .45f ||
+                    OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, OVRInput.Controller.RTouch) >= .45f;
+                return;
+            }
+            var leftGrip = QuestVrModelViewport.ReadGripPose(
+                OVRInput.Controller.LTouch, heldHand == OVRInput.Controller.LTouch, head.parent);
+            var rightGrip = QuestVrModelViewport.ReadGripPose(
+                OVRInput.Controller.RTouch, heldHand == OVRInput.Controller.RTouch, head.parent);
+            bool useLeft = !rightGrip.HasValue || (leftGrip.HasValue && heldHand == OVRInput.Controller.LTouch);
+            if (ApplyGripPose(useLeft ? leftGrip : rightGrip, useLeft ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch))
+                return;
+
             Vector2 translation = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick);
             Vector2 rotation = OVRInput.Get(OVRInput.Axis2D.SecondaryThumbstick);
             // Translate along headset-relative horizontal plane, without moving the real part.
@@ -28,9 +66,28 @@ namespace Scan2CAD.PCVR
             alignedObject.Rotate(Vector3.up, rotation.x * rotationDegreesPerSecond * Time.deltaTime, Space.World);
         }
 
+        private bool ApplyGripPose(Pose? grip, OVRInput.Controller hand)
+        {
+            if (IsLocked || alignedObject == null || !grip.HasValue)
+            {
+                heldHand = OVRInput.Controller.None;
+                return false;
+            }
+            var pose = grip.Value;
+            if (heldHand != hand)
+            {
+                heldHand = hand;
+                var inverse = Quaternion.Inverse(pose.rotation);
+                gripOffset = inverse * (alignedObject.position - pose.position);
+                gripRotation = inverse * alignedObject.rotation;
+            }
+            alignedObject.SetPositionAndRotation(pose.position + pose.rotation * gripOffset, pose.rotation * gripRotation);
+            return true;
+        }
+
         public void SnapRotationToNearest(float stepDegrees = 15f)
         {
-            if (alignedObject == null || stepDegrees <= 0.1f) return;
+            if (IsLocked || alignedObject == null || stepDegrees <= 0.1f) return;
             Vector3 euler = alignedObject.eulerAngles;
             euler.x = Mathf.Round(euler.x / stepDegrees) * stepDegrees;
             euler.y = Mathf.Round(euler.y / stepDegrees) * stepDegrees;
@@ -40,7 +97,7 @@ namespace Scan2CAD.PCVR
 
         public void DropToTablePlane(float tablePlaneY = 0f)
         {
-            if (alignedObject == null) return;
+            if (IsLocked || alignedObject == null) return;
             // Calculate lowest world point of renderer bounds if available
             var renderers = alignedObject.GetComponentsInChildren<Renderer>();
             if (renderers.Length > 0)
@@ -61,7 +118,7 @@ namespace Scan2CAD.PCVR
 
         public void ApplyRigidTransform(Matrix4x4 transformMatrix)
         {
-            if (alignedObject == null) return;
+            if (IsLocked || alignedObject == null) return;
             Vector3 pos = transformMatrix.GetColumn(3);
             Quaternion rot = Quaternion.LookRotation(transformMatrix.GetColumn(2), transformMatrix.GetColumn(1));
             alignedObject.position = pos;

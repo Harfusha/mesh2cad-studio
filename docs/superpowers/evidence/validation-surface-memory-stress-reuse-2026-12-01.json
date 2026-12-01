@@ -1,0 +1,117 @@
+{
+  "validation_sha256": "9ac6d0ecbd112eef21da04af9e911b1b32e8b48c27d5627e2719003a1250a704",
+  "scan_cleaning_sha256": "d3c9c6c6c846c5c77b5cfeff4b4a8068f54787a574459c48e5b427d9b1978481",
+  "triangle_distance_sha256": "09483bcf6ce300cf7c08ecd298ab945ff33a788a80e289687c5464bad5ae0209",
+  "dll_sha256": "e5ab5bc8ffd10e781b73a562c4c2cb6e2db7e0efdaf83b2ed93a805b7d0afea1",
+  "results": [
+    {
+      "mode": "native",
+      "points": 32,
+      "faces": 5000,
+      "elapsed_ms": 96.45489999093115,
+      "before": {
+        "working_set": 101044224,
+        "peak_working_set": 101044224,
+        "private_bytes": 84267008,
+        "peak_pagefile": 84267008
+      },
+      "after": {
+        "working_set": 102928384,
+        "peak_working_set": 120152064,
+        "private_bytes": 85532672,
+        "peak_pagefile": 103047168
+      },
+      "peak_working_set_increase": 19107840,
+      "observed": {
+        "search_calls": 1,
+        "incomplete_points": 32,
+        "max_pair_batch": 65536,
+        "native_success": 73,
+        "native_fallback": 0
+      },
+      "result_sha256": "e7f1173f1001fc2d38f99d27ed8de44fa2e9ecfa869d8d57ccf1537195565b72"
+    },
+    {
+      "mode": "native",
+      "points": 128,
+      "faces": 5000,
+      "elapsed_ms": 406.135999946855,
+      "before": {
+        "working_set": 101093376,
+        "peak_working_set": 101093376,
+        "private_bytes": 84312064,
+        "peak_pagefile": 84312064
+      },
+      "after": {
+        "working_set": 103305216,
+        "peak_working_set": 137760768,
+        "private_bytes": 86470656,
+        "peak_pagefile": 120676352
+      },
+      "peak_working_set_increase": 36667392,
+      "observed": {
+        "search_calls": 1,
+        "incomplete_points": 128,
+        "max_pair_batch": 131072,
+        "native_success": 274,
+        "native_fallback": 0
+      },
+      "result_sha256": "47474b7e9e219ef75957723c200e9fb48b433cf11baa3415f4735ce0f0063ea4"
+    },
+    {
+      "mode": "cpu",
+      "points": 32,
+      "faces": 5000,
+      "elapsed_ms": 339.61320004891604,
+      "before": {
+        "working_set": 101486592,
+        "peak_working_set": 101486592,
+        "private_bytes": 84701184,
+        "peak_pagefile": 84701184
+      },
+      "after": {
+        "working_set": 102547456,
+        "peak_working_set": 130822144,
+        "private_bytes": 85323776,
+        "peak_pagefile": 114135040
+      },
+      "peak_working_set_increase": 29335552,
+      "observed": {
+        "search_calls": 1,
+        "incomplete_points": 32,
+        "max_pair_batch": 65536,
+        "native_success": 0,
+        "native_fallback": 73
+      },
+      "result_sha256": "e7f1173f1001fc2d38f99d27ed8de44fa2e9ecfa869d8d57ccf1537195565b72"
+    },
+    {
+      "mode": "cpu",
+      "points": 128,
+      "faces": 5000,
+      "elapsed_ms": 955.0035999855027,
+      "before": {
+        "working_set": 100896768,
+        "peak_working_set": 100896768,
+        "private_bytes": 84267008,
+        "peak_pagefile": 84267008
+      },
+      "after": {
+        "working_set": 103903232,
+        "peak_working_set": 156655616,
+        "private_bytes": 86626304,
+        "peak_pagefile": 140115968
+      },
+      "peak_working_set_increase": 55758848,
+      "observed": {
+        "search_calls": 1,
+        "incomplete_points": 128,
+        "max_pair_batch": 131072,
+        "native_success": 0,
+        "native_fallback": 274
+      },
+      "result_sha256": "47474b7e9e219ef75957723c200e9fb48b433cf11baa3415f4735ce0f0063ea4"
+    }
+  ],
+  "limits": "Windows process peak includes imports and prior allocations; peak increase is a lower bound, not isolated allocation. Identical overlapping synthetic faces force full fallback; not a physical scan, installed app or GPU/VR."
+}

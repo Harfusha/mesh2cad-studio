@@ -14,6 +14,8 @@ import numpy as np
 from PIL import Image
 
 from .quest_capture import CaptureError, _matrix
+from .quest_capture_region import CaptureRegion
+from .quest_stereo_preview import _camera_projection
 
 
 def _validate_single_marker(value: dict) -> dict:
@@ -53,7 +55,7 @@ def parse_marker_settings(value: object) -> dict | None:
     return _validate_single_marker(value)
 
 
-def _find_marker(frame: dict, jpeg: bytes, settings: dict):
+def _find_marker(frame: dict, jpeg: bytes, settings: dict, region: CaptureRegion | None = None):
     """Tag origin and axes in the left-handed Unity stage frame (metres)."""
     import cv2
 
@@ -70,6 +72,17 @@ def _find_marker(frame: dict, jpeg: bytes, settings: dict):
             (int(round(w * scale)), int(round(h * scale))),
             interpolation=cv2.INTER_AREA,
         )
+    offset = np.zeros(2)
+    roi = None
+    if region is not None:
+        height, width = image.shape
+        roi = region.project(cv2, _camera_projection(frame, np.eye(4), scale, scale), width, height)
+        if roi is None:
+            return None
+        x0, y0, x1, y1 = roi.bounds
+        x0, y0 = max(0, x0 - 8), max(0, y0 - 8)
+        image = image[y0:y1 + 8, x0:x1 + 8]
+        offset = np.array([x0, y0])
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     params = cv2.aruco.DetectorParameters()
     detector = cv2.aruco.ArucoDetector(dictionary, params)
@@ -83,7 +96,9 @@ def _find_marker(frame: dict, jpeg: bytes, settings: dict):
     ]
     if len(matches) != 1:
         return None
-    pixels = np.asarray(corners[matches[0]], dtype=np.float64).reshape(4, 2)
+    pixels = np.asarray(corners[matches[0]], dtype=np.float64).reshape(4, 2) + offset
+    if roi is not None and cv2.pointPolygonTest(roi.polygon, tuple(pixels.mean(axis=0)), False) < 0:
+        return None
     edges = np.linalg.norm(pixels - np.roll(pixels, -1, axis=0), axis=1)
     if np.min(edges) < 18:
         return None
@@ -122,11 +137,13 @@ def _find_marker(frame: dict, jpeg: bytes, settings: dict):
     stage = np.eye(4, dtype=np.float64)
     stage[:3, :3] = world[:3, :3] @ cv_to_unity @ r_tag_cv @ tag_handedness
     stage[:3, 3] = world[:3, :3] @ cv_to_unity @ tvec.reshape(3) + world[:3, 3]
+    if region is not None and not region.contains(stage[None, :3, 3])[0]:
+        return None
     return stage, error
 
 
 def track_stereo_marker(
-    frames: list[dict], blobs: dict[str, bytes], settings: dict
+    frames: list[dict], blobs: dict[str, bytes], settings: dict, *, region: CaptureRegion | None = None,
 ) -> tuple[list[dict], dict]:
     """Require TWO consistent marker observations to update object pose."""
     try:
@@ -141,7 +158,7 @@ def track_stereo_marker(
         marker_list = settings.get("markers", [])
         candidates = []
         for single in marker_list:
-            res_frames, res_tracking = track_stereo_marker(frames, blobs, single)
+            res_frames, res_tracking = track_stereo_marker(frames, blobs, single, region=region)
             if res_tracking.get("status") == "STEREO_MARKER_TRACKED_REVIEW":
                 candidates.append((res_frames, res_tracking))
         if candidates:
@@ -156,7 +173,7 @@ def track_stereo_marker(
     detections = []
     for frame in frames:
         try:
-            detection = _find_marker(frame, blobs[frame["file"]], settings)
+            detection = _find_marker(frame, blobs[frame["file"]], settings, region)
         except (
             ValueError,
             RuntimeError,

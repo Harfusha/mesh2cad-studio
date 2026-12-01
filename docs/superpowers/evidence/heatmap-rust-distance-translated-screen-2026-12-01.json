@@ -1,0 +1,36 @@
+{
+  "points": 3986,
+  "faces": 1280,
+  "max_abs_delta": 1.6496879749316323e-07,
+  "bit_exact": false,
+  "color_mismatches": 0,
+  "threshold_witness": {
+    "index": 1,
+    "tolerance": 0.00458597855069565,
+    "trimesh_in_tolerance": true,
+    "rust_in_tolerance": false
+  },
+  "native_calls": 3,
+  "samples_ms": {
+    "trimesh": [
+      132.73780001327395,
+      102.4753000237979,
+      87.576900026761
+    ],
+    "rust": [
+      39.05599995050579,
+      129.80549997882918,
+      32.856800011359155
+    ]
+  },
+  "median_ms": {
+    "trimesh": 102.4753000237979,
+    "rust": 39.05599995050579
+  },
+  "trimesh_sha256": "b00efeb7b5b1bd12a2ab45551dd73186db5ca13145cf8f69735273fcacf4b0b5",
+  "rust_sha256": "dbdc167d38b5cb35342120f53af628665609200972fc109a6f3130ad43b3b14c",
+  "dll_sha256": "7c9d2648adb89599252eeef7e913f305bf47e8fefaf6cd4d74c787ee765667bd",
+  "inside": false,
+  "translated": true,
+  "wheel_sha256": "55ec3b4f53612c3e7f71386cea52d7da20ccdd5309a768aa01e724d4a612c87f"
+}

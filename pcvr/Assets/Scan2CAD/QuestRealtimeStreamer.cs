@@ -30,12 +30,16 @@ namespace Scan2CAD.PCVR
 
         [Serializable] private sealed class Start
         {
-            public QuestMarkerConfig.MarkerSettings marker;
             public string type = "start";
             public string scan_asset_id;
             public int expected_revision;
             public string motion_mode = "OBJECT_POSE_PER_FRAME";
             public string timestamp_source = "SENSOR";
+            public bool fit_marker_to_initial_pose;
+            public bool track_object_features;
+            public bool pose_updates;
+            public bool adaptive_supplement;
+            public float min_laplacian_variance;
         }
 
         [Serializable] private sealed class Hint
@@ -43,6 +47,7 @@ namespace Scan2CAD.PCVR
             public string status;
             public float yaw_deg;
             public float pitch_deg;
+            public float[] center_mm;
             public bool coverage_verified;
         }
 
@@ -79,8 +84,21 @@ namespace Scan2CAD.PCVR
             public string code;
             public int revision, pair_count;
             public string committed_workflow_id;
+            public bool fits_marker_to_initial_pose;
+            public bool tracks_object_features;
+            public bool pose_updates;
+            public bool supports_capture_region;
+            public bool adaptive_supplement;
+            public string workflow_id;
+            public CaptureProgress adaptive;
+            public QuestCoverageData coverage_overlay;
             public Hint next_view;
             public Preview stereo_preview;
+        }
+
+        [Serializable] private sealed class CaptureProgress
+        {
+            public int useful_views, skipped_views, supported_points;
         }
 
         private ClientWebSocket socket;
@@ -89,7 +107,44 @@ namespace Scan2CAD.PCVR
         private bool pending;
         private bool connected;
         private bool finishRequested;
+        private bool trackingObject;
+        private bool poseUpdates;
+        private bool supportsCaptureRegion;
+        private readonly QuestCaptureRegion captureRegion = new QuestCaptureRegion();
+        public bool CanEditCaptureRegion => !IsSessionActive || (connected && supportsCaptureRegion);
+        public bool IsEditingCaptureRegion => captureRegion.Editing;
+        public bool HasCaptureRegion { get { SyncCaptureRegion(); return captureRegion.Json != null; } }
+        public bool HasSavedCaptureRegion { get { SyncCaptureRegion(); return captureRegion.HasSavedRegion; } }
+        public string CaptureRegionPersistenceState { get { SyncCaptureRegion(); return captureRegion.PersistenceState; } }
+        internal QuestCaptureRegion CaptureRegion => captureRegion;
+        public bool CaptureRegionNeedsView { get; private set; }
+        private void SyncCaptureRegion() => captureRegion.SelectProject(bridge != null ? bridge.ProjectId : null);
+        public void BeginCaptureRegion(Transform head)
+        {
+            SyncCaptureRegion();
+            if (CanEditCaptureRegion) captureRegion.Begin(head);
+        }
+        public void AlignCaptureRegion(Transform head, bool resetSize = false)
+        {
+            SyncCaptureRegion();
+            if (!CanEditCaptureRegion) return;
+            captureRegion.AlignInFront(head, resetSize);
+            captureRegion.Accept();
+        }
+        public void UpdateCaptureRegion(Transform trackingSpace) => captureRegion.UpdateGesture(trackingSpace);
+        public void AcceptCaptureRegion() { captureRegion.Accept(); CaptureRegionNeedsView = false; }
+        public void CancelCaptureRegion() => captureRegion.Cancel();
+        public void ClearCaptureRegion() { captureRegion.Clear(); CaptureRegionNeedsView = false; }
+        public void ShowCaptureRegion(bool visible) => captureRegion.SetVisible(visible);
+        private bool trackingOnlyRequest;
+        private bool receivedPose;
+        private Vector3 targetPosition;
+        private Quaternion targetRotation;
+        private CaptureProgress progress;
+        private readonly QuestCoverageLayer coverage = new QuestCoverageLayer();
+        private int coverageVersion = -1;
         private bool overlaySuspendedByTracker;
+        private float lastTrackedAt;
         private readonly List<Vector3> points = new List<Vector3>();
         private readonly HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
         private Mesh cloudMesh;
@@ -99,6 +154,15 @@ namespace Scan2CAD.PCVR
         public bool IsConnected => connected;
         public bool IsTrackingSuspended => overlaySuspendedByTracker;
         public bool IsSessionActive => connected || socket != null || pending;
+        public bool HandheldTrackingSelected { get; private set; }
+        public bool UsingHandheldMarker { get; private set; }
+        public bool IsAdaptiveCapture { get; private set; }
+        public int UsefulViews => progress?.useful_views ?? 0;
+        public int SupportedPoints => progress?.supported_points ?? 0;
+        public string AdaptiveDecision { get; private set; }
+        public bool HasCoverageOverlay => coverage.HasData;
+        public bool CoverageOverlayVisible => coverage.HasData && coverage.Visible;
+        public void ToggleCoverageOverlay() => coverage.Toggle();
 
         private GameObject cloudNode;
 
@@ -112,6 +176,12 @@ namespace Scan2CAD.PCVR
         {
             if (inHandCapture != null)
                 inHandCapture.OnDwellCaptureTriggered -= CaptureKeyframe;
+            captureRegion.SaveOpacity(force: true);
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) captureRegion.SaveOpacity(force: true);
         }
 
         public void ResetPreview()
@@ -125,11 +195,53 @@ namespace Scan2CAD.PCVR
             cloudNode = null;
             meshFilter = null;
             cloudMesh = null;
+            coverage.Clear();
+            coverageVersion = -1;
+            if (guidanceMarker != null) guidanceMarker.gameObject.SetActive(false);
         }
+
+        public void ToggleHandheldTracking(bool withMarker = false)
+        {
+            if (!IsSessionActive && bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0)
+            {
+                HandheldTrackingSelected = !HandheldTrackingSelected || UsingHandheldMarker != withMarker;
+                UsingHandheldMarker = HandheldTrackingSelected && withMarker;
+            }
+        }
+
+        public void ReleaseTrackedPose()
+        {
+            if (!IsSessionActive) overlaySuspendedByTracker = false;
+        }
+
+        private void Update()
+        {
+            SyncCaptureRegion();
+            captureRegion.Tick();
+            captureRegion.SaveOpacity();
+            if (trackingObject && !overlaySuspendedByTracker &&
+                Time.unscaledTime - lastTrackedAt > TrackingTimeout)
+                SuspendObjectOverlay();
+            if (!trackingObject || !receivedPose || overlaySuspendedByTracker) return;
+            AdvanceTrackedPose(Time.unscaledDeltaTime);
+        }
+
+        private void AdvanceTrackedPose(float dt)
+        {
+            Vector3 position = alignedObject.position;
+            Quaternion rotation = alignedObject.rotation;
+            float positionBlend = 1f - Mathf.Exp(-dt * (10f + 150f * Vector3.Distance(position, targetPosition)));
+            float rotationBlend = 1f - Mathf.Exp(-dt * (10f + .8f * Quaternion.Angle(rotation, targetRotation)));
+            alignedObject.SetPositionAndRotation(
+                Vector3.Lerp(position, targetPosition, positionBlend),
+                Quaternion.Slerp(rotation, targetRotation, rotationBlend));
+        }
+
+        private float TrackingTimeout => poseUpdates ? Mathf.Max(.65f, 1.5f * captureIntervalSeconds) : 2f * captureIntervalSeconds + .5f;
 
         public async void StartRealtime()
         {
-            if (connected || socket != null || bridge == null || alignedObject == null)
+            if (IsSessionActive || IsEditingCaptureRegion || bridge == null || alignedObject == null)
                 return;
             if (bridge.IsOfflineUploading || bridge.FrameCount != 0)
             {
@@ -143,11 +255,24 @@ namespace Scan2CAD.PCVR
                 LastStatus = "Select a calibrated scan before starting realtime capture.";
                 return;
             }
+            if (!bridge.LockPhysicalPlacement())
+            {
+                LastStatus = bridge.LastStatus;
+                return;
+            }
             try
             {
                 ResetPreview();
+                progress = null;
+                AdaptiveDecision = "";
+                bool fitMarker = HandheldTrackingSelected && UsingHandheldMarker;
+                bool trackFeatures = HandheldTrackingSelected && !UsingHandheldMarker;
+                var marker = fitMarker ? QuestMarkerConfig.CreateHandheldMarkerSettings() :
+                    !trackFeatures && markerConfig != null && markerConfig.IsConfigured ? markerConfig.CreateSettings() : null;
                 cancellation = new CancellationTokenSource();
                 socket = new ClientWebSocket();
+                trackingObject = marker != null || trackFeatures;
+                if (trackingObject) SuspendObjectOverlay();
                 socket.Options.SetRequestHeader("Authorization", "Bearer " + bridge.BearerToken);
                 var baseUri = new Uri(bridge.LoopbackBackend);
                 if (baseUri.Host != "localhost" && baseUri.Host != "127.0.0.1")
@@ -160,7 +285,20 @@ namespace Scan2CAD.PCVR
                 }.Uri;
                 await socket.ConnectAsync(socketUri, cancellation.Token);
                 string motionMode = "MANUAL_KEYFRAME";
-                if (inHandCapture != null)
+                bool adaptive = bridge.SupportsAdaptiveCapture;
+                if (trackFeatures)
+                {
+                    motionMode = "BARE_HAND_KEYFRAME";
+                }
+                else if (marker != null)
+                {
+                    motionMode = "OBJECT_POSE_PER_FRAME";
+                }
+                else if (adaptive)
+                {
+                    motionMode = "STATIC";
+                }
+                else if (inHandCapture != null)
                 {
                     if (inHandCapture.Mode == QuestInHandCapture.InHandMode.BareHandKeyframe)
                         motionMode = "BARE_HAND_KEYFRAME";
@@ -169,67 +307,76 @@ namespace Scan2CAD.PCVR
                     else if (inHandCapture.Mode == QuestInHandCapture.InHandMode.ControllerAnchor)
                         motionMode = "CONTROLLER_ANCHOR";
                 }
-                else if (markerConfig != null && markerConfig.IsConfigured)
-                {
-                    motionMode = "OBJECT_POSE_PER_FRAME";
-                }
                 else if (enableAutomaticCaptureForStaticOrTrackedPart)
                 {
                     motionMode = "STATIC";
                 }
 
-                await SendText(JsonUtility.ToJson(new Start
+                string handshake = JsonUtility.ToJson(new Start
                 {
                     scan_asset_id = bridge.ScanAssetId,
                     expected_revision = bridge.CurrentRevision,
-                    marker = markerConfig != null && markerConfig.IsConfigured
-                        ? markerConfig.CreateSettings() : null,
-                    motion_mode = motionMode
-                }));
+                    motion_mode = motionMode,
+                    fit_marker_to_initial_pose = fitMarker,
+                    track_object_features = trackFeatures,
+                    pose_updates = trackingObject,
+                    adaptive_supplement = adaptive,
+                    min_laplacian_variance = adaptive ? 8f : 0f
+                });
+                // JsonUtility emits a default nested object for null references.
+                if (marker != null)
+                    handshake = handshake.Insert(handshake.Length - 1, ",\"marker\":" + JsonUtility.ToJson(marker));
+                await SendText(handshake);
                 var reply = JsonUtility.FromJson<Feedback>(await ReadText());
-                if (reply == null || reply.type != "ready")
+                if (reply?.type == "ready" && HasCaptureRegion && !reply.supports_capture_region)
                 {
-                    LastStatus = "Realtime rejected: " + SafeBackendCode(reply == null ? null : reply.code);
-                    await CloseSocket();
+                    LastStatus = QuestUiText.T("capture_region_backend_required");
+                    StopRealtime();
+                    return;
+                }
+                if (reply == null || reply.type != "ready" || (fitMarker && !reply.fits_marker_to_initial_pose) ||
+                    (trackFeatures && !reply.tracks_object_features) || (adaptive && !reply.adaptive_supplement))
+                {
+                    LastStatus = reply?.type == "ready" ? QuestUiText.T("capture_marker_backend_required") :
+                        "Realtime rejected: " + SafeBackendCode(reply?.code);
+                    StopRealtime();
                     return;
                 }
                 connected = true;
-                // No marker tracking in stationary/manual mode: explicit
-                // alignment is owned by the user, not a stale fiducial pose.
-                if ((markerConfig == null || !markerConfig.IsConfigured) &&
-                    overlaySuspendedByTracker && alignedObject != null)
-                {
-                    overlaySuspendedByTracker = false;
-                    alignedObject.gameObject.SetActive(true);
-                }
+                supportsCaptureRegion = reply.supports_capture_region;
+                poseUpdates = reply.pose_updates;
+                IsAdaptiveCapture = reply.adaptive_supplement;
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
-                // Automatically sample a rotating object only when dual-camera
-                // fiducial tracking is configured; otherwise require explicit
-                // keyframes unless the user enabled stationary-object mode.
-                if (enableAutomaticCaptureForStaticOrTrackedPart ||
-                    (markerConfig != null && markerConfig.IsConfigured))
+                if (enableAutomaticCaptureForStaticOrTrackedPart || trackingObject || IsAdaptiveCapture)
                     loop = StartCoroutine(CaptureLoop());
             }
             catch (Exception exc)
             {
                 LastStatus = "Realtime connection failed: " + exc.GetType().Name;
-                await CloseSocket();
+                StopRealtime();
             }
         }
 
         public void CaptureKeyframe()
         {
-            if (connected && !pending && bridge != null)
+            if (connected && !pending && !IsEditingCaptureRegion && bridge != null)
                 bridge.CaptureStereoPair();
         }
 
         private IEnumerator CaptureLoop()
         {
+            float nextScan = 0f;
             while (connected)
             {
-                if (!pending) bridge.CaptureStereoPair();
-                yield return new WaitForSecondsRealtime(captureIntervalSeconds);
+                if (!pending && !IsEditingCaptureRegion)
+                {
+                    trackingOnlyRequest = poseUpdates && Time.unscaledTime < nextScan;
+                    bridge.CaptureStereoPair(trackingOnlyRequest);
+                    if (!trackingOnlyRequest && pending) nextScan = Time.unscaledTime + captureIntervalSeconds;
+                    trackingOnlyRequest = false;
+                }
+                yield return new WaitForSecondsRealtime(poseUpdates ? .16f : captureIntervalSeconds);
             }
         }
 
@@ -239,16 +386,18 @@ namespace Scan2CAD.PCVR
         {
             if (pending || !connected) return;
             pending = true;
-            _ = SendStereoPair(left, leftImage, right, rightImage);
+            _ = SendStereoPair(left, leftImage, right, rightImage, trackingOnlyRequest);
         }
 
         private async Task SendStereoPair(
             QuestCaptureBridge.Frame left, byte[] leftImage,
-            QuestCaptureBridge.Frame right, byte[] rightImage)
+            QuestCaptureBridge.Frame right, byte[] rightImage, bool poseOnly)
         {
+            float sentAt = Time.unscaledTime;
             try
             {
-                string payload = "{\"type\":\"pair\",\"frames\":[" +
+                string payload = "{\"type\":\"pair\"," + (poseOnly ? "\"pose_only\":true," : "") +
+                    (HasCaptureRegion ? "\"capture_region\":" + captureRegion.Json + "," : "") + "\"frames\":[" +
                     FrameJson(left, leftImage) + "," + FrameJson(right, rightImage) + "]}";
                 if (Encoding.UTF8.GetByteCount(payload) > 4 * 1024 * 1024)
                     throw new InvalidOperationException("Stereo pair too large");
@@ -262,27 +411,28 @@ namespace Scan2CAD.PCVR
                     return;
                 }
                 bridge.SetRealtimeRevision(response.revision);
-                if (markerConfig != null && markerConfig.IsConfigured)
+                if (!poseOnly || response.tracking?.reason == "CAPTURE_REGION_OUT_OF_VIEW")
+                    CaptureRegionNeedsView = HasCaptureRegion && (response.status == "CAPTURE_REGION_NO_SURFACE" ||
+                        response.tracking?.reason == "CAPTURE_REGION_OUT_OF_VIEW");
+                if (IsAdaptiveCapture && response.status != "POSE_UPDATE")
                 {
-                    // A previous object pose is not a valid overlay after a
-                    // marker has disappeared while the physical part rotates.
-                    bool tracked = response.tracking != null &&
-                        response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW";
-                    if (tracked)
+                    if (response.adaptive != null) progress = response.adaptive;
+                    AdaptiveDecision = response.status;
+                }
+                if (trackingObject)
+                {
+                    bool tracked = response.tracking?.status is "STEREO_MARKER_TRACKED_REVIEW" or
+                        "STEREO_FEATURES_TRACKED_REVIEW" or "STEREO_FEATURES_PREVIEW_ONLY";
+                    if (tracked && Time.unscaledTime - sentAt <= TrackingTimeout &&
+                        ApplyObservedObjectPose(response.tracking))
                     {
-                        ApplyObservedMarkerPose(response.tracking);
+                        lastTrackedAt = sentAt;
                         if (overlaySuspendedByTracker && alignedObject != null)
                             alignedObject.gameObject.SetActive(true);
                         overlaySuspendedByTracker = false;
                     }
-                    else
-                    {
-                        overlaySuspendedByTracker = true;
-                        if (alignedObject != null)
-                            alignedObject.gameObject.SetActive(false);
-                        if (guidanceMarker != null)
-                            guidanceMarker.gameObject.SetActive(false);
-                    }
+                    else if (!receivedPose || Time.unscaledTime - lastTrackedAt > TrackingTimeout)
+                        SuspendObjectOverlay();
                 }
                 LastStatus = "Realtime: " + response.pair_count + " pairs; " + response.status +
                     (response.tracking == null ? "" : " / " + response.tracking.status) +
@@ -291,7 +441,14 @@ namespace Scan2CAD.PCVR
                         "mm; sync " + response.rig_quality.timestamp_difference_ms.ToString("0.#") +
                         "ms; " + response.rig_quality.status);
                 DisplayAdvisoryPreview(response.stereo_preview);
-                DisplayNextView(response.next_view);
+                if (IsAdaptiveCapture && response.coverage_overlay != null &&
+                    coverageVersion != response.coverage_overlay.version)
+                {
+                    coverageVersion = response.coverage_overlay.version;
+                    bridge.ShowRawOpenEdges(false);
+                    coverage.Show(response.coverage_overlay, alignedObject, experimentalPointMaterial, false);
+                }
+                if (!overlaySuspendedByTracker) DisplayNextView(response.next_view);
             }
             catch (Exception exc)
             {
@@ -356,25 +513,44 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        private void ApplyObservedMarkerPose(Tracking tracking)
+        private void SuspendObjectOverlay()
+        {
+            overlaySuspendedByTracker = true;
+            receivedPose = false;
+            if (alignedObject != null) alignedObject.gameObject.SetActive(false);
+            if (guidanceMarker != null) guidanceMarker.gameObject.SetActive(false);
+        }
+
+        private bool ApplyObservedObjectPose(Tracking tracking)
         {
             var raw = tracking.object_to_stage;
-            if (raw == null || raw.Length != 16 || alignedObject == null) return;
+            if (raw == null || raw.Length != 16 || alignedObject == null ||
+                Array.Exists(raw, v => float.IsNaN(v) || float.IsInfinity(v))) return false;
             var matrix = new Matrix4x4();
             for (int r = 0; r < 4; r++)
                 for (int c = 0; c < 4; c++)
                     matrix[r, c] = raw[r * 4 + c];
-            alignedObject.SetPositionAndRotation(
-                matrix.GetColumn(3), Quaternion.LookRotation(matrix.GetColumn(2), matrix.GetColumn(1)));
+            Vector3 forward = matrix.GetColumn(2), up = matrix.GetColumn(1);
+            if (forward.sqrMagnitude < .9f || up.sqrMagnitude < .9f ||
+                Mathf.Abs(Vector3.Dot(forward.normalized, up.normalized)) > .01f) return false;
+            targetPosition = matrix.GetColumn(3);
+            targetRotation = Quaternion.LookRotation(forward, up);
+            if (tracking.status != "STEREO_FEATURES_PREVIEW_ONLY" && bridge != null)
+                bridge.MeasuredObjectPose = Matrix4x4.TRS(targetPosition, targetRotation, Vector3.one);
+            if (!receivedPose) alignedObject.SetPositionAndRotation(targetPosition, targetRotation);
+            receivedPose = true;
+            return true;
         }
 
         private void DisplayNextView(Hint hint)
         {
-            if (hint == null || hint.status != "VIEW_DIVERSITY_SUGGESTION" ||
+            if (hint == null || (hint.status != "VIEW_DIVERSITY_SUGGESTION" && hint.status != "ADAPTIVE_VIEW_SUGGESTION") ||
                 guidanceMarker == null) return;
             var ray = Quaternion.Euler(-hint.pitch_deg, hint.yaw_deg, 0) * Vector3.forward;
-            guidanceMarker.position = alignedObject.TransformPoint(ray * 0.45f);
-            guidanceMarker.LookAt(alignedObject.position);
+            var center = hint.center_mm != null && hint.center_mm.Length == 3
+                ? new Vector3(hint.center_mm[0], hint.center_mm[1], hint.center_mm[2]) * .001f : Vector3.zero;
+            guidanceMarker.position = alignedObject.TransformPoint(center + ray * 0.45f);
+            guidanceMarker.LookAt(alignedObject.TransformPoint(center));
             guidanceMarker.gameObject.SetActive(true);
         }
 
@@ -434,6 +610,8 @@ namespace Scan2CAD.PCVR
                 return;
             }
             pending = true;
+            string reviewWorkflow = null;
+            string project = bridge.ProjectId;
             try
             {
                 if (loop != null) StopCoroutine(loop);
@@ -442,7 +620,17 @@ namespace Scan2CAD.PCVR
                 if (reply.type == "finished")
                 {
                     bridge.SetRealtimeRevision(reply.revision);
-                    LastStatus = "Live frames persisted for review";
+                    if (IsAdaptiveCapture)
+                    {
+                        progress = reply.adaptive;
+                        if (SupportedPoints >= 10) reviewWorkflow = reply.workflow_id;
+                        AdaptiveDecision = string.IsNullOrEmpty(reviewWorkflow) ? "NO_ADDITIONS" : "";
+                        LastStatus = QuestUiText.T(string.IsNullOrEmpty(reviewWorkflow)
+                            ? "adaptive_no_additions" : "adaptive_review_ready");
+                    }
+                    else
+                        LastStatus = HandheldTrackingSelected && !UsingHandheldMarker && reply.pair_count == 0
+                            ? QuestUiText.T("capture_features_no_views") : "Live frames persisted for review";
                 }
                 else LastStatus = "Unable to finalize capture";
             }
@@ -452,13 +640,27 @@ namespace Scan2CAD.PCVR
                 pending = false;
                 StopRealtime();
             }
+            if (!string.IsNullOrEmpty(reviewWorkflow)) bridge.OpenAdaptiveReview(project, reviewWorkflow);
         }
 
         public void StopRealtime()
         {
             connected = false;
+            if (IsAdaptiveCapture) bridge?.ShowRawOpenEdges(true);
+            IsAdaptiveCapture = false;
+            coverage.Clear();
+            if (guidanceMarker != null) guidanceMarker.gameObject.SetActive(false);
             finishRequested = false;
-            if (bridge != null) bridge.StereoPairCaptured -= OnStereoCaptured;
+            if (trackingObject) SuspendObjectOverlay();
+            trackingObject = false;
+            poseUpdates = false;
+            supportsCaptureRegion = false;
+            CaptureRegionNeedsView = false;
+            if (bridge != null)
+            {
+                bridge.MeasuredObjectPose = null;
+                bridge.StereoPairCaptured -= OnStereoCaptured;
+            }
             if (loop != null) { StopCoroutine(loop); loop = null; }
             if (cancellation != null) cancellation.Cancel();
             _ = CloseSocket();
@@ -477,6 +679,7 @@ namespace Scan2CAD.PCVR
         private void OnDestroy()
         {
             StopRealtime();
+            captureRegion.Dispose();
             if (cloudNode != null) Destroy(cloudNode);
             if (cloudMesh != null) Destroy(cloudMesh);
         }

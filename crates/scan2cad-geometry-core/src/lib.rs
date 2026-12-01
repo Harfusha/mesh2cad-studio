@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::os::raw::{c_char, c_double, c_int};
 use std::slice;
 
+mod evidence_voxel;
+
 #[allow(clippy::too_many_arguments)]
 pub fn stereo_lr_consistency(
     left: &[f32],
@@ -2019,6 +2021,521 @@ pub extern "C" fn s2c_rust_version() -> *const c_char {
     VERSION.as_ptr() as *const c_char
 }
 
+/// Group triangle edges in first-encounter order, retaining the first two face indices.
+///
+/// # Safety
+/// Arrays must be valid, aligned, non-overlapping, and have their specified lengths.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_feature_edge_groups(
+    faces: *const i64, faces_len: usize, output: *mut i64, output_len: usize, count: *mut usize,
+) -> c_int {
+    if faces.is_null() || output.is_null() || count.is_null()
+        || !(faces as usize).is_multiple_of(std::mem::align_of::<i64>())
+        || !(output as usize).is_multiple_of(std::mem::align_of::<i64>())
+        || !(count as usize).is_multiple_of(std::mem::align_of::<usize>())
+        || faces_len == 0 || !faces_len.is_multiple_of(3) || faces_len > 750_000
+        || faces_len.checked_mul(5).is_none_or(|required| output_len < required)
+    { return -1; }
+    let faces = unsafe { std::slice::from_raw_parts(faces, faces_len) };
+    let mut lookup = HashMap::<(i64, i64), usize>::new();
+    let mut rows = Vec::<[i64; 5]>::new();
+    if lookup.try_reserve(faces_len).is_err() || rows.try_reserve_exact(faces_len).is_err() { return -1; }
+    for (face_index, face) in faces.chunks_exact(3).enumerate() {
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            let key = (face[a].min(face[b]), face[a].max(face[b]));
+            if let Some(&index) = lookup.get(&key) {
+                let row = &mut rows[index];
+                if row[4] == 1 { row[3] = face_index as i64; }
+                row[4] += 1;
+            } else {
+                lookup.insert(key, rows.len());
+                rows.push([key.0, key.1, face_index as i64, -1, 1]);
+            }
+        }
+    }
+    unsafe { std::ptr::copy_nonoverlapping(rows.as_ptr().cast::<i64>(), output, rows.len() * 5); *count = rows.len(); }
+    0
+}
+
+/// Compute boundary graph counts directly from labeled triangles.
+/// Returns 1 for degenerate triangles or edges shared by different owners.
+///
+/// # Safety
+/// Pointers must refer to valid, aligned, non-overlapping arrays of the stated
+/// lengths; the output array must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_full_boundary(
+    faces: *const u64,
+    faces_len: usize,
+    owners: *const u64,
+    owners_len: usize,
+    component_count: usize,
+    output: *mut u64,
+    output_len: usize,
+) -> c_int {
+    if faces.is_null()
+        || owners.is_null()
+        || output.is_null()
+        || !(faces as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !(owners as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !(output as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || owners_len == 0
+        || owners_len > 250_000
+        || component_count == 0
+        || component_count > 250_000
+        || owners_len.checked_mul(3) != Some(faces_len)
+        || output_len != component_count
+    {
+        return -1;
+    }
+    let faces = unsafe { std::slice::from_raw_parts(faces, faces_len) };
+    let owners = unsafe { std::slice::from_raw_parts(owners, owners_len) };
+    if owners.iter().any(|owner| *owner >= component_count as u64) {
+        return -1;
+    }
+    if faces.as_chunks::<3>().0.iter().any(|face| face[0] == face[1] || face[1] == face[2] || face[2] == face[0]) {
+        return 1;
+    }
+    let mut edges = HashMap::<(u64, u64), (u64, usize)>::new();
+    if edges.try_reserve(faces_len).is_err() {
+        return -1;
+    }
+    for (index, owner) in owners.iter().enumerate() {
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            let first = faces[index * 3 + a];
+            let second = faces[index * 3 + b];
+            let entry = edges.entry((first.min(second), first.max(second))).or_insert((*owner, 0));
+            if entry.0 != *owner {
+                return 1;
+            }
+            entry.1 += 1;
+        }
+    }
+    let boundary_count = edges.values().filter(|(_, count)| *count == 1).count();
+    let Some(max_vertices) = boundary_count.checked_mul(2) else {
+        return -1;
+    };
+    let mut ids = HashMap::<(u64, u64), usize>::new();
+    let mut parent = Vec::<usize>::new();
+    if ids.try_reserve(max_vertices).is_err() || parent.try_reserve_exact(max_vertices).is_err() {
+        return -1;
+    }
+    for ((first, second), (owner, count)) in edges {
+        if count != 1 {
+            continue;
+        }
+        let a = *ids.entry((owner, first)).or_insert_with(|| {
+            let id = parent.len(); parent.push(id); id
+        });
+        let b = *ids.entry((owner, second)).or_insert_with(|| {
+            let id = parent.len(); parent.push(id); id
+        });
+        let a_root = find_root(&mut parent, a);
+        let b_root = find_root(&mut parent, b);
+        if a_root != b_root {
+            parent[b_root] = a_root;
+        }
+    }
+    let output = unsafe { std::slice::from_raw_parts_mut(output, output_len) };
+    output.fill(0);
+    for ((owner, _), index) in ids {
+        if find_root(&mut parent, index) == index {
+            output[owner as usize] += 1;
+        }
+    }
+    0
+}
+
+/// Compute per-component Euler characteristics from indexed triangles.
+///
+/// # Safety
+/// Pointers must refer to valid, aligned, non-overlapping arrays of the stated
+/// lengths; the output array must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_component_euler(
+    faces: *const u64,
+    faces_len: usize,
+    owners: *const u64,
+    owners_len: usize,
+    component_count: usize,
+    output: *mut i64,
+    output_len: usize,
+) -> c_int {
+    if faces.is_null()
+        || owners.is_null()
+        || output.is_null()
+        || !(faces as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !(owners as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !(output as usize).is_multiple_of(std::mem::align_of::<i64>())
+        || owners_len == 0
+        || owners_len > 250_000
+        || component_count == 0
+        || component_count > 250_000
+        || owners_len.checked_mul(3) != Some(faces_len)
+        || output_len != component_count
+    {
+        return -1;
+    }
+    let faces = unsafe { std::slice::from_raw_parts(faces, faces_len) };
+    let owners = unsafe { std::slice::from_raw_parts(owners, owners_len) };
+    if owners.iter().any(|owner| *owner >= component_count as u64) {
+        return -1;
+    }
+    let mut counts = Vec::<i64>::new();
+    let mut vertices = HashSet::<(u64, u64)>::new();
+    if counts.try_reserve_exact(component_count).is_err() || vertices.try_reserve(faces_len).is_err() {
+        return -1;
+    }
+    counts.resize(component_count, 0);
+    for (index, owner) in owners.iter().enumerate() {
+        counts[*owner as usize] += 1;
+        for axis in 0..3 {
+            if vertices.insert((*owner, faces[index * 3 + axis])) {
+                counts[*owner as usize] += 1;
+            }
+        }
+    }
+    drop(vertices);
+    let mut edges = HashSet::<(u64, u64, u64)>::new();
+    if edges.try_reserve(faces_len).is_err() {
+        return -1;
+    }
+    for (index, owner) in owners.iter().enumerate() {
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            let first = faces[index * 3 + a];
+            let second = faces[index * 3 + b];
+            if edges.insert((*owner, first.min(second), first.max(second))) {
+                counts[*owner as usize] -= 1;
+            }
+        }
+    }
+    unsafe { std::slice::from_raw_parts_mut(output, output_len) }.copy_from_slice(&counts);
+    0
+}
+
+/// Count connected boundary graphs separately for each face component.
+///
+/// # Safety
+/// Pointers must refer to valid, aligned, non-overlapping arrays of the stated
+/// lengths; the output array must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_boundary_components(
+    edges: *const u64,
+    edges_len: usize,
+    owners: *const u64,
+    owners_len: usize,
+    component_count: usize,
+    output: *mut u64,
+    output_len: usize,
+) -> c_int {
+    if edges.is_null()
+        || owners.is_null()
+        || output.is_null()
+        || !(edges as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !(owners as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !(output as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || owners_len == 0
+        || owners_len > 750_000
+        || component_count == 0
+        || component_count > 250_000
+        || owners_len.checked_mul(2) != Some(edges_len)
+        || output_len != component_count
+    {
+        return -1;
+    }
+    let edges = unsafe { std::slice::from_raw_parts(edges, edges_len) };
+    let owners = unsafe { std::slice::from_raw_parts(owners, owners_len) };
+    if owners.iter().any(|owner| *owner >= component_count as u64) {
+        return -1;
+    }
+    let mut ids = HashMap::<(u64, u64), usize>::new();
+    let mut parent = Vec::<usize>::new();
+    if ids.try_reserve(edges_len).is_err() || parent.try_reserve_exact(edges_len).is_err() {
+        return -1;
+    }
+    for (index, owner) in owners.iter().enumerate() {
+        let a = *ids.entry((*owner, edges[2 * index])).or_insert_with(|| {
+            let id = parent.len();
+            parent.push(id);
+            id
+        });
+        let b = *ids.entry((*owner, edges[2 * index + 1])).or_insert_with(|| {
+            let id = parent.len();
+            parent.push(id);
+            id
+        });
+        let a_root = find_root(&mut parent, a);
+        let b_root = find_root(&mut parent, b);
+        if a_root != b_root {
+            parent[b_root] = a_root;
+        }
+    }
+    let output = unsafe { std::slice::from_raw_parts_mut(output, output_len) };
+    output.fill(0);
+    for ((owner, _), index) in ids {
+        if find_root(&mut parent, index) == index {
+            output[owner as usize] += 1;
+        }
+    }
+    0
+}
+
+/// Compute three weighted XYZ averages for each pair of faces.
+///
+/// # Safety
+/// Pointers must refer to valid, aligned, non-overlapping arrays of the stated
+/// lengths; the output array must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_weighted_face_pairs(
+    values: *const f64,
+    values_len: usize,
+    weights: *const f64,
+    weights_len: usize,
+    output: *mut f64,
+    output_len: usize,
+) -> c_int {
+    let n = weights_len / 2;
+    if values.is_null()
+        || weights.is_null()
+        || output.is_null()
+        || !(values as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !(weights as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !(output as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || n == 0
+        || n > 250_000
+        || !weights_len.is_multiple_of(2)
+        || n.checked_mul(18) != Some(values_len)
+        || n.checked_mul(9) != Some(output_len)
+    {
+        return -1;
+    }
+    let values = unsafe { std::slice::from_raw_parts(values, values_len) };
+    let weights = unsafe { std::slice::from_raw_parts(weights, weights_len) };
+    if values.iter().any(|value| !value.is_finite() || value.abs() > 1e100)
+        || weights.as_chunks::<2>().0.iter().any(|pair| {
+            pair.iter().any(|weight| !weight.is_finite() || *weight < 0.0 || *weight > 1e100)
+                || !((pair[0] + pair[1]).is_finite() && pair[0] + pair[1] > 0.0)
+        })
+    {
+        return -1;
+    }
+    let output = unsafe { std::slice::from_raw_parts_mut(output, output_len) };
+    for i in 0..n {
+        let w0 = weights[i * 2];
+        let w1 = weights[i * 2 + 1];
+        let total = w0 + w1;
+        for channel in 0..3 {
+            for axis in 0..3 {
+                let offset = i * 18 + channel * 6 + axis;
+                output[i * 9 + channel * 3 + axis] =
+                    ((0.0 + values[offset] * w0) + values[offset + 3] * w1) / total;
+            }
+        }
+    }
+    0
+}
+
+/// Compute centroid offsets for rows of neighbor indices.
+///
+/// # Safety
+/// Pointers must refer to valid, aligned, non-overlapping arrays of the stated
+/// lengths; the output array must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_neighbor_centroid_deltas(
+    coords: *const f64,
+    coords_len: usize,
+    neighbors: *const i64,
+    neighbors_len: usize,
+    k: usize,
+    output: *mut f64,
+    output_len: usize,
+) -> c_int {
+    let n = coords_len / 3;
+    if coords.is_null()
+        || neighbors.is_null()
+        || output.is_null()
+        || !(coords as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !(neighbors as usize).is_multiple_of(std::mem::align_of::<i64>())
+        || !(output as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !coords_len.is_multiple_of(3)
+        || n == 0
+        || k == 0
+        || k > 15
+        || n.checked_mul(k) != Some(neighbors_len)
+        || coords_len > isize::MAX as usize / std::mem::size_of::<f64>()
+        || neighbors_len > isize::MAX as usize / std::mem::size_of::<i64>()
+        || output_len < coords_len
+    {
+        return -1;
+    }
+    let points = unsafe { std::slice::from_raw_parts(coords, coords_len) };
+    let indices = unsafe { std::slice::from_raw_parts(neighbors, neighbors_len) };
+    if indices
+        .iter()
+        .any(|&index| index < 0 || index as usize >= n)
+    {
+        return -1;
+    }
+    let output = unsafe { std::slice::from_raw_parts_mut(output, coords_len) };
+    for row in 0..n {
+        let mut sums = [0.0f64; 3];
+        for &index in &indices[row * k..(row + 1) * k] {
+            let base = index as usize * 3;
+            for axis in 0..3 {
+                sums[axis] += points[base + axis];
+            }
+        }
+        for axis in 0..3 {
+            output[row * 3 + axis] = sums[axis] / k as f64 - points[row * 3 + axis];
+        }
+    }
+    0
+}
+
+/// Score candidate planes and flag scores that need reference recalculation.
+///
+/// # Safety
+/// All pointers must reference valid, aligned, non-overlapping buffers of the
+/// specified lengths. Output buffers must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_plane_scores_guarded(
+    coords: *const f64,
+    coords_len: usize,
+    planes: *const f64,
+    planes_len: usize,
+    threshold: f64,
+    counts: *mut usize,
+    counts_len: usize,
+    uncertain: *mut u8,
+    uncertain_len: usize,
+) -> c_int {
+    let plane_count = planes_len / 4;
+    if coords.is_null()
+        || planes.is_null()
+        || counts.is_null()
+        || uncertain.is_null()
+        || !(coords as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !(planes as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !(counts as usize).is_multiple_of(std::mem::align_of::<usize>())
+        || !coords_len.is_multiple_of(3)
+        || !planes_len.is_multiple_of(4)
+        || coords_len > isize::MAX as usize / std::mem::size_of::<f64>()
+        || planes_len > isize::MAX as usize / std::mem::size_of::<f64>()
+        || plane_count > counts_len
+        || plane_count > uncertain_len
+        || plane_count > isize::MAX as usize / std::mem::size_of::<usize>()
+        || !threshold.is_finite()
+        || threshold < 0.0
+    {
+        return -1;
+    }
+    let points = unsafe { std::slice::from_raw_parts(coords, coords_len) };
+    let candidates = unsafe { std::slice::from_raw_parts(planes, planes_len) };
+    if points.iter().any(|value| !value.is_finite())
+        || candidates.iter().any(|value| !value.is_finite())
+    {
+        return -1;
+    }
+    let counts = unsafe { std::slice::from_raw_parts_mut(counts, plane_count) };
+    let flags = unsafe { std::slice::from_raw_parts_mut(uncertain, plane_count) };
+    let max_coord = points
+        .iter()
+        .fold(0.0f64, |largest, p| largest.max(p.abs()));
+    for ((plane, count), flag) in candidates
+        .chunks_exact(4)
+        .zip(counts.iter_mut())
+        .zip(flags.iter_mut())
+    {
+        *count = 0;
+        let scale = max_coord * (plane[0].abs() + plane[1].abs() + plane[2].abs())
+            + plane[3].abs()
+            + threshold.abs();
+        let margin = 64.0 * f64::EPSILON * scale + 64.0 * f64::MIN_POSITIVE;
+        if !margin.is_finite() || scale > f64::MAX * 0.5 {
+            *flag = 1;
+            continue;
+        }
+        let mut nearest = f64::INFINITY;
+        for point in points.chunks_exact(3) {
+            let distance =
+                (point[0] * plane[0] + point[1] * plane[1] + point[2] * plane[2] + plane[3]).abs();
+            nearest = nearest.min((distance - threshold).abs());
+            *count += (distance <= threshold) as usize;
+        }
+        *flag = (nearest <= margin) as u8;
+    }
+    0
+}
+
+/// Compute binary STL triangle areas and validate geometry, in file order.
+///
+/// # Safety
+/// `data` and `areas` must reference valid, non-overlapping buffers of the
+/// specified lengths; `areas` must be aligned and writable.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_stl_areas(
+    data: *const u8,
+    byte_len: usize,
+    areas: *mut f64,
+    area_len: usize,
+) -> c_int {
+    if data.is_null()
+        || areas.is_null()
+        || !(areas as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !byte_len.is_multiple_of(50)
+        || byte_len > isize::MAX as usize
+        || byte_len / 50 > area_len
+        || byte_len / 50 > isize::MAX as usize / std::mem::size_of::<f64>()
+    {
+        return -1;
+    }
+    let records = unsafe { std::slice::from_raw_parts(data, byte_len) };
+    let output = unsafe { std::slice::from_raw_parts_mut(areas, byte_len / 50) };
+    let (mut invalid_vertex, mut invalid_normal, mut reversed) = (false, false, false);
+    for (record, output_area) in records.chunks_exact(50).zip(output.iter_mut()) {
+        let value = |index: usize| {
+            let offset = index * 4;
+            f32::from_le_bytes(record[offset..offset + 4].try_into().unwrap()) as f64
+        };
+        let normal = [value(0), value(1), value(2)];
+        let v = [
+            value(3),
+            value(4),
+            value(5),
+            value(6),
+            value(7),
+            value(8),
+            value(9),
+            value(10),
+            value(11),
+        ];
+        invalid_vertex |= v.iter().any(|x| !x.is_finite());
+        invalid_normal |= normal.iter().any(|x| !x.is_finite());
+        let a = [v[3] - v[0], v[4] - v[1], v[5] - v[2]];
+        let b = [v[6] - v[0], v[7] - v[1], v[8] - v[2]];
+        let cross = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        let area = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt() * 0.5;
+        let normal_len =
+            (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+        let dot = normal[0] * cross[0] + normal[1] * cross[1] + normal[2] * cross[2];
+        reversed |= normal_len > 1e-6 && area > 1e-9 && dot < -1e-6;
+        *output_area = area;
+    }
+    if invalid_vertex {
+        1
+    } else if invalid_normal {
+        2
+    } else if reversed {
+        3
+    } else {
+        0
+    }
+}
+
 /// # Safety
 /// Caller must ensure `coords` points to at least `count` valid `f64` numbers
 /// and `out_result` points to writable memory for `BoundingBoxResult`.
@@ -2162,6 +2679,7 @@ pub unsafe extern "C" fn s2c_rust_voxel_downsample(
         || out_count.is_null()
         || count < 3
         || count % 3 != 0
+        || out_capacity < 0
         || !voxel_size.is_finite()
         || voxel_size <= 0.0
     {
@@ -2183,6 +2701,35 @@ pub unsafe extern "C" fn s2c_rust_voxel_downsample(
         std::ptr::copy_nonoverlapping(downsampled.as_ptr(), out_buffer, down_len);
     }
     0
+}
+
+#[cfg(test)]
+mod voxel_capacity_tests {
+    use super::s2c_rust_voxel_downsample;
+
+    #[test]
+    fn negative_capacity_is_rejected_without_writes() {
+        let points = [0.0, 0.0, 0.0];
+        let mut output = [7.0; 3];
+        let mut count = 42;
+        let status = unsafe {
+            s2c_rust_voxel_downsample(points.as_ptr(), 3, 1.0, output.as_mut_ptr(), -1, &mut count)
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [7.0; 3]);
+        assert_eq!(count, 42);
+        let status = unsafe {
+            s2c_rust_voxel_downsample(points.as_ptr(), 3, 1.0, output.as_mut_ptr(), 2, &mut count)
+        };
+        assert_eq!(status, -2);
+        assert_eq!(output, [7.0; 3]);
+        assert_eq!(count, 3);
+        let status = unsafe {
+            s2c_rust_voxel_downsample(points.as_ptr(), 3, 1.0, output.as_mut_ptr(), 3, &mut count)
+        };
+        assert_eq!(status, 0);
+        assert_eq!(output, points);
+    }
 }
 
 /// # Safety
@@ -4260,9 +4807,637 @@ pub unsafe extern "C" fn s2c_rust_clip_rasterize_polygons_to_image(
     c_int::try_from(total_checks).unwrap_or(-1)
 }
 
+fn is_ascii_ply_float(token: &[u8]) -> bool {
+    let mut i = 0;
+    if matches!(token.first(), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let start = i;
+    while i < token.len() && token[i].is_ascii_digit() {
+        i += 1;
+    }
+    let mut digits = i - start;
+    if token.get(i) == Some(&b'.') {
+        i += 1;
+        let start = i;
+        while i < token.len() && token[i].is_ascii_digit() {
+            i += 1;
+        }
+        digits += i - start;
+    }
+    if digits == 0 {
+        return false;
+    }
+    if matches!(token.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(token.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        let start = i;
+        while i < token.len() && token[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start {
+            return false;
+        }
+    }
+    i == token.len()
+}
+
+fn validate_ascii_ply_vertices(bytes: &[u8], expected: usize, columns: usize) -> bool {
+    let mut rows = 0;
+    for line in bytes.split_inclusive(|&byte| byte == b'\n') {
+        if line.len() > 2048 {
+            return false;
+        }
+        let mut count = 0;
+        for field in line
+            .split(|byte| matches!(*byte, b' ' | 9..=13))
+            .filter(|field| !field.is_empty())
+        {
+            if !is_ascii_ply_float(field) {
+                return false;
+            }
+            count += 1;
+        }
+        if count != columns {
+            return false;
+        }
+        rows += 1;
+    }
+    rows == expected
+}
+
+/// Returns 1 only when each bounded vertex row has canonical numeric fields.
+///
+/// # Safety
+/// `data` must point to `len` readable bytes for the duration of this call.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_validate_ascii_ply_vertices(
+    data: *const u8,
+    len: usize,
+    rows: usize,
+    columns: usize,
+) -> i32 {
+    if data.is_null() || len > isize::MAX as usize {
+        return 0;
+    }
+    i32::from(validate_ascii_ply_vertices(
+        std::slice::from_raw_parts(data, len),
+        rows,
+        columns,
+    ))
+}
+
+fn parse_ascii_ply_triangles(
+    bytes: &[u8], expected: usize, limit: u64, mut output: Option<&mut [u64]>,
+) -> bool {
+    let mut rows = 0usize;
+    for line in bytes.split_inclusive(|&byte| byte == b'\n') {
+        if line.len() > 2048 || rows >= expected {
+            return false;
+        }
+        let mut fields = line
+            .split(|byte| matches!(*byte, b' ' | 9..=13))
+            .filter(|field| !field.is_empty());
+        if fields.next() != Some(&b"3"[..]) {
+            return false;
+        }
+        for column in 0..3 {
+            let Some(field) = fields.next() else {
+                return false;
+            };
+            if field.is_empty() || field.len() > 9 || !field.iter().all(u8::is_ascii_digit) {
+                return false;
+            }
+            let value = field
+                .iter()
+                .fold(0u64, |value, byte| value * 10 + u64::from(byte - b'0'));
+            if value > limit {
+                return false;
+            }
+            if let Some(ref mut values) = output {
+                values[rows * 3 + column] = value;
+            }
+        }
+        if fields.next().is_some() {
+            return false;
+        }
+        rows += 1;
+    }
+    rows == expected
+}
+
+fn validate_ascii_ply_triangles(bytes: &[u8], expected: usize, limit: u64) -> bool {
+    parse_ascii_ply_triangles(bytes, expected, limit, None)
+}
+
+/// Returns 1 only for canonical, bounded triangle rows; 0 requests fallback.
+///
+/// # Safety
+/// `data` must point to `len` readable bytes for the duration of this call.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_validate_ascii_ply_triangles(
+    data: *const u8,
+    len: usize,
+    rows: usize,
+    limit: u64,
+) -> i32 {
+    if data.is_null() || len > isize::MAX as usize {
+        return 0;
+    }
+    i32::from(validate_ascii_ply_triangles(
+        std::slice::from_raw_parts(data, len),
+        rows,
+        limit,
+    ))
+}
+
+/// Extracts validated triangle indices into caller-owned scratch memory.
+///
+/// # Safety
+/// The input and output buffers must be valid, aligned, and nonoverlapping.
+/// Output may be partially written when validation fails.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_extract_ascii_ply_triangles(
+    data: *const u8, len: usize, rows: usize, limit: u64, output: *mut u64, output_len: usize,
+) -> i32 {
+    if data.is_null() || output.is_null() || len > isize::MAX as usize
+        || rows > 4096 || output_len < rows * 3
+        || !output.is_aligned()
+    {
+        return 0;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    let values = unsafe { std::slice::from_raw_parts_mut(output, rows * 3) };
+    i32::from(parse_ascii_ply_triangles(bytes, rows, limit, Some(values)))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn feature_edge_groups_preserve_order_and_reject_bad_buffers() {
+        let faces: [i64; 9] = [0, 1, 2, 2, 1, 3, 0, 0, 1];
+        let mut output = [0_i64; 45];
+        let mut count = 0_usize;
+        let status = unsafe { super::s2c_rust_feature_edge_groups(faces.as_ptr(), faces.len(), output.as_mut_ptr(), output.len(), &mut count) };
+        assert_eq!(status, 0);
+        assert_eq!(count, 6);
+        assert_eq!(&output[..30], &[0,1,0,2,3, 1,2,0,1,2, 0,2,0,-1,1, 1,3,1,-1,1, 2,3,1,-1,1, 0,0,2,-1,1]);
+        let short = unsafe { super::s2c_rust_feature_edge_groups(faces.as_ptr(), faces.len(), output.as_mut_ptr(), 5, &mut count) };
+        assert_eq!(short, -1);
+        assert_eq!(unsafe { super::s2c_rust_feature_edge_groups(std::ptr::null(), 9, output.as_mut_ptr(), output.len(), &mut count) }, -1);
+        assert_eq!(unsafe { super::s2c_rust_feature_edge_groups(faces.as_ptr(), 8, output.as_mut_ptr(), output.len(), &mut count) }, -1);
+        assert_eq!(unsafe { super::s2c_rust_feature_edge_groups(faces.as_ptr(), 750_003, output.as_mut_ptr(), output.len(), &mut count) }, -1);
+        assert_eq!(unsafe { super::s2c_rust_feature_edge_groups(faces.as_ptr(), 9, output.as_mut_ptr(), output.len(), std::ptr::null_mut()) }, -1);
+    }
     use super::*;
+
+    #[test]
+    fn ascii_ply_vertex_validator_fails_closed() {
+        for token in [&b"1"[..], b"-1.", b"+.3", b"1e-3", b".2E+9"] {
+            assert!(is_ascii_ply_float(token));
+        }
+        for token in [
+            &b""[..],
+            b"+",
+            b".",
+            b"1e",
+            b"nan",
+            b"1_2",
+            b"1e-",
+            b"1.2.3",
+        ] {
+            assert!(!is_ascii_ply_float(token));
+        }
+        assert!(validate_ascii_ply_vertices(b"1 2 3\n-1 .2 +3E4\n", 2, 3));
+        assert!(!validate_ascii_ply_vertices(b"1 2 3\n1 2\n", 2, 3));
+        assert_eq!(
+            unsafe { s2c_rust_validate_ascii_ply_vertices(std::ptr::null(), 3, 1, 3) },
+            0
+        );
+    }
+
+    #[test]
+    fn ascii_ply_triangle_validator_fails_closed() {
+        assert!(validate_ascii_ply_triangles(b"3 0 1 2\r\n3\t2 1 0", 2, 2));
+        for row in [
+            &b"3 0 1 3\n"[..],
+            b"3 0 -1 2\n",
+            b"03 0 1 2\n",
+            b"3 0 1 2 extra\n",
+            b"3 0 1 2\n\n",
+        ] {
+            assert!(!validate_ascii_ply_triangles(row, 1, 2));
+        }
+        assert!(!validate_ascii_ply_triangles(b"3 0 1 2\n", 2, 2));
+        assert_eq!(
+            unsafe { s2c_rust_validate_ascii_ply_triangles(std::ptr::null(), 3, 1, 2) },
+            0
+        );
+    }
+
+    #[test]
+    fn ascii_ply_triangle_extract_validates_buffers_and_rows() {
+        let data = b"3 0 1 2\r\n3\t2 1 0";
+        let mut output = [99_u64; 6];
+        assert_eq!(unsafe { s2c_rust_extract_ascii_ply_triangles(data.as_ptr(), data.len(), 2, 2, output.as_mut_ptr(), 5) }, 0);
+        assert_eq!(output, [99; 6]);
+        assert_eq!(unsafe { s2c_rust_extract_ascii_ply_triangles(data.as_ptr(), data.len(), 2, 2, output.as_mut_ptr(), 6) }, 1);
+        assert_eq!(output, [0, 1, 2, 2, 1, 0]);
+        let bad = b"3 0 1 3\n";
+        assert_eq!(unsafe { s2c_rust_extract_ascii_ply_triangles(bad.as_ptr(), bad.len(), 1, 2, output.as_mut_ptr(), 6) }, 0);
+        assert_eq!(unsafe { s2c_rust_extract_ascii_ply_triangles(data.as_ptr(), data.len(), 2, 2, std::ptr::null_mut(), 6) }, 0);
+        let misaligned = unsafe { (output.as_mut_ptr() as *mut u8).add(1).cast::<u64>() };
+        assert_eq!(unsafe { s2c_rust_extract_ascii_ply_triangles(data.as_ptr(), data.len(), 2, 2, misaligned, 6) }, 0);
+        assert_eq!(unsafe { s2c_rust_extract_ascii_ply_triangles(data.as_ptr(), data.len(), 4097, 2, output.as_mut_ptr(), 6) }, 0);
+    }
+
+    #[test]
+    fn full_boundary_checks_shared_vertices_invalid_edges_and_buffers() {
+        let faces = [0u64, 1, 2, 0, 2, 3, 0, 4, 5];
+        let owners = [0u64, 0, 1];
+        let mut output = [9u64; 3];
+        let status = unsafe {
+            s2c_rust_full_boundary(
+                faces.as_ptr(), faces.len(), owners.as_ptr(), owners.len(),
+                3, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, 0);
+        assert_eq!(output, [1, 1, 0]);
+        output.fill(9);
+        let split = [0u64, 1, 1];
+        let status = unsafe {
+            s2c_rust_full_boundary(
+                faces.as_ptr(), faces.len(), split.as_ptr(), split.len(),
+                3, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, 1);
+        assert_eq!(output, [9; 3]);
+        let bad_faces = [0u64, 0, 1, 0, 2, 3, 0, 4, 5];
+        let status = unsafe {
+            s2c_rust_full_boundary(
+                bad_faces.as_ptr(), bad_faces.len(), owners.as_ptr(), owners.len(),
+                3, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, 1);
+        assert_eq!(output, [9; 3]);
+        let misaligned = unsafe { (faces.as_ptr() as *const u8).add(1) as *const u64 };
+        let bad_owners = [0u64, 0, 3];
+        for (ptr, face_len, owner_ptr, owner_len, count, out_len) in [
+            (misaligned, faces.len(), owners.as_ptr(), owners.len(), 3, output.len()),
+            (faces.as_ptr(), faces.len() - 1, owners.as_ptr(), owners.len(), 3, output.len()),
+            (faces.as_ptr(), faces.len(), bad_owners.as_ptr(), bad_owners.len(), 3, output.len()),
+            (faces.as_ptr(), faces.len(), owners.as_ptr(), owners.len(), 3, output.len() - 1),
+            (faces.as_ptr(), faces.len(), owners.as_ptr(), 250_001, 3, output.len()),
+        ] {
+            let status = unsafe {
+                s2c_rust_full_boundary(
+                    ptr, face_len, owner_ptr, owner_len, count, output.as_mut_ptr(), out_len,
+                )
+            };
+            assert_eq!(status, -1);
+            assert_eq!(output, [9; 3]);
+        }
+        let status = unsafe {
+            s2c_rust_full_boundary(
+                std::ptr::null(), faces.len(), owners.as_ptr(), owners.len(),
+                3, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [9; 3]);
+    }
+
+    #[test]
+    fn component_euler_checks_ownership_degeneracy_and_buffers() {
+        let faces = [0u64, 1, 2, 0, 2, 3, 0, 4, 5, 0, 0, 6];
+        let owners = [0u64, 0, 1, 2];
+        let mut output = [9i64; 4];
+        let status = unsafe {
+            s2c_rust_component_euler(
+                faces.as_ptr(), faces.len(), owners.as_ptr(), owners.len(),
+                4, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, 0);
+        assert_eq!(output, [1, 1, 1, 0]);
+        output.fill(9);
+        let bad = [0u64, 0, 1, 4];
+        let status = unsafe {
+            s2c_rust_component_euler(
+                faces.as_ptr(), faces.len(), bad.as_ptr(), bad.len(),
+                4, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [9; 4]);
+        let status = unsafe {
+            s2c_rust_component_euler(
+                faces.as_ptr(), faces.len() - 1, owners.as_ptr(), owners.len(),
+                4, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [9; 4]);
+        let misaligned = unsafe { (faces.as_ptr() as *const u8).add(1) as *const u64 };
+        for (ptr, face_len, owner_len, count, out_len) in [
+            (misaligned, faces.len(), owners.len(), 4, output.len()),
+            (faces.as_ptr(), faces.len(), owners.len(), 4, output.len() - 1),
+            (faces.as_ptr(), faces.len(), 250_001, 4, output.len()),
+            (std::ptr::null(), faces.len(), owners.len(), 4, output.len()),
+        ] {
+            let status = unsafe {
+                s2c_rust_component_euler(
+                    ptr, face_len, owners.as_ptr(), owner_len, count,
+                    output.as_mut_ptr(), out_len,
+                )
+            };
+            assert_eq!(status, -1);
+            assert_eq!(output, [9; 4]);
+        }
+    }
+
+    #[test]
+    fn boundary_components_checks_owners_and_shared_vertices() {
+        let edges = [0u64, 1, 1, 2, 0, 3];
+        let owners = [0u64, 0, 1];
+        let mut output = [9u64; 3];
+        let status = unsafe {
+            s2c_rust_boundary_components(
+                edges.as_ptr(), edges.len(), owners.as_ptr(), owners.len(),
+                3, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, 0);
+        assert_eq!(output, [1, 1, 0]);
+        output.fill(9);
+        let bad_owners = [0u64, 0, 3];
+        let status = unsafe {
+            s2c_rust_boundary_components(
+                edges.as_ptr(), edges.len(), bad_owners.as_ptr(), bad_owners.len(),
+                3, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [9; 3]);
+        let status = unsafe {
+            s2c_rust_boundary_components(
+                edges.as_ptr(), edges.len() - 1, owners.as_ptr(), owners.len(),
+                3, output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [9; 3]);
+        let misaligned = unsafe { (edges.as_ptr() as *const u8).add(1) as *const u64 };
+        for (ptr, edge_len, owner_len, count, out_len) in [
+            (misaligned, edges.len(), owners.len(), 3, output.len()),
+            (edges.as_ptr(), edges.len(), owners.len(), 3, output.len() - 1),
+            (edges.as_ptr(), edges.len(), 750_001, 3, output.len()),
+            (std::ptr::null(), edges.len(), owners.len(), 3, output.len()),
+        ] {
+            let status = unsafe {
+                s2c_rust_boundary_components(
+                    ptr, edge_len, owners.as_ptr(), owner_len, count,
+                    output.as_mut_ptr(), out_len,
+                )
+            };
+            assert_eq!(status, -1);
+            assert_eq!(output, [9; 3]);
+        }
+    }
+
+    #[test]
+    fn weighted_face_pairs_checks_buffers_inputs_and_signed_zero() {
+        let values = [-0.0f64; 18];
+        let weights = [1.0f64, 1.0];
+        let mut output = [7.0f64; 9];
+        let status = unsafe {
+            s2c_rust_weighted_face_pairs(
+                values.as_ptr(), values.len(), weights.as_ptr(), weights.len(),
+                output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, 0);
+        assert!(output.iter().all(|value| value.to_bits() == 0));
+        output.fill(7.0);
+        let status = unsafe {
+            s2c_rust_weighted_face_pairs(
+                values.as_ptr(), values.len() - 1, weights.as_ptr(), weights.len(),
+                output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [7.0; 9]);
+        let bad_weights = [f64::NAN, 1.0];
+        let status = unsafe {
+            s2c_rust_weighted_face_pairs(
+                values.as_ptr(), values.len(), bad_weights.as_ptr(), bad_weights.len(),
+                output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [7.0; 9]);
+        for bad in [[-1.0, 1.0], [0.0, 0.0], [1e101, 1.0], [f64::INFINITY, 1.0]] {
+            let status = unsafe {
+                s2c_rust_weighted_face_pairs(
+                    values.as_ptr(), values.len(), bad.as_ptr(), bad.len(),
+                    output.as_mut_ptr(), output.len(),
+                )
+            };
+            assert_eq!(status, -1);
+            assert_eq!(output, [7.0; 9]);
+        }
+        let mut bad_values = values;
+        bad_values[0] = f64::INFINITY;
+        let status = unsafe {
+            s2c_rust_weighted_face_pairs(
+                bad_values.as_ptr(), bad_values.len(), weights.as_ptr(), weights.len(),
+                output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(output, [7.0; 9]);
+        let misaligned = unsafe { (values.as_ptr() as *const u8).add(1) as *const f64 };
+        for (ptr, value_len, weight_len, output_len) in [
+            (misaligned, values.len(), weights.len(), output.len()),
+            (values.as_ptr(), values.len(), weights.len(), output.len() - 1),
+            (values.as_ptr(), values.len(), 500_002, output.len()),
+        ] {
+            let status = unsafe {
+                s2c_rust_weighted_face_pairs(
+                    ptr, value_len, weights.as_ptr(), weight_len,
+                    output.as_mut_ptr(), output_len,
+                )
+            };
+            assert_eq!(status, -1);
+            assert_eq!(output, [7.0; 9]);
+        }
+        let status = unsafe {
+            s2c_rust_weighted_face_pairs(
+                std::ptr::null(), values.len(), weights.as_ptr(), weights.len(),
+                output.as_mut_ptr(), output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+    }
+
+    #[test]
+    fn neighbor_centroid_deltas_checks_indices_and_lengths() {
+        let points = [0.0, 0.0, 0.0, 2.0, 4.0, 6.0];
+        let neighbors = [0i64, 1, 1, 0];
+        let mut output = [0.0; 6];
+        let status = unsafe {
+            s2c_rust_neighbor_centroid_deltas(
+                points.as_ptr(),
+                points.len(),
+                neighbors.as_ptr(),
+                neighbors.len(),
+                2,
+                output.as_mut_ptr(),
+                output.len(),
+            )
+        };
+        assert_eq!(status, 0);
+        assert_eq!(output, [1.0, 2.0, 3.0, -1.0, -2.0, -3.0]);
+        let bad = [0i64, 1, -1, 0];
+        let status = unsafe {
+            s2c_rust_neighbor_centroid_deltas(
+                points.as_ptr(),
+                points.len(),
+                bad.as_ptr(),
+                bad.len(),
+                2,
+                output.as_mut_ptr(),
+                output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        let status = unsafe {
+            s2c_rust_neighbor_centroid_deltas(
+                points.as_ptr(),
+                points.len(),
+                neighbors.as_ptr(),
+                neighbors.len() - 1,
+                2,
+                output.as_mut_ptr(),
+                output.len(),
+            )
+        };
+        assert_eq!(status, -1);
+    }
+
+    #[test]
+    fn plane_score_guarded_validates_buffers_and_flags_boundaries() {
+        let points = [1.0, 0.0, 0.0, 3.0, 0.0, 0.0];
+        let planes = [1.0, 0.0, 0.0, 0.0];
+        let mut counts = [0usize];
+        let mut flags = [0u8];
+        let call = |p: &[f64], q: &[f64], t: f64, out: &mut [usize], flags: &mut [u8]| unsafe {
+            s2c_rust_plane_scores_guarded(
+                p.as_ptr(),
+                p.len(),
+                q.as_ptr(),
+                q.len(),
+                t,
+                out.as_mut_ptr(),
+                out.len(),
+                flags.as_mut_ptr(),
+                flags.len(),
+            )
+        };
+        assert_eq!(call(&points, &planes, 1.0, &mut counts, &mut flags), 0);
+        assert_eq!(counts, [1]);
+        assert_eq!(flags, [1]);
+        assert_eq!(call(&points, &planes, 2.0, &mut counts, &mut flags), 0);
+        assert_eq!(counts, [1]);
+        assert_eq!(flags, [0]);
+        assert_eq!(
+            call(&points[..5], &planes, 1.0, &mut counts, &mut flags),
+            -1
+        );
+        assert_eq!(
+            call(&points, &planes[..3], 1.0, &mut counts, &mut flags),
+            -1
+        );
+        assert_eq!(call(&points, &planes, -1.0, &mut counts, &mut flags), -1);
+        assert_eq!(
+            call(&points, &planes, f64::NAN, &mut counts, &mut flags),
+            -1
+        );
+        assert_eq!(
+            call(&points, &planes, 1.0, &mut counts[..0], &mut flags),
+            -1
+        );
+        assert_eq!(
+            call(
+                &[f64::INFINITY, 0.0, 0.0],
+                &planes,
+                1.0,
+                &mut counts,
+                &mut flags
+            ),
+            -1
+        );
+        assert_eq!(
+            call(
+                &[f64::MAX, 0.0, 0.0],
+                &[1.0, 1.0, 1.0, 0.0],
+                1.0,
+                &mut counts,
+                &mut flags,
+            ),
+            0
+        );
+        assert_eq!(flags, [1]);
+        assert_eq!(
+            call(
+                &[f64::MAX * 0.75, 0.0, 0.0],
+                &[1.0, 0.0, 0.0, 0.0],
+                1.0,
+                &mut counts,
+                &mut flags,
+            ),
+            0
+        );
+        assert_eq!(flags, [1]);
+    }
+
+    #[test]
+    fn stl_area_validation_checks_lengths_status_and_priority() {
+        let mut face = [0u8; 50];
+        for (index, value) in [
+            0.0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+        ]
+        .iter()
+        .enumerate()
+        {
+            face[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut faces = [face, face].concat();
+        let mut areas = [0.0; 2];
+        let run = |data: &[u8], output: &mut [f64]| unsafe {
+            s2c_rust_stl_areas(data.as_ptr(), data.len(), output.as_mut_ptr(), output.len())
+        };
+        assert_eq!(run(&faces, &mut areas), 0);
+        assert_eq!(areas, [0.5, 0.5]);
+        assert_eq!(run(&faces[..99], &mut areas), -1);
+        assert_eq!(run(&faces, &mut areas[..1]), -1);
+        assert_eq!(
+            unsafe { s2c_rust_stl_areas(std::ptr::null(), 100, areas.as_mut_ptr(), 2) },
+            -1
+        );
+        faces[8..12].copy_from_slice(&(-1.0f32).to_le_bytes());
+        assert_eq!(run(&faces, &mut areas), 3);
+        faces[62..66].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(run(&faces, &mut areas), 1);
+        faces[62..66].copy_from_slice(&0.0f32.to_le_bytes());
+        faces[58..62].copy_from_slice(&f32::INFINITY.to_le_bytes());
+        assert_eq!(run(&faces, &mut areas), 2);
+    }
 
     #[test]
     fn fixture_alignment_candidate_screen_preserves_python_order_and_threshold_fallback() {

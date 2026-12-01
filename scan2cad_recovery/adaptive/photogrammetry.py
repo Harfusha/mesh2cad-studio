@@ -14,6 +14,37 @@ _UNIT_TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 _CUDA_VISUAL_HULL_MIN_GRID_POINTS = 20_000
 
 
+def _grouped_bundle_jacobian(fun, x, camera_slots, landmarks, n_free):
+    """Use independent camera and landmark columns for dense finite differences."""
+    base = fun(x)
+    step = np.sqrt(np.finfo(np.float64).eps) * np.where(x >= 0, 1.0, -1.0) * np.maximum(1.0, np.abs(x))
+    jac = np.empty((len(base), len(x)), dtype=np.float64, order="F")
+    jac[:] = np.copysign(0.0, step)
+    observation_rows = np.arange(len(landmarks), dtype=np.int64)
+    point_columns = n_free * 6 + landmarks * 3
+    for k in range(9):
+        if k < 6:
+            indices = np.arange(n_free, dtype=np.int64) * 6 + k
+            selected = camera_slots >= 0
+            selected_rows = observation_rows[selected]
+            selected_columns = camera_slots[selected] * 6 + k
+        else:
+            indices = n_free * 6 + np.arange((len(x) - n_free * 6) // 3) * 3 + (k - 6)
+            selected_rows = observation_rows
+            selected_columns = point_columns + (k - 6)
+        if not len(indices):
+            continue
+        shifted = x.copy()
+        shifted[indices] += step[indices]
+        actual_step = shifted[indices] - x[indices]
+        difference = fun(shifted) - base
+        denominator = actual_step[camera_slots[selected]] if k < 6 else actual_step[landmarks]
+        for component in (0, 1):
+            rows = 2 * selected_rows + component
+            jac[rows, selected_columns] = difference[rows] / denominator
+    return jac
+
+
 def _compute_visual_hull_cuda(
     grid_pts: np.ndarray,
     masks: list[np.ndarray],
@@ -673,6 +704,7 @@ class PhotogrammetryEngine:
         obs_v = np.array([v for v, _, _ in observations_ba], dtype=np.int32)
         obs_l = np.array([l for _, l, _ in observations_ba], dtype=np.int32)
         obs_uv = np.array([uv for _, _, uv in observations_ba], dtype=np.float64)
+        obs_camera_slots = np.array([v_to_slot.get(int(v), -1) for v in obs_v], dtype=np.int64)
         fx, fy, cx, cy = k_mat[0, 0], k_mat[1, 1], k_mat[0, 2], k_mat[1, 2]
         r_anchor, t_anchor = cam_poses[i0][0], cam_poses[i0][1].ravel()
 
@@ -726,7 +758,9 @@ class PhotogrammetryEngine:
 
         err_before = float(np.sqrt(np.mean(_ba_residuals(x0) ** 2)))
         opt = scipy.optimize.least_squares(
-            _ba_residuals, x0, method="trf", loss="huber", f_scale=2.0, max_nfev=60
+            _ba_residuals, x0,
+            jac=lambda x: _grouped_bundle_jacobian(_ba_residuals, x, obs_camera_slots, obs_l, n_free),
+            method="trf", loss="huber", f_scale=2.0, max_nfev=60
         )
         err_after = float(np.sqrt(np.mean(opt.fun**2)))
 

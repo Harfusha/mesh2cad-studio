@@ -30,6 +30,7 @@ namespace Scan2CAD.PCVR
         private GameObject geometryRoot;
         private Mesh mesh;
         private Mesh pointsMesh;
+        private readonly QuestCoverageLayer coverage = new QuestCoverageLayer();
         private Mesh heatmapMesh;
         private GameObject heatmapNode;
         private Vector3[] heatmapVertices;
@@ -42,6 +43,17 @@ namespace Scan2CAD.PCVR
         private Vector3 initialPosition;
         private Quaternion initialRotation;
         private float modelBaseDiameter;
+        [Serializable] public sealed class SymmetryAxis
+        {
+            public string id, kind;
+            public float[] origin, axis;
+            public int order;
+            public float agreement;
+            public float median_error;
+        }
+        private LineRenderer symmetryLine;
+        private Material symmetryMaterial;
+        private readonly Vector3[] symmetryLinePoints = new Vector3[8];
         [Serializable] public sealed class FeatureFaceBinding
         {
             public int triangle_index;
@@ -51,11 +63,14 @@ namespace Scan2CAD.PCVR
         private Vector3 startPosition;
         private Quaternion startRotation;
         private Vector3 handStart;
-        private Vector3 startMidpoint;
+        private Quaternion handStartRotation;
         private Vector3 startHandSpan;
-        private float startDistance;
+        private Vector3 lastHandSpan;
+        private Quaternion twoHandRotation;
         private float startUniformScale;
         private Vector3 startPivotOffset;
+        private Func<bool> toolInteractionActive;
+        private const float MinimumGripSpan = .025f;
 
         public bool IsInspecting => controlsEnabled;
         public bool IsManipulating => activeHands > 0;
@@ -68,6 +83,8 @@ namespace Scan2CAD.PCVR
 
         public bool IsShowingCandidate(string candidateId) => IsCad && currentModelId == candidateId;
 
+        internal void BindToolInteraction(Func<bool> active) => toolInteractionActive = active;
+
         private void Awake()
         {
             var root = new GameObject("Independent VR inspection model (NOT scanning pose)");
@@ -78,6 +95,8 @@ namespace Scan2CAD.PCVR
 
         public void ClearPreview()
         {
+            ClearSymmetry();
+            coverage.Clear();
             if (geometryRoot != null) Destroy(geometryRoot);
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
@@ -94,6 +113,7 @@ namespace Scan2CAD.PCVR
             heatmapColors = null;
             calibrationCollider = null;
             currentModelId = null;
+            activeHands = 0;
             ModelLabel = "No model loaded";
             Units = "unknown";
             IsCad = false;
@@ -112,7 +132,7 @@ namespace Scan2CAD.PCVR
         public bool Display(
             string label, string modelId, string unit, string modelType,
             float[] flatVertices, int[] indices, float[] flatPoints,
-            FeatureFaceBinding[] faceBindings = null)
+            FeatureFaceBinding[] faceBindings = null, int supplementBasePoints = 0)
         {
             // High-fidelity PCVR geometry budget (rendered on host GPU, e.g. RTX 5070 Ti / 16GB VRAM):
             // Allows up to 1,000,000 vertices (3M floats), 1,000,000 triangle indices, and 500,000 point floats (1.5M floats).
@@ -120,7 +140,8 @@ namespace Scan2CAD.PCVR
                 flatVertices.Length % 3 != 0 || indices.Length % 3 != 0 ||
                 flatPoints.Length % 3 != 0 || flatVertices.Length > 3000000 ||
                 indices.Length > 3000000 || flatPoints.Length > 1500000 ||
-                (flatVertices.Length == 0 && flatPoints.Length == 0))
+                (flatVertices.Length == 0 && flatPoints.Length == 0) ||
+                supplementBasePoints < 0 || supplementBasePoints > flatPoints.Length / 3)
                 return false;
 
             for (int i = 0; i < indices.Length; ++i)
@@ -138,6 +159,8 @@ namespace Scan2CAD.PCVR
                     string.IsNullOrEmpty(binding.surface_type)) return false;
 
             float factor = unit == "mm" ? 0.001f : 1.0f;
+            ClearSymmetry();
+            coverage.Clear();
             if (geometryRoot != null) Destroy(geometryRoot);
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
@@ -199,6 +222,14 @@ namespace Scan2CAD.PCVR
                     pointsMesh = new Mesh { name = label + " points",
                         indexFormat = IndexFormat.UInt32 };
                     pointsMesh.vertices = cloud;
+                    if (supplementBasePoints > 0)
+                    {
+                        var colors = new Color32[cloud.Length];
+                        var original = new Color32(65, 156, 207, 220);
+                        var added = new Color32(91, 255, 164, 255);
+                        for (int j = 0; j < colors.Length; j++) colors[j] = j < supplementBasePoints ? original : added;
+                        pointsMesh.colors32 = colors;
+                    }
                     var pointIndices = new int[cloud.Length];
                     for (int j = 0; j < pointIndices.Length; ++j) pointIndices[j] = j;
                     pointsMesh.SetIndices(pointIndices, MeshTopology.Points, 0);
@@ -227,6 +258,92 @@ namespace Scan2CAD.PCVR
             pivot.gameObject.SetActive(controlsEnabled);
             return true;
         }
+
+        public bool HasCoverageOverlay => coverage.HasData;
+
+        private static Vector3 SymmetryVector(float[] point) => new Vector3(point[0], point[1], -point[2]);
+
+        public void ClearSymmetry()
+        {
+            if (symmetryLine != null) Destroy(symmetryLine.gameObject);
+            symmetryLine = null;
+        }
+
+        public void ShowSymmetry(SymmetryAxis axis)
+        {
+            if (axis?.axis?.Length != 3 || axis.origin?.Length != 3 || geometryRoot == null)
+            {
+                ClearSymmetry();
+                return;
+            }
+            if (symmetryLine == null)
+            {
+                if (symmetryMaterial == null)
+                {
+                    var shader = Shader.Find("Sprites/Default");
+                    if (shader == null) return;
+                    symmetryMaterial = new Material(shader);
+                    symmetryMaterial.renderQueue = 3100;
+                }
+                var layer = new GameObject("Model symmetry");
+                layer.transform.SetParent(geometryRoot.transform, false);
+                symmetryLine = layer.AddComponent<LineRenderer>();
+                symmetryLine.useWorldSpace = false;
+                symmetryLine.sharedMaterial = symmetryMaterial;
+                symmetryLine.widthMultiplier = modelBaseDiameter * .009f;
+            }
+            var origin = SymmetryVector(axis.origin) * (Units == "mm" ? .001f : 1f);
+            var normal = SymmetryVector(axis.axis).normalized;
+            float radius = modelBaseDiameter * .66f;
+            if (axis.kind == "mirror")
+            {
+                Vector3 side = Vector3.Cross(normal, Mathf.Abs(normal.y) > .85f ? Vector3.right : Vector3.up).normalized;
+                Vector3 a = side * radius, b = Vector3.Cross(normal, side) * radius;
+                symmetryLine.positionCount = 8;
+                symmetryLinePoints[0] = origin - a - b;
+                symmetryLinePoints[1] = origin + a - b;
+                symmetryLinePoints[2] = origin + a + b;
+                symmetryLinePoints[3] = origin - a + b;
+                symmetryLinePoints[4] = symmetryLinePoints[0];
+                symmetryLinePoints[5] = origin;
+                symmetryLinePoints[6] = origin + normal * radius;
+                symmetryLinePoints[7] = origin - normal * radius;
+                symmetryLine.SetPositions(symmetryLinePoints);
+            }
+            else
+            {
+                symmetryLine.positionCount = 2;
+                symmetryLine.SetPosition(0, origin - normal * radius);
+                symmetryLine.SetPosition(1, origin + normal * radius);
+            }
+            symmetryLine.startColor = symmetryLine.endColor = axis.kind == "mirror"
+                ? new Color(.3f, .9f, 1f) : new Color(1f, .73f, .26f);
+        }
+
+        public void MoveSymmetry(SymmetryAxis axis, Vector2 move, Vector2 tilt, float dt)
+        {
+            if (geometryRoot == null || head == null || axis == null) return;
+            var local = geometryRoot.transform;
+            var normal = SymmetryVector(axis.axis).normalized;
+            var right = local.InverseTransformDirection(head.right);
+            var up = local.InverseTransformDirection(head.up);
+            var displacement = (right * move.x + up * move.y) * modelBaseDiameter * .3f * dt;
+            float units = Units == "mm" ? 1000f : 1f;
+            // Mirrors only translate along their normal. Rotation axes move across their normal.
+            var projected = Vector3.Project(displacement, normal);
+            if (axis.kind == "mirror" && Mathf.Abs(Vector3.Dot(head.forward, local.TransformDirection(normal))) > .8f)
+                projected = normal * (move.y * modelBaseDiameter * .3f * dt);
+            var origin = SymmetryVector(axis.origin) + (axis.kind == "mirror" ? projected : displacement - projected) * units;
+            normal = (Quaternion.AngleAxis(tilt.x * 60f * dt, up) *
+                Quaternion.AngleAxis(-tilt.y * 60f * dt, right) * normal).normalized;
+            axis.origin[0] = origin.x; axis.origin[1] = origin.y; axis.origin[2] = -origin.z;
+            axis.axis[0] = normal.x; axis.axis[1] = normal.y; axis.axis[2] = -normal.z;
+            ShowSymmetry(axis);
+        }
+        public bool CoverageOverlayVisible => coverage.HasData && coverage.Visible;
+        public void ToggleCoverageOverlay() => coverage.Toggle();
+        internal void ShowCoverageOverlay(QuestCoverageData data) =>
+            coverage.Show(data, geometryRoot != null ? geometryRoot.transform : null, sourcePoints, true);
 
         public bool ApplyHeatmapPoints(string candidateId, float[] flatPointsMm,
             Color[] colors, Material material)
@@ -268,9 +385,10 @@ namespace Scan2CAD.PCVR
             Vector3 direction = ray.direction.normalized;
             float bestDistanceSq = maxDistanceMeters * maxDistanceMeters;
             int bestIndex = -1;
+            Transform heatmapTransform = heatmapNode.transform;
             for (int i = 0; i < heatmapVertices.Length; ++i)
             {
-                Vector3 offset = heatmapNode.transform.TransformPoint(heatmapVertices[i]) - ray.origin;
+                Vector3 offset = heatmapTransform.TransformPoint(heatmapVertices[i]) - ray.origin;
                 float alongRay = Vector3.Dot(offset, direction);
                 if (alongRay < 0f) continue;
                 float distanceSq = (offset - direction * alongRay).sqrMagnitude;
@@ -409,74 +527,94 @@ namespace Scan2CAD.PCVR
             activeHands = 0;
         }
 
-        private bool HasLeftGrip() => OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger) > .7f;
-        private bool HasRightGrip() => OVRInput.Get(OVRInput.Axis1D.SecondaryHandTrigger) > .7f;
-
-        private Vector3 ControllerWorld(OVRInput.Controller controller)
+        internal static Pose? ReadGripPose(OVRInput.Controller controller, bool alreadyHeld, Transform trackingSpace)
         {
-            Vector3 tracked = OVRInput.GetLocalControllerPosition(controller);
-            return trackingSpace != null ? trackingSpace.TransformPoint(tracked) : tracked;
+            if (OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, controller) < (alreadyHeld ? .45f : .65f) ||
+                !OVRInput.GetControllerPositionTracked(controller) || !OVRInput.GetControllerOrientationTracked(controller))
+                return null;
+
+            Vector3 position = OVRInput.GetLocalControllerPosition(controller);
+            Quaternion rotation = OVRInput.GetLocalControllerRotation(controller);
+            return trackingSpace != null
+                ? new Pose(trackingSpace.TransformPoint(position), trackingSpace.rotation * rotation)
+                : new Pose(position, rotation);
         }
 
         private void Update()
         {
-            if (!controlsEnabled || pivot == null || geometryRoot == null || head == null)
-                return;
-            bool l = HasLeftGrip();
-            bool r = HasRightGrip();
-            int hands = l && r ? 3 : l ? 1 : r ? 2 : 0;
-            var left = l ? ControllerWorld(OVRInput.Controller.LTouch) : Vector3.zero;
-            var right = r ? ControllerWorld(OVRInput.Controller.RTouch) : Vector3.zero;
-            if (hands != activeHands)
+            if (!controlsEnabled || pivot == null || geometryRoot == null || head == null ||
+                (directModeler != null && directModeler.IsEditArmedOrActive) || toolInteractionActive?.Invoke() == true)
             {
-                activeHands = hands;
-                startPosition = pivot.position;
-                startRotation = pivot.rotation;
-                startUniformScale = pivot.localScale.x;
-                handStart = hands == 1 ? left : right;
-                if (hands == 3)
-                {
-                    startMidpoint = (left + right) * .5f;
-                    startHandSpan = right - left;
-                    startDistance = Mathf.Max(.025f, startHandSpan.magnitude);
-                    startPivotOffset = startPosition - startMidpoint;
-                }
-            }
-
-            if (hands == 3)
-            {
-                Vector3 midpoint = (left + right) * .5f;
-                Vector3 span = right - left;
-                float scaleFactor = Mathf.Clamp(span.magnitude / startDistance, .1f, 10f);
-                float newScale = ConstrainSize(startUniformScale * scaleFactor);
-                Quaternion delta = span.sqrMagnitude < .001f ? Quaternion.identity :
-                    Quaternion.FromToRotation(startHandSpan, span);
-                pivot.rotation = delta * startRotation;
-                pivot.localScale = Vector3.one * newScale;
-                pivot.position = midpoint + delta * startPivotOffset * (newScale / startUniformScale);
+                activeHands = 0;
                 return;
             }
+            var left = ReadGripPose(OVRInput.Controller.LTouch, (activeHands & 1) != 0, trackingSpace);
+            var right = ReadGripPose(OVRInput.Controller.RTouch, (activeHands & 2) != 0, trackingSpace);
+            if (ApplyGripPoses(left, right) || (hudPointer != null && hudPointer.IsPointingAtUI)) return;
 
-            if (hands == 1 || hands == 2)
-            {
-                Vector3 current = hands == 1 ? left : right;
-                pivot.position = startPosition + current - handStart;
-                return;
-            }
-
-            var leftStick = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick);
-            var rightStick = OVRInput.Get(OVRInput.Axis2D.SecondaryThumbstick);
+            var leftStick = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.LTouch);
+            var rightStick = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch);
             var motion = (head.right * leftStick.x +
                           Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized * leftStick.y);
             pivot.position += motion * (.36f * Time.unscaledDeltaTime);
             pivot.Rotate(Vector3.up, rightStick.x * 110f * Time.unscaledDeltaTime, Space.World);
             pivot.Rotate(head.right, -rightStick.y * 75f * Time.unscaledDeltaTime, Space.World);
-            bool directEdit = directModeler != null && directModeler.IsEditArmedOrActive;
-            float plus = directEdit || (hudPointer != null && hudPointer.IsPointingAtUI)
-                ? 0f : OVRInput.Get(OVRInput.Axis1D.SecondaryIndexTrigger);
-            float minus = directEdit ? 0f : OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger);
+            float plus = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger, OVRInput.Controller.RTouch);
+            float minus = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger, OVRInput.Controller.LTouch);
             if (Mathf.Abs(plus - minus) > .07f)
                 Zoom(Mathf.Exp((plus - minus) * 1.2f * Time.unscaledDeltaTime));
+        }
+
+        internal bool ApplyGripPoses(Pose? left, Pose? right)
+        {
+            int hands = (left.HasValue ? 1 : 0) | (right.HasValue ? 2 : 0);
+            if (hands == 0)
+            {
+                activeHands = 0;
+                return false;
+            }
+
+            var rightPose = right.GetValueOrDefault();
+            var hand = left ?? rightPose;
+            Vector3 span = hands == 3 ? rightPose.position - hand.position : Vector3.zero;
+            bool usableSpan = span.sqrMagnitude >= MinimumGripSpan * MinimumGripSpan;
+            if (hands != activeHands || (hands == 3 && startHandSpan == Vector3.zero && usableSpan))
+            {
+                activeHands = hands;
+                startPosition = pivot.position;
+                startRotation = pivot.rotation;
+                startUniformScale = pivot.localScale.x;
+                handStart = hand.position;
+                handStartRotation = hand.rotation;
+                startHandSpan = lastHandSpan = usableSpan ? span : Vector3.zero;
+                twoHandRotation = Quaternion.identity;
+                startPivotOffset = startPosition - (hand.position + span * .5f);
+                return true;
+            }
+
+            if (hands == 3)
+            {
+                // Crossing the controllers leaves the span direction undefined. Rebase once they separate.
+                if (!usableSpan)
+                {
+                    startHandSpan = Vector3.zero;
+                    return true;
+                }
+                Vector3 midpoint = hand.position + span * .5f;
+                float scaleFactor = Mathf.Clamp(span.magnitude / startHandSpan.magnitude, .1f, 10f);
+                float newScale = ConstrainSize(startUniformScale * scaleFactor);
+                // Use the previous direction to keep the turning axis continuous across half a turn.
+                twoHandRotation = Quaternion.FromToRotation(lastHandSpan, span) * twoHandRotation;
+                lastHandSpan = span;
+                pivot.localScale = Vector3.one * newScale;
+                pivot.SetPositionAndRotation(midpoint + twoHandRotation * startPivotOffset * (newScale / startUniformScale),
+                    twoHandRotation * startRotation);
+                return true;
+            }
+
+            Quaternion delta = hand.rotation * Quaternion.Inverse(handStartRotation);
+            pivot.SetPositionAndRotation(hand.position + delta * (startPosition - handStart), delta * startRotation);
+            return true;
         }
 
         private float ConstrainSize(float scale)
@@ -494,6 +632,9 @@ namespace Scan2CAD.PCVR
 
         private void OnDestroy()
         {
+            ClearSymmetry();
+            if (symmetryMaterial != null) Destroy(symmetryMaterial);
+            coverage.Clear();
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
             foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);

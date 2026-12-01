@@ -32,17 +32,20 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['torch.distributions', 'torch.testing'],
     noarchive=False,
     optimize=0,
 )
 
-# Strip unused heavy libraries (>1 GB) that push the standalone binary over the NSIS 2GB limit:
-# Scan2CAD only needs core PyTorch tensor operations, CUDA runtime, and SVD/PCA.
-# It does NOT use deep neural networks (cuDNN), FFTs (cuFFT), or multi-GPU distributed solver (cusolverMg).
+# Keep torch_cuda.dll's direct CUDA dependencies; exclude unused cuDNN feature DLLs to fit NSIS.
+# shortcut: CUDA code uses tensor operations only; include full cuDNN set if neural-network operations are added.
 excluded_patterns = [
-    'cufft',
-    'cudnn',
+    'cudnn_adv64_9.dll',
+    'cudnn_cnn64_9.dll',
+    'cudnn_engines_precompiled64_9.dll',
+    'cudnn_engines_runtime_compiled64_9.dll',
+    'cudnn_graph64_9.dll',
+    'cudnn_heuristic64_9.dll',
+    'cudnn_ops64_9.dll',
     'cusolvermg',
 ]
 a.binaries = [

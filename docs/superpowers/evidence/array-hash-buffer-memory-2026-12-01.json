@@ -1,0 +1,46 @@
+{
+  "samples": {
+    "original": [
+      {
+        "ms": 247.67390004126355,
+        "peak_working_set_bytes": 125075456,
+        "sha256": "3ce14957fff1b44ef52f7ad57c76eba8ab4a3ec8ceaed9e794d5c73e884ef758"
+      },
+      {
+        "ms": 272.882999968715,
+        "peak_working_set_bytes": 124743680,
+        "sha256": "3ce14957fff1b44ef52f7ad57c76eba8ab4a3ec8ceaed9e794d5c73e884ef758"
+      },
+      {
+        "ms": 210.86960000684485,
+        "peak_working_set_bytes": 124948480,
+        "sha256": "3ce14957fff1b44ef52f7ad57c76eba8ab4a3ec8ceaed9e794d5c73e884ef758"
+      }
+    ],
+    "buffer": [
+      {
+        "ms": 117.73659999016672,
+        "peak_working_set_bytes": 76849152,
+        "sha256": "3ce14957fff1b44ef52f7ad57c76eba8ab4a3ec8ceaed9e794d5c73e884ef758"
+      },
+      {
+        "ms": 140.44250000733882,
+        "peak_working_set_bytes": 76701696,
+        "sha256": "3ce14957fff1b44ef52f7ad57c76eba8ab4a3ec8ceaed9e794d5c73e884ef758"
+      },
+      {
+        "ms": 165.7089000218548,
+        "peak_working_set_bytes": 76976128,
+        "sha256": "3ce14957fff1b44ef52f7ad57c76eba8ab4a3ec8ceaed9e794d5c73e884ef758"
+      }
+    ]
+  },
+  "median_ms": {
+    "original": 247.67390004126355,
+    "buffer": 140.44250000733882
+  },
+  "median_peak_mib": {
+    "original": 119.16015625,
+    "buffer": 73.2890625
+  }
+}

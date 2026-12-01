@@ -1,0 +1,38 @@
+{
+  "cases": 77,
+  "strict_and_default": true,
+  "faces": 400,
+  "missing_sector": false,
+  "dense": true,
+  "lazy_screen": true,
+  "repair_faces": 0,
+  "result_reason": "NO_SUPPORTED_MISSING_FACES",
+  "fixture": null,
+  "fixture_sha256": null,
+  "source_sha256": "b156609b7ee3c7ec99270c5f7c387ec316100106ae2a7c46aa485ab8075869ac",
+  "extreme_warning_counts": {
+    "baseline": 4,
+    "candidate": 4
+  },
+  "result_sha256": "afcd69d1ca8767cca987356aefef9efbb190d7a2b97d10635b9e3d24d9920f35",
+  "samples_ms": {
+    "baseline": [
+      120.51129998872057,
+      135.78959996812046,
+      173.21199999423698,
+      125.07069995626807,
+      131.56579999485984
+    ],
+    "candidate": [
+      82.88840000750497,
+      102.23010001936927,
+      96.79029998369515,
+      84.62959999451414,
+      106.38130002189428
+    ]
+  },
+  "median_ms": {
+    "baseline": 131.56579999485984,
+    "candidate": 96.79029998369515
+  }
+}

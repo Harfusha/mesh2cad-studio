@@ -1,0 +1,39 @@
+{
+  "cases": 77,
+  "strict_and_default": true,
+  "faces": 600,
+  "missing_sector": true,
+  "dense": false,
+  "lazy_screen": false,
+  "adaptive_screen": true,
+  "repair_faces": 200,
+  "result_reason": "ROTATIONAL_FACE_EVIDENCE",
+  "fixture": null,
+  "fixture_sha256": null,
+  "source_sha256": "b156609b7ee3c7ec99270c5f7c387ec316100106ae2a7c46aa485ab8075869ac",
+  "extreme_warning_counts": {
+    "baseline": 4,
+    "candidate": 4
+  },
+  "result_sha256": "92be553849543203889032a7d6095ac22ed2b17a3ea322877f057048dc6ba2e9",
+  "samples_ms": {
+    "baseline": [
+      1373.4856999944896,
+      1413.0259999656118,
+      1294.2172000184655,
+      1759.8476000130177,
+      1307.006300019566
+    ],
+    "candidate": [
+      1245.6861000391655,
+      1319.4330999976955,
+      1317.9704999784008,
+      2386.331799963955,
+      1305.047800007742
+    ]
+  },
+  "median_ms": {
+    "baseline": 1373.4856999944896,
+    "candidate": 1317.9704999784008
+  }
+}

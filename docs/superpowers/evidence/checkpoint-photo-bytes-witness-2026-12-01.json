@@ -1,0 +1,13 @@
+{
+  "input": "two synthetic 480x640 BGR ndarray photos",
+  "encoded_photo_bytes_present": true,
+  "serialize_ms": 3186.1254000104964,
+  "restore_ms": 1055.9025999973528,
+  "metadata_types_after_restore": [
+    "list",
+    "list"
+  ],
+  "applicable_before": true,
+  "applicable_after": true,
+  "backend_failure_after": "MISSING_OR_UNVERIFIED_CAMERA_POSE"
+}

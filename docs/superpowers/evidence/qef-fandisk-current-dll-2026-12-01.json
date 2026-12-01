@@ -1,0 +1,40 @@
+{
+  "dll_sha256": "043d6baa415ccc315bd3e1f5480b52b5a485db14cc5228c830c02250f9288c5f",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "input_vertices": 6475,
+  "vertices": 2267,
+  "faces": 4536,
+  "watertight": false,
+  "mesh_sha256": "d3f631582ae689bc1836660dcc9588e9023c099564e4d2805dc9349e6357db00",
+  "milliseconds": {
+    "python": [
+      316.28480000654235,
+      417.32489998685196,
+      324.5091999997385
+    ],
+    "rust": [
+      206.19080000324175,
+      251.7502999980934,
+      252.8603000100702
+    ]
+  },
+  "median_ms": {
+    "python": 324.5091999997385,
+    "rust": 251.7502999980934
+  },
+  "native_calls": {
+    "qef_edge_cell_groups_rust": {
+      "success": 3,
+      "fallback": 0
+    },
+    "qef_cell_grouped_rust": {
+      "success": 3,
+      "fallback": 0
+    },
+    "qef_dual_contouring_faces_rust": {
+      "success": 3,
+      "fallback": 0
+    }
+  },
+  "limits": "fixture-derived mesh vertices/normals; direct DLL; resolution 32; CPU only"
+}

@@ -1,0 +1,85 @@
+{
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "dll_sha256": "e5ab5bc8ffd10e781b73a562c4c2cb6e2db7e0efdaf83b2ed93a805b7d0afea1",
+  "validation_sha256": "9ac6d0ecbd112eef21da04af9e911b1b32e8b48c27d5627e2719003a1250a704",
+  "scan_cleaning_sha256": "d3c9c6c6c846c5c77b5cfeff4b4a8068f54787a574459c48e5b427d9b1978481",
+  "faces": 69451,
+  "native_dispatch": {
+    "tree_builds": 210,
+    "native_calls": 2060,
+    "native_fallbacks": 0
+  },
+  "cases": {
+    "512": {
+      "distance_sha256": "4fac4c3509cf0e058ed36e9cc2104aa04be1781b24cb9fa9ef3c5010874b16bc",
+      "tree_builds": {
+        "per_batch": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "reused": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "median_ms": {
+        "per_batch": 484.13590001291595,
+        "reused": 105.47305000363849
+      },
+      "samples_ms": {
+        "per_batch": [
+          491.7268000426702,
+          424.70309999771416,
+          576.2863999698311,
+          476.5449999831617
+        ],
+        "reused": [
+          95.8960999851115,
+          115.05000002216548,
+          121.73820001771674,
+          75.28619997901842
+        ]
+      }
+    },
+    "2048": {
+      "distance_sha256": "9e3bc5d9fde459e30738b6900c64bab7b9fba5e9a9d958b795e31840f5a84a83",
+      "tree_builds": {
+        "per_batch": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "reused": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "median_ms": {
+        "per_batch": 1741.102400003001,
+        "reused": 238.48120000911877
+      },
+      "samples_ms": {
+        "per_batch": [
+          1694.4550999905914,
+          1545.4174000187777,
+          1834.7023000242189,
+          1787.7497000154108
+        ],
+        "reused": [
+          254.16220002807677,
+          193.54950002161786,
+          222.80019999016076,
+          258.53309995727614
+        ]
+      }
+    }
+  },
+  "limits": "Four warm paired full source-distance passes, jittered fixture-derived points on one CPU host; not entire validation, independent physical accuracy, GPU or installed app."
+}

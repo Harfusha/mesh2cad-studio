@@ -1,0 +1,33 @@
+{
+  "source_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "dll_sha256": "d629759d60c622d847fff6eeb940b714dd6851b27a205cf3c32d202444c2ec2e",
+  "input_points": 34834,
+  "voxel_count": 15736,
+  "runs": 5,
+  "parity": "exact discrete state, means, cloud, region bounds; float stats rtol 1e-6, abs <=1e-7 (confidence abs <=1e-8)",
+  "python_ms": {
+    "median": 546.5892999782227,
+    "p95": 552.1095799980685,
+    "samples": [
+      553.3951999968849,
+      472.43710001930594,
+      546.5892999782227,
+      437.4915999942459,
+      546.9671000028029
+    ]
+  },
+  "rust_aggregate_ms": {
+    "median": 324.21470002736896,
+    "p95": 415.8651000005193,
+    "samples": [
+      290.1426999596879,
+      343.3911000029184,
+      433.98359999991953,
+      319.2960000014864,
+      324.21470002736896
+    ]
+  },
+  "native_calls": 6,
+  "speedup_median": 1.6858868519289276,
+  "limitations": "single Bunny mesh scaled by 1000, measured-only new map, no normals/covariance/free-space rays, one CPU host"
+}

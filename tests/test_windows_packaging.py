@@ -20,6 +20,16 @@ def test_windows_installer_uses_the_tauri_nsis_bundle():
     assert 'release/bundle/nsis' in build_script
 
 
+def test_pyinstaller_keeps_torch_cuda_direct_dependencies():
+    spec = (ROOT / "packaging" / "scan2cad-server.spec").read_text(encoding="utf-8")
+    exclusions = spec.split("excluded_patterns = [", 1)[1].split("]", 1)[0].lower()
+
+    assert "'cufft'" not in exclusions
+    assert "'cudnn64_9.dll'" not in exclusions
+    assert "'cudnn_adv64_9.dll'" in exclusions
+    assert "'cusolvermg'" in exclusions
+
+
 def test_tauri_configuration():
     tauri_conf = ROOT / "src-tauri" / "tauri.conf.json"
     cargo_toml = ROOT / "src-tauri" / "Cargo.toml"

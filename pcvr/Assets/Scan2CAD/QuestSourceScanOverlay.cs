@@ -26,6 +26,7 @@ namespace Scan2CAD.PCVR
         private Mesh edgeMesh;
         private GameObject scanNode;
         private GameObject openEdgeNode;
+        private bool showOpenEdges = true;
         private GameObject selectedNode;
         private GameObject cleanupReviewNode;
         private Mesh cleanupReviewMesh;
@@ -40,6 +41,12 @@ namespace Scan2CAD.PCVR
         public string LoadedProjectId { get; private set; }
         public string LoadedAssetId { get; private set; }
         public string LoadedSourceSha256 { get; private set; }
+
+        internal void ShowRawOpenEdges(bool show)
+        {
+            showOpenEdges = show;
+            if (openEdgeNode != null) openEdgeNode.SetActive(show);
+        }
 
         private void ClearOverlay()
         {
@@ -198,6 +205,7 @@ namespace Scan2CAD.PCVR
                             -markers[i * 3 + 2] * .001f);
                     var edges = new GameObject("Potential missing scan edges (unverified)");
                     openEdgeNode = edges;
+                    edges.SetActive(showOpenEdges);
                     edges.transform.SetParent(alignedObject, false);
                     var edgeFilter = edges.AddComponent<MeshFilter>();
                     var edgeRenderer = edges.AddComponent<MeshRenderer>();

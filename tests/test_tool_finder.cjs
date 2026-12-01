@@ -72,6 +72,22 @@ test('stage choice respects readiness and keeps contextual tools in the current 
   assert.equal(toolStage(await tool('units'), reviewing), 2);
 });
 
+test('saved scans open the source library without leaving the current stage', async () => {
+  const { toolStage } = await catalog;
+  const savedScans = await tool('savedScans');
+  const reviewing = await context({ project, asset: { ...scan, calibrated: true }, candidate: model }, 4);
+  assert.equal(toolStage(savedScans, reviewing), null);
+  assert.equal(savedScans.sidebar, true);
+  assert.equal(savedScans.target, '#wizard-saved-projects > summary');
+});
+
+test('measurement search explains an unavailable preview while keeping layers reachable', async () => {
+  const { toolUnavailableReason } = await catalog;
+  const loadingPreview = await context({ project, asset: scan }, 2, { canMeasurePreview: false });
+  assert.equal(toolUnavailableReason(await tool('measure'), loadingPreview), 'toolSearch.needVisiblePreview');
+  assert.equal(toolUnavailableReason(await tool('layers'), loadingPreview), '');
+});
+
 test('derived models retain supported editing while original-source tools remain restricted', async () => {
   const { toolUnavailableReason } = await catalog;
   const derived = await context({ project, asset: { ...scan, source_kind: 'DERIVED_CAD', calibrated: true }, candidate: model }, 4);
