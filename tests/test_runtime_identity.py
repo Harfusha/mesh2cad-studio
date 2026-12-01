@@ -93,7 +93,7 @@ def test_bundled_identity_is_git_free_and_shared_by_rest_and_mcp(tmp_path, monke
         create_app(tmp_path / "api", token="T" * 48),
         base_url="http://127.0.0.1",
     ) as client:
-        rest_manifest = client.get("/manifest").json()
+        rest_manifest = client.get("/api/v1/manifest", headers={"Authorization": "Bearer " + "T" * 48}).json()
     mcp_status = mcp_server.scan2cad_server_status()
 
     assert rest_manifest == mcp_status["release_manifest"]
@@ -193,7 +193,7 @@ def test_rest_version_exposes_loaded_source_identity(tmp_path):
         api_module.create_app(tmp_path, "x" * 32),
         base_url="http://127.0.0.1",
     ) as client:
-        response = client.get("/version")
+        response = client.get("/api/v1/version", headers={"Authorization": "Bearer " + "x" * 32})
 
     assert response.status_code == 200
     identity = response.json()["runtime"]

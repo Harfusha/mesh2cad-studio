@@ -35,6 +35,14 @@ uv sync --locked --extra gpu
 
 ---
 
+### Aktualizace existující instalace
+
+Ukončete běžící Studio a MCP server. První spuštění nové verze aktualizuje schéma existujícího pracovního prostoru v jedné transakci a uloží vedle databáze zálohu `project.sqlite.pre-schema-v2.bak`.
+
+Studio i MCP standardně používají adresář `.scan2cad-recovery` ve vašem domovském adresáři. Pokud máte projekty jinde, nastavte `SCAN2CAD_DATA_DIR` na jejich stávající složku nebo ji předejte přes `--data-dir`.
+
+Samostatný spustitelný soubor s argumenty přijímá příkazy `server` a `reconstruct`. Pro informace o běžícím serveru použijte autentizované `/api/v1/version`, `/api/v1/manifest` a `/api/v1/about`.
+
 ## První model ve třech krocích
 
 1. **Nahrajte sken a potvrďte měřítko.** Vyberte `.ply`, `.stl` nebo `.obj`. Zadejte fyzicky ověřený rozměr; měřítko se neodhaduje.

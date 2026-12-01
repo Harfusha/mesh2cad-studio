@@ -42,7 +42,6 @@ def test_rust_stereo_lr_kernel_matches_numpy_reference(monkeypatch):
         pytest.skip("release Rust geometry library is not built")
     monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: rust_library)
     monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
-    monkeypatch.setattr(rust_geometry, "_STEREO_RUST_LIB", None)
 
     left = np.array(
         [[np.nan, np.inf, -np.inf, -1.5, 0.5, 1.5, 2.5, 100.0]], dtype=np.float32
@@ -92,7 +91,6 @@ def test_stereo_pipeline_uses_rust_kernel_when_available(monkeypatch):
         pytest.skip("release Rust geometry library is not built")
     monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: rust_library)
     monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
-    monkeypatch.setattr(rust_geometry, "_STEREO_RUST_LIB", None)
     calls = []
     native = rust_geometry.stereo_lr_consistency_rust
 

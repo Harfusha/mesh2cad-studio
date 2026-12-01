@@ -5,7 +5,12 @@ const test = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalScanAssetIds, confirmedCommonScanScale, confirmedMultiscanCandidateReadiness } = require('../web/multiscan-review.js');
+let listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalScanAssetIds,
+  confirmedCommonScanScale, confirmedMultiscanCandidateReadiness;
+test.before(async () => {
+  ({ listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalScanAssetIds,
+    confirmedCommonScanScale, confirmedMultiscanCandidateReadiness } = await import('../web/app/multiscan-review.mjs'));
+});
 const studio = readFileSync(join(__dirname, '..', 'web', 'index.html'), 'utf8');
 const app = readFileSync(join(__dirname, '..', 'web', 'app.js'), 'utf8');
 const apiSource = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'api.py'), 'utf8');
@@ -40,24 +45,25 @@ test('saved project offers only pending multiscan reviews and retains their sour
   ]);
 });
 
-test('pending multiscan review accepts the flat MCP workflow status shape', () => {
+test('pending multiscan review reads the project workflow contract', () => {
   assert.deepEqual(listPendingMultiscanReviews([{
     workflow_id: 'flat-review', type: 'MULTISCAN_REGISTRATION', status: 'REVIEW_REQUIRED',
     updated_at: '2026-11-10T08:45:00Z',
-    sources: [{ asset_id: 'front', original_name: 'front.ply' }, { asset_id: 'back', original_name: 'back.ply' }],
-  }]), [{
-    id: 'flat-review', sourceAssetIds: ['front', 'back'], sourceNames: ['front.ply', 'back.ply'],
-    updatedAt: '2026-11-10T08:45:00Z',
-  }]);
+    sources: [{ asset_id: 'front', original_name: 'front.ply' }],
+  }]), []);
 });
 
-test('confirmation opens its derived scan when the asset list is briefly stale', () => {
-  const existing = { asset_id: 'merged-1', original_name: 'Sloučený náhled skenů.ply' };
-  assert.equal(resolveConfirmedMultiscanAsset({ derived_asset_id: 'merged-1' }, [existing]), existing);
-  assert.deepEqual(resolveConfirmedMultiscanAsset({ derived_asset_id: 'merged-2' }, []), {
-    asset_id: 'merged-2', original_name: 'merged-scan-preview.ply', kind: 'ply', source_kind: 'SCAN', calibrated: false,
-  });
-  assert.throws(() => resolveConfirmedMultiscanAsset({}, []), error =>
+test('confirmation uses the verified merged asset without inventing a missing record', () => {
+  const reported = { asset_id: 'merged-1', original_name: 'Sloučený náhled skenů.ply' };
+  const existing = { ...reported, calibrated: true };
+  const confirmation = {
+    status: 'CONFIRMED', derived_asset_id: 'merged-1', source_unchanged: true, asset: reported,
+  };
+  assert.equal(resolveConfirmedMultiscanAsset(confirmation, [existing]), existing);
+  assert.equal(resolveConfirmedMultiscanAsset(confirmation, []), reported);
+  assert.throws(() => resolveConfirmedMultiscanAsset({
+    ...confirmation, asset: undefined,
+  }, [existing]), error =>
     error.message === 'Server nepotvrdil vytvoření sloučeného skenu. Načtěte projekt znovu a zkuste to znovu.'
   );
 });
@@ -110,7 +116,8 @@ test('later uploads accept individually calibrated scans within the server scale
 test('saved multiscan reviews have a UI resume path with preview and revision-bound confirmation', () => {
   assert.match(studio, /id="wizard-saved-multiscan"/);
   assert.match(studio, /id="wizard-open-multiscan"/);
-  assert.match(studio, /multiscan-review\.js[\s\S]*app\.js/);
+  assert.doesNotMatch(studio, /multiscan-review\.js/);
+  assert.match(app, /from '.\/app\/multiscan-review\.mjs'/);
   assert.match(app, /function renderMultiscanReview\(/);
   assert.match(app, /\/multiscan\/\$\{[^}]+\}\/preview/);
   assert.match(app, /expected_revision:current\.revision/);
@@ -134,7 +141,7 @@ test('confirmed calibrated surface mesh continues into candidate creation and sh
   assert.match(app, /confirmedMultiscanCandidateReadiness\(result\)/);
   assert.match(app, /smart-gpu\/reconstruct/);
   assert.match(app, /showCandidateResult\(recDoc/);
-  assert.match(app, /SURFACE_MESH_REQUIRED/);
+  assert.match(app, /alignment\.confirmed\.for\.an\.automatic\.proposal\.upload\.all/);
   assert.match(app, /SCALE_REQUIRED/);
 });
 

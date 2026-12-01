@@ -30,7 +30,7 @@ def test_native_voxel_downsample_falls_back_when_library_unavailable(monkeypatch
 def test_native_voxel_downsample_falls_back_when_abi_rejects(monkeypatch):
     from types import SimpleNamespace
 
-    fake = SimpleNamespace(s2c_rust_voxel_version=lambda: 2, s2c_rust_voxel_downsample=lambda *_: -1)
+    fake = SimpleNamespace(s2c_rust_voxel_downsample=lambda *_: -1)
     monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: fake)
     assert rust_geometry.voxel_downsample_rust(np.array([[0.0, 0.0, 0.0]]), 1.0) is None
 
@@ -38,7 +38,7 @@ def test_native_voxel_downsample_falls_back_when_abi_rejects(monkeypatch):
 def test_native_voxel_downsample_falls_back_for_empty_native_output(monkeypatch):
     from types import SimpleNamespace
 
-    fake = SimpleNamespace(s2c_rust_voxel_version=lambda: 2, s2c_rust_voxel_downsample=lambda *_: 0)
+    fake = SimpleNamespace(s2c_rust_voxel_downsample=lambda *_: 0)
     monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: fake)
     assert rust_geometry.voxel_downsample_rust(np.array([[0.0, 0.0, 0.0]]), 1.0) is None
 

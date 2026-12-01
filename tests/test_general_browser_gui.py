@@ -39,7 +39,7 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                 time.sleep(0.15)
             else:
                 raise AssertionError('local server did not start')
-            resumable_reconstruction = client.get('/version').json()['capabilities']['smart_reconstruction']
+            resumable_reconstruction = client.get('/api/v1/version', headers={'Authorization': f'Bearer {token}'}).json()['capabilities']['smart_reconstruction']
 
             with sync.sync_playwright() as play:
                 browser = play.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])

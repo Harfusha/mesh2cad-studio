@@ -1012,7 +1012,6 @@ MonoBehaviour:
   workspace: {fileID: 1931778914}
   capture: {fileID: 1931778912}
   sourceOverlay: {fileID: 1931778911}
-  session: {fileID: 1931778910}
   orchestrator: {fileID: 185684484}
   pointBrush: {fileID: 185684487}
   directModeler: {fileID: 1931778909}
@@ -2027,10 +2026,6 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::Scan2CAD.PCVR.QuestSessionBootstrap
   capture: {fileID: 1931778912}
-  realtime: {fileID: 1931778917}
-  workspace: {fileID: 1931778914}
-  sourceOverlay: {fileID: 1931778911}
-  autoStart: 1
 --- !u!114 &1931778911
 MonoBehaviour:
   m_ObjectHideFlags: 0

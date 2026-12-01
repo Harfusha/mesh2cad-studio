@@ -2,6 +2,8 @@
 import numpy as np
 import pytest
 import trimesh
+from scan2cad_recovery.services.candidate_validation_service import validate_candidate_geometry
+
 
 from scan2cad_recovery.general_reconstruction import HAS_OCP, reconstruct_arbitrary_scan
 from scan2cad_recovery.scan_cleaning import review_fixture_mesh_faces, apply_fixture_mesh_review
@@ -153,5 +155,5 @@ def test_mixed_solid_and_free_surface_is_not_reported_as_valid_solid(tmp_path, m
         c.execute('INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)',
                   (ident('artifact'),project,candidate,'model.step',relative,digest,utc()))
     monkeypatch.setattr(mcp_server,'_data_dir',tmp_path / 'workspace');monkeypatch.setattr(mcp_server,'_store_instance',None)
-    assert mcp_server._validate_cleaning_candidate(store,project,candidate)['status'] != 'VALID'
+    assert validate_candidate_geometry(store,project,candidate)['status'] != 'VALID'
     assert mcp_server.cad_validate(project,candidate)['status'] != 'VALID'

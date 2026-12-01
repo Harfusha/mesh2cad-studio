@@ -27,9 +27,18 @@ def test_wheel_contains_studio_assets_and_native_geometry():
     assert wheels, "Build the release wheel in dist/windows before distribution tests"
     with zipfile.ZipFile(wheels[-1]) as wheel:
         entries = set(wheel.namelist())
+        metadata = next(name for name in entries if name.endswith(".dist-info/WHEEL"))
+        assert "Tag: py3-none-win_amd64" in wheel.read(metadata).decode("utf-8")
+    assert wheels[-1].name.endswith("-py3-none-win_amd64.whl")
     assert any(name.endswith(".data/data/share/scan2cad/web/index.html") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/app.js") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/app/layout.mjs") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/app/multiscan-review.mjs") for name in entries)
+    assert not any(name.endswith("/web/multiscan-review.js") for name in entries)
+    assert not any(
+        name.endswith(("/services/cad_service.py", "/services/metrology_service.py", "/services/scan_service.py"))
+        for name in entries
+    )
     assert any(name.endswith(".data/data/share/scan2cad/scan2cad-build-metadata.json") for name in entries)
     assert any(name.endswith("scan2cad_recovery/scan2cad_geometry_core.dll") for name in entries)
 

@@ -5,6 +5,7 @@ import pytest
 import trimesh
 
 import scan2cad_recovery.general_reconstruction as reconstruction
+from scan2cad_recovery.reconstruction import mesh_conditioning
 pytestmark = pytest.mark.unit
 
 
@@ -37,7 +38,7 @@ def test_dense_open_scan_routes_to_lossless_tessellated_step(tmp_path, monkeypat
         raise AssertionError("dense open scans must not be reduced before STEP export")
 
     monkeypatch.setattr(reconstruction, "_write_tessellated_open_surface_draft", tessellated_writer)
-    monkeypatch.setattr(reconstruction, "reduce_triangle_mesh", reduction_must_not_run)
+    monkeypatch.setattr(mesh_conditioning, "reduce_triangle_mesh", reduction_must_not_run)
 
     result = reconstruction.reconstruct_arbitrary_scan(
         source,

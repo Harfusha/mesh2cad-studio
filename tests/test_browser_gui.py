@@ -1028,7 +1028,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                 except httpx.TransportError:pass
                 time.sleep(.1)
             else:raise AssertionError('HTTP server did not start')
-            if client.get('/version').json().get('capabilities',{}).get('smart_gpu_reconstruction') is not True:
+            if client.get('/api/v1/version',headers={'Authorization': f'Bearer {token}'}).json().get('capabilities',{}).get('smart_gpu_reconstruction') is not True:
                 pytest.skip('Smart reconstruction runtime is unavailable; first CAD draft requires its configured engine')
             with playwright.sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
@@ -1101,8 +1101,8 @@ def test_studio_explains_when_server_lacks_multiscan(tmp_path):
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
             page=browser.new_page(viewport={'width':1280,'height':960})
-            page.route('**/version',lambda route:route.fulfill(status=200,content_type='application/json',
-                body='{"version":"0.5.0","capabilities":{}}'))
+            page.route('**/api/v1/version',lambda route:route.fulfill(status=200,content_type='application/json',
+                body='{"engine_version":"0.5.0","capabilities":{}}'))
             page.goto(base+'/studio/')
             page.locator('#studio-language').select_option('cs')
             open_model_workflow_in_browser(page)
@@ -1144,8 +1144,8 @@ def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_pat
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
             page=browser.new_page(viewport={'width':1280,'height':960})
-            page.route('**/version',lambda route:route.fulfill(status=200,content_type='application/json',
-                body='{"version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":false,"smart_gpu_reconstruction":false}}'))
+            page.route('**/api/v1/version',lambda route:route.fulfill(status=200,content_type='application/json',
+                body='{"engine_version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":false,"smart_gpu_reconstruction":false}}'))
             page.goto(base+'/studio/')
             page.locator('#studio-language').select_option('cs')
             open_model_workflow_in_browser(page)
@@ -1188,8 +1188,8 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
             with playwright.sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(viewport={'width':1280,'height':960})
-                page.route('**/version',lambda route:route.fulfill(status=200,content_type='application/json',
-                body='{"version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}'))
+                page.route('**/api/v1/version',lambda route:route.fulfill(status=200,content_type='application/json',
+                body='{"engine_version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}'))
                 page.route('**/smart-gpu/reconstruction-jobs',lambda route:route.fulfill(
                     status=503,content_type='application/json',body='{"detail":"ENGINE_UNAVAILABLE"}'))
                 page.goto(base+'/studio/')
@@ -1300,6 +1300,7 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
                 page.locator('#wizard-multiscan-review').wait_for(state='hidden',timeout=60_000)
                 assert confirm_responses and confirm_responses[-1]['status']=='CONFIRMED'
                 derived_id=confirm_responses[-1]['derived_asset_id']
+                assert page.locator('#asset-list').input_value() == derived_id
                 assert derived_id
                 after=client.get(f"/api/v1/projects/{project['id']}/assets",headers=headers).json()
                 assert {item['asset_id']:item['sha256'] for item in after if item['asset_id'] in original_hashes}==original_hashes

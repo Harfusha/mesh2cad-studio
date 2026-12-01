@@ -10,63 +10,28 @@ from scan2cad_recovery import launcher, server
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("command", ["server", "serve", "studio"])
-def test_launcher_routes_server_aliases(monkeypatch, command: str) -> None:
-    calls = []
-    monkeypatch.setattr(server, "main", lambda args: calls.append(args) or 12)
-
-    assert launcher.main([command, "--port", "0"]) == 12
-    assert calls == [["--port", "0"]]
+def test_launcher_routes_server_arguments(monkeypatch) -> None:
+    monkeypatch.setattr(server, "main", lambda args: args)
+    assert launcher.main(["server", "--port", "0"]) == ["--port", "0"]
 
 
-@pytest.mark.parametrize(
-    "flag",
-    [
-        "--port=0",
-        "--token",
-        "--browser",
-        "--data-dir",
-        "--enable-terminal",
-    ],
-)
-def test_launcher_routes_server_flags(monkeypatch, flag: str) -> None:
-    calls = []
-    monkeypatch.setattr(server, "main", lambda args: calls.append(args) or 13)
-
-    assert launcher.main([flag]) == 13
-    assert calls == [[flag]]
-
-
-@pytest.mark.parametrize("command", ["reconstruct", "cli"])
-def test_launcher_routes_reconstruction_aliases(monkeypatch, command: str) -> None:
+def test_launcher_routes_reconstruct_from_process_arguments(monkeypatch) -> None:
     from scan2cad_recovery import cli
 
-    calls = []
-    monkeypatch.setattr(cli, "main", lambda args: calls.append(args) or 14)
-
-    assert launcher.main([command, "input.ply"]) == 14
-    assert calls == [["input.ply"]]
+    monkeypatch.setattr(launcher.sys, "argv", ["scan2cad", "reconstruct", "input.ply"])
+    monkeypatch.setattr(cli, "main", lambda args: args)
+    assert launcher.main() == ["input.ply"]
 
 
-def test_launcher_defaults_to_cli(monkeypatch) -> None:
+@pytest.mark.parametrize("argv", [["serve"], ["studio"], ["cli"], ["--port=0"], ["input.ply"], []])
+def test_launcher_rejects_implicit_commands_and_old_aliases(argv, monkeypatch) -> None:
     from scan2cad_recovery import cli
 
-    calls = []
-    monkeypatch.setattr(cli, "main", lambda args: calls.append(args) or 15)
-
-    assert launcher.main(["input.ply"]) == 15
-    assert calls == [["input.ply"]]
-
-
-def test_launcher_reads_process_arguments_by_default(monkeypatch) -> None:
-    from scan2cad_recovery import cli
-
-    calls = []
-    monkeypatch.setattr(launcher.sys, "argv", ["scan2cad", "input.ply"])
-    monkeypatch.setattr(cli, "main", lambda args: calls.append(args) or 16)
-
-    assert launcher.main() == 16
-    assert calls == [["input.ply"]]
+    monkeypatch.setattr(server, "main", lambda args: 0)
+    monkeypatch.setattr(cli, "main", lambda args: 0)
+    with pytest.raises(SystemExit) as failure:
+        launcher.main(argv)
+    assert failure.value.code == 2
 
 
 @pytest.mark.parametrize("browser_option", [None, "--browser"])

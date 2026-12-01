@@ -1,13 +1,6 @@
 {
   "http_routes": [
     {
-      "path": "/about",
-      "methods": [
-        "GET"
-      ],
-      "name": "about_endpoint"
-    },
-    {
       "path": "/api/v1/about",
       "methods": [
         "GET"
@@ -960,13 +953,6 @@
       "name": "health"
     },
     {
-      "path": "/manifest",
-      "methods": [
-        "GET"
-      ],
-      "name": "manifest_endpoint"
-    },
-    {
       "path": "/studio",
       "methods": [
         "GET"
@@ -979,13 +965,6 @@
         "GET"
       ],
       "name": "studio_entry"
-    },
-    {
-      "path": "/version",
-      "methods": [
-        "GET"
-      ],
-      "name": "version"
     }
   ],
   "websocket_paths": [

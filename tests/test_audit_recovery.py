@@ -194,3 +194,14 @@ def test_broken_cad_source_reference_is_rejected(fixture_client):
     assert result.status_code==409
     assert result.json()['error']['code']=='REFERENCED_FILE_HASH_MISMATCH'
     assert c.get(base).json()['revision']==3
+
+
+def test_workspace_audit_fails_if_artifact_table_is_missing(tmp_path):
+    from scan2cad_recovery.store import Store
+
+    with Store(tmp_path).connect() as connection:
+        connection.execute("DROP TABLE artifacts")
+
+    report = audit_workspace(tmp_path)
+    assert report["status"] == "FAIL"
+    assert "artifacts" in str(report["errors"])

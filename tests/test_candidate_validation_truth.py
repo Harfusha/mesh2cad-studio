@@ -5,6 +5,7 @@ import pytest
 
 import scan2cad_recovery.mcp_server as mcp_server
 from scan2cad_recovery.store import Store, utc
+from scan2cad_recovery.services import candidate_validation_service
 from scan2cad_recovery.result_quality import build_reconstruction_assessment_from_validation
 pytestmark = pytest.mark.unit
 
@@ -120,7 +121,7 @@ def test_candidate_validation_assessment_binds_verified_step_and_source_hashes()
         "volume_mm3": 12.0,
     }
 
-    response = mcp_server._candidate_validation_response(
+    response = candidate_validation_service.candidate_validation_response(
         store, project_id, candidate_id, validation
     )
 
@@ -142,7 +143,7 @@ def test_candidate_validation_does_not_publish_assessment_for_tampered_step():
         "volume_mm3": 12.0,
     }
 
-    response = mcp_server._candidate_validation_response(
+    response = candidate_validation_service.candidate_validation_response(
         store, project_id, candidate_id, validation
     )
 
@@ -155,7 +156,7 @@ def test_mcp_cad_validate_returns_the_shared_hash_bound_assessment(monkeypatch):
     monkeypatch.setattr(mcp_server, "get_store", lambda: store)
     monkeypatch.setattr(
         mcp_server,
-        "_validate_cleaning_candidate",
+        "validate_candidate_geometry",
         lambda *_: {
             "status": "VALID",
             "brep_valid": True,
@@ -269,9 +270,9 @@ def test_candidate_confirmation_persists_for_exact_verified_brep(monkeypatch):
         "volume_mm3": 12.0,
     }
     monkeypatch.setattr(mcp_server, "get_store", lambda: store)
-    monkeypatch.setattr(mcp_server, "_validate_cleaning_candidate", lambda *_: validation)
+    monkeypatch.setattr(candidate_validation_service, "validate_candidate_geometry", lambda *_: validation)
 
-    confirmed = mcp_server._confirm_candidate_impl(
+    confirmed = candidate_validation_service.confirm_candidate(
         store,
         project_id,
         candidate_id,
@@ -279,7 +280,7 @@ def test_candidate_confirmation_persists_for_exact_verified_brep(monkeypatch):
         candidate_sha256=step_sha,
         validation=validation,
     )
-    revalidated = mcp_server._candidate_validation_response(
+    revalidated = candidate_validation_service.candidate_validation_response(
         store, project_id, candidate_id, validation
     )
 
@@ -298,8 +299,8 @@ def test_candidate_confirmation_is_bound_to_geometry_and_hash(monkeypatch):
         "solid_count": 1,
         "volume_mm3": 12.0,
     }
-    monkeypatch.setattr(mcp_server, "_validate_cleaning_candidate", lambda *_: valid)
-    mcp_server._confirm_candidate_impl(
+    monkeypatch.setattr(candidate_validation_service, "validate_candidate_geometry", lambda *_: valid)
+    candidate_validation_service.confirm_candidate(
         store,
         project_id,
         candidate_id,
@@ -309,7 +310,7 @@ def test_candidate_confirmation_is_bound_to_geometry_and_hash(monkeypatch):
     )
 
     changed = {**valid, "volume_mm3": 13.0}
-    revalidated = mcp_server._candidate_validation_response(
+    revalidated = candidate_validation_service.candidate_validation_response(
         store, project_id, candidate_id, changed
     )
 
@@ -326,7 +327,7 @@ def test_candidate_confirmation_refuses_hash_mismatch_and_conflicting_open_surfa
         "volume_mm3": 12.0,
     }
     with pytest.raises(ValueError, match="CANDIDATE_HASH_MISMATCH"):
-        mcp_server._confirm_candidate_impl(
+        candidate_validation_service.confirm_candidate(
             store,
             project_id,
             candidate_id,
@@ -344,7 +345,7 @@ def test_candidate_confirmation_refuses_hash_mismatch_and_conflicting_open_surfa
         "volume_mm3": 12.0,
     }
     with pytest.raises(ValueError, match="CANDIDATE_NOT_APPROVABLE"):
-        mcp_server._confirm_candidate_impl(
+        candidate_validation_service.confirm_candidate(
             store,
             project_id,
             candidate_id,
@@ -366,7 +367,7 @@ def test_candidate_confirmation_uses_project_revision_cas():
     }
 
     with pytest.raises(ValueError, match="PROJECT_REVISION_CONFLICT"):
-        mcp_server._confirm_candidate_impl(
+        candidate_validation_service.confirm_candidate(
             store,
             project_id,
             candidate_id,
@@ -420,7 +421,7 @@ def test_candidate_confirmation_survives_store_reopen(tmp_path):
         "volume_mm3": 12.0,
     }
 
-    confirmed = mcp_server._confirm_candidate_impl(
+    confirmed = candidate_validation_service.confirm_candidate(
         store,
         project_id,
         candidate_id,
@@ -429,7 +430,7 @@ def test_candidate_confirmation_survives_store_reopen(tmp_path):
         validation=validation,
     )
     reopened = Store(tmp_path)
-    reread = mcp_server._candidate_validation_response(
+    reread = candidate_validation_service.candidate_validation_response(
         reopened, project_id, candidate_id, validation
     )
 

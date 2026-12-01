@@ -9,7 +9,6 @@
 [CmdletBinding()]
 param(
     [string]$UnityEditorPath = '',
-    [switch]$AllowEditorVersionMismatch,
     [switch]$SkipBackendSmoke
 )
 Set-StrictMode -Version Latest
@@ -53,11 +52,9 @@ if ($editorProductVersion -notmatch '^(?<unityVersion>\d{4}\.\d+\.\d+f\d+)') {
 }
 $editorVersion = $Matches.unityVersion
 if ($editorVersion -ne $version) {
-    if (-not $AllowEditorVersionMismatch) {
-        throw "Unity project requires $version; selected Editor is $editorVersion. Pass -AllowEditorVersionMismatch only for an isolated compatibility build."
-    }
-    Write-Warning "Building project version $version with Unity Editor $editorVersion in explicit compatibility mode."
+    throw "Unity project requires $version. Selected Editor is $editorVersion."
 }
+
 $logs = Join-Path $project 'BuildLogs'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')

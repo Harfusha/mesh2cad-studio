@@ -1076,7 +1076,7 @@ def run_qef_dual_contouring(
     grouped_cell_keys = None
     grouped_vertices = None
     if grouped_edges is None:
-        # Preserve the original Python path for missing or older native ABIs.
+        # Use the Python backend when the native kernel is unavailable.
         for edge_id, (axis, coord) in enumerate(zip(all_edge_axes, all_edge_coordinates)):
             ix, iy, iz = map(int, coord)
             other_axes = [a for a in (0, 1, 2) if a != axis]
@@ -1183,7 +1183,7 @@ def run_qef_dual_contouring(
     else:
         edges_to_quad = []
 
-    # Keep Python fallback for missing or older native ABIs.
+    # Use the Python backend when the native kernel is unavailable.
     for axis, (ix, iy, iz), u_neg in edges_to_quad:
         if axis == 0:
             if iy == 0 or iz == 0:

@@ -7,7 +7,7 @@ import pytest
 import trimesh
 
 from scan2cad_recovery import general_reconstruction
-from scan2cad_recovery.mcp_server import _validate_cleaning_candidate
+from scan2cad_recovery.services.candidate_validation_service import validate_candidate_geometry
 from scan2cad_recovery.tessellated_step import (
     export_tessellated_step,
     validate_tessellated_step,
@@ -135,7 +135,7 @@ def test_stored_roundtrip_proof_is_reused_after_artifact_hash_verification(tmp_p
         "scan2cad_recovery.tessellated_step.validate_tessellated_step",
         unexpected_geometry_revalidation,
     )
-    result = _validate_cleaning_candidate(store, "project-1", "candidate-1")
+    result = validate_candidate_geometry(store, "project-1", "candidate-1")
 
     assert result["status"] == "OPEN_SURFACE"
     assert result["step_roundtrip_valid"] is True
@@ -147,7 +147,7 @@ def test_cached_open_surface_proof_rejects_tampered_step_artifact(tmp_path):
     store = _store_with_export_time_proof(_candidate_store(tmp_path))
     store.blobs["candidate.step"] += b"tampered"
 
-    result = _validate_cleaning_candidate(store, "project-1", "candidate-1")
+    result = validate_candidate_geometry(store, "project-1", "candidate-1")
 
     assert result["status"] == "INVALID"
     assert result["reason"] == "REFERENCED_FILE_HASH_MISMATCH"
@@ -155,7 +155,7 @@ def test_cached_open_surface_proof_rejects_tampered_step_artifact(tmp_path):
 
 
 def test_validator_accepts_exact_tessellated_step_as_open_review_candidate(tmp_path):
-    result = _validate_cleaning_candidate(_candidate_store(tmp_path), "project-1", "candidate-1")
+    result = validate_candidate_geometry(_candidate_store(tmp_path), "project-1", "candidate-1")
 
     assert result["status"] == "OPEN_SURFACE"
     assert result["surface_representation"] == "TESSELLATED_AP242"
@@ -189,7 +189,7 @@ def test_tessellated_validator_accepts_binary_stl_float32_roundtrip(tmp_path):
 
 
 def test_validator_rejects_tessellated_step_that_disagrees_with_candidate_stl(tmp_path):
-    result = _validate_cleaning_candidate(
+    result = validate_candidate_geometry(
         _candidate_store(tmp_path, alter_stl=True), "project-1", "candidate-1"
     )
 

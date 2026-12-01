@@ -12,9 +12,6 @@ pytestmark = pytest.mark.unit
 
 
 def test_dense_mesh_reducer_uses_mesh_decimator_and_rejects_topology_loss(monkeypatch):
-    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
-    assert callable(reducer), "dense meshes need a topology-aware reducer"
-
     source = trimesh.creation.icosphere(subdivisions=2)
     expected = trimesh.creation.icosphere(subdivisions=1)
     calls = []
@@ -24,7 +21,7 @@ def test_dense_mesh_reducer_uses_mesh_decimator_and_rejects_topology_loss(monkey
         return expected.vertices.copy(), expected.faces.copy()
 
     monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", simplify)
-    vertices, faces = reducer(source.vertices, source.faces, max_faces=len(expected.faces))
+    vertices, faces = mesh_conditioning.reduce_triangle_mesh(source.vertices, source.faces, max_faces=len(expected.faces))
 
     assert calls == [len(expected.faces)]
     assert len(faces) == len(expected.faces)
@@ -33,9 +30,6 @@ def test_dense_mesh_reducer_uses_mesh_decimator_and_rejects_topology_loss(monkey
 
 
 def test_dense_mesh_reducer_fails_closed_if_decimator_breaks_closed_shell(monkeypatch):
-    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
-    assert callable(reducer), "dense meshes need a topology-aware reducer"
-
     source = trimesh.creation.icosphere(subdivisions=2)
     opened = trimesh.creation.icosphere(subdivisions=1)
     mask = np.ones(len(opened.faces), dtype=bool)
@@ -47,7 +41,7 @@ def test_dense_mesh_reducer_fails_closed_if_decimator_breaks_closed_shell(monkey
 
     monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", simplify)
     try:
-        reducer(source.vertices, source.faces, max_faces=len(opened.faces))
+        mesh_conditioning.reduce_triangle_mesh(source.vertices, source.faces, max_faces=len(opened.faces))
     except reconstruction.GeneralReconstructionError as exc:
         assert "topology" in str(exc).lower()
     else:
@@ -72,7 +66,7 @@ def test_dense_mesh_reducer_rejects_erasing_a_small_through_hole(monkeypatch):
 
     monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", erase_hole)
     with pytest.raises(reconstruction.GeneralReconstructionError, match="changed topology"):
-        reconstruction.reduce_triangle_mesh(
+        mesh_conditioning.reduce_triangle_mesh(
             source.vertices, source.faces, max_faces=len(filled.faces),
         )
 
@@ -123,9 +117,6 @@ def test_closed_mesh_reconstruction_persists_accepted_sampled_deviation(tmp_path
 
 
 def test_dense_mesh_reducer_refuses_stride_fallback_when_backend_is_missing(monkeypatch):
-    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
-    assert callable(reducer), "dense meshes need a topology-aware reducer"
-
     source = trimesh.creation.icosphere(subdivisions=2)
 
     def unavailable(vertices, faces, max_faces):
@@ -133,7 +124,7 @@ def test_dense_mesh_reducer_refuses_stride_fallback_when_backend_is_missing(monk
 
     monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", unavailable)
     try:
-        reducer(source.vertices, source.faces, max_faces=100)
+        mesh_conditioning.reduce_triangle_mesh(source.vertices, source.faces, max_faces=100)
     except reconstruction.GeneralReconstructionError as exc:
         assert "no faces were discarded" in str(exc)
     else:
@@ -166,7 +157,7 @@ def test_real_quadric_reduction_keeps_tunnel_topology():
     source = trimesh.creation.torus(major_radius=10.0, minor_radius=3.0, major_sections=48, minor_sections=24)
     original_euler = source.euler_number
 
-    vertices, faces = reconstruction.reduce_triangle_mesh(
+    vertices, faces = mesh_conditioning.reduce_triangle_mesh(
         source.vertices, source.faces, max_faces=700
     )
     result = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
@@ -183,7 +174,7 @@ def test_dense_mesh_reduction_cannot_close_a_small_through_hole():
     assert source.is_watertight and source.euler_number == 0
 
     try:
-        vertices, faces = reconstruction.reduce_triangle_mesh(
+        vertices, faces = mesh_conditioning.reduce_triangle_mesh(
             source.vertices, source.faces, max_faces=256
         )
     except reconstruction.GeneralReconstructionError as exc:
@@ -249,9 +240,6 @@ def test_point_cloud_does_not_create_an_unsupported_convex_hull(tmp_path):
 
 
 def test_dense_mesh_reducer_preserves_boundary_holes_when_euler_matches(monkeypatch):
-    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
-    assert callable(reducer), "dense meshes need a topology-aware reducer"
-
     source_size = 20
     source_vertices = []
     for radius in (2.0, 1.0):
@@ -300,7 +288,7 @@ def test_dense_mesh_reducer_preserves_boundary_holes_when_euler_matches(monkeypa
     )
 
     with pytest.raises(reconstruction.GeneralReconstructionError, match="boundary topology"):
-        reducer(source_vertices, source_faces, max_faces=len(torus_faces))
+        mesh_conditioning.reduce_triangle_mesh(source_vertices, source_faces, max_faces=len(torus_faces))
 
 
 @pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")

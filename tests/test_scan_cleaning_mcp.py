@@ -430,7 +430,7 @@ def test_mcp_fixture_proposal_resume_confirm_and_candidate_history(tmp_path, mon
             return {"metrology": {"calibrated": False}, "primitives": []}
 
     monkeypatch.setattr(mcp_server, "_new_smart_gpu_engine", FakeEngine)
-    monkeypatch.setattr(mcp_server, "_validate_cleaning_candidate",
+    monkeypatch.setattr(mcp_server, "validate_candidate_geometry",
                         lambda *_: {"status": "VALID", "solid_count": 1})
     built = mcp_server.scan_cleaning_confirm(
         project_id, proposal["workflow_id"], proposal["revision"], True, proposal_sha256=proposal['proposal_sha256'],

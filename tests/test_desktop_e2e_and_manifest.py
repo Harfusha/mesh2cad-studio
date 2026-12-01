@@ -102,25 +102,29 @@ def test_api_version_and_manifest_endpoints(tmp_path):
     client = TestClient(app, base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
 
-    # /version
-    resp = client.get("/version", headers=headers)
+    for path in ("/version", "/manifest", "/about"):
+        assert client.get(path, headers=headers).status_code == 404
+        assert client.get(f"/api/v1{path}").status_code == 401
+
+    # /api/v1/version
+    resp = client.get("/api/v1/version", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["product_version"] == "1.0.0"
     assert data["engine_version"] == "0.6.0"
-    assert data["version"] == "0.6.0"
+    assert "version" not in data
     assert "product_status" in data
     assert "release_manifest" in data
 
-    # /manifest
-    resp_m = client.get("/manifest", headers=headers)
+    # /api/v1/manifest
+    resp_m = client.get("/api/v1/manifest", headers=headers)
     assert resp_m.status_code == 200
     manifest = resp_m.json()
     assert manifest["product_version"] == "1.0.0"
     assert manifest["schema_version"] == 1
 
-    # /about
-    resp_a = client.get("/about", headers=headers)
+    # /api/v1/about
+    resp_a = client.get("/api/v1/about", headers=headers)
     assert resp_a.status_code == 200
     about_data = resp_a.json()
     assert "Scan2CAD Studio" in about_data["summary"]

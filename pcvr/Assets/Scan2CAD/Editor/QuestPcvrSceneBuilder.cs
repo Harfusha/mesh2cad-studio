@@ -120,9 +120,6 @@ namespace Scan2CAD.EditorTools
             Assign(marker, "scannedObject", aligned.transform);
             Assign(bootstrap, "capture", bridge);
             Assign(bridge, "sourceOverlay", overlay);
-            Assign(bootstrap, "realtime", realtime);
-            Assign(bootstrap, "sourceOverlay", overlay);
-            Assign(bootstrap, "workspace", workspace);
 
             Assign(viewport, "head", cameraRig.centerEyeAnchor);
             Assign(viewport, "trackingSpace", cameraRig.trackingSpace);
@@ -238,7 +235,7 @@ namespace Scan2CAD.EditorTools
             new GameObject("Scan2CAD UI EventSystem",
                 typeof(EventSystem), typeof(StandaloneInputModule));
             BuildHud(cameraRig.centerEyeAnchor, cameraRig.trackingSpace,
-                realtime, bridge, overlay, bootstrap, workspace, viewport,
+                realtime, bridge, overlay, workspace, viewport,
                 wristCanvas, wristRaycaster, orchestrator, calibSettings, jigGuide,
                 pointBrush, modeler, heatmap);
 
@@ -331,7 +328,7 @@ namespace Scan2CAD.EditorTools
         private static void BuildHud(
             Transform head, Transform trackingSpace, QuestRealtimeStreamer realtime,
             QuestCaptureBridge capture, QuestSourceScanOverlay overlay,
-            QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace,
+            QuestVrWorkspace workspace,
             QuestVrModelViewport viewport,
             Canvas wristCanvas, GraphicRaycaster wristRaycaster,
             QuestStudioOrchestrator orchestrator,
@@ -376,7 +373,6 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "workspace", workspace);
             Assign(hud, "capture", capture);
             Assign(hud, "sourceOverlay", overlay);
-            Assign(hud, "session", bootstrap);
             Assign(hud, "orchestrator", orchestrator);
             Assign(hud, "pointBrush", pointBrush);
             Assign(hud, "directModeler", modeler);

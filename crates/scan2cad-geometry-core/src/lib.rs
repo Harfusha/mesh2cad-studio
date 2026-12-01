@@ -901,11 +901,6 @@ pub fn voxel_downsample(coords: &[f64], voxel_size: f64) -> Vec<f64> {
 }
 
 /// Reports the voxel representative and output-order contract used by the bridge.
-#[no_mangle]
-pub extern "C" fn s2c_rust_voxel_version() -> c_int {
-    2
-}
-
 /// Fast deterministic RANSAC plane fitting on flat point array.
 pub fn fit_plane_ransac(
     coords: &[f64],
@@ -2012,6 +2007,11 @@ pub fn evaluate_reflection_symmetry(
 // ---------------------------------------------------------
 // C-ABI Export Interface for ctypes / native link
 // ---------------------------------------------------------
+
+#[no_mangle]
+pub extern "C" fn s2c_rust_abi_version() -> c_int {
+    1
+}
 
 #[no_mangle]
 pub extern "C" fn s2c_rust_version() -> *const c_char {
@@ -4704,7 +4704,6 @@ mod tests {
         let expected = vec![-0.1, 0.0, 0.0, 0.25, 0.0, 0.0];
         assert_eq!(voxel_downsample(&pts, 1.0), expected);
         assert_eq!(voxel_downsample(&pts, 1.0), expected);
-        assert_eq!(s2c_rust_voxel_version(), 2);
     }
 
     #[test]

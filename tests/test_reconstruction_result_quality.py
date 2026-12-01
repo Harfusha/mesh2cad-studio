@@ -189,7 +189,7 @@ class ReconstructionResultQualityTests(unittest.TestCase):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             }
             with self.subTest(route=function_name):
-                self.assertIn("_candidate_validation_response", called_names)
+                self.assertIn("candidate_validation_response", called_names)
 
     def test_api_and_mcp_confirmation_share_one_candidate_mutation(self):
         root = Path(__file__).resolve().parents[1]
@@ -210,7 +210,7 @@ class ReconstructionResultQualityTests(unittest.TestCase):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             }
             with self.subTest(route=function_name):
-                self.assertIn("_confirm_candidate_impl", called_names)
+                self.assertIn("confirm_candidate", called_names)
 
     def test_candidate_confirmation_ui_sends_revision_and_exact_hash(self):
         root = Path(__file__).resolve().parents[1]

@@ -820,7 +820,7 @@ def test_version_reports_smart_engine_and_cuda_separately(tmp_path,monkeypatch):
     monkeypatch.setattr(api,'SMART_RECONSTRUCTION_AVAILABLE',True)
     monkeypatch.setattr(api,'SMART_GPU_RECONSTRUCTION_AVAILABLE',False)
     client=TestClient(api.create_app(tmp_path, token='x'*32),base_url='http://127.0.0.1')
-    capabilities=client.get('/version').json()['capabilities']
+    capabilities=client.get('/api/v1/version', headers={'Authorization': 'Bearer ' + 'x'*32}).json()['capabilities']
     assert capabilities['cad_reconstruction'] is True
     assert capabilities['smart_reconstruction'] is True
     assert capabilities['smart_gpu_reconstruction'] is False
@@ -883,7 +883,8 @@ def test_open_surface_draft_in_browser(tmp_path):
             except httpx.TransportError:pass
             time.sleep(.1)
         else:pytest.fail('server did not start')
-        capabilities=httpx.get(base+'/version',timeout=10,trust_env=False).json()['capabilities']
+        capabilities=httpx.get(base+'/api/v1/version',timeout=10,trust_env=False,
+            headers={'Authorization': f"Bearer {env['SCAN2CAD_SESSION_TOKEN']}"}).json()['capabilities']
         assert capabilities['cad_reconstruction'] is True
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True)

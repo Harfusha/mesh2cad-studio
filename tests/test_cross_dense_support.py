@@ -3,6 +3,7 @@ import pytest
 import trimesh
 
 from scan2cad_recovery import mcp_server
+from scan2cad_recovery.services.candidate_validation_service import validate_candidate_geometry
 from scan2cad_recovery.scan_cleaning import propose_cross_mesh, validate_cross_against_original
 from test_cross_mesh_evidence import mesh
 from test_scan_cleaning_mcp import _project_with_scans
@@ -62,7 +63,7 @@ def test_dense_cross_mesh_can_be_reviewed_after_safe_reduction(tmp_path,monkeypa
     assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'
     assert result['step_path'] and result['unknown_regions']
     assert result['simplification_deviation']['kind']=='SAMPLED_ESTIMATE'
-    assert mcp_server._validate_cleaning_candidate(store,project,result['candidate_id'])['status']=='OPEN_SURFACE'
+    assert validate_candidate_geometry(store,project,result['candidate_id'])['status']=='OPEN_SURFACE'
     with store.connect() as c:
         asset=store.row(c,'assets',scan['asset_id'],project)
         assert store.read_checked(project,asset['relative_path'],asset['sha256'])==original

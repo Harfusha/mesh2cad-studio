@@ -108,31 +108,13 @@ class SymmetryEvalResultC(Structure):
 
 
 _RUST_LIB: ctypes.CDLL | None = None
-_STEREO_RUST_LIB: ctypes.CDLL | None = None
 _ROOT = Path(__file__).resolve().parents[1]
+_GEOMETRY_ABI_VERSION = 1
 
 
 def _find_rust_library() -> Path | None:
-    candidates = [
-        _ROOT / "scan2cad_recovery" / "scan2cad_geometry_core.dll",
-        _ROOT
-        / "crates"
-        / "scan2cad-geometry-core"
-        / "target"
-        / "release"
-        / "scan2cad_geometry_core.dll",
-        _ROOT
-        / "crates"
-        / "scan2cad-geometry-core"
-        / "target"
-        / "debug"
-        / "scan2cad_geometry_core.dll",
-        Path("scan2cad_geometry_core.dll"),
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
+    packaged = _ROOT / "scan2cad_recovery" / "scan2cad_geometry_core.dll"
+    return packaged if packaged.is_file() else None
 
 
 def _get_rust_lib() -> ctypes.CDLL | None:
@@ -144,7 +126,12 @@ def _get_rust_lib() -> ctypes.CDLL | None:
         return None
     try:
         lib = ctypes.CDLL(str(lib_path))
-        # Configure function prototypes
+        lib.s2c_rust_abi_version.argtypes = []
+        lib.s2c_rust_abi_version.restype = c_int
+        if lib.s2c_rust_abi_version() != _GEOMETRY_ABI_VERSION:
+            return None
+
+        # Configure the current ABI before exposing it to callers.
         lib.s2c_rust_version.restype = c_char_p
 
         lib.s2c_rust_bounding_box.argtypes = [
@@ -163,53 +150,46 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             POINTER(c_int),
         ]
         lib.s2c_rust_voxel_downsample.restype = c_int
-        if hasattr(lib, "s2c_rust_sensor_ray_voxels"):
-            lib.s2c_rust_sensor_ray_voxels.argtypes = [
-                POINTER(ctypes.c_float),
-                c_int,
-                POINTER(ctypes.c_float),
-                c_double,
-                c_double,
-                POINTER(c_int),
-                c_int,
-                POINTER(c_size_t),
-            ]
-            lib.s2c_rust_sensor_ray_voxels.restype = c_int
-        if hasattr(lib, "s2c_rust_voxel_first_indices"):
-            lib.s2c_rust_voxel_first_indices.argtypes = [
-                POINTER(c_int),
-                c_int,
-                POINTER(c_int),
-                c_int,
-                POINTER(c_int),
-            ]
-            lib.s2c_rust_voxel_first_indices.restype = c_int
-        if hasattr(lib, "s2c_rust_voxel_version"):
-            lib.s2c_rust_voxel_version.restype = c_int
-        if hasattr(lib, "s2c_rust_connected_components"):
-            lib.s2c_rust_connected_components.argtypes = [
-                POINTER(c_double),
-                c_int,
-                c_double,
-                c_int,
-                POINTER(c_int),
-                c_int,
-            ]
-            lib.s2c_rust_connected_components.restype = c_int
-        if hasattr(lib, "s2c_rust_face_components"):
-            lib.s2c_rust_face_components.argtypes = [
-                ctypes.POINTER(ctypes.c_longlong),
-                c_int,
-                c_int,
-                POINTER(c_int),
-                POINTER(c_int),
-            ]
-            lib.s2c_rust_face_components.restype = c_int
-        if hasattr(lib, "s2c_rust_mesh_boundary_successors"):
-            lib.s2c_rust_mesh_boundary_successors.argtypes = [
-                POINTER(c_int), c_int, c_int, POINTER(c_int), POINTER(c_int), POINTER(c_int)
-            ]
-            lib.s2c_rust_mesh_boundary_successors.restype = c_int
+        lib.s2c_rust_sensor_ray_voxels.argtypes = [
+            POINTER(ctypes.c_float),
+            c_int,
+            POINTER(ctypes.c_float),
+            c_double,
+            c_double,
+            POINTER(c_int),
+            c_int,
+            POINTER(c_size_t),
+        ]
+        lib.s2c_rust_sensor_ray_voxels.restype = c_int
+        lib.s2c_rust_voxel_first_indices.argtypes = [
+            POINTER(c_int),
+            c_int,
+            POINTER(c_int),
+            c_int,
+            POINTER(c_int),
+        ]
+        lib.s2c_rust_voxel_first_indices.restype = c_int
+        lib.s2c_rust_connected_components.argtypes = [
+            POINTER(c_double),
+            c_int,
+            c_double,
+            c_int,
+            POINTER(c_int),
+            c_int,
+        ]
+        lib.s2c_rust_connected_components.restype = c_int
+        lib.s2c_rust_face_components.argtypes = [
+            ctypes.POINTER(ctypes.c_longlong),
+            c_int,
+            c_int,
+            POINTER(c_int),
+            POINTER(c_int),
+        ]
+        lib.s2c_rust_face_components.restype = c_int
+        lib.s2c_rust_mesh_boundary_successors.argtypes = [
+            POINTER(c_int), c_int, c_int, POINTER(c_int), POINTER(c_int), POINTER(c_int)
+        ]
+        lib.s2c_rust_mesh_boundary_successors.restype = c_int
 
         lib.s2c_rust_plane_ransac.argtypes = [
             POINTER(c_double),
@@ -220,194 +200,192 @@ def _get_rust_lib() -> ctypes.CDLL | None:
         ]
         lib.s2c_rust_plane_ransac.restype = c_int
 
-        if hasattr(lib, "s2c_rust_cylinder_ransac"):
-            lib.s2c_rust_cylinder_ransac.argtypes = [
-                POINTER(c_double),
-                c_int,
-                c_double,
-                c_int,
-                POINTER(CylinderRansacResultC),
-            ]
-            lib.s2c_rust_cylinder_ransac.restype = c_int
+        lib.s2c_rust_cylinder_ransac.argtypes = [
+            POINTER(c_double),
+            c_int,
+            c_double,
+            c_int,
+            POINTER(CylinderRansacResultC),
+        ]
+        lib.s2c_rust_cylinder_ransac.restype = c_int
 
-        if hasattr(lib, "s2c_rust_plane_deviations"):
-            lib.s2c_rust_plane_deviations.argtypes = [
-                POINTER(c_double),
-                c_int,
-                c_double,
-                c_double,
-                c_double,
-                c_double,
-                POINTER(c_double),
-                POINTER(DeviationStatsResultC),
-            ]
-            lib.s2c_rust_plane_deviations.restype = c_int
+        lib.s2c_rust_plane_deviations.argtypes = [
+            POINTER(c_double),
+            c_int,
+            c_double,
+            c_double,
+            c_double,
+            c_double,
+            POINTER(c_double),
+            POINTER(DeviationStatsResultC),
+        ]
+        lib.s2c_rust_plane_deviations.restype = c_int
 
-        if hasattr(lib, "s2c_rust_sphere_ransac"):
-            lib.s2c_rust_sphere_ransac.argtypes = [
-                POINTER(c_double),
-                c_int,
-                c_double,
-                c_int,
-                POINTER(SphereRansacResultC),
-            ]
-            lib.s2c_rust_sphere_ransac.restype = c_int
+        lib.s2c_rust_sphere_ransac.argtypes = [
+            POINTER(c_double),
+            c_int,
+            c_double,
+            c_int,
+            POINTER(SphereRansacResultC),
+        ]
+        lib.s2c_rust_sphere_ransac.restype = c_int
 
-        if hasattr(lib, "s2c_rust_batch_nearest_deviations"):
-            lib.s2c_rust_batch_nearest_deviations.argtypes = [
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-                c_int,
-                c_double,
-                POINTER(c_double),
-                POINTER(BatchNearestResultC),
-            ]
-            lib.s2c_rust_batch_nearest_deviations.restype = c_int
+        lib.s2c_rust_batch_nearest_deviations.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+            c_int,
+            c_double,
+            POINTER(c_double),
+            POINTER(BatchNearestResultC),
+        ]
+        lib.s2c_rust_batch_nearest_deviations.restype = c_int
 
-        if hasattr(lib, "s2c_rust_batch_nearest_indices"):
-            lib.s2c_rust_batch_nearest_indices.argtypes = [
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-                c_int,
-                POINTER(c_size_t),
-                POINTER(c_double),
-            ]
-            lib.s2c_rust_batch_nearest_indices.restype = c_int
+        lib.s2c_rust_batch_nearest_indices.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+            c_int,
+            POINTER(c_size_t),
+            POINTER(c_double),
+        ]
+        lib.s2c_rust_batch_nearest_indices.restype = c_int
 
-        if hasattr(lib, "s2c_rust_point_segment_distances_2d"):
-            lib.s2c_rust_point_segment_distances_2d.argtypes = [
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-            ]
-            lib.s2c_rust_point_segment_distances_2d.restype = c_int
+        lib.s2c_rust_point_segment_distances_2d.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+        ]
+        lib.s2c_rust_point_segment_distances_2d.restype = c_int
 
-        if hasattr(lib, "s2c_rust_pocket_pair_candidates"):
-            lib.s2c_rust_pocket_pair_candidates.argtypes = [
-                POINTER(c_double), POINTER(c_double), POINTER(c_ubyte),
-                POINTER(c_double), POINTER(c_ubyte), POINTER(c_ubyte), c_int,
-                POINTER(c_int), POINTER(c_double),
-            ]
-            lib.s2c_rust_pocket_pair_candidates.restype = c_int
+        lib.s2c_rust_pocket_pair_candidates.argtypes = [
+            POINTER(c_double), POINTER(c_double), POINTER(c_ubyte),
+            POINTER(c_double), POINTER(c_ubyte), POINTER(c_ubyte), c_int,
+            POINTER(c_int), POINTER(c_double),
+        ]
+        lib.s2c_rust_pocket_pair_candidates.restype = c_int
 
-        if hasattr(lib, "s2c_rust_fixture_alignment_candidates"):
-            lib.s2c_rust_fixture_alignment_candidates.argtypes = [
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-                c_int,
-                POINTER(c_int),
-                POINTER(c_int),
-                c_int,
-                c_double,
-                POINTER(c_int),
-            ]
-            lib.s2c_rust_fixture_alignment_candidates.restype = c_int
+        lib.s2c_rust_fixture_alignment_candidates.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+            c_int,
+            POINTER(c_int),
+            POINTER(c_int),
+            c_int,
+            c_double,
+            POINTER(c_int),
+        ]
+        lib.s2c_rust_fixture_alignment_candidates.restype = c_int
 
-        if hasattr(lib, "s2c_rust_section_segments"):
-            lib.s2c_rust_section_segments.argtypes = [
-                POINTER(c_double),
-                c_int,
-                POINTER(c_int64),
-                c_int,
-                POINTER(c_double),
-                POINTER(c_double),
-                c_double,
-                POINTER(c_double),
-                c_int,
-                POINTER(c_int),
-            ]
-            lib.s2c_rust_section_segments.restype = c_int
+        lib.s2c_rust_section_segments.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_int64),
+            c_int,
+            POINTER(c_double),
+            POINTER(c_double),
+            c_double,
+            POINTER(c_double),
+            c_int,
+            POINTER(c_int),
+        ]
+        lib.s2c_rust_section_segments.restype = c_int
 
-        if hasattr(lib, "s2c_rust_point_triangle_distances"):
-            lib.s2c_rust_point_triangle_distances.argtypes = [
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-            ]
-            lib.s2c_rust_point_triangle_distances.restype = c_int
+        lib.s2c_rust_point_triangle_distances.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+        ]
+        lib.s2c_rust_point_triangle_distances.restype = c_int
 
-        if hasattr(lib, "s2c_rust_fit_circle_2d"):
-            lib.s2c_rust_fit_circle_2d.argtypes = [
-                POINTER(c_double),
-                c_int,
-                c_double,
-                POINTER(Circle2DResultC),
-            ]
-            lib.s2c_rust_fit_circle_2d.restype = c_int
+        lib.s2c_rust_fit_circle_2d.argtypes = [
+            POINTER(c_double),
+            c_int,
+            c_double,
+            POINTER(Circle2DResultC),
+        ]
+        lib.s2c_rust_fit_circle_2d.restype = c_int
 
-        if hasattr(lib, "s2c_rust_evaluate_reflection_symmetry"):
-            lib.s2c_rust_evaluate_reflection_symmetry.argtypes = [
-                POINTER(c_double),
-                c_int,
-                c_double,
-                c_double,
-                c_double,
-                c_double,
-                c_double,
-                POINTER(SymmetryEvalResultC),
-            ]
-            lib.s2c_rust_evaluate_reflection_symmetry.restype = c_int
+        lib.s2c_rust_evaluate_reflection_symmetry.argtypes = [
+            POINTER(c_double),
+            c_int,
+            c_double,
+            c_double,
+            c_double,
+            c_double,
+            c_double,
+            POINTER(SymmetryEvalResultC),
+        ]
+        lib.s2c_rust_evaluate_reflection_symmetry.restype = c_int
 
-        if hasattr(lib, "s2c_rust_solve_cell_qef_batch"):
-            lib.s2c_rust_solve_cell_qef_batch.argtypes = [
-                POINTER(c_double),
-                POINTER(c_double),
-                POINTER(c_size_t),
-                c_size_t,
-                POINTER(c_double),
-                POINTER(c_double),
-            ]
-            lib.s2c_rust_solve_cell_qef_batch.restype = c_int
+        lib.s2c_rust_solve_cell_qef_batch.argtypes = [
+            POINTER(c_double),
+            POINTER(c_double),
+            POINTER(c_size_t),
+            c_size_t,
+            POINTER(c_double),
+            POINTER(c_double),
+        ]
+        lib.s2c_rust_solve_cell_qef_batch.restype = c_int
 
-        if hasattr(lib, "s2c_rust_solve_grouped_cell_qef"):
-            lib.s2c_rust_solve_grouped_cell_qef.argtypes = [
-                POINTER(c_double), POINTER(c_double), c_int,
-                POINTER(ctypes.c_longlong), POINTER(c_int), POINTER(c_int),
-                c_int, c_int, POINTER(c_double), POINTER(c_double),
-                POINTER(c_double), c_int, POINTER(c_double),
-            ]
-            lib.s2c_rust_solve_grouped_cell_qef.restype = c_int
+        lib.s2c_rust_solve_grouped_cell_qef.argtypes = [
+            POINTER(c_double), POINTER(c_double), c_int,
+            POINTER(ctypes.c_longlong), POINTER(c_int), POINTER(c_int),
+            c_int, c_int, POINTER(c_double), POINTER(c_double),
+            POINTER(c_double), c_int, POINTER(c_double),
+        ]
+        lib.s2c_rust_solve_grouped_cell_qef.restype = c_int
 
-        if hasattr(lib, "s2c_rust_farthest_point_indices"):
-            lib.s2c_rust_farthest_point_indices.argtypes = [
-                POINTER(c_double),
-                c_int,
-                POINTER(c_double),
-                c_int,
-                POINTER(c_int),
-            ]
-            lib.s2c_rust_farthest_point_indices.restype = c_int
+        lib.s2c_rust_farthest_point_indices.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+            c_int,
+            POINTER(c_int),
+        ]
+        lib.s2c_rust_farthest_point_indices.restype = c_int
 
-        if hasattr(lib, "s2c_rust_qef_edge_cell_groups"):
-            lib.s2c_rust_qef_edge_cell_groups.argtypes = [
-                POINTER(c_int),
-                POINTER(c_int),
-                c_int,
-                c_int,
-                POINTER(ctypes.c_longlong),
-                POINTER(c_int),
-                POINTER(c_int),
-                c_int,
-            ]
-            lib.s2c_rust_qef_edge_cell_groups.restype = c_int
+        lib.s2c_rust_qef_edge_cell_groups.argtypes = [
+            POINTER(c_int),
+            POINTER(c_int),
+            c_int,
+            c_int,
+            POINTER(ctypes.c_longlong),
+            POINTER(c_int),
+            POINTER(c_int),
+            c_int,
+        ]
+        lib.s2c_rust_qef_edge_cell_groups.restype = c_int
 
-        if hasattr(lib, "s2c_rust_qef_dual_contouring_faces"):
-            lib.s2c_rust_qef_dual_contouring_faces.argtypes = [
-                POINTER(c_int), POINTER(c_int), POINTER(c_int), c_int,
-                POINTER(c_int), c_int, POINTER(c_int), c_int,
-            ]
-            lib.s2c_rust_qef_dual_contouring_faces.restype = c_int
+        lib.s2c_rust_qef_dual_contouring_faces.argtypes = [
+            POINTER(c_int), POINTER(c_int), POINTER(c_int), c_int,
+            POINTER(c_int), c_int, POINTER(c_int), c_int,
+        ]
+        lib.s2c_rust_qef_dual_contouring_faces.restype = c_int
+
+        lib.s2c_rust_stereo_lr_consistency.argtypes = [
+            POINTER(c_float),
+            POINTER(c_float),
+            c_int,
+            c_int,
+            c_int,
+            c_double,
+            c_double,
+            POINTER(c_ubyte),
+            POINTER(c_float),
+            POINTER(c_int64),
+            POINTER(c_int),
+        ]
+        lib.s2c_rust_stereo_lr_consistency.restype = c_int
 
         _RUST_LIB = lib
         return _RUST_LIB
-    except Exception:
+    except (OSError, AttributeError):
         return None
 
 
@@ -432,54 +410,7 @@ def stereo_lr_consistency_rust(
     height, width = left.shape
     if height > np.iinfo(np.int32).max or width > np.iinfo(np.int32).max:
         return None
-    global _STEREO_RUST_LIB
-    lib = _STEREO_RUST_LIB
-    if lib is None:
-        candidates = [
-            _get_rust_lib(),
-            _ROOT
-            / "crates"
-            / "scan2cad-geometry-core"
-            / "target"
-            / "release"
-            / "scan2cad_geometry_core.dll",
-            _ROOT
-            / "crates"
-            / "scan2cad-geometry-core"
-            / "target"
-            / "debug"
-            / "scan2cad_geometry_core.dll",
-        ]
-        for candidate in candidates:
-            if candidate is None:
-                continue
-            try:
-                lib = (
-                    candidate
-                    if isinstance(candidate, ctypes.CDLL)
-                    else ctypes.CDLL(str(candidate))
-                )
-            except OSError:
-                continue
-            if hasattr(lib, "s2c_rust_stereo_lr_consistency"):
-                break
-            lib = None
-        if lib is not None:
-            lib.s2c_rust_stereo_lr_consistency.argtypes = [
-                POINTER(c_float),
-                POINTER(c_float),
-                c_int,
-                c_int,
-                c_int,
-                c_double,
-                c_double,
-                POINTER(c_ubyte),
-                POINTER(c_float),
-                POINTER(c_int64),
-                POINTER(c_int),
-            ]
-            lib.s2c_rust_stereo_lr_consistency.restype = c_int
-            _STEREO_RUST_LIB = lib
+    lib = _get_rust_lib()
     if lib is None:
         return None
 
@@ -839,14 +770,11 @@ def voxel_downsample_rust(points: np.ndarray, voxel_size: float) -> np.ndarray |
     if not np.isfinite(pts).all() or not np.isfinite(voxel_size) or voxel_size <= 0:
         return None
     lib = _get_rust_lib()
-    if not lib or getattr(lib, "s2c_rust_voxel_version", lambda: 0)() < 2:
-        return None
-    native = getattr(lib, "s2c_rust_voxel_downsample", None)
-    if native is None:
+    if lib is None:
         return None
     output = np.empty_like(pts)
     out_count = c_int(0)
-    rc = native(
+    rc = lib.s2c_rust_voxel_downsample(
         pts.ctypes.data_as(POINTER(c_double)),
         c_int(pts.size),
         c_double(voxel_size),
@@ -888,7 +816,7 @@ def voxel_downsample_fast(points: np.ndarray, voxel_size: float) -> np.ndarray:
         raise ValueError("Voxel coordinates exceed the supported integer range")
 
     lib = _get_rust_lib()
-    if lib and getattr(lib, "s2c_rust_voxel_version", lambda: 0)() >= 2:
+    if lib is not None:
         out_cap = pts.size
         out_buf = (c_double * out_cap)()
         out_count = c_int(0)

@@ -6,6 +6,7 @@ from pathlib import Path
 import uvicorn
 from .api import create_app
 from .data_paths import resolve_data_dir
+from .store_schema import migrate_project_store
 
 
 def _install_ctrl_break_handler(server: uvicorn.Server) -> None:
@@ -43,9 +44,9 @@ def main(argv=None):
         or os.environ.get("SCAN2CAD_SESSION_TOKEN")
         or secrets.token_urlsafe(42)
     )
-    app = create_app(
-        resolve_data_dir(args.data_dir), token, enable_terminal=args.enable_terminal
-    )
+    data_dir = resolve_data_dir(args.data_dir)
+    migrate_project_store(data_dir)
+    app = create_app(data_dir, token, enable_terminal=args.enable_terminal)
     # Keep the socket open from binding through Uvicorn startup; avoids a
     # TOCTOU race with other processes claiming the selected ephemeral port.
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

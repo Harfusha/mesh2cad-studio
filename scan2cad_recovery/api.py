@@ -1,7 +1,7 @@
 """Token-protected loopback FastAPI review workflow and orchestrator conforming to Master Spec v10.0."""
 
 from __future__ import annotations
-import asyncio, hashlib, hmac, json, os, shutil, subprocess, sys, tempfile, time, threading
+import hashlib, hmac, json, os, subprocess, sys, tempfile, time, threading
 import numpy as np
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
@@ -17,11 +17,8 @@ from fastapi import (
     Request,
     Depends,
     Query,
-    WebSocket,
-    WebSocketDisconnect,
 )
 from fastapi.responses import Response, JSONResponse, FileResponse
-from starlette.background import BackgroundTask
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from .package_resources import resolve_studio_web_root
@@ -33,9 +30,9 @@ from .routes.system import create_system_router
 from .routes.ai import create_ai_router
 from .routes.events import create_events_router
 from .routes.workflows import create_workflow_router
+from .routes.terminal import create_terminal_router
+from .routes.workspace import create_workspace_router
 from .contracts import (
-    Calibrate,
-    SharedScaleCalibration,
     Analyze,
     ApprovedPlate,
     ApprovedParametricFamily,
@@ -47,12 +44,9 @@ from .contracts import (
     PLATE_PARAMETER_NAMES,
     SLEEVE_PARAMETER_NAMES,
     BRACKET_PARAMETER_NAMES,
-    GENERAL_PARAMETER_NAMES,
     family_parameters_match,
     validate_sleeve_dimensions,
     validate_bracket_dimensions,
-    MultiCalibrate,
-    BackupExport,
     ConfirmCandidate,
     AiInterpretRequest,
     AiHypothesesRequest,
@@ -65,14 +59,17 @@ from .contracts import (
     CadScriptCompileRequest,
 )
 from .geometry import GeometryError
-from .calibration import multi_reference_scale, ReferenceConflict
-from .importers import file_sha256, load_scan, ScanError
-from .reference_photos import ReferencePhotoError, inspect_reference_photo
+from .calibration import ReferenceConflict
+from .importers import load_scan, ScanError
 from .store import Store, Conflict, Corrupt, utc, ident
 from .compiler_candidate import checked_compiler_origin, with_compiler_lineage
 from .services.project_service import ProjectService
-from .scale_metadata import reference_is_estimated
-from .scale_transfer import SCAN_KINDS, confirmed_scan_scale_source
+from .multiscan_workflow import multiscan_asset_provenance
+from .services.candidate_validation_service import (
+    candidate_validation_response,
+    confirm_candidate,
+    validate_candidate_geometry,
+)
 from .frame_registration import registered_document
 from .constraint_engine import Constraint, ConstraintSolver, ConstraintConflictError
 from .general_reconstruction import HAS_OCP as CAD_RECONSTRUCTION_AVAILABLE
@@ -124,10 +121,6 @@ async def _api_lifespan(app):
             prior_status = (
                 payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
             )
-            if payload.get("latest_candidate_id"):
-                prior_status = (
-                    payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
-                )
             payload["wf_status_before_interrupt"] = prior_status
             c.execute(
                 "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
@@ -150,27 +143,6 @@ def _new_smart_gpu_engine():
     from .smart_cad_engine import SmartGPUEngine
 
     return SmartGPUEngine()
-
-
-def _parse_terminal_resize_message(message: str) -> tuple[bool, tuple[int, int] | None]:
-    try:
-        payload = json.loads(message)
-    except json.JSONDecodeError:
-        return False, None
-    if not isinstance(payload, dict) or "resize" not in payload:
-        return False, None
-    dimensions = payload["resize"]
-    if not isinstance(dimensions, dict):
-        return True, None
-    cols, rows = dimensions.get("cols"), dimensions.get("rows")
-    if (
-        isinstance(cols, bool)
-        or not isinstance(cols, int)
-        or isinstance(rows, bool)
-        or not isinstance(rows, int)
-    ):
-        return True, None
-    return True, (cols, rows)
 
 
 def create_app(
@@ -269,6 +241,8 @@ def create_app(
         smart_gpu_reconstruction_available=SMART_GPU_RECONSTRUCTION_AVAILABLE,
     )
     app.include_router(create_system_router(api_context))
+    app.include_router(create_workspace_router(api_context))
+    app.include_router(create_terminal_router(token, enable_terminal=enable_terminal))
     app.include_router(create_ai_router(api_context))
     app.include_router(create_events_router(api_context))
     app.include_router(create_workflow_router(api_context))
@@ -2256,13 +2230,8 @@ def create_app(
             kinds, docs = candidate_documents(
                 c, pid, candidate_id, verify_payloads=True
             )
-        from .mcp_server import (
-            _candidate_validation_response,
-            _validate_cleaning_candidate,
-        )
-
-        validation = _validate_cleaning_candidate(store, pid, candidate_id)
-        return _candidate_validation_response(
+        validation = validate_candidate_geometry(store, pid, candidate_id)
+        return candidate_validation_response(
             store,
             pid,
             candidate_id,
@@ -2276,9 +2245,7 @@ def create_app(
         dependencies=[Depends(auth)],
     )
     def candidate_confirm(pid: str, candidate_id: str, body: ConfirmCandidate):
-        from .mcp_server import _confirm_candidate_impl
-
-        return _confirm_candidate_impl(
+        return confirm_candidate(
             store,
             pid,
             candidate_id,
@@ -3192,44 +3159,6 @@ def create_app(
     from .design_api import install_routes
 
     install_routes(app, store, auth)
-
-    @app.post("/api/v1/workspace/backup", dependencies=[Depends(auth)])
-    def workspace_backup_export(body: BackupExport):
-        """Explicit opt-in download; no restore endpoint for a running DB."""
-        if not body.passphrase and body.acknowledge_unencrypted is not True:
-            raise HTTPException(409, detail={"code": "BACKUP_UNENCRYPTED_ACK_REQUIRED"})
-        if body.passphrase is not None and len(body.passphrase) < 8:
-            raise HTTPException(
-                422,
-                detail={
-                    "code": "PASSPHRASE_TOO_SHORT",
-                    "message": "Passphrase must be at least 8 characters",
-                },
-            )
-        from .workspace_backup import create, BackupError
-
-        out = Path(tempfile.mkdtemp(prefix="s2c-workspace-download-"))
-        archive = out / (
-            "scan2cad-workspace.s2cenc"
-            if body.passphrase
-            else "scan2cad-workspace.s2cbak"
-        )
-        try:
-            create(store.root, archive, passphrase=body.passphrase)
-        except (BackupError, OSError) as exc:
-            shutil.rmtree(out, ignore_errors=True)
-            raise HTTPException(
-                409, detail={"code": "BACKUP_REFUSED", "reason": str(exc)}
-            ) from exc
-        return FileResponse(
-            archive,
-            media_type="application/octet-stream",
-            filename="scan2cad-workspace.s2cenc"
-            if body.passphrase
-            else "scan2cad-workspace.s2cbak",
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-            background=BackgroundTask(shutil.rmtree, out, ignore_errors=True),
-        )
 
     @app.post("/api/v1/ai/interpret", dependencies=[Depends(auth)])
     def ai_interpret(body: AiInterpretRequest):
@@ -4198,13 +4127,11 @@ def create_app(
                         raise HTTPException(
                             422, detail={"code": "REGISTRATION_REQUIRED"}
                         )
-                    from .mcp_server import _multiscan_asset_provenance
-
                     try:
-                        prior_registration = _multiscan_asset_provenance(
+                        prior_registration = multiscan_asset_provenance(
                             store, project_id, source_asset
                         )
-                        resumed_registration = _multiscan_asset_provenance(
+                        resumed_registration = multiscan_asset_provenance(
                             store, project_id, scan_asset
                         )
                     except Corrupt as exc:
@@ -4665,87 +4592,6 @@ def create_app(
             "status": "CAD_BUILT_REVIEW_REQUIRES_INDEPENDENT_OBSERVABILITY",
         }
 
-    @app.websocket("/api/v1/terminal/ws")
-    async def terminal_websocket(websocket: WebSocket):
-        if not enable_terminal:
-            await websocket.close(code=1008, reason="TERMINAL_DISABLED")
-            return
-        if websocket.url.hostname not in ("127.0.0.1", "localhost"):
-            await websocket.close(code=1008, reason="HOST_DENIED")
-            return
-        origin = websocket.headers.get("origin")
-        origin_scheme = "https" if websocket.url.scheme == "wss" else "http"
-        expected_origin = f"{origin_scheme}://{websocket.headers.get('host', '')}"
-        if origin and origin != expected_origin:
-            await websocket.close(code=1008, reason="ORIGIN_DENIED")
-            return
-        # Browser sessions use an HttpOnly same-origin cookie; API clients may use a bearer header.
-        cookie_token = websocket.cookies.get("scan2cad_session", "")
-        auth_header = websocket.headers.get("authorization", "")
-        bearer = auth_header[7:] if auth_header.startswith("Bearer ") else ""
-        try:
-            cookie_valid = hmac.compare_digest(cookie_token, token)
-        except Exception:
-            cookie_valid = False
-        try:
-            bearer_valid = hmac.compare_digest(bearer, token)
-        except Exception:
-            bearer_valid = False
-        if not cookie_valid and not bearer_valid:
-            await websocket.close(code=1008)
-            return
-        if not origin and cookie_valid and not bearer_valid:
-            await websocket.close(code=1008, reason="ORIGIN_REQUIRED")
-            return
-
-        await websocket.accept()
-        from .conpty_terminal import ConPTYSession
-
-        loop = asyncio.get_running_loop()
-        session = ConPTYSession()
-        started = session.start(loop=loop)
-        if not started:
-            await websocket.send_text("Failed to spawn ConPTY terminal process\r\n")
-            await websocket.close(code=1011)
-            return
-
-        async def send_output():
-            while session.is_alive():
-                try:
-                    if session.queue is None:
-                        await asyncio.sleep(0.1)
-                        continue
-                    data = await asyncio.wait_for(session.queue.get(), timeout=0.5)
-                    text = data.decode("utf-8", errors="replace")
-                    await websocket.send_text(text)
-                except asyncio.TimeoutError:
-                    continue
-                except Exception:
-                    break
-
-        sender_task = asyncio.create_task(send_output())
-
-        try:
-            while True:
-                msg = await websocket.receive_text()
-                is_resize, dimensions = _parse_terminal_resize_message(msg)
-                if is_resize:
-                    if dimensions is None:
-                        continue
-                    try:
-                        session.resize(*dimensions)
-                    except Exception:
-                        pass
-                else:
-                    session.write(msg)
-        except WebSocketDisconnect:
-            pass
-        except Exception:
-            pass
-        finally:
-            sender_task.cancel()
-            session.close()
-
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/outliers/preview",
         dependencies=[Depends(auth)],
@@ -4829,7 +4675,9 @@ def create_app(
     def propose_crop_box_cleaning(pid: str, body: dict):
         from .mcp_server import _crop_box_propose_impl
 
-        bounds = body.get("bounds") or {"min": body.get("min"), "max": body.get("max")}
+        bounds = body.get("bounds")
+        if not isinstance(bounds, dict):
+            raise HTTPException(422, detail={"code": "CROP_BOUNDS_REQUIRED"})
         return _crop_box_propose_impl(
             store,
             pid,

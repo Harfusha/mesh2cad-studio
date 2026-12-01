@@ -27,33 +27,12 @@ def _ensure_outside_frozen_install(data_dir: Path) -> Path:
 def default_data_dir() -> Path:
     """Return the single per-user default used by every Scan2CAD process."""
     configured = os.environ.get("SCAN2CAD_DATA_DIR")
-    if configured:
-        data_dir = Path(configured).expanduser().resolve()
-    else:
-        primary = (Path.home() / DEFAULT_DATA_DIR_NAME).resolve()
-        username = os.environ.get("USERNAME") or os.environ.get("USER")
-        if username and "PYTEST_CURRENT_TEST" not in os.environ:
-            import sqlite3
-
-            has_projects = False
-            if (primary / "project.sqlite").is_file():
-                try:
-                    with sqlite3.connect(primary / "project.sqlite") as conn:
-                        has_projects = bool(
-                            conn.cursor()
-                            .execute("SELECT count(*) FROM projects")
-                            .fetchone()[0]
-                            > 0
-                        )
-                except Exception:
-                    pass
-            if not has_projects:
-                for base in (Path(f"C:/Users/{username}"), Path(f"/home/{username}")):
-                    host_candidate = base / DEFAULT_DATA_DIR_NAME
-                    if (host_candidate / "project.sqlite").is_file():
-                        return _ensure_outside_frozen_install(host_candidate.resolve())
-        data_dir = primary
-    return _ensure_outside_frozen_install(data_dir)
+    path = (
+        Path(configured).expanduser()
+        if configured
+        else Path.home() / DEFAULT_DATA_DIR_NAME
+    )
+    return _ensure_outside_frozen_install(path.resolve())
 
 
 def resolve_data_dir(value: str | Path | None = None) -> Path:

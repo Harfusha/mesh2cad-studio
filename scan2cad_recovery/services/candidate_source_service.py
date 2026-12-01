@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import json
-import math
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from ..importers import load_scan
 from ..store import Conflict, Corrupt, Store, ident, utc
+from .candidate_validation_service import validate_candidate_geometry
 
 
 def candidate_to_scan(
@@ -27,7 +27,7 @@ def candidate_to_scan(
     if "model.step" not in artifacts or "model.stl" not in artifacts:
         return {"status": "NOT_FOUND", "candidate_created": False}
     try:
-        validation = _validate_cleaning_candidate(store, project_id, candidate_id)
+        validation = validate_candidate_geometry(store, project_id, candidate_id)
         if validation.get("status") not in ("VALID", "OPEN_SURFACE"):
             return {
                 "status": "NEEDS_REVIEW",
@@ -207,192 +207,3 @@ def candidate_to_scan(
             "reason": str(exc),
             "candidate_created": False,
         }
-
-
-def _validate_cleaning_candidate(
-    store: Store, project_id: str, candidate_id: str
-) -> dict[str, Any]:
-    import io
-    import json
-    import trimesh
-
-    with store.connect() as c:
-        rows = c.execute(
-            "SELECT kind,relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind IN ('model.step','model.stl','validation.json')",
-            (project_id, candidate_id),
-        ).fetchall()
-    artifacts = {row["kind"]: row for row in rows}
-    step_row = artifacts.get("model.step")
-    if step_row is None:
-        return {"status": "INVALID", "reason": "STEP_ARTIFACT_MISSING"}
-    validation_row = artifacts.get("validation.json")
-    if validation_row is not None:
-        try:
-            stored_validation = json.loads(
-                store.read_checked(
-                    project_id,
-                    validation_row["relative_path"],
-                    validation_row["sha256"],
-                )
-            )
-        except (ValueError, OSError, TypeError):
-            return {
-                "status": "INVALID",
-                "reason": "CANDIDATE_VALIDATION_METADATA_INVALID",
-            }
-        if stored_validation.get("surface_representation") == "TESSELLATED_AP242":
-            from ..tessellated_step import (
-                TessellatedStepError,
-                validate_tessellated_step,
-            )
-
-            stl_row = artifacts.get("model.stl")
-            if (
-                stl_row is None
-                or stored_validation.get("validation_kind")
-                != "TESSELLATED_EXCHANGE_FORMAT"
-            ):
-                return {
-                    "status": "INVALID",
-                    "reason": "TESSELLATED_CANDIDATE_ARTIFACTS_MISSING",
-                    "step_roundtrip_valid": False,
-                    "solid_count": 0,
-                }
-            geometry_match = stored_validation.get("step_geometry_match")
-            if (
-                hasattr(store, "verify_checked")
-                and stored_validation.get("status") == "OPEN_SURFACE"
-                and stored_validation.get("step_roundtrip_valid") is True
-                and isinstance(geometry_match, dict)
-                and geometry_match.get("matches") is True
-                and geometry_match.get("representation") == "TESSELLATED_AP242"
-                and geometry_match.get("solid_count") == 0
-                and isinstance(geometry_match.get("triangle_count"), int)
-                and geometry_match["triangle_count"] > 0
-                and isinstance(geometry_match.get("vertex_count"), int)
-                and geometry_match["vertex_count"] > 0
-                and isinstance(
-                    geometry_match.get("max_roundtrip_deviation_mm"), (float, int)
-                )
-                and math.isfinite(geometry_match["max_roundtrip_deviation_mm"])
-                and geometry_match["max_roundtrip_deviation_mm"] >= 0
-            ):
-                try:
-                    store.verify_checked(
-                        project_id, step_row["relative_path"], step_row["sha256"]
-                    )
-                    store.verify_checked(
-                        project_id, stl_row["relative_path"], stl_row["sha256"]
-                    )
-                except (ValueError, OSError, TypeError) as exc:
-                    return {
-                        "status": "INVALID",
-                        "reason": str(exc)[:120],
-                        "step_roundtrip_valid": False,
-                        "surface_representation": "TESSELLATED_AP242",
-                        "solid_count": 0,
-                        "certified": False,
-                    }
-                return {
-                    "status": "OPEN_SURFACE",
-                    "validation_kind": "TESSELLATED_EXCHANGE_FORMAT",
-                    "surface_representation": "TESSELLATED_AP242",
-                    "step_roundtrip_valid": True,
-                    "step_geometry_match": geometry_match,
-                    "brep_valid": None,
-                    "solid_count": 0,
-                    "volume_mm3": None,
-                    "unknown_regions": stored_validation.get("unknown_regions", []),
-                    "certified": False,
-                    "note": geometry_match.get("note")
-                    or "AP242 trojúhelníková plocha; nejde o parametrický B-Rep ani uzavřené těleso.",
-                }
-            try:
-                step_raw = store.read_checked(
-                    project_id, step_row["relative_path"], step_row["sha256"]
-                )
-                stl_raw = store.read_checked(
-                    project_id, stl_row["relative_path"], stl_row["sha256"]
-                )
-                mesh = trimesh.load(
-                    io.BytesIO(stl_raw), file_type="stl", force="mesh", process=True
-                )
-                if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
-                    return {
-                        "status": "INVALID",
-                        "reason": "TESSELLATED_CANDIDATE_MESH_INVALID",
-                        "step_roundtrip_valid": False,
-                        "solid_count": 0,
-                    }
-                with tempfile.TemporaryDirectory(
-                    prefix="scan2cad-validate-tessellated-"
-                ) as tmp:
-                    checked = Path(tmp) / "checked.step"
-                    checked.write_bytes(step_raw)
-                    report = validate_tessellated_step(
-                        checked, mesh.vertices, mesh.faces
-                    )
-                return {
-                    "status": "OPEN_SURFACE",
-                    "validation_kind": "TESSELLATED_EXCHANGE_FORMAT",
-                    "surface_representation": "TESSELLATED_AP242",
-                    "step_roundtrip_valid": True,
-                    "step_geometry_match": report,
-                    "brep_valid": None,
-                    "solid_count": 0,
-                    "volume_mm3": None,
-                    "unknown_regions": stored_validation.get("unknown_regions", []),
-                    "certified": False,
-                    "note": report["note"],
-                }
-            except TessellatedStepError as exc:
-                return {
-                    "status": "INVALID",
-                    "reason": str(exc),
-                    "step_roundtrip_valid": False,
-                    "surface_representation": "TESSELLATED_AP242",
-                    "solid_count": 0,
-                    "certified": False,
-                }
-            except (ValueError, OSError, TypeError, ImportError) as exc:
-                return {
-                    "status": "INVALID",
-                    "reason": "TESSELLATED_STEP_VALIDATION_FAILED",
-                    "detail": str(exc)[:200],
-                    "step_roundtrip_valid": False,
-                    "surface_representation": "TESSELLATED_AP242",
-                    "solid_count": 0,
-                    "certified": False,
-                }
-    raw = store.read_checked(project_id, step_row["relative_path"], step_row["sha256"])
-    import cadquery as cq
-
-    with tempfile.TemporaryDirectory(prefix="scan2cad-validate-") as tmp:
-        checked = Path(tmp) / "checked.step"
-        checked.write_bytes(raw)
-        shape = cq.importers.importStep(str(checked)).val()
-        valid = bool(shape.isValid())
-        solid_shapes = shape.Solids()
-        solids = len(solid_shapes)
-        volume = float(shape.Volume()) if solids else None
-        pure_solid = (
-            valid
-            and solids == 1
-            and len(shape.Faces()) == len(solid_shapes[0].Faces())
-            and math.isfinite(volume)
-            and volume > 0
-        )
-    return {
-        "status": "VALID"
-        if pure_solid
-        else (
-            "OPEN_SURFACE"
-            if valid and solids == 0 and bool(shape.Faces())
-            else "INVALID"
-        ),
-        "brep_valid": valid,
-        "step_roundtrip_valid": valid,
-        "solid_count": solids,
-        "volume_mm3": volume if pure_solid else None,
-        "certified": False,
-    }

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ..store import ident, utc
-from pathlib import Path
 from pydantic import BaseModel, Field
 
 
