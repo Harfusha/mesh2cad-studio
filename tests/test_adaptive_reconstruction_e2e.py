@@ -744,7 +744,11 @@ def test_registry_uses_scheduler_and_rejects_gpu_only_cpu_fallback(monkeypatch):
 
     class GpuOnlyBackend:
         def probe(self):
-            return CapabilityReport(backend_id="gpu_only_probe", available=True)
+            return CapabilityReport(
+                backend_id="gpu_only_probe", available=True, version="1",
+                description="GPU-only test backend", supported_representations=[],
+                supported_evidence_kinds=[], requires_gpu=True,
+            )
 
         def estimate(self, request):
             return ResourceEstimate(
