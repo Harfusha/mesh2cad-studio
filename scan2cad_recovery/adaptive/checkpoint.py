@@ -210,6 +210,7 @@ def serialize_pipeline_state(
             "dropped_new_voxels": evidence_map.dropped_new_voxels,
         },
         "ranker": {
+            "evidence_revision": ranker.evidence_revision,
             "executed_action_hashes": sorted(ranker.executed_action_hashes),
             "action_failure_counts": ranker.action_failure_counts,
             "consecutive_stagnant_iterations": ranker.consecutive_stagnant_iterations,

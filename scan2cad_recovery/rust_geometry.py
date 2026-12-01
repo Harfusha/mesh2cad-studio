@@ -8,7 +8,7 @@ Gracefully falls back to optimized NumPy algorithms if the native library is not
 from __future__ import annotations
 
 import ctypes
-from ctypes import c_char_p, c_double, c_float, c_int, c_int64, c_size_t, c_ubyte, Structure, POINTER
+from ctypes import c_char_p, c_double, c_float, c_int, c_int64, c_uint64, c_size_t, c_ubyte, Structure, POINTER
 import math
 import os
 from pathlib import Path

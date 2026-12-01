@@ -1152,13 +1152,15 @@ class ModelRegistry:
         srv.port = port
         return srv.probe_health(timeout=1.5)
 
-    def probe_ollama(self, host: str = "http://127.0.0.1:11434") -> dict[str, Any]:
+    def probe_ollama(self, host: str = "http://127.0.0.1:11434", *, timeout: float = 2.0) -> dict[str, Any]:
         """Check live connectivity to local Ollama runtime."""
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("INVALID_MODEL_PROBE_TIMEOUT")
         try:
             req = urllib.request.Request(
                 f"{host}/api/version", headers={"User-Agent": "Scan2Cad-Studio"}
             )
-            with safe_local_urlopen(req, timeout=2.0) as resp:
+            with safe_local_urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode())
                 return {
                     "online": True,

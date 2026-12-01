@@ -430,11 +430,9 @@ def validate_scale_receipt(
     if not reference_id:
         return False, 1.0, "MISSING_SCALE_REFERENCE_ID"
     receipt_hash = receipt.get("asset_hash")
-    if (
-        expected_asset_hash
-        and receipt_hash
-        and str(receipt_hash) != str(expected_asset_hash)
-    ):
+    if expected_asset_hash and not receipt_hash:
+        return False, 1.0, "SCALE_RECEIPT_ASSET_HASH_REQUIRED"
+    if expected_asset_hash and str(receipt_hash) != str(expected_asset_hash):
         return False, 1.0, "SCALE_RECEIPT_ASSET_HASH_MISMATCH"
     effective_scale = (
         scale_val * _UNIT_TO_MM[units]

@@ -125,7 +125,7 @@ class ConstraintGraphSolver:
             ftol=1e-12, xtol=1e-12, gtol=1e-12,
         )
         final = unpack(opt.x)
-        checks = []
+        checks: list[dict[str, Any]] = []
         for (kind, refs, _target), (values, degenerate) in zip(
             prepared, hard_residuals(opt.x), strict=True
         ):

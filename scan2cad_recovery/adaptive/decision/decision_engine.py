@@ -115,6 +115,7 @@ class DecisionEngine:
                 reason_codes=["NO_MEASURED_REGIONS_PARTITIONED"],
             )
 
+        self.ranker.prepare_evidence(evidence_map.revision)
         if self.ranker.is_plateau_reached(max_stagnant=2):
             return DecisionResponse(
                 selected_option=ActionKind.STOP.value,

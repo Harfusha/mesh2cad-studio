@@ -677,3 +677,50 @@ def test_local_model_client_and_dense_mvs():
     dense_res = photo_engine.triangulate_dense_stereo_views(img1, img2, cam1, cam2)
     assert dense_res.status in ("SUCCESS", "FAILED")
     assert dense_res.points_3d.ndim == 2
+
+
+def test_candidate_rank_prefers_current_validated_geometry():
+    from scan2cad_recovery.adaptive.pipeline import _candidate_rank_key
+    mesh = Candidate(id="mesh", representation=CandidateRepresentation.ORGANIC_MESH,
+                     validation_status="VALIDATED", metrics={"source_fit_rms_mm": 0.05, "free_space_violation_rate": 0.0})
+    solid = Candidate(id="solid", representation=CandidateRepresentation.BREP_SOLID,
+                      validation_status="UNVALIDATED", metrics={"source_fit_rms_mm": 0.001, "free_space_violation_rate": 0.0})
+    assert _candidate_rank_key(mesh) > _candidate_rank_key(solid)
+
+
+def test_action_attempt_identity_changes_only_when_evidence_changes():
+    from scan2cad_recovery.adaptive.decision.action_ranker import ActionRanker
+    ranker = ActionRanker()
+    action = Action(id="one", backend_id="backend", operation=ActionKind.RUN_BACKEND, target_regions=["region"])
+    ranker.prepare_evidence(1)
+    ranker.record_execution(action, loss_after=5.0, success=False)
+    ranker.record_execution(action, loss_after=5.0, success=False)
+    assert ranker.is_plateau_reached()
+    assert ranker._action_signature(action, 1) in ranker.executed_action_hashes
+    ranker.prepare_evidence(2)
+    assert not ranker.is_plateau_reached()
+    assert ranker._action_signature(action, 2) not in ranker.executed_action_hashes
+
+
+def test_predictor_rejects_missing_digest_legacy_and_unknown_schema(tmp_path):
+    import json
+    from scan2cad_recovery.adaptive.decision.tabular_predictor import TabularLossPredictor
+    model_file = tmp_path / "predictor.json"
+    predictor = TabularLossPredictor()
+    predictor.save(model_file)
+    current = json.loads(model_file.read_text())
+    for bad in (current["weights"], {**current, "schema_version": 999},
+                {**current, "model_digest": None}, {**current, "model_digest": "0"*64}):
+        model_file.write_text(json.dumps(bad))
+        with pytest.raises(ValueError, match="PREDICTOR_"):
+            TabularLossPredictor.load(model_file)
+
+
+def test_calibration_receipt_requires_matching_hash():
+    from scan2cad_recovery.adaptive.contracts import validate_scale_receipt
+    ok, _, reason = validate_scale_receipt(
+        {"status": "USER_CONFIRMED", "scale": 1.0, "units": "mm", "reference_id": "ref"},
+        "a"*64,
+    )
+    assert not ok
+    assert reason == "SCALE_RECEIPT_ASSET_HASH_REQUIRED"

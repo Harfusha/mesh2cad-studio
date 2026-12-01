@@ -2054,7 +2054,7 @@ pub unsafe extern "C" fn s2c_rust_feature_edge_groups(
     if lookup.try_reserve(faces_len).is_err() || rows.try_reserve_exact(faces_len).is_err() {
         return -1;
     }
-    for (face_index, face) in faces.chunks_exact(3).enumerate() {
+    for (face_index, face) in faces.as_chunks::<3>().0.iter().enumerate() {
         for (a, b) in [(0, 1), (1, 2), (2, 0)] {
             let key = (face[a].min(face[b]), face[a].max(face[b]));
             if let Some(&index) = lookup.get(&key) {
@@ -2479,7 +2479,9 @@ pub unsafe extern "C" fn s2c_rust_plane_scores_guarded(
         .iter()
         .fold(0.0f64, |largest, p| largest.max(p.abs()));
     for ((plane, count), flag) in candidates
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .zip(counts.iter_mut())
         .zip(flags.iter_mut())
     {
@@ -2493,7 +2495,7 @@ pub unsafe extern "C" fn s2c_rust_plane_scores_guarded(
             continue;
         }
         let mut nearest = f64::INFINITY;
-        for point in points.chunks_exact(3) {
+        for point in points.as_chunks::<3>().0 {
             let distance =
                 (point[0] * plane[0] + point[1] * plane[1] + point[2] * plane[2] + plane[3]).abs();
             nearest = nearest.min((distance - threshold).abs());
@@ -2529,7 +2531,7 @@ pub unsafe extern "C" fn s2c_rust_stl_areas(
     let records = unsafe { std::slice::from_raw_parts(data, byte_len) };
     let output = unsafe { std::slice::from_raw_parts_mut(areas, byte_len / 50) };
     let (mut invalid_vertex, mut invalid_normal, mut reversed) = (false, false, false);
-    for (record, output_area) in records.chunks_exact(50).zip(output.iter_mut()) {
+    for (record, output_area) in records.as_chunks::<50>().0.iter().zip(output.iter_mut()) {
         let value = |index: usize| {
             let offset = index * 4;
             f32::from_le_bytes(record[offset..offset + 4].try_into().unwrap()) as f64

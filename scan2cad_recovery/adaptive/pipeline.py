@@ -104,8 +104,8 @@ def _compute_weighted_residuals(
     }
 
 
-def _candidate_rank_key(c: Candidate) -> tuple[int, int, int, float, float, float]:
-    """Rank candidates by surface representation tier, validation, and geometric fidelity (F-004)."""
+def _candidate_rank_key(c: Candidate) -> tuple[int, int, float, int, float, float]:
+    """Prefer current evidence validation and geometric fidelity over representation."""
     rep_tier_map = {
         CandidateRepresentation.BREP_SOLID: 3,
         CandidateRepresentation.HYBRID_CAD_MESH: 3,
@@ -121,13 +121,13 @@ def _candidate_rank_key(c: Candidate) -> tuple[int, int, int, float, float, floa
         "UNVALIDATED": 1,
         "REJECTED": 0,
     }.get(c.validation_status, 0)
-    viol = float(c.metrics.get("free_space_violation_rate", 0.0))
+    viol = float(c.metrics.get("free_space_violation_rate", math.inf))
     no_viol = 1 if viol <= 0.01 else 0
     rms = float(c.metrics.get("source_fit_rms_mm", 999.0))
     if not math.isfinite(rms):
         rms = 999.0
     solid_tie = 1 if c.is_solid and status_rank >= 2 else 0
-    return (rep_tier, status_rank, no_viol, -rms, float(solid_tie), float(c.confidence))
+    return (status_rank, no_viol, -rms, rep_tier, float(solid_tie), float(c.confidence))
 
 
 _CLARIFICATION_SPECS: dict[str, tuple[str, str, bool]] = {
@@ -285,6 +285,7 @@ class AdaptiveReconstructionPipeline:
     ) -> AdaptivePipelineResult:
         """Execute closed-loop adaptive reconstruction with strict calibration, action identity, and validation gates."""
         start_time = time.perf_counter()
+        self.decision_engine.ranker.reset_execution_history()
         wf_id = workflow_id or f"wf_{uuid.uuid4().hex[:12]}"
         action_trace: list[str] = []
         execution_receipts: list[ExecutionReceipt] = []
@@ -641,6 +642,7 @@ class AdaptiveReconstructionPipeline:
                     "consecutive_stagnant_iterations"
                 ]
                 ranker.last_loss = ranker_state["last_loss"]
+                ranker.evidence_revision = ranker_state.get("evidence_revision", evidence_map.revision)
                 predictor = ranker.loss_predictor
                 predictor.weights = ranker_state["loss_predictor"]["weights"]
                 predictor.model_version = ranker_state["loss_predictor"][
@@ -695,6 +697,7 @@ class AdaptiveReconstructionPipeline:
 
         # 2. Closed-loop decision & execution cycle (F-001, F-002, F-026, F-027)
         while step < max_steps:
+            self.decision_engine.ranker.prepare_evidence(evidence_map.revision)
             step += 1
             snapshot = {
                 "observations": [
@@ -1139,33 +1142,37 @@ class AdaptiveReconstructionPipeline:
 
         elapsed = time.perf_counter() - start_time
 
-        # Ensure every candidate returned has a ValidationReceipt (F-004, F-005)
-        for cand in candidates:
-            if cand.validation_report_id is None:
-                vr = validate_candidate(
-                    cand, evidence_map, dimension_constraints=dimension_constraints
-                )
-                validation_receipts.append(vr)
-
-        # Rollback/select best candidate according to geometric fidelity + validation (never naive is_solid+conf! F-004, F-070)
-        non_rejected = [c for c in candidates if c.validation_status != "REJECTED"]
+        # Revalidate every surviving hypothesis against the same final evidence.
+        # Keep the selected candidate's residual distributions, rather than
+        # presenting the region metrics of whichever candidate ran last.
         active_cand = None
-        if non_rejected:
-            active_cand = sorted(non_rejected, key=_candidate_rank_key, reverse=True)[0]
-        elif best_validated is not None:
-            active_cand = best_validated
-        elif candidates:
-            active_cand = sorted(candidates, key=_candidate_rank_key, reverse=True)[0]
-
-        if active_cand is not None:
-            validation_receipts.append(
-                validate_candidate(
-                    active_cand,
-                    evidence_map,
-                    dimension_constraints=dimension_constraints,
-                )
+        selected_distributions: dict[str, np.ndarray] = {}
+        selected_region_metrics: dict[str, tuple[int, float, float]] = {}
+        for cand in candidates:
+            receipt = validate_candidate(
+                cand, evidence_map, dimension_constraints=dimension_constraints
             )
-            non_rejected = [c for c in candidates if c.validation_status != "REJECTED"]
+            validation_receipts.append(receipt)
+            if cand.validation_status == "REJECTED":
+                continue
+            if active_cand is None or _candidate_rank_key(cand) > _candidate_rank_key(active_cand):
+                active_cand = cand
+                selected_distributions = dict(evidence_map.residual_distributions)
+                selected_region_metrics = {
+                    region.id: (
+                        region.residuals_count, region.residuals_sum_squares,
+                        region.residuals_rms_mm,
+                    )
+                    for region in evidence_map.regions.values()
+                }
+        evidence_map.residual_distributions = selected_distributions
+        for region in evidence_map.regions.values():
+            count, squares, rms = selected_region_metrics.get(
+                region.id, (0, 0.0, math.nan)
+            )
+            region.residuals_count = count
+            region.residuals_sum_squares = squares
+            region.residuals_rms_mm = rms
 
         if clarification_request is not None:
             final_status = "WAITING_FOR_INPUT"
@@ -1194,7 +1201,10 @@ class AdaptiveReconstructionPipeline:
         evidence_map.residual_distributions.clear()
         quality_metrics = {
             "candidate_count": len(candidates),
-            "valid_candidate_count": len(non_rejected),
+            "valid_candidate_count": sum(c.validation_status == "VALIDATED" for c in candidates),
+            "review_candidate_count": sum(c.validation_status == "REVIEW_REQUIRED" for c in candidates),
+            "unvalidated_candidate_count": sum(c.validation_status == "UNVALIDATED" for c in candidates),
+            "rejected_candidate_count": sum(c.validation_status == "REJECTED" for c in candidates),
             "is_solid": active_cand.is_solid if active_cand else False,
             "validation_status": active_cand.validation_status
             if active_cand
