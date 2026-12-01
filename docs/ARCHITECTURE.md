@@ -1,315 +1,136 @@
-# Scan2CAD Studio — Technická architektura a systémová dokumentace
-
-**Verze:** 0.6.0+ (Recovery Core & Geometric Pipeline)  
-**Aktuální stav:** `SOURCE_MODE_PROTOTYPE_NOT_RELEASED` (Release gate zachována ve stavu `NOT_RELEASED`, viz `scan2cad_recovery/release_gate.py`)  
-**Autoritativní technický základ:** B-Rep jádro CadQuery / OpenCASCADE (OCP 7.9.3), FastAPI (127.0.0.1), SQLite WAL s revizním CAS, FastMCP, Win32 Job Objects, offline WebGL2 viewer.
-
----
-
-## 1. Základní filozofie a systémové principy
-
-Scan2CAD Studio je reverzní inženýrský a konstrukční CAD systém určený pro převod 3D skenů (mračen bodů a polygonálních sítí) do plně parametrických CAD modelů (B-Rep těles ve formátech STEP, STL a spustitelného CadQuery kódu).
-
-Systém stojí na čtyřech základních principech:
-
-1. **Sken není CAD:**
-   Mračno bodů nebo trojúhelníková síť představují pouze vzorkovaná měření se šumem, neúplností a potenciálními okluzemi. Nemají inherentní CAD topologii (plochy, válce, otvory, osy). Geometrické entity jsou detekovány deterministickými metodami a striktně odděleny od konstrukčních hypotéz.
-2. **Čtyři autoritativně oddělené vrstvy:**
-   - **Vrstva měření (Observations):** Odvozená fakta přímo ze skenu (prostorové souřadnice, detekované stěny, průměry, lokální normály). Neměnná, hashovaná SHA-256.
-   - **Konstrukční hypotézy (Hypotheses):** Technické interpretace (např. „tato stěna a protější plocha tvoří tloušťku destičky“, „tento válec je průchozím vrtáním“).
-   - **CAD Intermediate Representation (CAD IR):** Čistý deklarativní strom konstrukčních prvků a parametrů nezávislý na konkrétním CAD jádře.
-   - **Nativní B-Rep CAD těleso:** Skutečné parametrické těleso sestavené CAD compilerem v CadQuery / OpenCascade.
-3. **Role AI a hranice autonomie:**
-   AI modely (lokální i externí) smějí sloužit výhradně k asistenci: interpretaci textových záměrů uživatele, návrhům počátečních hypotéz a diagnostice chyb v parametrech. AI **nikdy nesmí** přímo manipulovat s RAW daty skenu, obcházet schválení uživatele, falšovat měření ani tiše přepisovat zamčené parametry.
-4. **Nedostatek informací je platný a vyžadovaný výsledek:**
-   Pokud pro danou oblast neexistují dostatečné body ze skenu nebo chybí mapa optické pozorovatelnosti, systém nikdy nevymýšlí neviděnou geometrii a vrací striktní fail-closed stav `INSUFFICIENT_DATA` s důvodem `OBSERVABILITY_MASK_NOT_AVAILABLE`. Systém neprohlašuje geometrii za metrologicky certifikovanou.
-
----
-
-## 2. Souřadnicové systémy, jednotky a kalibrace
-
-### 2.1 Konvence a transformace
-Systém pracuje výhradně v pravotočivém kartézském souřadném systému se sloupcovými vektory $\mathbf{p} = [x, y, z]^T$.
-Využívají se tři hierarchické referenční rámce:
-- `SCAN_RAW`: Původní souřadnice ze souboru skenu (jednotky `source_units` nemusí být mm).
-- `SCAN_CALIBRATED`: Souřadnice po aplikaci potvrzeného měřítka v milimetrech ($\text{mm}$).
-- `PART_LOCAL`: Fyzický souřadný systém součásti s počátkem a orientací zarovnanými podle hlavních konstrukčních prvků (např. dosedací rovina $Z=0$, osa symetrie $X=0$).
-
-Přechod ze `SCAN_CALIBRATED` do `PART_LOCAL` je definován rigidní transformací:
-$$\mathbf{p}_{\text{part}} = \mathbf{R} \cdot \mathbf{p}_{\text{cal}} + \mathbf{t}$$
-kde matice rotace $\mathbf{R}$ je složena z potvrzených Eulerových úhlů v pořadí rotací podle os $Z$, $Y$, $X$:
-$$\mathbf{R} = \mathbf{R}_z(\gamma) \cdot \mathbf{R}_y(\beta) \cdot \mathbf{R}_x(\alpha)$$
-Translační vektor $\mathbf{t} = [t_x, t_y, t_z]^T$ je vyjádřen v mm. Transformace je v aplikaci neměnná (`registrations/reg-<id>.json`), svázaná s revizí a hashovaná SHA-256.
-
-### 2.2 Vícebodová kalibrace měřítka (§10.4)
-Pro určení fyzického měřítka $s$ ($\text{mm} / \text{source\_unit}$) ze 3 až 12 uživatelem zadaných referenčních vzdáleností $d_i$ (ve skenu) a známých fyzických délek $D_i$ (v mm) s odhadem nejistoty $\sigma_i$ se používá vážená metoda nejmenších čtverců s váhami $w_i = \frac{1}{\sigma_i^2}$:
-$$s = \frac{\sum_{i=1}^N w_i d_i D_i}{\sum_{i=1}^N w_i d_i^2}$$
-Podmíněná rozptylová odchylka odhadu měřítka je:
-$$\sigma_s = \sqrt{\frac{1}{\sum_{i=1}^N w_i d_i^2}}$$
-**Detekce konfliktů (3σ pravidlo):**
-Před i po výpočtu jsou individuální poměry $s_i = D_i / d_i$ diagnosticky porovnány s mediánem. Pokud se libovolná reference odchyluje o více než $3\sigma_i$, systém odmítne kalibraci s HTTP 409 a zprávou `CALIBRATION_REFERENCE_CONFLICT` uvádějící konkrétní konfliktní reference. Konfliktní hodnoty se nikdy tiše nezprůměrují.
-
----
-
-## 3. Geometrická pipeline a mechanické rodiny
-
-### 3.1 Import a vzorkování sítí (§13)
-- **PLY:** Plná podpora formátu PLY v textové (ASCII) i binární (little-endian) variantě. Binární export a import je striktně roundtrip testován s přesností na úrovni float32/float64.
-- **OBJ a STL:** Deterministické plošné vzorkování (barycentrické vážení trojúhelníků podle obsahu s pevným pseudonáhodným seedem). Pro AABB obálky se používají extrémy skutečných vrcholů, aby nedošlo k podhodnocení mezí součásti. Vstupní jednotky STL nejsou nikdy automaticky považovány za mm bez potvrzení uživatele.
-- **Vstupní limity:** Striktní kontrola velikosti vstupu (max. 25 MB RAW data, max. 500 000 bodů pro analýzu, 5 000 bodů pro interaktivní WebGL2 náhled).
-
-### 3.2 Čtyři ověřené konstrukční rodiny
-Systém disponuje plně implementovanou a ověřenou rekonstrukcí pro čtyři mechanické rodiny:
-
-1. **Čtyřotvorová destička (`PLATE_FOUR_HOLES`):**
-   - Geometrická analýza: Detekce horní/dolní dosedací roviny (RANSAC), výpočet tloušťky materiálu, nalezení čtyř cylindrických dutin se společnou normálou osy $Z$, výpočet roztečí $P_x$, $P_y$, průměrů děr a ligamentů k okrajům.
-   - CAD stavba: `EXTRUDED_RECTANGLE` + `HOLE_PATTERN` (4 otvory).
-2. **Souosé průchozí pouzdro (`COAXIAL_THROUGH_BORE_SLEEVE`):**
-   - Geometrická analýza: Detekce rotační symetrie v `PART_LOCAL`, deterministická 1D k-means separace radiálních vzdáleností bodů ve střední Z-sekci na vnitřní vrtání ($R_{\text{bore}}$) a vnější plášť ($R_{\text{outer}}$), nezávislý kruhový fit obou stěn, ověření přítomnosti obou čelních prstencových ploch.
-   - CAD stavba: `REVOLVE` uzavřeného obdélníkového profilu o 360° kolem osy $Z$.
-3. **Úhelník L (`ANGLE_BRACKET_L`):**
-   - Geometrická analýza: Detekce dvou ortogonálních ramen (rameno podél $X$, rameno podél $Z$), stanovení tloušťky stěn, vnitřního zaoblení a pozic montážních otvorů v ramenech.
-   - CAD stavba: B-Rep solid vytvořený protlačením L-profilu s následným odečtením otvorů (`CUT`).
-4. **Organický profil B-Spline (`ORGANIC_SPLINE_PROFILE` — `scan2cad_recovery/spline_fitting.py`):**
-   - Geometrická analýza: Projekce mračna bodů na dominantní rovinu XY, odvození uspořádaného hraničního polygonu (konvexní obal a boundary loop), fitování periodických B-Spline kontrolních bodů s regulovanou hladkostí a zjištěním výšky protlačení podél osy $Z$. Podpora pro prokládání 3D zvlněných povrchů `fit_wavy_surface` s odchylkou RMS $\le 0.05\,\text{mm}$.
-   - CAD stavba: B-Rep solid vytvořený operací `BSPLINE_EXTRUSION` s uzavřeným profilem.
-5. **Stupňovitá rotační hřídel (`STEPPED_ROTARY_SHAFT` — scénář RE-003, `scan2cad_recovery/shaft_geometry.py`):**
-   - Geometrická analýza: Detekce společné rotační osy, segmentace podélných válcových stupňů, detekce osazení, stanovení poloměrů $R_i$ a délek $L_i$.
-   - CAD stavba: Operace `REVOLVE` s polygonálním profilem v rovině $XZ$ revolvingem o 360° s validitou B-Rep tělesa.
-6. **Rekonstrukce poškozených symetrických součástí (scénář RE-004, `scan2cad_recovery/shaft_geometry.py`):**
-   - Geometrická analýza: Detekce roviny symetrie ($YZ$, $XZ$, $XY$), filtrace zachované poloviny mračna bodů, zrcadlení chybějící části.
-   - CAD stavba: Syntéza zachované geometrie a operace `MIRROR` (`union=True`) pro obnovu původního tělesa.
-
----
-
-## 4. General Constraint Engine (§21–23)
-
-Constraint Engine řeší parametrické vazby a udržuje geometrickou konzistenci modelu.
-
-### 4.1 Podporované kategorie vazeb
-1. **HARD (`==`, `<=`, `>=`):**
-   - Striktní rovnosti a nerovnosti parametrů (např. `thickness >= 2.0`, `hole_diameter == 5.0`).
-   - Porušení hard constraintu okamžitě zastaví řešení s chybou `UNSATISFIABLE_CONSTRAINTS`.
-2. **SOFT:**
-   - Optimalizační cíle a preference (např. zaokrouhlení rozteče na celé milimetry). Solver minimalizuje penalizační funkci při zachování všech HARD vazeb.
-3. **RELATIONAL:**
-   - Závislosti mezi parametry (např. `pitch_x <= length - 2 * min_edge_distance`, `bore_radius < outer_radius`).
-   - Podpora propagace řetězených závislostí a detekce konfliktů s dříve uzamčenými parametry.
-4. **TOPOLOGICAL:**
-   - `INSIDE_BOUNDS`: Kontrola, zda prvek (např. vzor otvorů) leží uvnitř půdorysu základního tělesa s uvážením průměru otvoru a minimálního ligamentu.
-   - `THROUGH_HOLE`: Striktní B-Rep verifikace průchozího otvoru. Kontroluje:
-     - oboustranný průraz materiálem (vstupní i výstupní stěna),
-     - zamezení slepým kapsám (`blind/pocket/short cut`),
-     - REVOLVE bore clash test (otvor nesmí kolidovat s vnitřním vrtáním),
-     - HOLE_PATTERN footprint check.
-     - Zákaz „fake flagů“ — příznak průchozího otvoru na neotvorových operacích je fail-closed odmítnut.
-
----
-
-## 5. General CAD Compiler a CadQuery / OpenCascade jádro (§24)
-
-General CAD Compiler provádí deterministickou kompilaci deklarativního CAD IR stromu do B-Rep tělesa.
-
-### 5.1 8-fázová kompilace
-1. **Validace schématu CAD IR:** Typová kontrola Pydantic/JSON schématu, ověření přítomnosti základního tělesa.
-2. **Topologické a závislostní řazení (Dependency Sort):** Seřazení operací podle závislostí prvků (DAG).
-3. **Inicializace bounding boxu a jednotek:** Vymezení pracovního prostoru.
-4. **Konstrukce základního prvku (Base Feature):** Vytvoření výchozího solidu (`EXTRUDED_RECTANGLE`, `CYLINDER`, `REVOLVE`, `EXTRUDED_PROFILE`).
-5. **Aplikace modifikačních prvků (Modifiers):** Subtraktivní a aditivní operace (`POCKET`, `CUT`, `UNION`).
-6. **Vzory a pole (Patterns):** Rozmnožení prvků (`HOLE_PATTERN`, `MIRROR`).
-7. **Dokončovací prvky (Dress-up):** Zaoblení hran (`FILLET`) a sražení (`CHAMFER`).
-8. **Striktní post-verifikace tělesa:** B-Rep validita (kontrola topologie OCCT, přesně 1 solid), analytický výpočet objemu, export a STEP round-trip.
-
-### 5.2 12 podporovaných CSG operací
-Compiler podporuje kompletní sadu 12 CSG operací:
-- `EXTRUDED_RECTANGLE`
-- `EXTRUDED_PROFILE`
-- `CYLINDER`
-- `REVOLVE`
-- `HOLE_PATTERN`
-- `CUT`
-- `UNION`
-- `POCKET`
-- `FILLET`
-- `CHAMFER`
-- `MIRROR`
-- `BSPLINE_EXTRUSION` (protlačení volné křivky zadané kontrolními body B-Spline)
-
-Každá operace podporuje prostorové pozicování a translaci prvků (`position: [x, y, z]`).
-
-### 5.3 Export a ověření nulového driftu
-Compiler generuje sadu hashovaných artefaktů:
-- `model.step`: Nativní ISO-10303 STEP B-Rep soubor.
-- `model.stl`: Polygonální triangulace pro náhled a 3D tisk.
-- `model.py`: Čistý, plně reprodukovatelný CadQuery Python skript. Skript je po vygenerování testovacím během spuštěn a jeho výsledný objem je porovnán s primárním B-Rep solidem — odchylka je nulová ($\Delta V < 10^{-4}\,\text{mm}^3$).
-- `model.cad.json`: Uložená reprezentace CAD IR.
-- `validation.json`: Záznam o validaci solidu, analytickém objemu a stavu dat.
-- `lineage.json`: Provenience modelu, SHA-256 rodičovských souborů a seznam potvrzených odemčení.
-
-### 5.4 Dvougenerační parametrický rebuild (§25)
-Při úpravě parametrů již existujícího modelu:
-- Změněné parametry musí být explicitně odemčeny (`unlock_parameters: [...]`) a schváleny uživatelem (`user_confirmed: true`).
-- Původní kandidátní soubory se **nikdy nepřepisují**. Vzniká nový potomkovský uzel s vlastním ID a záznamem v `lineage.json`.
-- SQLite transakce uplatňuje revizní CAS (`expected_revision`), který brání přepsání souběžným požadavkem.
-
-Viewer zpřístupňuje jen jednoznačně svázané válcové B-Rep plochy `HOLE_PATTERN` s existujícím editovatelným parametrem. API poskytne toto mapování pouze tehdy, když objem a bounds B-Rep shodují STL preview; jinak zůstává vazba vypnutá. Výběr CAD plochy, prvku ve stromu a skenového bodu synchronizuje příslušný parametr. Scan correspondence vyžaduje shodné ID rámce, jednotky mm a známé rozlišení obou vzorků; jinak se skenový bod nepovažuje za navázaný. Browser ověření používá syntetická data a nedokládá fyzickou přesnost.
-
----
-
-## 6. Design Around Scan (§35)
-
-Režim Design Around Scan slouží k návrhu součásti v přítomnosti existující referenční geometrie skenu.
-
-### 6.1 Nekontaktní ochranný rám (DA-001)
-- Šablona `NON_CONTACT_RECTANGULAR_GUARD_V1` vytváří pravoúhlý ochranný kryt/rám kolem AABB referenčního kalibrovaného skenu v potvrzeném rámci `PART_LOCAL`.
-- Rám má definovanou tloušťku stěny, výšku a požadovanou minimální vůli $c$.
-- Disponuje 4 rohovými montážními otvory s explicitním potvrzením souřadnic uživatelem.
-
-### 6.2 Kontrola kolizí podél celé montážní dráhy a obecné 3D trajektorie
-- Podpora obecného prostorového 3D vektoru montáže $\mathbf{v} = [v_x, v_y, v_z]^T$ (včetně šikmého nájezdu např. pod úhlem 45°) se spojitým swept OBB (Oriented Bounding Box) obalem po celé dráze.
-- Pro každý segment rámu se analyticky zkonstruuje **celé swept těleso** odpovídající stopě součásti během celého pohybu.
-- Minimální vzdálenost tohoto swept objemu ke všem uživatelem definovaným zakázaným zónám (`ForbiddenVolume[]`) je porovnána s požadovanou vůlí. Pokud v libovolné mezilehlé poloze dojde k narušení vůle, systém vyhodnotí stav `POSSIBLE_COLLISION` a CAD stavbu zablokuje.
-- Bezpečnostní status: Vzhledem k neúplnosti surového skenu a absenci senzoru viditelnosti systém vrací výsledek `UNKNOWN_DUE_TO_INCOMPLETE_SCAN`, nikdy nepravdivé `VERIFIED_CLEARANCE`.
-
-### 6.3 Kontaktní dosedací oblasti (`ContactRegion`)
-- Podpora pro explicitní specifikaci dosedacích ploch (`ContactRegion`), kde je nulová vůle povolena a vyžadována jako funkční mechanické rozhraní.
-- Mimo deklarované kontaktní zóny zůstává striktně vynucena minimální bezpečnostní vůle $c$; narušení vůle mimo kontaktní zónu vyvolá fail-closed odmítnutí `REFERENCE_ENVELOPE_CLEARANCE_UNMET`.
-
-### 6.4 Montážní adaptér (DA-002)
-- Modul `design_around.py` podporuje generování montážního adaptéru (`adapter_plan`), který zprostředkovává spojení mezi montážními body skenu a rámem.
-
----
-
-## 7. Persistence, úložiště a audit (§27–28)
-
-### 7.1 SQLite databáze a revizní CAS
-- Běží v režimu SQLite WAL (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`).
-- Veškeré mutace probíhají uvnitř transakcí `BEGIN IMMEDIATE`.
-- Každá tabulka vázaná na stav projektu (assets, calibrations, registrations, proposals, design_proposals, cad_candidates, workflows, questions) je chráněna revizním čítačem `expected_revision`. Při nesouladu revize je operace okamžitě zamítnuta s HTTP 409 Conflict.
-- Projektový event log (`events`) je append-only a zaznamenává všechny přechody stavů s časovou značkou a SHA-256 otiskem.
-
-### 7.2 Artifact Store a atomické publikování
-- Soubory artefaktů jsou organizovány do přísně oddělených podadresářů (`project_files/<project_id>/raw/`, `.../registrations/`, `.../proposals/`, `.../cad/`, `.../designs/`).
-- Zápis probíhá přes dočasný soubor ve stejném souborovém systému s následným `fsync` a atomickým vytvořením odkazu/přejmenováním (`Store.publish()`).
-- Každý uložený soubor je kontrolován na shodu kontrolního součtu SHA-256.
-
-### 7.3 Zálohování a obnova workspace (`workspace_backup.py`, §28.4)
-- Používá SQLite Online Backup API pro konzistentní snímek databáze za běhu.
-- Nové nešifrované archivy používají manifest `S2C-WORKSPACE/2` se `schema_version: 2`; nové šifrované archivy používají rámcový AEAD formát `S2C-WORKSPACE/2-ENC`.
-- Obnova i ověření zůstávají zpětně kompatibilní s nešifrovaným a šifrovaným `S2C-WORKSPACE/1`.
-- Zahrnuje pouze doložené referencované soubory z databáze; staging a dočasné soubory jsou ignorovány.
-- Kontroluje limity počtu a velikosti souborů, odmítá path traversal, symlinky a poškozené hashe.
-- Fail-closed politika: Neplatné heslo při obnově selže okamžitě před zápisem na disk a nevytvoří žádný soubor.
-- Obnova je povolena výhradně do čistého adresáře a při zastaveném serveru.
-
-### 7.4 Read-only integrita a audit (`audit.py`)
-- Samostatný nástroj `python -m scan2cad_recovery.audit --data-dir <path>` ověřuje:
-  - SQLite `integrity_check` a `foreign_key_check`,
-  - existenci a shodu SHA-256 všech fyzických souborů evidovaných v databázi,
-  - detekci nebezpečných cest (symlinky, traversal, nepovolené formáty názvů),
-  - detekci osiřelých souborů na disku.
-- `--collect-orphans` provede suchý náhled osiřelých registrovaných artefaktů starších než 7 dní; `--apply` je odstraní jen po úspěšném auditu, zámku zápisu SQLite a kontrole všech DB tabulek včetně workflow a event historie. Soubory se symlinkem, hardlinkem, změněnou identitou nebo mladší než limit zůstanou.
-- Mazání vyžaduje zastavený API server: `python -m scan2cad_recovery.audit --data-dir <path> --collect-orphans --apply --minimum-age-days 30`.
-
----
-
-## 8. Procesní architektura, izolace a Orchestrátor (§29–30)
-
-### 8.1 Izolace workerů v podprocesech
-Veškeré výpočetně náročné nebo geometrické operace jsou přesunuty z hlavního vlákna API serveru do samostatných izolovaných podprocesů:
-- `analysis_worker.py`: Geometrická detekce destičky a pouzdra ze skenu.
-- `cad_worker.py`: CadQuery kompilace CAD IR do B-Rep těles.
-- `design_geometry_worker.py`: Výpočet swept AABB a kolizí pro Design Around.
-- `design_worker.py`: CadQuery stavba ochranného rámu DA-001.
-- `preview_worker.py`: Vzorkování mračna pro WebGL2 preview.
-
-**Bezpečnostní parametry workerů:**
-- Pevný timeout (35 sekund).
-- Čisté prostředí `env` bez systémových tokenů a tajných klíčů.
-- Protokol komunikace: JSON manifest na vstupu, řádkový JSONL na `stdout` pro sledování průběhu, zachycení chyb na `stderr`.
-- Paměťové limity: Na Windows jsou procesy zařazeny do Win32 Job Object s limitem virtuální paměti (`job_objects.py`).
-
-### 8.2 Workflow Orchestrator
-Stavový automat projektu definuje 10 diskrétních stavů životního cyklu:
-`INIT` $\rightarrow$ `RAW_IMPORTED` $\rightarrow$ `CALIBRATED` $\rightarrow$ `REGISTERED` $\rightarrow$ `ANALYZED` $\rightarrow$ `CAD_PROPOSED` $\rightarrow$ `CAD_BUILT` $\rightarrow$ `VALIDATED` (případně chybové a revizní stavy).
-Přechodová matice a rozhodovací logika `choose_next_action` striktně řídí, které operace jsou v daném stavu přípustné.
-
----
-
-## 9. Rozhraní API, FastMCP a integrace
-
-### 9.1 FastAPI REST API (127.0.0.1)
-- Vázáno výhradně na loopback adaptér `127.0.0.1`.
-- Tokenová autentizace (Bearer token generovaný při startu serveru).
-- 43 OpenAPI endpointů pokrývajících kompletní životní cyklus projektu (správa projektů, importy, kalibrace, registrace rámce, analýzy rodin, CAD kompilace, rebuild, Constraint solver, Design Around, zálohování a SSE streamování událostí `/events/stream`).
-
-### 9.2 FastMCP Server (`mcp_server.py`)
-- Exponuje 18 nástrojů přes standardní `stdio` transport pro agentní systémy (Google Antigravity, OpenAI Codex, OpenCode):
-  - `list_projects`, `create_project`, `import_asset`, `calibrate_scale`, `calibrate_references`
-  - `register_frame`, `get_frame`, `analyze_geometry`, `build_cad_plate`, `build_cad_sleeve`
-  - `rebuild_cad`, `get_cad_candidate`, `solve_constraints`, `compile_cad_ir`, `design_around_propose`
-  - `design_around_build`, `create_backup`, `get_status`
-- Integrován do projektových souborů `.gemini/antigravity/mcp.json`, `.codex/mcp.json` a `opencode.json`.
-
-### 9.3 Lokální AI asistent (`model_manager.py`)
-- Podpora pro plně offline dedikovaný proces `llama-server.exe` s hardwarovou akcelerací NVIDIA CUDA 12 a GGUF modelem (`models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`) řízený třídou `LlamaServerLifecycle`.
-- Podpora pro Ollama (`127.0.0.1:11434`) a deterministický pravidlový engine jako spolehlivý offline fallback při nedostupnosti modelu.
-- Funkce: interpretace nestrukturovaných záměrů uživatele (včetně parametrických změn jako „zvětši průměr děr o 1 mm“), generování počátečních hypotéz z měření, oprava nevalidních parametrů CAD IR.
-- Aktuální preflight ověřuje jednorázovou inference přes již načtený model a VRAM před/po. Nález binárky OpenCode stále nedokládá její MCP/ConPTY integraci; ta zůstává samostatně neověřená.
-
-### 9.4 Offline WebGL2 UI a ConPTY Terminál (`web/`, `conpty_terminal.py`)
-- Samostatné offline rozhraní běžící bez externích CDN knihoven.
-- 3D WebGL2 prohlížeč pro vizualizaci mračen bodů (do 5 000 bodů) s rotací, zoomem a barevným kódováním podle výšky $Z$.
-- 3D překryv drátového modelu a polygonů vygenerovaného CAD tělesa.
-- Formuláře pro kalibraci, manuální registraci Eulerových úhlů, výběr rodiny dílu, správu vazeb a přímou kompilaci CAD IR.
-- Integrovaný Windows ConPTY terminál napojený přes WebSocket `/api/v1/terminal/ws` s přímým přístupem k OpenCode CLI a FastMCP nástrojům (§33).
-
-### 9.5 Desktop shell a distribuce (§37) — stav auditu
-- `src-tauri/Cargo.toml` požaduje Tauri `^1.5`, zatímco `Cargo.lock` řeší verzi 1.8.3; konfiguraci a dokumentaci proto nelze označovat jako Tauri 2.
-- `src-tauri/src/main.rs` předá sidecaru volbu portu `0`, ověří jeho loopback handshake a `/health`, a teprve potom načte `/studio/` ze stejného originu. Tauri build a živý desktop tok zůstávají neověřené.
-- `scripts/build_windows_dist.ps1` je jediný podporovaný release entrypoint. Starší bootstrap implementace byla odstraněna; čisté sestavení a instalace na Windows 11 zůstávají neověřené.
-- Stav §37: částečný a neověřený; viz `docs/IMPLEMENTATION_STATUS.md` a `docs/RELEASE_EVIDENCE.md`.
-- Historický stav brány `GATE_2_WINDOWS_CAD_PACKAGING` (`PACKAGED`) nebyl čistou instalací ověřen; aktuální stav §37 viz `docs/RELEASE_EVIDENCE.md`.
-
----
-
-## 10. Bezpečnostní model a integrita kódu
-
-1. **Ochrana proti Path Traversal:** Všechny cesty jsou validovány vůči kořenovému adresáři projektu; jakýkoliv pokus o únik přes relativní sekvence (`..`) nebo absolutní cesty je okamžitě zachycen.
-2. **Zákaz manipulace se symlinky:** Databáze i soubory v úložišti nesmí být symbolickými odkazy; testy symlinků jsou fail-closed.
-3. **Neměnnost RAW dat:** Surový importovaný sken je po uložení označen jako read-only a jeho SHA-256 hash je ověřován při každém čtení.
-4. **Neprivilegovaný běh:** Server nevyžaduje administrátorská oprávnění a nepoužívá nebezpečné systémové příkazy.
-5. **Licenční inventář a audit souladu (§37.5):** Trvalá evidence licencí třetích stran je spravována v `docs/LICENSE_INVENTORY.md` a strojově čitelném manifestu `docs/DEPENDENCY_MANIFEST.json` (generováno přes `scripts/generate_dependency_manifest.py`). Splňuje podmínky pro komerční offline distribuci OCP (LGPL s OCCT výjimkou), CadQuery (Apache-2.0), FastAPI/Pydantic/Trimesh (MIT) a Qwen2.5-Coder (Apache-2.0).
-
----
-
-## 11. Fyzická akceptace a CMM metrologická validace (§38–41, B-01, GATE_6)
-
-Modul `scan2cad_recovery/acceptance_validator.py` implementuje verifikační aparát pro vyhodnocování odchylek rekonstruovaných CAD modelů vůči nezávislým měřením na souřadnicovém měřicím stroji (CMM):
-- Generování šablony CMM inspekčního protokolu (`generate_cmm_template`) pro všech 15 požadovaných fyzických scénářů dílů (§38.2).
-- Automatické porovnání jmenovitých rozměrů CAD tělesa proti kalibrovaným fyzickým rozměrům z protokolu s vyhodnocením tolerančních pásem (výchozí tolerance: rozteč $\pm 0.05\,\text{mm}$, průměr $\pm 0.05\,\text{mm}$, tloušťka $\pm 0.08\,\text{mm}$, povrchový RMS $\le 0.15\,\text{mm}$).
-- Dostupný dataset pokrývá 15 syntetických geometrických scénářů. Nejde o fyzické skeny ani ověřená CMM měření.
-- Report `reports/geometry_acceptance_report.json` potvrzuje 15/15 geometrických porovnání, ale uvádí `dataset_class: synthetic`, `physical_evidence_status: UNVERIFIED` a `real_scan_acceptance_count: 0`. `all_accepted: true` znamená pouze průchod geometrických porovnání.
-- Fyzická brána `GATE_6_RELEASE_V1` zůstává neověřená, dokud nebude dodán a nezávisle ověřen reálný scan a CMM protokol.
-- Výpočet metrologického souhrnu (Pass/Fail na součást, maximální odchylka, identifikace nevyhovujících prvků).
-
-Lokální preflight z 16. listopadu 2026 po instalaci uzamčených `[test,gpu]` závislostí ověřil CAD/Python runtime, GATE 3 `SOURCE_TESTED`, GATE 4 `SOURCE_VERIFIED` a jednoprvkovou CUDA inference pro GATE 5 `LOCAL_GPU_ONLINE`. GATE 6 zůstává `BLOCKED`: clean Windows 11 a offline receipt nejsou platné a reálná fyzická evidence zůstává 0/15.
-
----
-
-## 12. Rozšířené moduly pro výrobu a metrologii (ISO 2768, 2D DXF, 3D Caliper)
-
-### 12.1 Klasifikace tolerancí ISO 2768-1 a ISO 286 (`metrology.py`)
-- **Toleranční třídy:** Automatické zařazení naměřených odchylek do tříd ISO 2768-1: `f` (Fine / Precision, $\pm 0.05$ až $\pm 0.3\,\text{mm}$), `m` (Medium / Standard Machining, $\pm 0.1$ až $\pm 0.8\,\text{mm}$), `c` (Coarse) a `v` (Very Coarse).
-- **Inspekční certifikát:** Generování samostatného, vizuálně čistého HTML protokolu (`generate_html_certificate`) obsahujícího tabulku konstrukčních prvků, tolerančních pásem, status shody a celkovou dosaženou třídu přesnosti.
-- **Rozhraní:** CLI parametr `--report-html` a REST API endpoint `GET /api/v1/projects/{pid}/metrology/certificate`.
-
-### 12.2 Generátor výrobních 2D DXF výkresů (`dxf_exporter.py`)
-- **Čistá Python implementace:** Vytváří AutoCAD R12/2000 kompatibilní vektorové DXF výkresy bez závislosti na těžkých externích knihovnách (ezdxf).
-- **Vrstvy a kótování:** Generuje vrstvy `OUTLINE` (obrys dílu), `HOLES` (otvory a vrtání), `CENTERLINES` (osy a roztečné kružnice) a popisy rozměrů `TEXT`.
-- **Podpora tvarových rodin:** Plná parametrická projekce pro desky s otvory (`PLATE_FOUR_HOLES`), pouzdra (`COAXIAL_THROUGH_BORE_SLEEVE`), úhelníky (`ANGLE_BRACKET_L`) a stupňovité hřídele (`STEPPED_ROTARY_SHAFT`).
-- **Rozhraní:** CLI parametr `--dxf` a REST API endpoint `GET /api/v1/projects/{pid}/cad/dxf`.
-
-### 12.3 Interaktivní 3D Caliper měřidlo ve WebGL2 prohlížeči (`web/viewer.js`, `web/app.js`)
-- **Bodové měření:** Umožňuje uživateli aktivovat režim měřidla (`Caliper / Posuvné měřidlo`), kliknutím vybrat dva libovolné body na mračnu bodů nebo CAD geometrii a v reálném čase spočítat a zobrazit jejich euklidovskou vzdálenost v milimetrech včetně delta složek ($dX, dY, dZ$).
-- **UI integrace:** Export DXF a zobrazení metrologického protokolu přímo z bočního ovládacího panelu webové aplikace a desktopového Tauri okna.
+# Scan2CAD Studio — architecture
+
+This document describes executable boundaries in `Harfusha/mesh2cad-studio`, reviewed against `9dcfd89e9aaa433d65576adea5b6d0635c099592` on 2026-12-01. Product requirements belong in the [product specification](SCAN2CAD_PRODUCT_SPEC.md); recorded verification belongs in [release evidence](RELEASE_EVIDENCE.md). Neither the presence of a module nor this source review establishes clean-machine, GPU, headset or physical-metrology acceptance.
+
+Scan2CAD Studio turns scan evidence into reviewable CAD/surface candidates. It supports several representations and reconstruction paths. It does not promise that every arbitrary scan becomes a fully editable parametric solid.
+
+## 1. Processes and interfaces
+
+```mermaid
+flowchart TD
+    Browser["Browser Studio"] --> API["Python HTTP server"]
+    Desktop["Tauri desktop shell"] --> API
+    VR["Unity PCVR client"] --> API
+    Agent["MCP client"] --> MCP["Python MCP process"]
+    API --> Logic["Geometry and workflow code"]
+    MCP --> Logic
+    API --> Store["SQLite and project files"]
+    MCP --> Store
+    Logic --> CPU["CPU and native Rust geometry"]
+    Logic --> CUDA["Optional CUDA operations"]
+    Logic --> Models["Optional local AI runtimes"]
+```
+
+The diagram shows logical dependencies, not a promise that every computation runs in a separate process. HTTP background jobs, bounded subprocess workers and synchronous MCP calls coexist.
+
+| Boundary | Current implementation | Responsibility |
+|---|---|---|
+| HTTP server | [`server.py`](../scan2cad_recovery/server.py), [`api.py`](../scan2cad_recovery/api.py) | Opens a retained socket on `127.0.0.1`; port `0` selects an available port. Serves Studio and project APIs. |
+| HTTP route factories | [`routes/`](../scan2cad_recovery/routes/) | Project, scan, photo, AI, event, workflow and system routes using `ApiContext`. Many CAD/cleaning routes still live in `api.py`; the application is not fully split into router/service modules. |
+| Shared services | [`services/`](../scan2cad_recovery/services/) | Project, scan, CAD, candidate-source and metrology operations used by callers. API and MCP also contain domain orchestration directly. |
+| MCP process | [`mcp_server.py`](../scan2cad_recovery/mcp_server.py) | FastMCP tools call the same Python domain code and workspace store directly. MCP is not a proxy to a running HTTP server. |
+| Browser UI | [`web/index.html`](../web/index.html), [`web/app.js`](../web/app.js), [`web/app/`](../web/app/) | Guided workflow, project library, localization, diagnostics and advanced controls; viewer rendering is separate from authoritative geometry. |
+| Windows desktop | [`src-tauri/src/main.rs`](../src-tauri/src/main.rs), [`tauri.conf.json`](../src-tauri/tauri.conf.json) | Tauri **1.x** shell starts and verifies the packaged Python sidecar, waits for loopback readiness/health, and loads that server's Studio origin. |
+| PCVR | [`pcvr/`](../pcvr/) and Python `quest_*` modules | Separate Unity/Meta Horizon Link client; accesses existing project/candidate/workflow APIs plus Quest capture and preview endpoints over local HTTP/WebSocket. See [PCVR documentation](../pcvr/README.md). |
+| Native geometry | [`rust_geometry.py`](../scan2cad_recovery/rust_geometry.py), [`crates/scan2cad-geometry-core/`](../crates/scan2cad-geometry-core/) | In-process `ctypes` bridge to the Rust geometry DLL for selected hot paths. This is distinct from the Tauri shell. |
+
+Studio and MCP share projects only when they use the same resolved data directory. [`data_paths.py`](../scan2cad_recovery/data_paths.py) handles explicit `--data-dir`, `SCAN2CAD_DATA_DIR`, and the per-user default. A shared source checkout alone does not select a shared workspace.
+
+## 2. Data and geometry flow
+
+### Intake, units and frames
+
+Public project import accepts PLY, OBJ and STL. [`upload_guard.py`](../scan2cad_recovery/upload_guard.py) checks file type/signature, compressed input and bounded counts before expensive parsing. [`importers.py`](../scan2cad_recovery/importers.py) implements the parsers and deterministic sampling.
+
+At the reviewed source revision the input file ceiling is **128 MiB**, the PLY/OBJ vertex/point ceiling is **500,000**, and the triangle ceiling is **2,000,000**. These are intake limits, not a claim that the UI draws every element or that every backend can process the maximum input within a fixed time. Preview and backend budgets are separate. Low-level parser helpers are not automatically supported public import formats.
+
+Imported source coordinates are not silently treated as millimetres. The data model distinguishes `SCAN_RAW`, calibrated millimetres (`SCAN_CALIBRATED`), and a confirmed rigid part frame (`PART_LOCAL`). Scale and reference evidence are stored with the source asset. [`frame_registration.py`](../scan2cad_recovery/frame_registration.py) applies rigid transforms; registration is not a way to conceal a scale mismatch. Per-asset confirmed frame records are immutable; a different registration follows the explicit reimport path.
+
+Multi-scan registration lives in [`multiscan_registration.py`](../scan2cad_recovery/multiscan_registration.py) and [`multiscan_workflow.py`](../scan2cad_recovery/multiscan_workflow.py). A proposal exposes alignment/overlap evidence and uncertainty; confirmation creates a derived observed-points source while preserving originals. That merge is not itself a CAD candidate and does not fill unobserved surface.
+
+### Reconstruction paths
+
+The codebase contains both family-oriented reconstruction and general/adaptive processing. Keep their contracts distinct:
+
+| Path | Main implementation | Result boundary |
+|---|---|---|
+| Family-oriented proposals and rebuilds | `geometry.py`, `sleeve_geometry.py`, `bracket_geometry.py`, `shaft_geometry.py`, `cad_worker.py` and shared contracts | Supported shapes/parameter sets have dedicated evidence and build rules. Parameter editing is limited to the families and operations supported by the selected tool. |
+| General/smart reconstruction | `general_reconstruction.py`, `smart_cad_engine.py`, `universal_cad_reconstruction.py`, `reconstruction/` | Can preserve a mesh/open surface when evidence does not support a trustworthy solid. A successful file export is not a guarantee of analytic features or editable design intent. |
+| Declarative CAD IR | [`cad_compiler.py`](../scan2cad_recovery/cad_compiler.py) | Validates CAD IR, parameters and feature dependencies, builds with CadQuery/OpenCASCADE and exports/validates the candidate. `CadCompiler.SUPPORTED_OPERATIONS` is the operation catalog. |
+| Adaptive reconstruction | [`adaptive/pipeline.py`](../scan2cad_recovery/adaptive/pipeline.py), [`adaptive/workflow_service.py`](../scan2cad_recovery/adaptive/workflow_service.py) | Evaluates registered backends/candidates, records evidence and quality, asks for missing inputs, and resumes project-bound work. |
+
+The CAD IR compiler includes primitives, extrusions, revolve, hole patterns, Boolean operations, dress-up features, spline/torus operations and surface-backed operations. Do not infer support from a handwritten count of “12 CSG operations”; the actual schema and operation set are in the compiler and contracts. Raw Python execution through `cad_compile_script` is disabled; the MCP replacement is validated `cad_compile_ir`.
+
+[`adaptive/contracts.py`](../scan2cad_recovery/adaptive/contracts.py) distinguishes measured evidence (`RAW_MEASURED`, `REGISTERED_MEASURED`, `MULTIVIEW_TRIANGULATED`) from image constraints, AI priors, analytic inference, generated hypotheses and unknowns. Candidate representations include B-Rep solids/sheets, meshes, hybrid CAD/mesh, implicit surfaces and point clouds. They must retain their identity when ranked, validated and exported.
+
+The adaptive pipeline registers surface, CAD, cleaning and photogrammetry backends, then uses [`BackendRegistry`](../scan2cad_recovery/adaptive/backends/registry.py) capability probes and resource estimates. Registration does not make a missing native extension or model weight available. Backend failures and unavailable capabilities must remain visible in the result/receipts rather than being described as successful use of the requested algorithm.
+
+### Validation, review and exports
+
+[`result_quality.py`](../scan2cad_recovery/result_quality.py) separates geometry quality from transfer/export success. The common assessment binds the source and candidate hashes, geometry state, validation state, STEP transport and user confirmation.
+
+- `VALID_BREP` / `VALID` requires consistent solid/volume and STEP-roundtrip evidence.
+- `OPEN_SURFACE` describes a surface with no valid solid claim. Tessellated AP242 STEP is a distinct surface representation.
+- Unknown, inconsistent or failed metrics remain invalid/review-required; a positive-looking volume alone is not proof of a solid.
+- `cad_confirm` approves the freshly validated, hash-bound B-Rep candidate after explicit user approval. It does not certify dimensional accuracy or manufacturing suitability.
+
+Candidate artifacts may include `model.step`, `model.stl`, `model.cad.json`, `model.py`, `validation.json` and `lineage.json`, depending on the producing path. Do not assume every candidate contains a meaningful editable parameter tree or every export kind. DXF, drawings, bundles and metrology exports have candidate-specific prerequisites.
+
+[`candidate_change.py`](../scan2cad_recovery/candidate_change.py) persists candidate-change proposals and binds preview/confirmation/rejection to the exact proposal and project revision. Accepted changes create a new candidate; prior source and candidate artifacts remain available. Viewer parameter selection is exposed only where the backend supplies an unambiguous binding, not for every visible triangle.
+
+### Cleaning, photos and inference
+
+Cleaning and symmetry use a proposal → review → confirmation flow. [`scan_cleaning.py`](../scan2cad_recovery/scan_cleaning.py), [`cleaning_proposal.py`](../scan2cad_recovery/cleaning_proposal.py) and MCP/API orchestration retain original data and reject stale confirmation hashes. Mirror-plane, mirror-cross and rotational proposals have different evidence requirements. An inferred repair is not relabelled as a measured surface; preview-only or unsupported results do not authorize candidate creation.
+
+Photos are stored through [`reference_photos.py`](../scan2cad_recovery/reference_photos.py). Annotations and scan-photo correspondences feed the explicit camera-pose review in [`photo_pose_review.py`](../scan2cad_recovery/photo_pose_review.py). Projection requires a matching confirmed pose and current inputs. It labels approximate observed/occluded/unknown regions and does not alter geometry or infer physical scale from a photograph.
+
+## 3. Execution, resources and continuation
+
+HTTP reconstruction and adaptive jobs can run in background threads, with persisted workflow state and bounded status/preview payloads. Specific CAD/analysis/compiler operations use subprocess workers and configured time/memory limits. Other Python and native calls execute in-process. There is no universal “every expensive operation is isolated” rule or one fixed 35-second timeout across all paths.
+
+[`worker_environment.py`](../scan2cad_recovery/worker_environment.py), [`process_isolation.py`](../scan2cad_recovery/process_isolation.py) and [`job_objects.py`](../scan2cad_recovery/job_objects.py) provide worker environment/process support where called. Windows Job Objects and Tauri's sidecar lifecycle are platform-specific; the existence of those helpers does not establish clean shutdown on every runtime path.
+
+[`reconstruction_checkpoints.py`](../scan2cad_recovery/reconstruction_checkpoints.py) and the adaptive workflow service bind resumable state to inputs and pipeline identity. Candidate reuse also checks input/geometry identities; a stale checkpoint is not equivalent to a completed run. HTTP adaptive dispatch can run asynchronously; the corresponding MCP adaptive calls use synchronous execution. Generic MCP `workflow_resume` changes persisted status, while `adaptive_workflow_resume` actually resumes adaptive computation.
+
+The acceleration layers are separate:
+
+- CadQuery/OpenCASCADE geometry is CPU work.
+- Selected point-cloud, registration, distance and reconstruction operations can use PyTorch/CUDA, subject to [`gpu_runtime.py`](../scan2cad_recovery/gpu_runtime.py) and [`gpu_scheduler.py`](../scan2cad_recovery/gpu_scheduler.py).
+- `rust_geometry.py` loads the Windows geometry DLL through `ctypes`; selected functions have Python/NumPy alternatives when the native capability is unavailable. There is no automatic Linux/macOS native-library loader implied by the existence of a Rust crate.
+- Backend-specific capability/resource reports decide whether an operation can use a CPU alternative or must report unavailability. GPU support is not a blanket claim that every path is accelerated or has an equivalent fallback.
+
+Local AI runs through [`model_manager.py`](../scan2cad_recovery/model_manager.py) and the adaptive decision client. Ollama/llama.cpp profiles, installed model identity and successful inference are separate states. The adaptive tabular predictor uses versioned Ridge weights or cold-start priors. See [local AI runtimes and profiles](OFFLINE_MODELS_MANIFEST.md).
+
+## 4. Persistence and upgrades
+
+[`Store`](../scan2cad_recovery/store.py) owns `project.sqlite` and project files under `project_files/<project_id>/`. The database uses WAL, foreign keys and transactional revision checks. Mutating routes/tools whose schemas carry `expected_revision` check it against the current project; callers must consume the returned revision before their next dependent change. Some lower-level tools obtain the current revision internally, so do not assume every tool has an identical signature.
+
+Stored file paths use the [`artifact registry`](../scan2cad_recovery/artifact_registry.py), generated IDs, confined path handling and size/hash checks. Publication writes and syncs a same-filesystem temporary file, then links to a unique final path without overwriting it. Database events record operations; filesystem integrity checks verify the files referenced by that state.
+
+Database schema version, backup format, package version and release-manifest schema are different values. `Store` rejects a nonempty older schema with `DATABASE_SCHEMA_MIGRATION_REQUIRED`; normal startup does not silently migrate it. The explicit one-time upgrade is [`scripts/migrate_project_store.py`](../scripts/migrate_project_store.py), which takes a pre-migration database snapshot. Newer unsupported schemas are refused.
+
+[`workspace_backup.py`](../scan2cad_recovery/workspace_backup.py) uses SQLite's backup API, a referenced-file manifest and SHA-256 verification. The current accepted archive formats are **`S2C-WORKSPACE/2`** and encrypted **`S2C-WORKSPACE/2-ENC`** with manifest schema 2. V1 archives are not accepted by the current verifier/restore path. Encryption is chunked authenticated AES-GCM; it is not an archive signature or proof of origin.
+
+For a consistent operational backup/restore, follow the [backup and recovery instructions](TROUBLESHOOTING_AND_FAQ.md), stop writers as instructed, verify the archive and restore into a new, non-existing destination directory. A candidate export bundle does not back up the whole workspace. [`audit.py`](../scan2cad_recovery/audit.py) checks database/filesystem integrity; orphan collection has a separate explicit apply operation.
+
+## 5. UI, PCVR and network boundaries
+
+Studio is a local HTML/JavaScript interface with TypeScript build/type-check support. Its current guided journey is **Add scans → Prepare → Build → Review & export**, with a project library and secondary tools. English is the default and Czech is selectable through the localization modules in `web/app/`. Viewer transforms and sampled preview geometry must not be treated as changes to source coordinates or calibrated measurements.
+
+The PCVR client is a separate Unity application, not a browser page in VR or a standalone Quest APK delivered by the Windows build. It reuses project data and exposes the supported inspection/capture/workflow actions documented in [Quest PCVR realtime](QUEST_PCVR_REALTIME.md). Python `quest_workspace_api.py` provides preview/navigation and specific calibration/environment helpers; `quest_live.py` accepts bounded stereo evidence and emits review-only guidance/points. Inspection-root manipulation remains distinct from capture registration. Physical camera availability, tracking and headset behavior require the [PCVR acceptance procedure](QUEST_PCVR_ACCEPTANCE.md).
+
+The HTTP server binds to literal loopback. Its API uses bearer or session-cookie authentication, Host/Origin checks and a local Studio bootstrap cookie. The optional ConPTY terminal is disabled unless explicitly enabled at launch. Public health/version/manifest routes are distinct from authenticated project operations. Source entry points are [`server.py`](../scan2cad_recovery/server.py), [`api.py`](../scan2cad_recovery/api.py) and [`routes/system.py`](../scan2cad_recovery/routes/system.py).
+
+[`network_policy.py`](../scan2cad_recovery/network_policy.py) supplies local URL checks, redirect checks, offline-environment helpers and a scoped socket guard. Selected model/other callers use these helpers; they are not an operating-system egress firewall and do not certify third-party runtime behavior. Explicit local-network use and installation/provisioning are separate from the default loopback model policy.
+
+For the current HTTP contract, inspect the running server's `/openapi.json` and route definitions. [`contracts/openapi_generated.json`](../contracts/openapi_generated.json) is a generated snapshot; regenerate it when intentionally changing the API contract. Do not maintain handwritten endpoint totals in prose. The [MCP reference](MCP_CAPABILITY_MATRIX.md) inventories the actual tool registrations and explains the interface gaps.
+
+## 6. Packaging, identity and evidence
+
+[`pyproject.toml`](../pyproject.toml) allows Python 3.11+ at package level, but the current `uv` lock environment is Windows x64 / Python **3.11** with `uv` **0.11.30**. This is the reproducible release target. The packaged desktop is Tauri 1.x with a Python sidecar and bundled web/native assets; the PCVR build is separate. See the [Windows guide](WINDOWS_CLEAN_INSTALL_GUIDE.md) and [installer architecture](MODULAR_INSTALLER_ARCHITECTURE.md) for exact commands and artifact layout.
+
+[`release_manifest.py`](../scan2cad_recovery/release_manifest.py) separates product version (`1.0.0`), engine version (`0.6.0`), build identity, channel, product status, metrology status and installer hash. The default `beta` / `BETA_NON_CERTIFIED` label is not proof that release acceptance has passed. [`runtime_identity.py`](../scan2cad_recovery/runtime_identity.py) exposes comparable loaded-code/build identity so clients can detect a stale process.
+
+[`release_gate.py`](../scan2cad_recovery/release_gate.py), acceptance validators and hash-bound receipts determine what was actually verified. A synthetic geometric test, native compilation, source-only smoke test, Windows clean install and physical/CMM acceptance are different evidence. Preserve that distinction in status reports; do not promote old test counts or “RELEASED” snapshots to current results.
+
+Relevant regression areas include `tests/test_mcp_tool_contract.py`, `tests/test_adaptive_workflow_integration.py`, `tests/test_reconstruction_result_quality.py`, `tests/test_workspace_backup.py`, `tests/test_package_resources.py`, and the browser/PCVR suites. Their presence documents coverage intent; only a recorded run establishes a pass for a particular revision and environment. The [implementation status](IMPLEMENTATION_STATUS.md) links current interfaces and remaining evidence boundaries.

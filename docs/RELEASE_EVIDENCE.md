@@ -1,5 +1,7 @@
 # Scan2CAD release evidence registry
 
+> **Evidence scope:** This is a cumulative record of dated runs, not a live release manifest. Each status, test count, installer hash and reference to a “current” build applies to its recorded revision and environment. The [implementation map](IMPLEMENTATION_STATUS.md) describes current source boundaries; the [documentation index](README.md) points to current operating instructions. Evaluate a new binary against its own manifest and receipts instead of inheriting an older PASS.
+
 Audit date: 2026-11-12; current-candidate follow-up: 2026-11-13  
 Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 

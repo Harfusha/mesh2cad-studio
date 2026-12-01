@@ -1,1 +1,5 @@
 fixtures/large_scale_benchmark/organic/real_scans/platanus_occidentalis_large_stress.ply filter=lfs diff=lfs merge=lfs -text
+
+# Keep generated documentation byte-stable across Windows and Unix checkouts.
+docs/DEPENDENCY_MANIFEST.json text eol=lf
+docs/LICENSE_INVENTORY.md text eol=lf

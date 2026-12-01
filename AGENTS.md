@@ -1,147 +1,116 @@
-# Scan2Cad — Agent Instructions
+# Scan2CAD Studio — repository instructions
 
-## Project overview
+## Start from the current source
 
-`scan2cad-recovery-module` is a Windows-only offline scan-to-parametric-CAD pipeline.
-Stack: Python 3.11, FastAPI, CadQuery (OpenCASCADE), trimesh, PyMeshLab, PyTorch (CUDA 13).
+The product is **Scan2CAD Studio**, the repository is `Harfusha/mesh2cad-studio`,
+and the Python distribution is `scan2cad-recovery-module`.
 
-```
-scan2cad_recovery/   # production source
-tests/               # 170+ pytest files
-fixtures/            # synthetic test meshes (*.ply, *.stl)
-```
+Read [the documentation index](docs/README.md) and
+[implementation status](docs/IMPLEMENTATION_STATUS.md) for the current map.
+Use [DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup and validation commands.
+The code, lockfiles, schemas and CI workflows define current behavior; dated
+plans, audit handoffs and test receipts describe their recorded revision.
+Do not treat an unchecked plan as proof that code is absent, or an old PASS as
+proof that the current branch works.
 
-## Running tests
+## Repository map
 
-Install test dependencies first:
+| Path | Responsibility |
+|---|---|
+| `scan2cad_recovery/` | FastAPI backend, MCP, CLI, project store, geometry and worker orchestration |
+| `scan2cad_recovery/routes/`, `scan2cad_recovery/services/` | Extracted routes/services; `api.py` still contains substantial application behavior |
+| `scan2cad_recovery/adaptive/` | Adaptive workflow, evidence, backend registry and decision layer |
+| `web/` | Studio UI, viewer and generated JavaScript; not a React application |
+| `web/app/`, `web/app/locales/` | Guided workflow, state helpers and EN/CS localization |
+| `src-tauri/` | Tauri 1 Windows desktop shell and sidecar lifecycle |
+| `crates/scan2cad-geometry-core/` | Native Rust geometry kernels used through the Python adapter |
+| `pcvr/` | Separate Unity Windows PCVR client; not a standalone Quest APK |
+| `scripts/` | Packaging, migration, evidence, verification and benchmark entry points |
+| `tests/`, `fixtures/` | Regression suites and test data; evidence classes are not interchangeable |
+| `docs/` | Current guides plus dated design, audit and verification records |
 
-```powershell
-uv pip install -e ".[test]"          # unit + integration
-uv pip install -e ".[test,gpu]"      # also installs torch+cu130
-```
+## Environment and commands
 
-### Testmon — inteligentní cache (výchozí)
+- The reproducible Python lock targets **Windows AMD64 / Python 3.11** and requires
+  **uv 0.11.30**. `requires-python >=3.11` does not widen the lock's environment.
+- Use `uv sync --locked` with the extras needed by the task and `uv run --locked`.
+  Do not replace the release lock with an ad hoc `uv pip install -e` environment.
+  The separate synthetic PCVR CI job intentionally has its own bounded dependencies.
+- Test/quality setup, browser installation and exact CI commands are in
+  [DEVELOPMENT.md](docs/DEVELOPMENT.md). Frontend CI uses Node 22, `npm ci`,
+  `npm run typecheck`, `node --test tests/*.cjs` and script syntax checks.
+- Ruff **is enforced** in CI, currently for `F821`. Mypy checks a selected list of
+  modules; do not describe it as whole-project strict typing. Avoid whole-repo
+  formatting churn for unrelated edits.
+- `scripts/run_local_ci.ps1` is a historical helper with a narrower/different step
+  set. It does not replace `.github/workflows/ci.yml`.
+- Native Windows packaging uses `scripts/build_windows_dist.ps1`. A placeholder
+  sidecar used by CI's `cargo check` is not a runnable desktop build.
 
-`pytest-testmon` je nyní opt-in; výchozí běh spouští všechny vybrané testy bez cache. Po první kompletní sadě testů si
-zapamatuje, které zdrojové soubory každý test pokrývá. Při dalším spuštění přeskočí testy,
-jejichž zdrojové závislosti se nezměnily.
+## Make changes at the right boundary
 
-```powershell
-# Běžná vývojová smyčka — selektivní lokální testmon
-pytest -m unit --testmon
+- Keep the project single-owner/local. Do not introduce tenant scaffolding or
+  external runtime services to solve a local task.
+- Preserve original scan assets, candidate lineage, hashes, revisions and
+  review/confirmation semantics. Never silently infer physical scale, fill unknown
+  geometry as observed, or label a geometric check as physical certification.
+- Use the actual supported MCP/API names and request schemas. Check
+  `mcp_server.py`, the route factories, `contracts.py` and the contract fixtures;
+  [the MCP matrix](docs/MCP_CAPABILITY_MATRIX.md) explains operation boundaries.
+- Schema changes belong in explicit, versioned migrations, with current-schema
+  reads after migration. Do not add silent legacy readers or compatibility aliases.
+  The current project-store migration entry point is `scripts/migrate_project_store.py`.
+- Keep Studio English by default with explicit, persisted Czech selection. Follow
+  [the copy guide](docs/studio-copy-guide.md). Preserve user content and protocol
+  identifiers when translating. Frontend catalogs and Unity localization are
+  separate implementations that must stay coherent.
+- Inspect `tsconfig.build.json` before changing generated JS. Edit the relevant
+  `.ts` source and rebuild its output where the file is generated; plain JS/MJS
+  modules remain plain JS/MJS.
+- GPU, native Rust, CadQuery and local-model availability are distinct. Check the
+  actual adapter and reported capability; do not promise universal GPU acceleration
+  or a CPU fallback for every operation. B-Rep construction uses CPU.
+- Do not edit `.local-ai-hub/` state files directly.
 
-# Vynucení spuštění všech testů a aktualizace testmon databáze
-pytest -m "unit or integration" --testmon-noselect
-# nebo vymazání cache: Remove-Item .testmondata* ; pytest -m "unit or integration"
+## Validation proportional to the change
 
-# Explicitní přeskočení testmonu (např. pro CI full-run nebo coverage report)
-pytest -m "unit or integration" --no-testmon
+- Run focused tests for changed behavior first. Use registered pytest markers in
+  the local edit loop; tests may carry more than one marker. A `gpu` marker does
+  not itself prove that a GPU was used.
+- CI's general Python suite selects `not browser and not distribution`; browser
+  tests run separately with installed Chromium. Distribution tests require real
+  built release artifacts. See the exact commands in the development guide.
+- Testmon is **opt-in**. It may speed up a local loop but must not hide untested
+  changes in a claimed complete run. Use `--no-testmon` for full verification and
+  explicit coverage runs.
+- Register new markers in `pyproject.toml` before using them and add an appropriate
+  module-level `pytestmark`. GPU-only tests should skip honestly when hardware is
+  missing; CPU-capable tests should still exercise the CPU path.
+- For documentation-only work, verify commands/flags against their parsers,
+  relative links and tool names against the checkout, and the affected documentation
+  contract tests. Do not claim a Windows install, live model, CUDA, Unity or headset
+  run from static inspection.
 
-# Coverage report (testmon a --cov nelze kombinovat)
-pytest -m "unit or integration" --no-testmon --cov --cov-report=html
-```
+## Keep documentation synchronized
 
-> [!TIP]
-> `.testmondata` je lokální soubor — je v `.gitignore`, necommituje se.
-> Každý vývojář má vlastní cache odvozenou od svých lokálních změn.
+Update the guide for the changed public behavior in the same change:
 
-### Marker-based test selection (always use `-m`)
+| Change | Update/check |
+|---|---|
+| Setup, entry points, platform/lock or CI | `README.md`, `docs/DEVELOPMENT.md`, Windows guide, these instructions |
+| User workflow or UI labels | Beginner/expert guides, EN/CS catalogs, copy guide |
+| Backend boundaries or supported capabilities | `docs/ARCHITECTURE.md`, `docs/IMPLEMENTATION_STATUS.md` |
+| MCP tools, flags or schemas | MCP matrix, integration guide, contract fixture/tests |
+| Desktop packaging | Windows guide, installer architecture, generated dependency inventory |
+| PCVR setup, protocol or capability | `pcvr/README.md`, Quest realtime reference and acceptance matrix |
 
-Every test file carries a `pytestmark` module-level variable.
-**V lokálním edit loopu používej `-m`; v release CI musí běžet kompletní příslušná sada bez testmon selekce.**
+Keep runnable instructions in the current guides rather than copying them into
+every audit. Link to the source of a version or capability instead of maintaining
+unexplained endpoint/test counts. Generated files must be updated through their
+generator where one exists.
 
-| Marker | What it covers | Typical command |
-|---|---|---|
-| `unit` | Pure logic, no I/O, no network | `pytest -m unit` |
-| `integration` | FastAPI `TestClient`, real HTTP routes | `pytest -m integration` |
-| `gpu` | CUDA / GPU code paths (some self-skip without GPU) | `pytest -m gpu` |
-| `browser` | Playwright + Chromium end-to-end UI | `pytest -m browser` |
-| `e2e` | Full pipeline (upload → reconstruct → download) | `pytest -m e2e` |
-| `slow` | Tests taking > a few seconds | `pytest -m "not slow"` to skip |
-| `distribution` | Tests that require explicitly built release artifacts | `pytest -m distribution` |
-
-Recommended CI matrix:
-
-```powershell
-# Fast feedback (no browser, no slow)
-pytest -m "unit or integration" --tb=short
-
-# GPU-only machine
-pytest -m gpu
-
-# Full suite (nightly)
-pytest -m "not browser and not distribution" --tb=short # browser needs Chromium; distribution needs release artifacts
-pytest -m browser                           # separate Playwright job
-pytest -m distribution --no-testmon         # after building release artifacts
-```
-
-### Coverage
-
-```powershell
-pytest -m "unit or integration" --cov --cov-report=html
-# report in htmlcov/index.html
-# source tracked: scan2cad_recovery/ (see [tool.coverage.run] in pyproject.toml)
-```
-
-> [!NOTE]
-> `--testmon` a `--cov` nelze kombinovat zároveň — testmon interně používá vlastní coverage
-> sběr. Pro explicitní coverage report vypněte testmon: `pytest --no-testmon --cov`.
-
-## Adding new tests
-
-1. **Choose the right file** — one concern per file, name it `test_<thing>.py`.
-2. **Add `pytestmark`** at the top of every new test file (after imports):
-
-   ```python
-   import pytest
-   pytestmark = pytest.mark.unit          # or integration / gpu / browser / e2e / slow
-   # multiple markers:
-   pytestmark = [pytest.mark.integration, pytest.mark.slow]
-   ```
-
-3. **GPU tests** that actually need a physical GPU device:
-
-   ```python
-   pytestmark = pytest.mark.gpu
-
-   def test_something():
-       if not torch.cuda.is_available():
-           pytest.skip("CUDA not available")
-       ...
-   ```
-
-   Tests that only *touch* GPU code but have a CPU fallback just get `pytest.mark.gpu`
-   without an inline skip — they will run on CPU in CI.
-
-4. **Never use an unknown marker** — `--strict-markers` is on; unregistered markers fail
-   collection. All valid markers are declared in `[tool.pytest.ini_options]` in
-   `pyproject.toml`.
-
-## GPU acceleration status
-
-| Component | Accelerated? | Fallback |
-|---|---|---|
-| Point-cloud KNN (`gpu_pointcloud.gpu_knn`) | ✅ CUDA tensor ops | CPU (same code path) |
-| Mesh deduplication (`mesh_acceleration`) | ✅ CUDA when available | CPU numpy |
-| RANSAC plane/cylinder fit (`smart_gpu_engine`) | ✅ GPU tensor RANSAC | CPU numpy |
-| Metrology inspector | ✅ GPU distance matrix | CPU |
-| CAD reconstruction (CadQuery/OCC) | ❌ CPU-only (OpenCASCADE) | — |
-| Spline fitting | ❌ CPU-only (scipy) | — |
-
-GPU is detected at runtime via `scan2cad_recovery.gpu_runtime.cuda_is_usable()`.
-All GPU paths fall back to CPU automatically — no code change needed to run without a GPU.
-
-## Code conventions
-
-- Python 3.11+, `from __future__ import annotations` in all source files.
-- `uv` is the package manager (`uv pip`, `uv run`); do **not** use bare `pip`.
-- Format: `ruff format .` / lint: `ruff check .` (not yet enforced in CI — but preferred).
-- No tenant/multi-user logic — single-owner, single-PC installation.
-
-## Do not
-
-- In release CI run the complete applicable suite with `--no-testmon`; install Chromium in browser jobs and report skipped GPU-only tests explicitly.
-- Do not add `import pytest` inside a multiline `from X import (…)` block — always
-  place it as a standalone top-level import *before* or *after* the import group.
-- Do not add markers not listed in `pyproject.toml`; add them there first.
-- Do not edit `.local-ai-hub/` files directly — that is Agent OS state.
+For each reported verification, state the command, source revision/worktree,
+environment and outcome, including skips and blockers. Preserve historical
+evidence with its original scope. Synthetic success, host smoke, a clean-VM run
+and independent physical acceptance are different claims. A source change or
+documentation repair does not close an acceptance gate by itself.

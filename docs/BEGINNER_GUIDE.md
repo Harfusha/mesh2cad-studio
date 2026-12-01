@@ -1,48 +1,106 @@
-# Scan2CAD — Příručka pro začátečníky (Beginner Guide)
+# Scan2CAD Studio — příručka pro začátečníky
 
-Tento průvodce vás provede základním pracovním postupem v aplikaci **Scan2CAD Studio** od prvního importu skenu až po export parametrického CAD modelu ve formátu STEP (§S2C-131).
+Scan2CAD Studio převádí sken na CAD kandidáta, který následně zkontrolujete.
+Výsledkem může být parametrické těleso, otevřený povrch nebo tessellovaný STEP.
+Přípona `.step` sama o sobě neznamená editovatelný solid ani schválení pro výrobu.
 
----
+Pro instalaci nebo spuštění ze zdrojů použijte
+[průvodce Windows](WINDOWS_CLEAN_INSTALL_GUIDE.md). Stejné Studio lze otevřít v
+nativním desktopu i v prohlížeči připojeném k lokální službě.
 
-## 1. Tři kroky k prvnímu CAD modelu
+## Orientace v rozhraní
 
-### Krok 1: Nahrání skenu (Upload)
-1. Spusťte Scan2CAD Studio (přes ikonu na ploše nebo zástupce v nabídce Start).
-2. Na úvodní obrazovce vyberte možnost **Nový projekt** (New Project).
-3. Přetáhněte (Drag & Drop) nebo vyberte soubor skenu:
-   - Podporované formáty: **PLY** (binární/ASCII), **STL**, **OBJ**.
-   - Maximální velikost souboru: 128 MiB (až 500 000 bodů nebo 2 000 000 trojúhelníků).
-4. Sken se okamžitě zobrazí ve 3D náhledu. Originální soubor zůstává neměnný (immutable).
+Výchozí jazyk nového nastavení je **English**. Přepínačem **Language** v horní
+liště zvolíte **Čeština**; uložená volba se použije při příštím otevření ve stejném
+prostředí. Následující návod používá anglické názvy z výchozího rozhraní.
 
-### Krok 2: Měřítko a kalibrace (Scale & Calibrate)
-1. Scan2CAD nikdy nehádá fyzické rozměry. Pokud sken nemá explicitně ověřené jednotky, systém vás vyzve k potvrzení měřítka.
-2. Zvolte známou vzdálenost na součásti (např. referenční prvek nebo celkovou délku v mm).
-3. Zadejte hodnotu a potvrďte. Všechny vnitřní výpočty pracují v **milimetrech (mm)**.
+| Místo | Co zde najdete |
+|---|---|
+| **Projects** | Vytvoření, vyhledání a otevření projektu pro konkrétní součást |
+| **Workspace** | 3D náhled a čtyři kroky průvodce |
+| **Sources & versions** | Zdrojové skeny, uložené modely a rozpracované návrhy |
+| **More tools for this step** | Pokročilé nástroje dostupné v právě otevřeném kroku |
+| **Find a tool** / **Ctrl+K** | Vyhledání nástroje bez procházení všech panelů |
+| **Settings** | Nastavení a ověření dostupnosti lokálního AI asistenta |
 
-### Krok 3: Rekonstrukce a export (Reconstruct & Export)
-1. Klikněte na **Spustit rekonstrukci** (Run Reconstruction).
-2. Systém automaticky analyzuje geometrické entity (roviny, válce, otvory, obrysy).
-3. Po dokončení se zobrazí **Kandidát ke kontrole** s klasifikací stavu:
-   - `VALID_BREP`: Uzavřené těleso (solid), připraveno k potvrzení.
-   - `OPEN_SURFACE`: Otevřená skořepina (vyžaduje kontrolu nebo doplnění).
-4. Po schválení kandidáta klikněte na **Exportovat STEP** (`model.step`). Model je plně kompatibilní s běžnými CAD systémy (SolidWorks, Inventor, Fusion 360, FreeCAD).
+Vytvořte projekt pomocí **Create project**. Pro další práci lze otevřít již
+uložený sken nebo kandidáta; původní sken není potřeba znovu importovat.
 
----
+## 1. Add scans — přidejte sken
 
-## 2. Rozhraní aplikace (Basic Mode)
+1. Zvolte **Choose a scan or drop it here** a vyberte `.ply`, `.obj` nebo `.stl`.
+2. Počkejte na dokončení importu a zkontrolujte náhled i rozměry. Limit souboru je
+   128 MiB; další limity geometrie a stav služby může aplikace uvést u importu.
+3. Více pohledů stejné součásti lze přidat do jednoho projektu. Před pokračováním
+   zkontrolujte jejich zarovnání v **Review scan alignment**. Teprve
+   **Confirm alignment & continue** vytvoří odvozený společný zdroj.
 
-Scan2CAD Studio nabízí zjednodušený režim pro základní úlohy:
-- **3D Viewer**: Otáčení (levé tlačítko myši), posun (pravé tlačítko myši / Shift + myš), zoom (kolečko myši).
-- **Stavový panel**: Zobrazuje název projektu, revizi, počet nahraných skenů a stav validace.
-- **Výsledkové karty**: Zobrazují objem součásti v mm³, počet solidů a výsledek přenosu (roundtrip).
+Původní soubory se zachovávají. Náhled může používat zjednodušené zobrazení;
+chybějící část v náhledu není automaticky důkazem, že se ztratila v originálu.
+Podrobnosti a limity vstupů uvádí [technická příručka](EXPERT_GUIDE.md).
 
----
+## 2. Prepare — potvrďte měřítko
 
-## 3. Časté dotazy začátečníků
+Vyberte jednotky použité při exportu ze skeneru: **mm**, **cm**, **m** nebo **in**.
+Potom zkontrolujte velikost dílu a potvrďte **Confirm scale & continue**.
 
-- **Co znamená stav OPEN_SURFACE?**  
-  Sken neobsahuje kompletní uzavřený povrch (chybí např. spodní strana). Model lze vyexportovat pro kontrolu, ale nejedná se o plnohodnotné těleso (solid).
-- **Proč systém vyžaduje potvrzení měřítka?**  
-  Různé skenery ukládají data v různých jednotkách (mm, cm, palce, metry). Scan2CAD chrání uživatele před výrobou dílů ve špatné velikosti (fail-closed princip).
-- **Kde jsou uložena má data?**  
-  Data projektů se ukládají lokálně do uživatelského profilu: `%USERPROFILE%\.scan2cad-recovery`. Data nikdy neopouštějí váš počítač.
+Pokud používáte **Use a known dimension instead**, pole přijímá **milimetry na
+jednotku skenu**, nikoli samotnou skutečnou délku. Například vzdálenost 10 jednotek
+ve skenu, kterou jste změřili jako 100 mm, znamená koeficient `100 / 10 = 10`.
+Doplňte popis fyzicky ověřené reference. Přibližný odhad velikosti nenahrazuje
+kalibraci.
+
+V doplňkových zdrojích lze připojit referenční fotografie a další skeny.
+Fotografie v tomto průvodci slouží jako vizuální reference; samy neurčují měřítko
+ani nemění geometrii. Při přidání dalších skenů potvrďte společné měřítko pouze
+tehdy, když skutečně používají stejnou stupnici.
+
+Čištění skenu a doplnění symetrie jsou volitelné návrhy ke kontrole. Nechte
+neznámá nebo zakrytá místa označená jako neznámá; dopočtená plocha není měření.
+
+## 3. Build — vytvořte kandidáta
+
+Spusťte sestavení pomocí **Build model**. Sledujte průběh jednotlivých fází a
+případné otázky k chybějícím údajům. Zpřístupněná tlačítka umožňují úlohu pozastavit,
+zrušit nebo zkusit znovu.
+
+**Pause after this stage** čeká na bezpečné dokončení aktuální fáze.
+**Restart from source data** spouští zpracování znovu ze zdrojových dat; není to
+příslib pokračování ve stejném rozběhnutém výpočtu. Před opakováním po chybě
+zkontrolujte zobrazený důvod a aktuální zdroje projektu.
+
+## 4. Review & export — zkontrolujte a exportujte
+
+1. Porovnejte **Scan** a **Model** ve 3D náhledu.
+2. Otevřete **Quality checks** a **Measurement details**. Zkontrolujte typ
+   reprezentace, stav měření, odchylky a chybějící oblasti.
+3. Stáhněte dostupný výstup v části **Export**. Nabídka závisí na artefaktech
+   konkrétního kandidáta; ne každý kandidát má všechny formáty.
+4. Výstup otevřete v cílovém CAD programu nebo sliceru a ověřte jednotky,
+   rozměry a očekávanou geometrii.
+
+**OPEN_SURFACE** znamená otevřený povrch, který nelze považovat za uzavřené B-Rep
+těleso pro výrobu. Ani validní uzavřené těleso nepotvrzuje shodu s fyzickou
+součástí. Výpočetní metrologie a vizuální kontrola nenahrazují nezávislé měření.
+
+Volitelný asistent může navrhnout změnu rozměrů podporovaného kandidáta. Nejprve
+zkontrolujte **Change proposal**; až **Confirm and create a new candidate**
+vytvoří novou verzi. Dostupnost asistenta závisí na lokálním modelu a podporovaném
+typu kandidáta.
+
+## Uložení práce, záloha a další postup
+
+Projekty jsou v lokálním pracovním adresáři. Výchozí cesta je
+`%USERPROFILE%\.scan2cad-recovery` na Windows, ale nastavení `SCAN2CAD_DATA_DIR`
+nebo parametr `--data-dir` ji mohou změnit. U ukázky s
+`--data-dir ./.local-workspace` jsou data v daném checkoutu.
+
+Před zálohováním dokončete nebo zastavte běžící úlohy. Nástroj **Back up all
+projects** stahuje archiv celého pracovního prostoru; tato GUI záloha není
+šifrovaná. Obnova se provádí offline příkazem do nového adresáře po zastavení
+serveru. Postup najdete v [řešení potíží a zálohách](TROUBLESHOOTING_AND_FAQ.md).
+
+Pro pokročilé úpravy pokračujte [příručkou pro experty](EXPERT_GUIDE.md).
+Pro Quest/PCVR použijte samostatný [PCVR návod](../pcvr/README.md); běžný browser
+náhled není headsetová aplikace.
+

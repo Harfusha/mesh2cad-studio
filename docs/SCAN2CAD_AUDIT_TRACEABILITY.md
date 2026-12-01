@@ -1,5 +1,7 @@
 # S2C detailní audit — trasovatelnost
 
+> **Datovaný registr důkazů:** Tabulka a následné follow-upy zachovávají rozsah ověření konkrétních revizí. Výrazy „aktuální“ a `VERIFIED` se vztahují k uvedenému záznamu, nikoli automaticky k dnešnímu checkoutu. Pro současné moduly a rozhraní použijte [implementační mapu](IMPLEMENTATION_STATUS.md) a [rozcestník dokumentace](README.md).
+
 **Zdroj požadavků:** `C:/Users/Adam/Downloads/scan2cad-detailni-audit-plan.md` (uživatelský implementační backlog).
 **Rozsah:** S2C-001–139. Tento registr odděluje existenci zdroje, test, skutečné spuštění a runtime/produkční důkaz. `NOT VERIFIED` znamená, že důkaz zatím nebyl ověřen; plánovaný soubor ani starý report důkazem nejsou.
 
