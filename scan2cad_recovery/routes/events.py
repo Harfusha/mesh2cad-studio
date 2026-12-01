@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
@@ -61,50 +62,44 @@ def create_events_router(context: ApiContext) -> APIRouter:
         if header_last and header_last.isdigit():
             cursor = max(cursor, int(header_last))
 
-        with store.connect() as connection:
-            store.project(connection, pid)
+        def verify_project():
+            with store.connect() as connection:
+                store.project(connection, pid)
+
+        await asyncio.to_thread(verify_project)
+
+        def fetch_batch(after_sequence: int):
+            with store.connect() as connection:
+                return connection.execute(
+                    "SELECT sequence, type, payload, created_at FROM events "
+                    "WHERE project_id=? AND sequence>? ORDER BY sequence ASC LIMIT 250",
+                    (pid, after_sequence),
+                ).fetchall()
 
         async def event_stream():
             nonlocal cursor
-            with store.connect() as connection:
-                rows = connection.execute(
-                    "SELECT sequence, type, payload, created_at FROM events WHERE project_id=? AND sequence > ? ORDER BY sequence ASC",
-                    (pid, cursor),
-                ).fetchall()
+            last_activity = time.monotonic()
+            while not await request.is_disconnected():
+                rows = await asyncio.to_thread(fetch_batch, cursor)
                 for row in rows:
-                    cursor = max(cursor, row["sequence"])
-                    data = json.dumps(
-                        {
-                            "sequence": row["sequence"],
-                            "type": row["type"],
-                            "payload": json.loads(row["payload"]),
-                            "created_at": row["created_at"],
-                        }
-                    )
-                    yield f"id: {row['sequence']}\nevent: {row['type']}\ndata: {data}\n\n"
+                    cursor = row["sequence"]
+                    data = json.dumps({
+                        "sequence": cursor,
+                        "type": row["type"],
+                        "payload": json.loads(row["payload"]),
+                        "created_at": row["created_at"],
+                    })
+                    yield f"id: {cursor}\nevent: {row['type']}\ndata: {data}\n\n"
+                    last_activity = time.monotonic()
+                if len(rows) == 250:
+                    continue
+                if not live:
+                    return
+                if time.monotonic() - last_activity >= 15:
+                    yield ": keepalive\n\n"
+                    last_activity = time.monotonic()
+                await asyncio.sleep(0.25)
 
-            if live:
-                for _ in range(50):
-                    if await request.is_disconnected():
-                        break
-                    await asyncio.sleep(0.1)
-                    with store.connect() as connection:
-                        new_rows = connection.execute(
-                            "SELECT sequence, type, payload, created_at FROM events WHERE project_id=? AND sequence > ? ORDER BY sequence ASC",
-                            (pid, cursor),
-                        ).fetchall()
-                        for row in new_rows:
-                            cursor = max(cursor, row["sequence"])
-                            data = json.dumps(
-                                {
-                                    "sequence": row["sequence"],
-                                    "type": row["type"],
-                                    "payload": json.loads(row["payload"]),
-                                    "created_at": row["created_at"],
-                                }
-                            )
-                            yield f"id: {row['sequence']}\nevent: {row['type']}\ndata: {data}\n\n"
-
-        return StreamingResponse(event_stream(), media_type="text/event-stream")
+        return StreamingResponse(event_stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     return router

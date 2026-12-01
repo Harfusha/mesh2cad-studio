@@ -200,7 +200,8 @@ function renderReconstructionProgress(job){
  }
  if(status){
   const last=()=>(reconstructionStageLabels[job.last_saved_stage]||t("app.renderReconstructionProgress.no.stage"));
-  if(job.status==='RUNNING')bindText(status,()=>t("app.renderReconstructionProgress.saved",{p1:currentLabel(),p2:last()}));
+  if(job.status==='QUEUED')bindText(status,()=>t('workflow.processingHelp'));
+  else if(job.status==='RUNNING')bindText(status,()=>t("app.renderReconstructionProgress.saved",{p1:currentLabel(),p2:last()}));
   else if(job.status==='PAUSE_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.pause",{p1:currentLabel()}));
   else if(job.status==='CANCEL_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.stop",{p1:currentLabel()}));
   else if(job.status==='PAUSED'||job.status==='INTERRUPTED')bindText(status,()=>t("app.renderReconstructionProgress.the.job.is.interrupted.last.saved.stage",{p1:last()}));
@@ -209,28 +210,29 @@ function renderReconstructionProgress(job){
   else if(job.status==='COMPLETED')bindText(status,()=>t("app.renderReconstructionProgress.reconstruction.complete.loading.the.candidate.for.review"));
  }
  $('wizard-reconstruction-pause').hidden=job.status!=='RUNNING';
- $('wizard-reconstruction-cancel').hidden=!['RUNNING','PAUSE_REQUESTED','PAUSED','INTERRUPTED'].includes(job.status);
+ $('wizard-reconstruction-cancel').hidden=!['QUEUED','RUNNING','PAUSE_REQUESTED','PAUSED','INTERRUPTED'].includes(job.status);
  $('wizard-reconstruction-resume').hidden=!['PAUSED','INTERRUPTED'].includes(job.status);
  const commandPending=reconstructionCommands.has(job.id||state.reconstructionJobId);
  $('wizard-reconstruction-pause').disabled=commandPending||job.status!=='RUNNING';
  $('wizard-reconstruction-cancel').disabled=commandPending||['PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status);
  $('wizard-reconstruction-resume').disabled=commandPending||!['PAUSED','INTERRUPTED'].includes(job.status);
- if(skeleton)skeleton.hidden=!['RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status);
+ if(skeleton)skeleton.hidden=!ACTIVE_JOB_STATES.includes(job.status);
  renderWorkflowState();
 }
 async function pollReconstructionJob(jobId,projectId,isCurrent=()=>state.project?.id===projectId){
  const pollGeneration=++reconstructionPollGeneration;
- while(true){
-  const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${jobId}`);
+ while(isCurrent()&&pollGeneration===reconstructionPollGeneration){
+  const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${jobId}`,'GET',null,false,30000);
   if(!isCurrent()||pollGeneration!==reconstructionPollGeneration)return null;
   renderReconstructionProgress(job);
   if(job.status==='COMPLETED')return job.result;
   if(['PAUSED','INTERRUPTED','CANCELLED'].includes(job.status))return null;
-  if(['FAILED_TERMINAL','CANCELLED'].includes(job.status)){
+  if(!ACTIVE_JOB_STATES.includes(job.status)){
    const error=Error(job.error?.code||t("app.pollReconstructionJob.reconstruction.ended",{p1:job.status}));error.data={detail:job.error||{code:job.status}};throw error;
   }
   await new Promise(resolve=>setTimeout(resolve,500));
  }
+ return null;
 }
 async function startReconstructionJob(body,message){
  const projectId=state.project.id;
@@ -251,7 +253,7 @@ async function startReconstructionJob(body,message){
   if(state.smartReconstructionAvailable!==true&&state.cadReconstructionAvailable!==true){
    throw localizedError(()=>(t('workflow.noCapability')));
   }
-  const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs`,'POST',body);
+  const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs?queue_if_busy=true`,'POST',body);
   if(!sameProject())return null;
   state.reconstructionJobId=job.id;state.reconstructionPrompt=message;
   renderReconstructionProgress(job);
@@ -1199,7 +1201,7 @@ function applyProjectSnapshot(snapshot){
  }
  renderSavedItems(assets,candidates,workflows,questions,project.id);
  renderProjectsOverview(state.projects);
- if(reconstruction&&job&&['RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status)){
+ if(reconstruction&&job&&ACTIVE_JOB_STATES.includes(job.status)){
   const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
   const sameProject=()=>state.project?.id===project.id&&projectSelectionGeneration===projectGeneration;
   pollReconstructionJob(reconstruction.id,project.id,sameProject).then(result=>{

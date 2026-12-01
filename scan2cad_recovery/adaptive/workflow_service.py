@@ -925,6 +925,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     ) + list(res.candidates):
         if (
             cand_try is not None
+            and cand_try.validation_status != "REJECTED"
             and cand_try.geometry_ref is not None
             and not isinstance(cand_try.geometry_ref, np.ndarray)
         ):
@@ -977,6 +978,9 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 )
                 with store.transaction() as c:
                     store.check(c, pid, int(project["revision"]))
+                    current = c.execute("SELECT status FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone()
+                    if not current or current["status"] != "RUNNING":
+                        return {"workflow_id": wid, "project_id": pid, "status": current["status"] if current else "CANCELLED"}
                     now = utc()
                     for kind_name, src_path in file_map.items():
                         rel = f"cad/{new_cid}/{kind_name}"
@@ -1015,6 +1019,10 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     # Save workflow final/waiting state & emit ClarificationQuestion if paused for input
     new_qid: str | None = None
     with store.transaction() as c:
+        current = c.execute("SELECT status FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone()
+        if not current or current["status"] != "RUNNING":
+            return {"workflow_id": wid, "project_id": pid, "status": current["status"] if current else "CANCELLED"}
+        store.check(c, pid, int(project["revision"]))
         cur_proj = store.project(c, pid)
         wf_status = (
             res.status
@@ -1188,7 +1196,7 @@ def start_adaptive_workflow(
                 try:
                     with store.transaction() as c:
                         c.execute(
-                            "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=?",
+                            "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=? AND status='RUNNING'",
                             (utc(), wid, pid),
                         )
                         store.event(
@@ -1425,7 +1433,7 @@ def resolve_adaptive_question(
                 try:
                     with store.transaction() as c_err:
                         c_err.execute(
-                            "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=?",
+                            "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=? AND status='RUNNING'",
                             (utc(), wid, pid),
                         )
                         store.event(
@@ -1513,6 +1521,12 @@ def resume_adaptive_workflow(
             raise KeyError("WORKFLOW_NOT_FOUND")
         if wf["status"] in ("COMPLETED", "CANCELLED"):
             raise Conflict("WORKFLOW_ALREADY_TERMINAL")
+        if wf["status"] == "RUNNING" or (
+            reconstruction_threads is not None
+            and wid in reconstruction_threads
+            and reconstruction_threads[wid].is_alive()
+        ):
+            raise Conflict("WORKFLOW_ALREADY_RUNNING")
         c.execute(
             "UPDATE workflows SET status='RUNNING', current_step='RESUME_FROM_CHECKPOINT', updated_at=? WHERE id=? AND project_id=?",
             (utc(), wid, pid),
