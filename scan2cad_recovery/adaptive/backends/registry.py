@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import time
 import tracemalloc
@@ -165,6 +166,8 @@ class BackendRegistry:
 
         # F-020: Enforce registry VRAM/RAM limits & integrate existing GPUScheduler lease
         effective_vram_budget = min(float(request.vram_budget_mb), self.vram_limit_mb)
+        if not math.isfinite(effective_vram_budget) or effective_vram_budget < 0:
+            return BackendResult(backend_id=backend_id, status="FAILED", failure_code="INVALID_VRAM_BUDGET")
         req_exec = ReconstructionRequest(
             request_id=request.request_id,
             observations=request.observations,
@@ -185,7 +188,9 @@ class BackendRegistry:
                     f"Required RAM {estimate.estimated_ram_mb} MB exceeds budget {self.ram_limit_mb} MB."
                 ],
             )
-        if estimate.gpu_required and estimate.estimated_vram_mb > effective_vram_budget:
+        if estimate.estimated_vram_mb > effective_vram_budget or (
+            estimate.gpu_required and effective_vram_budget <= 0
+        ):
             if not estimate.cpu_fallback_available:
                 return BackendResult(
                     backend_id=backend_id,
@@ -199,15 +204,13 @@ class BackendRegistry:
 
         # Lease VRAM via existing scan2cad_recovery.gpu_scheduler when GPU allocation is possible
         lease_ctx: Any = contextlib.nullcontext("cpu")
-        if effective_vram_budget > 0 and estimate.estimated_vram_mb > 0:
+        if req_exec.vram_budget_mb > 0 and estimate.estimated_vram_mb > 0:
             try:
-                from ...gpu_scheduler import lease_vram
+                from ...gpu_scheduler import GPUScheduler
 
-                lease_ctx = lease_vram(
-                    int(estimate.estimated_vram_mb),
-                    prefer_gpu=not estimate.gpu_required
-                    or effective_vram_budget >= estimate.estimated_vram_mb,
-                    allow_cpu_fallback=estimate.cpu_fallback_available,
+                lease_ctx = GPUScheduler.lease_vram(
+                    max(1, math.ceil(estimate.estimated_vram_mb)),
+                    client=f"adaptive:{backend_id}",
                 )
             except Exception as exc:
                 logger.debug(
@@ -238,6 +241,13 @@ class BackendRegistry:
             with lease_ctx as assigned_device:
                 if assigned_device == "cpu":
                     req_exec.vram_budget_mb = 0.0
+                    if estimate.gpu_required and not estimate.cpu_fallback_available:
+                        return BackendResult(
+                            backend_id=backend_id,
+                            status="UNAVAILABLE",
+                            failure_code="GPU_LEASE_UNAVAILABLE",
+                            diagnostic_details={"scheduler_assigned_device": "cpu"},
+                        )
                 result = backend.execute(req_exec)
             elapsed = time.perf_counter() - start_time
             result.elapsed_seconds = elapsed

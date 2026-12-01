@@ -77,9 +77,10 @@ class ClassASurfacingAnalyzer:
             curvatures = trimesh.curvature.discrete_gaussian_curvature_measure(
                 mesh, mesh.vertices, 1.0
             )  # type: ignore[no-untyped-call]
-            curv_std: float | None = float(np.std(curvatures))
-            if not math.isfinite(curv_std):
-                curv_std = None
+            measured_curvature_std = float(np.std(curvatures))
+            curv_std: float | None = (
+                measured_curvature_std if math.isfinite(measured_curvature_std) else None
+            )
         except Exception:
             curv_std = None
 

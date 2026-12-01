@@ -724,3 +724,47 @@ def test_calibration_receipt_requires_matching_hash():
     )
     assert not ok
     assert reason == "SCALE_RECEIPT_ASSET_HASH_REQUIRED"
+
+
+def test_registry_uses_scheduler_and_rejects_gpu_only_cpu_fallback(monkeypatch):
+    from contextlib import contextmanager
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
+    from scan2cad_recovery.adaptive.contracts import (
+        BackendResult, CapabilityReport, ResourceEstimate,
+    )
+
+    calls = []
+
+    @contextmanager
+    def lease(cls, required_vram_mb, **kwargs):
+        calls.append((required_vram_mb, kwargs))
+        yield "cpu"
+
+    monkeypatch.setattr(GPUScheduler, "lease_vram", classmethod(lease))
+
+    class GpuOnlyBackend:
+        def probe(self):
+            return CapabilityReport(backend_id="gpu_only_probe", available=True)
+
+        def estimate(self, request):
+            return ResourceEstimate(
+                estimated_vram_mb=128.1,
+                gpu_required=True,
+                cpu_fallback_available=False,
+            )
+
+        def execute(self, request):
+            pytest.fail("A GPU-only backend must not execute without a GPU lease")
+
+    registry = BackendRegistry(vram_limit_mb=1024)
+    registry.register(GpuOnlyBackend())
+    request = ReconstructionRequest(
+        request_id="gpu-admission",
+        observations=[],
+        target_regions=[],
+        vram_budget_mb=512,
+    )
+    result = registry.execute_backend("gpu_only_probe", request)
+    assert calls == [(129, {"client": "adaptive:gpu_only_probe"})]
+    assert result.status == "UNAVAILABLE"
+    assert result.failure_code == "GPU_LEASE_UNAVAILABLE"
