@@ -33,3 +33,14 @@ def test_dfm_overhang_detection():
     res = analyzer.analyze_mesh(combined.vertices, combined.faces)
     assert res["overhang_area_mm2"] > 0.0
     assert any("Overhang area" in w for w in res["warnings"])
+
+
+def test_dfm_is_risk_screen_and_open_mesh_has_no_thickness_claim():
+    box = trimesh.creation.box(extents=(20, 20, 20))
+    res = analyze_dfm(box.vertices, box.faces)
+    assert res["sharp_concave_edge_count"] == 0
+    assert res["machinable_cnc"] is None
+    assert res["minimum_wall_thickness_status"] == "NOT_EVALUATED"
+    open_mesh = analyze_dfm(box.vertices, box.faces[:-2])
+    assert open_mesh["characteristic_thickness_mm"] is None
+    assert open_mesh["estimated_thickness_mm"] is None

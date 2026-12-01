@@ -36,3 +36,13 @@ def test_empty_mesh():
     empty = trimesh.Trimesh()
     res = evaluate_class_a_surfacing(empty)
     assert res["status"] == "EMPTY_MESH"
+
+
+def test_curvature_failure_is_unknown_not_g2(monkeypatch):
+    mesh = trimesh.creation.icosphere(subdivisions=2)
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("unavailable")
+    monkeypatch.setattr(trimesh.curvature, "discrete_gaussian_curvature_measure", unavailable)
+    result = ClassASurfacingAnalyzer(g1_angular_tolerance_deg=90).evaluate_continuity(mesh)
+    assert result["is_g2_curvature"] is None
+    assert result["curvature_std"] is None

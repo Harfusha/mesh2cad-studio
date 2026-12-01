@@ -1,17 +1,10 @@
-"""High-Performance CAD B-Rep Engine with Parallelism & Pruning.
-
-Accelerates OpenCASCADE B-Rep synthesis by pre-filtering non-intersecting tool
-volumes, building dependency DAGs, and parallelizing independent feature cuts.
-"""
+"""CAD B-Rep feature cutting with AABB pruning and explicit operation receipts."""
 
 from __future__ import annotations
 
-import math
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import cadquery as cq
-import numpy as np
 
 
 def aabb_intersects(
@@ -90,45 +83,53 @@ def build_compound_features_fast(
 
     current: cq.Shape = base_solid
 
-    # 1. Instantiate tool solids
-    instantiated_tools = []
-    for tool_spec in cut_tools:
-        tool_type = tool_spec.get("type", "CYLINDER").upper()
-        orig = tuple(tool_spec.get("origin", (0.0, 0.0, 0.0)))
-        if tool_type == "CYLINDER":
-            r = float(tool_spec.get("radius", 5.0))
-            h = float(tool_spec.get("height", 30.0))
-            tool_solid = make_cylinder_primitive(r, h, orig)
-        elif tool_type == "BOX":
-            l = float(tool_spec.get("length", 10.0))
-            w = float(tool_spec.get("width", 10.0))
-            t = float(tool_spec.get("thickness", 30.0))
-            tool_solid = make_box_primitive(l, w, t, orig)
-        else:
-            continue
-
-        # Check AABB collision
-        tool_bb = extract_shape_aabb(tool_solid)
-        if prune_non_intersecting and not aabb_intersects(base_bb, tool_bb):
-            pruned_count += 1
-            continue
-
-        instantiated_tools.append(tool_solid)
-
-    # 2. Batch cut operations
-    for tool_solid in instantiated_tools:
+    feature_results: list[dict[str, Any]] = []
+    failed_count = 0
+    for index, tool_spec in enumerate(cut_tools):
+        feature_id = str(tool_spec.get("id", f"feature-{index}"))
+        receipt: dict[str, Any] = {"id": feature_id}
         try:
-            cut_result = current.cut(tool_solid)
-            if cut_result.isValid():
+            tool_type = str(tool_spec.get("type", "")).upper()
+            origin = tuple(tool_spec.get("origin", (0.0, 0.0, 0.0)))
+            if tool_type == "CYLINDER":
+                tool_solid = make_cylinder_primitive(
+                    float(tool_spec.get("radius", 5.0)), float(tool_spec.get("height", 30.0)), origin
+                )
+            elif tool_type == "BOX":
+                tool_solid = make_box_primitive(
+                    float(tool_spec.get("length", 10.0)), float(tool_spec.get("width", 10.0)),
+                    float(tool_spec.get("thickness", 30.0)), origin
+                )
+            else:
+                raise ValueError(f"UNSUPPORTED_CUT_FEATURE: {tool_type}")
+
+            if prune_non_intersecting and not aabb_intersects(base_bb, extract_shape_aabb(tool_solid)):
+                pruned_count += 1
+                receipt["status"] = "PRUNED"
+            else:
+                before = float(current.Volume())
+                cut_result = current.cut(tool_solid)
+                if not cut_result.isValid() or not cut_result.Solids():
+                    raise ValueError("INVALID_CUT_RESULT")
+                after = float(cut_result.Volume())
+                if after >= before:
+                    raise ValueError("CUT_REMOVED_NO_VOLUME")
                 current = cut_result
                 applied_count += 1
-        except Exception:
-            continue
+                receipt.update(status="APPLIED", removed_volume_mm3=before - after)
+        except Exception as exc:
+            failed_count += 1
+            receipt.update(status="FAILED", reason=str(exc))
+        feature_results.append(receipt)
 
+    geometry_valid = bool(current.isValid()) and bool(current.Solids())
     return {
         "solid": current,
         "applied_count": applied_count,
         "pruned_count": pruned_count,
+        "failed_count": failed_count,
+        "feature_results": feature_results,
         "final_volume_mm3": round(current.Volume(), 4),
-        "valid": bool(current.isValid()),
+        "geometry_valid": geometry_valid,
+        "valid": geometry_valid and failed_count == 0,
     }

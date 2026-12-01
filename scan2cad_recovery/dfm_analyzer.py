@@ -37,7 +37,13 @@ class DFMAnalyzer:
         self.min_draft_angle_deg = min_draft_angle_deg
         p_dir = np.asarray(parting_direction, dtype=np.float64)
         norm = np.linalg.norm(p_dir)
-        self.parting_direction = p_dir / (norm if norm > 1e-9 else 1.0)
+        if p_dir.shape != (3,) or not np.isfinite(p_dir).all() or norm <= 1e-9:
+            raise ValueError("INVALID_PARTING_DIRECTION")
+        if not all(math.isfinite(value) for value in (min_wall_thickness_mm, max_overhang_angle_deg, min_draft_angle_deg)):
+            raise ValueError("NONFINITE_DFM_LIMIT")
+        if min_wall_thickness_mm <= 0 or not 0 < max_overhang_angle_deg < 90 or not 0 <= min_draft_angle_deg < 90:
+            raise ValueError("INVALID_DFM_LIMIT")
+        self.parting_direction = p_dir / norm
 
     def analyze_mesh(
         self,
@@ -53,6 +59,12 @@ class DFMAnalyzer:
         Returns:
             Dict containing DFM scores, warnings, and manufacturing recommendations.
         """
+        vertices = np.asarray(vertices, dtype=np.float64)
+        faces = np.asarray(faces)
+        if vertices.ndim != 2 or vertices.shape[1:] != (3,) or not len(vertices) or not np.isfinite(vertices).all():
+            raise ValueError("INVALID_DFM_VERTICES")
+        if faces.ndim != 2 or faces.shape[1:] != (3,) or not len(faces) or faces.dtype.kind not in "iu" or np.any(faces < 0) or np.any(faces >= len(vertices)):
+            raise ValueError("INVALID_DFM_FACES")
         mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
         warnings: list[str] = []
         recommendations: list[str] = []
@@ -100,50 +112,49 @@ class DFMAnalyzer:
                 f"Add {self.min_draft_angle_deg}° taper to vertical walls for moldability."
             )
 
-        # 3. CNC Internal Sharp Corner Analysis
-        # Concave edges between adjacent faces
+        # Unsigned face-adjacency angles are in [0, pi]. Convexity, not an
+        # impossible angle > pi, identifies concave interior edges.
+        concave_count: int | None = None
         try:
-            face_adjacency = mesh.face_adjacency
-            face_adjacency_angles = mesh.face_adjacency_angles
-            # Concave edges: dihedral angle > pi
-            concave_edges = face_adjacency_angles > math.pi + 0.1
-            if np.any(concave_edges):
-                n_concave = int(np.sum(concave_edges))
-                warnings.append(
-                    f"Found {n_concave} sharp internal corner edges unmachinable with standard cylindrical CNC endmills."
-                )
-                recommendations.append(
-                    "Add fillet radius (R1.5 to R3.0 mm) to internal vertical edges for CNC milling."
-                )
+            if mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0:
+                angles = mesh.face_adjacency_angles
+                concave_count = int(np.count_nonzero(
+                    (~mesh.face_adjacency_convex) & (angles > 0.1)
+                ))
         except Exception:
-            pass
+            warnings.append("CNC concavity analysis unavailable; review required.")
+        if concave_count is None:
+            recommendations.append("Repair or orient the surface before assessing internal tool access.")
+        elif concave_count:
+            warnings.append(f"Found {concave_count} sharp concave edges requiring CNC tool-access review.")
+            recommendations.append("Check tool radius, cutter approach, material and setup against the actual geometry.")
 
-        # 4. Wall Thickness Estimation (approximated via bounding extent vs volume)
-        vol = (
-            float(mesh.volume) if mesh.is_watertight else float(mesh.convex_hull.volume)
-        )
+        # A global volume/area ratio is characteristic thickness, not the
+        # minimum wall thickness. Never substitute the convex hull of a shell.
         area = float(mesh.area)
-        approx_thickness = (2.0 * vol / area) if area > 1e-9 else 0.0
-        if approx_thickness < self.min_wall_thickness_mm:
-            warnings.append(
-                f"Estimated characteristic wall thickness ({approx_thickness:.2f} mm) is below {self.min_wall_thickness_mm:.2f} mm minimum."
-            )
-
-        is_printable = overhang_area < 0.20 * area
-        is_machinable = len(warnings) < 3
-        is_moldable = not np.any(zero_draft_mask)
+        characteristic: float | None = None
+        if mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0 and area > 1e-9:
+            characteristic = 2.0 * float(mesh.volume) / area
+            if characteristic < self.min_wall_thickness_mm:
+                warnings.append(f"Characteristic thickness ({characteristic:.2f} mm) is below the requested wall threshold; measure local walls.")
 
         return {
             "status": "DFM_ASSESSED",
-            "printable_fdm": is_printable,
-            "machinable_cnc": is_machinable,
-            "moldable_injection": is_moldable,
+            "assessment_scope": "GEOMETRIC_RISK_SCREEN_ONLY",
+            "printable_fdm": None,
+            "machinable_cnc": None,
+            "moldable_injection": False if np.any(zero_draft_mask) else None,
+            "requires_support_review": overhang_area > 0,
+            "sharp_concave_edge_count": concave_count,
             "overhang_area_mm2": round(overhang_area, 3),
-            "estimated_thickness_mm": round(approx_thickness, 3),
+            "estimated_thickness_mm": None,
+            "characteristic_thickness_mm": round(characteristic, 3) if characteristic is not None else None,
+            "minimum_wall_thickness_status": "NOT_EVALUATED",
             "warnings": warnings,
             "recommendations": recommendations,
             "total_area_mm2": round(area, 3),
         }
+
 
 
 def analyze_dfm(

@@ -76,3 +76,12 @@ def test_warm_daemon_worker_standardize():
     assert res["result"]["standardized_parameters"]["hole_diameter"] == 9.0  # ISO 273 M8 medium
     assert res["result"]["standardized_parameters"]["thickness"] == 10.0  # EN 10051 stock plate
     assert worker.jobs_processed == 1
+
+
+def test_failed_feature_is_not_valid_success():
+    base = make_box_primitive(20., 20., 20.)
+    result = build_compound_features_fast(base, [{"id": "missing", "type": "UNKNOWN"}])
+    assert result["geometry_valid"] is True
+    assert result["valid"] is False
+    assert result["failed_count"] == 1
+    assert result["feature_results"][0]["status"] == "FAILED"

@@ -57,7 +57,15 @@ class WarmDaemonWorker:
                     "volume_mm3": cad_res["final_volume_mm3"],
                     "applied_count": cad_res["applied_count"],
                     "pruned_count": cad_res["pruned_count"],
+                    "failed_count": cad_res["failed_count"],
+                    "feature_results": cad_res["feature_results"],
                 }
+                if not cad_res["valid"]:
+                    return {
+                        "status": "ERROR", "error": "CAD_FEATURE_APPLICATION_FAILED",
+                        "result": res, "worker_id": self.worker_id, "job_type": job_type,
+                        "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
+                    }
             else:
                 return {
                     "status": "ERROR",
