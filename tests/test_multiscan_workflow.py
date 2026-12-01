@@ -2190,7 +2190,9 @@ def test_multiscan_http_propose_preview_confirm(tmp_path):
     headers = {"Authorization": f"Bearer {token}"}
     app = create_app(tmp_path, token=token)
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        version = client.get("/version").json()
+        version_response = client.get("/api/v1/version", headers=headers)
+        assert version_response.status_code == 200
+        version = version_response.json()
         assert version["capabilities"]["multiscan_registration"] is True
         from scan2cad_recovery.general_reconstruction import HAS_OCP
 
@@ -2198,9 +2200,6 @@ def test_multiscan_http_propose_preview_confirm(tmp_path):
         assert version["capabilities"]["smart_gpu_reconstruction"] is (
             SMART_GPU_RECONSTRUCTION_AVAILABLE
         )
-        api_version = client.get("/api/v1/version", headers=headers)
-        assert api_version.status_code == 200
-        assert api_version.json()["capabilities"]["multiscan_registration"] is True
         response = client.post(
             f"/api/v1/projects/{project}/multiscan/propose",
             headers=headers,

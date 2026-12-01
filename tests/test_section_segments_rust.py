@@ -28,6 +28,10 @@ def test_rust_library_resolver_prefers_packaged_runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(rust_geometry, "_ROOT", tmp_path)
 
     assert rust_geometry._find_rust_library() == packaged
+    packaged.unlink()
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "scan2cad_geometry_core.dll").touch()
+    assert rust_geometry._find_rust_library() is None
 
 
 def test_section_segments_prefers_rust_batch_backend(monkeypatch):

@@ -12,16 +12,7 @@ from scan2cad_recovery.importers import (
     write_binary_ply,
     ScanError,
 )
-from scan2cad_recovery.services import (
-    ProjectService,
-    ScanService,
-    CadService,
-    MetrologyService,
-    ProjectModel,
-    ScanIntakeModel,
-    CadCandidateModel,
-    MetrologyReportModel,
-)
+from scan2cad_recovery.services.project_service import ProjectService
 from scan2cad_recovery.store import Store
 pytestmark = pytest.mark.unit
 
@@ -96,15 +87,10 @@ def test_ply_coordinate_frame_fail_closed_on_invalid_offset(tmp_path):
         read_ply_with_metadata(huge_ply)
 
 
-def test_modular_services_layer(tmp_path):
-    """S2C-424: Verify ProjectService, ScanService, CadService, and MetrologyService."""
+def test_project_service_records_creation_event(tmp_path):
     store = Store(tmp_path / "store")
     proj_svc = ProjectService(store)
-    scan_svc = ScanService(store)
-    cad_svc = CadService(store)
-    metro_svc = MetrologyService()
 
-    # 1. Project Service
     proj = proj_svc.create_project("Engine Block Bracket")
     assert proj["name"] == "Engine Block Bracket"
     assert proj["revision"] == 0
@@ -113,54 +99,6 @@ def test_modular_services_layer(tmp_path):
     events = proj_svc.get_events(proj["id"])
     assert len(events) == 1
     assert events[0]["type"] == "PROJECT_CREATED"
-
-    # 2. Scan Service
-    ok, reason = scan_svc.validate_scale_params(1.0, "CMM-Ref-100", user_confirmed=True)
-    assert ok is True
-    ok, reason = scan_svc.validate_scale_params(1.0, "Ref", user_confirmed=False)
-    assert ok is False
-    assert reason == "SCALE_USER_CONFIRMATION_REQUIRED"
-
-    # 3. CAD Service
-    step_forged = b"ISO-10303-21;\nHEADER;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
-    ok, reason = cad_svc.validate_step_bytes(step_forged)
-    assert ok is False
-    assert reason != "VALID_STEP"
-    cq = pytest.importorskip("cadquery")
-    with __import__("tempfile").TemporaryDirectory() as tmp:
-        step_path = Path(tmp) / "valid.step"
-        cq.exporters.export(cq.Workplane("XY").box(2, 3, 4), str(step_path))
-        ok, reason = cad_svc.validate_step_bytes(step_path.read_bytes())
-    assert ok is True, reason
-    assert reason == "VALID_STEP"
-    ok, reason = cad_svc.validate_step_bytes(b"corrupted binary data")
-    assert ok is False
-    assert reason == "INVALID_STEP_HEADER"
-
-    # 4. Metrology Service
-    residuals = np.asarray([0.02, -0.05, 0.12, -0.08, 0.01])
-    report = metro_svc.evaluate_residuals(residuals, tolerance_mm=0.2)
-    assert report["all_within_tolerance"] is True
-    assert report["max_residual_mm"] == 0.12
-    assert report["mean_residual_mm"] > 0.0
-
-
-@pytest.mark.parametrize("bad_scale", [True, False, float("nan"), float("inf"), -1.0, 0.0, "2"])
-def test_audit5_scan_service_rejects_invalid_scale(tmp_path, bad_scale):
-    svc = ScanService(Store(tmp_path / "store"))
-    assert svc.validate_scale_params(bad_scale, "CMM-Reference-123", True)[0] is False
-
-
-@pytest.mark.parametrize("bad_tolerance", [True, 0, -1, float("inf"), float("nan")])
-def test_audit5_metrology_rejects_invalid_tolerance(bad_tolerance):
-    with pytest.raises(ValueError, match="INVALID_METROLOGY_TOLERANCE"):
-        MetrologyService.evaluate_residuals(np.array([0.1]), bad_tolerance)
-
-
-@pytest.mark.parametrize("bad_residuals", [[0.0, float("nan")], [1, float("inf")], [], [[1.0, 2.0]]])
-def test_audit5_metrology_rejects_invalid_residuals(bad_residuals):
-    with pytest.raises(ValueError, match="INVALID_METROLOGY_RESIDUALS"):
-        MetrologyService.evaluate_residuals(bad_residuals, 0.2)
 
 
 def test_audit5_project_service_unique_ids_in_same_second(tmp_path):

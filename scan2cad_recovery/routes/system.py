@@ -13,14 +13,12 @@ def create_system_router(context: ApiContext) -> APIRouter:
         return {"status": "ok"}
 
     @router.get("/api/v1/manifest", dependencies=[Depends(context.auth)])
-    @router.get("/manifest")
     def manifest_endpoint():
         from ..release_manifest import get_release_manifest
 
         return get_release_manifest()
 
     @router.get("/api/v1/about", dependencies=[Depends(context.auth)])
-    @router.get("/about")
     def about_endpoint():
         from ..release_manifest import get_release_manifest, format_about_summary
 
@@ -28,7 +26,6 @@ def create_system_router(context: ApiContext) -> APIRouter:
         return {"manifest": manifest, "summary": format_about_summary(manifest)}
 
     @router.get("/api/v1/version", dependencies=[Depends(context.auth)])
-    @router.get("/version")
     def version():
         from ..release_manifest import get_release_manifest
 
@@ -38,7 +35,6 @@ def create_system_router(context: ApiContext) -> APIRouter:
             "product_name": manifest["product_name"],
             "product_version": manifest["product_version"],
             "engine_version": manifest["engine_version"],
-            "version": manifest["engine_version"],
             "schema_version": manifest["schema_version"],
             "build_sha": manifest["build_sha"],
             "channel": manifest["channel"],

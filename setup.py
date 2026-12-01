@@ -1,11 +1,10 @@
 import atexit
 from pathlib import Path
-import platform
-import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
-from setuptools import Distribution, setup
+from setuptools import setup
 from setuptools.command.bdist_wheel import bdist_wheel
 from setuptools.command.build_py import build_py
 
@@ -30,27 +29,21 @@ class BuildMetadata(build_py):
         super().run()
 
 
-class WindowsNativeDistribution(Distribution):
-    def has_ext_modules(self):
-        return True
-
-
 class WindowsWheel(bdist_wheel):
+    def finalize_options(self):
+        super().finalize_options()
+        self.root_is_pure = False
+
     def get_tag(self):
-        _, _, platform_tag = super().get_tag()
-        if platform_tag != "win_amd64":
-            raise RuntimeError("Scan2CAD's bundled native library requires Windows x64")
-        return "py3", "none", platform_tag
+        # The bundled x64 DLL uses ctypes and has no Python extension ABI.
+        return "py3", "none", "win_amd64"
+
+    def run(self):
+        with TemporaryDirectory(prefix="scan2cad-wheel-") as stage:
+            build = self.reinitialize_command("build", reinit_subcommands=True)
+            build.build_base = str(Path(stage) / "build")
+            self.bdist_dir = str(Path(stage) / "wheel")
+            super().run()
 
 
-if "bdist_wheel" in sys.argv and (
-    sys.platform != "win32"
-    or platform.machine().lower() not in ("amd64", "x86_64")
-    or struct.calcsize("P") != 8
-):
-    raise RuntimeError("Scan2CAD's bundled native library requires Windows x64")
-
-setup(
-    cmdclass={"build_py": BuildMetadata, "bdist_wheel": WindowsWheel},
-    distclass=WindowsNativeDistribution,
-)
+setup(cmdclass={"build_py": BuildMetadata, "bdist_wheel": WindowsWheel})

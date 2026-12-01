@@ -12,7 +12,6 @@ namespace Scan2CAD.PCVR
         [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private QuestCaptureBridge capture;
         [SerializeField] private QuestSourceScanOverlay sourceOverlay;
-        [SerializeField] private QuestSessionBootstrap session;
         [SerializeField] private QuestStudioOrchestrator orchestrator;
         [SerializeField] private QuestPointBrush pointBrush;
         [SerializeField] private QuestDirectModeler directModeler;

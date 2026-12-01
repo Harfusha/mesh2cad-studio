@@ -80,6 +80,13 @@ def test_crop_box_api_endpoint(fixture_client):
     assert calib_resp.status_code == 200, calib_resp.text
     calib_rev = calib_resp.json()["revision"]
 
+    flat_bounds = client.post(
+        f"/api/v1/projects/{pid}/scan-cleaning/crop/propose",
+        json={"expected_revision": calib_rev, "asset_id": asset_id, "min": [-1, -1, -1], "max": [1, 1, 1]},
+        headers=auth,
+    )
+    assert flat_bounds.status_code == 422
+
     crop_resp = client.post(
         f"/api/v1/projects/{pid}/scan-cleaning/crop/propose",
         json={

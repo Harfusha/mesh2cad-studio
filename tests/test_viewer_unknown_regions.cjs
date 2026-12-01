@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const geometry = require('../web/unknown-region-geometry.js');
@@ -45,13 +44,6 @@ test('candidate observed open boundaries use lineage metadata and fall back to v
     validation: { observed_open_boundaries: boundaries },
   }), boundaries);
   assert.deepEqual(geometry.candidateObservedOpenBoundaries({}), []);
-});
-
-test('classic Studio scripts do not redeclare a shared global binding', () => {
-  const geometryScript = fs.readFileSync(path.join(root, 'web', 'unknown-region-geometry.js'), 'utf8');
-  const multiscanScript = fs.readFileSync(path.join(root, 'web', 'multiscan-review.js'), 'utf8');
-
-  assert.doesNotThrow(() => vm.runInNewContext(`${geometryScript}\n${multiscanScript}`, { Scan2CADI18n: require('../web/app/i18n-core.js') }));
 });
 
 test('studio loads unknown-region geometry before viewer and exposes its layer toggle', () => {

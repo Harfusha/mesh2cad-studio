@@ -6,7 +6,7 @@ from scan2cad_recovery.launcher import main
 def entrypoint_args(argv=None, *, frozen: bool = False):
     args = list(sys.argv[1:] if argv is None else argv)
     if frozen and not args:
-        return ["studio", "--browser"]
+        return ["server", "--browser"]
     return args
 
 

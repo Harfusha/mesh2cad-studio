@@ -749,5 +749,7 @@ def test_face_component_count_does_not_require_optional_networkx(monkeypatch):
     mesh = trimesh.util.concatenate([trimesh.creation.box(), trimesh.creation.box()])
     monkeypatch.setitem(sys.modules, "networkx", None)
 
-    assert general_reconstruction._count_face_components(mesh) == 2
+    from scan2cad_recovery.reconstruction.mesh_conditioning import _count_face_components
+
+    assert _count_face_components(mesh) == 2
 

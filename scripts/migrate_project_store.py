@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from scan2cad_recovery.store import migrate_project_store
+from scan2cad_recovery.store_schema import migrate_project_store
 
 
 def main() -> None:
@@ -12,8 +12,8 @@ def main() -> None:
     args = parser.parse_args()
     if not (args.project_root / "project.sqlite").is_file():
         parser.error("project_root must contain an existing project.sqlite")
-    store = migrate_project_store(args.project_root)
-    print(f"Migrated project store: {store.db}")
+    migrate_project_store(args.project_root)
+    print(f"Project store is up to date: {args.project_root / 'project.sqlite'}")
 
 
 if __name__ == "__main__":

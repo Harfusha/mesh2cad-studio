@@ -16,7 +16,9 @@ from scan2cad_recovery.multiscan_workflow import (
     propose_multiscan,
     confirm_multiscan,
 )
-from scan2cad_recovery.store import Conflict, Store, ident, utc
+from scan2cad_recovery.store import Conflict, Corrupt, Store, ident, utc
+
+pytestmark = pytest.mark.unit
 
 
 def _ascii_mesh(vertex_count=3, face_count=1):
@@ -54,12 +56,16 @@ def test_two_1_5m_face_sources_fail_before_merged_mesh_allocation():
         _checked_merged_face_count([1_500_000, 1_500_000])
 
 
-def test_preview_recovers_legacy_short_transform_list_as_unresolved_views():
+def test_preview_requires_explicit_unresolved_transforms():
     rows = [
         {"asset_id": f"asset-{index}", "points": np.array([[index, 0.0, 0.0]]), "scale": 1.0}
         for index in range(3)
     ]
-    preview = _multiscan_preview(rows, [np.eye(4).tolist(), np.eye(4).tolist()])
+    transforms = [np.eye(4).tolist(), np.eye(4).tolist()]
+    with pytest.raises(Corrupt, match="MULTISCAN_TRANSFORM_SOURCE_MISMATCH"):
+        _multiscan_preview(rows, transforms)
+
+    preview = _multiscan_preview(rows, [*transforms, None])
 
     assert preview["alignment_state"] == "PARTIAL"
     assert preview["aligned_asset_ids"] == ["asset-0", "asset-1"]

@@ -872,7 +872,7 @@ def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
             return json.dumps({"unknown_regions": regions}).encode("utf-8")
 
     monkeypatch.setattr(ms, "get_store", FakeStore)
-    monkeypatch.setattr(ms, "_validate_cleaning_candidate", lambda *_: {"status": "OPEN_SURFACE", "solid_count": 0})
+    monkeypatch.setattr(ms, "validate_candidate_geometry", lambda *_: {"status": "OPEN_SURFACE", "solid_count": 0})
 
     result = ms.cad_validate("project-test", "cad-test")
 
@@ -915,7 +915,7 @@ def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage
             raise AssertionError("Missing lineage must not be read")
 
     monkeypatch.setattr(ms, "get_store", FakeStore)
-    monkeypatch.setattr(ms, "_validate_cleaning_candidate", lambda *_: {"status": "OPEN_SURFACE", "solid_count": 0})
+    monkeypatch.setattr(ms, "validate_candidate_geometry", lambda *_: {"status": "OPEN_SURFACE", "solid_count": 0})
 
     result = ms.cad_validate("project-test", "cad-test")
 

@@ -1228,7 +1228,7 @@ def prepare_reviewed_mesh(
     cannot be shown unchanged, or if the sampled discrepancy is too large.
     """
     import trimesh
-    from scan2cad_recovery.general_reconstruction import (
+    from scan2cad_recovery.reconstruction.mesh_conditioning import (
         reduce_triangle_mesh,
         _count_face_components,
     )

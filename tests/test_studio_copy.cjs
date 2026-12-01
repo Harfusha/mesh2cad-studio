@@ -75,13 +75,13 @@ test('startup status tells a beginner what to do instead of exposing server capa
   assert.ok(!app.includes("report('Server podporuje zarovnání více skenů.'"));
 });
 
-test('additional scans reuse a shared confirmed scale only after explicit user confirmation', () => {
+test('additional scans reuse a shared confirmed scale only after explicit user confirmation', async () => {
   assert.match(studio, /id=\"wizard-multiscan-scale-confirm\"/);
   assert.match(localizedCopy('ui.span.i.confirm.that.the.new.scans.use', studio), /Potvrzuji stejné měřítko pro nové skeny/);
   assert.match(localizedCopy('ui.p.shared.scale.is.used.only.when.all', studio), /všechny uložené skeny stejné potvrzené měřítko/);
   assert.match(localizedCopy('ui.p.shared.scale.is.used.only.when.all', studio), /Jinak měřítko nových skenů potvrďte zvlášť/);
 
-  const multiscanReview = require('../web/multiscan-review.js');
+  const multiscanReview = await import('../web/app/multiscan-review.mjs');
   const result = [
     multiscanReview.confirmedCommonScanScale([
       {asset_id:'scan-a', calibrated:true, source_kind:'SCAN', scale_mm_per_source_unit:1, scale_reference_id:'Creality Ferret'},

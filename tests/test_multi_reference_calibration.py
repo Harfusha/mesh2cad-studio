@@ -109,7 +109,7 @@ def test_legacy_sqlite_migration_adds_evidence_column(tmp_path):
     db=root/'project.sqlite'
     with sqlite3.connect(db) as c:
         c.execute('CREATE TABLE calibrations(asset_id TEXT PRIMARY KEY,project_id TEXT NOT NULL,scale REAL NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL)')
-    from scan2cad_recovery.store import migrate_project_store
+    from scan2cad_recovery.store_schema import migrate_project_store
     migrate_project_store(root)
     with sqlite3.connect(db) as c:
         fields=[x[1] for x in c.execute('PRAGMA table_info(calibrations)')]

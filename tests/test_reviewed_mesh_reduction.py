@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from scan2cad_recovery.reconstruction import mesh_conditioning
 import trimesh
 
 from scan2cad_recovery.scan_cleaning import prepare_reviewed_mesh
@@ -76,7 +77,7 @@ def test_reduction_preserves_watertight_topology_and_reports_only_estimate():
 
 
 def test_feature_weighted_qem_preserves_a_local_spike_better_than_uniform_qem():
-    from scan2cad_recovery.general_reconstruction import (
+    from scan2cad_recovery.reconstruction.mesh_conditioning import (
         _mesh_vertex_feature_weights,
         _simplify_mesh_pymeshlab,
         reduce_triangle_mesh,
@@ -149,7 +150,7 @@ def test_large_reduction_uses_reviewed_voxel_cluster_before_cpu_quadric(monkeypa
         raise AssertionError('Dense input should use the bounded cluster candidate')
 
     monkeypatch.setattr(mesh_acceleration, 'GPU_MESH_CLUSTER_MIN_FACES', 1_000)
-    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', unexpected_quadric)
+    monkeypatch.setattr(mesh_conditioning, 'reduce_triangle_mesh', unexpected_quadric)
 
     result = prepare_reviewed_mesh(vertices, faces, max_faces=2_500)
 
@@ -178,7 +179,7 @@ def test_reduction_rejects_a_local_spike_missed_by_area_samples(monkeypatch):
         point = mesh.triangles[0].mean(axis=0)
         return np.repeat(point[None, :], count, axis=0), np.zeros(count, dtype=np.int64)
 
-    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', flatten_spike)
+    monkeypatch.setattr(mesh_conditioning, 'reduce_triangle_mesh', flatten_spike)
     monkeypatch.setattr(trimesh.sample, 'sample_surface', sample_away_from_spike)
 
     with pytest.raises(ValueError, match='SIMPLIFICATION_DEVIATION_TOO_HIGH') as error:
@@ -209,7 +210,7 @@ def test_reduction_tolerance_tracks_scan_sampling_density(monkeypatch, subdivisi
         point = mesh.triangles[0].mean(axis=0)
         return np.repeat(point[None, :], count, axis=0), np.zeros(count, dtype=np.int64)
 
-    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', flatten_spike)
+    monkeypatch.setattr(mesh_conditioning, 'reduce_triangle_mesh', flatten_spike)
     monkeypatch.setattr(trimesh.sample, 'sample_surface', sample_away_from_spike)
 
     if should_reject:
@@ -226,7 +227,7 @@ def test_reduction_refuses_any_change_to_protected_faces(monkeypatch):
     def altered(vertices, faces, max_faces):
         changed = vertices.copy(); changed[:, 2] += .01
         return changed, faces[:-1]
-    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', altered)
+    monkeypatch.setattr(mesh_conditioning, 'reduce_triangle_mesh', altered)
     with pytest.raises(ValueError, match='PROTECTED_FACES_CHANGED'):
         prepare_reviewed_mesh(source.vertices, source.faces, max_faces=len(source.faces)-1,
                               excluded_regions=[{'center':[0.,0.,10.], 'radius':2.}])
@@ -239,7 +240,7 @@ def test_reduction_refuses_changed_open_boundaries(monkeypatch):
     def altered(vertices, faces, max_faces):
         changed = vertices.copy(); changed[:, 2] += .01
         return changed, faces[:-1]
-    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', altered)
+    monkeypatch.setattr(mesh_conditioning, 'reduce_triangle_mesh', altered)
     with pytest.raises(ValueError, match='BOUNDARY_GEOMETRY_CHANGED'):
         prepare_reviewed_mesh(source.vertices, source.faces, max_faces=len(source.faces)-1)
 
@@ -258,7 +259,7 @@ def test_reduction_refuses_closing_a_narrow_gap_on_a_long_part(monkeypatch):
         result[split:, 0] -= 0.2
         return result, faces.copy()
 
-    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', close_gap)
+    monkeypatch.setattr(mesh_conditioning, 'reduce_triangle_mesh', close_gap)
     with pytest.raises(ValueError, match='SIMPLIFICATION_DEVIATION_TOO_HIGH'):
         prepare_reviewed_mesh(
             source.vertices, source.faces, max_faces=len(source.faces) - 1,
@@ -277,7 +278,7 @@ def test_reduction_keeps_an_unchanged_narrow_gap_on_a_long_part(monkeypatch):
     def unchanged(vertices, faces, max_faces):
         return vertices.copy(), faces.copy()
 
-    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', unchanged)
+    monkeypatch.setattr(mesh_conditioning, 'reduce_triangle_mesh', unchanged)
     result = prepare_reviewed_mesh(
         source.vertices, source.faces, max_faces=len(source.faces) - 1,
         prefer_gpu_cluster=False,

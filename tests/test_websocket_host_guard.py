@@ -5,7 +5,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_terminal_websocket_rejects_non_loopback_host_before_authentication():
-    source = Path("scan2cad_recovery/api.py").read_text(encoding="utf-8")
+    source = Path("scan2cad_recovery/routes/terminal.py").read_text(encoding="utf-8")
     module = ast.parse(source)
     function = next(
         node for node in ast.walk(module)
@@ -57,7 +57,7 @@ def test_studio_auth_cookie_is_http_only_secure_and_strict_same_site():
 
 
 def test_websocket_origin_and_session_auth_run_before_accept():
-    source = Path("scan2cad_recovery/api.py").read_text(encoding="utf-8")
+    source = Path("scan2cad_recovery/routes/terminal.py").read_text(encoding="utf-8")
     module = ast.parse(source)
     function = next(
         node for node in ast.walk(module)

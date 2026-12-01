@@ -3,7 +3,7 @@
 from __future__ import annotations
 from contextlib import contextmanager
 from pathlib import Path
-import hashlib, json, secrets, sqlite3, os, tempfile, re
+import hashlib, json, secrets, os, tempfile, re
 from datetime import datetime, timezone
 from .artifact_registry import (
     ALLOWED_RELATIVE_PATH,
@@ -12,11 +12,10 @@ from .artifact_registry import (
 )
 from .importers import MAX_BYTES
 from .path_policy import _is_symlink_or_junction, open_confined
+from .store_schema import connect_database, initialize_database
 
 CAD_ARTIFACT_MAX_BYTES = 100_000_000
 STEP_ARTIFACT_MAX_BYTES = 256 * 1024 * 1024
-SCHEMA_VERSION = 1
-SQLITE_BUSY_TIMEOUT_SECONDS = 15
 
 
 def _artifact_size_ceiling(relative):
@@ -55,134 +54,14 @@ class Corrupt(ValueError):
 
 
 class Store:
-    def __init__(self, root: Path | str, *, _allow_schema_migration: bool = False):
+    def __init__(self, root: Path | str):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / "project.sqlite"
-        with self.connect() as c:
-            version = c.execute("PRAGMA user_version").fetchone()[0]
-            if version > SCHEMA_VERSION:
-                raise RuntimeError("DATABASE_SCHEMA_TOO_NEW")
-            has_schema = c.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1"
-            ).fetchone()
-            if version < SCHEMA_VERSION and has_schema and not _allow_schema_migration:
-                raise RuntimeError("DATABASE_SCHEMA_MIGRATION_REQUIRED")
-            if version < SCHEMA_VERSION and has_schema:
-                self._snapshot_before_migration(c)
-            c.execute("PRAGMA journal_mode=WAL")
-            c.executescript("""
-            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,kind TEXT NOT NULL,
-                relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,original_name TEXT NOT NULL,created_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id));
-            CREATE TABLE IF NOT EXISTS reference_photos(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,
-                relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,original_name TEXT NOT NULL,
-                media_type TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at TEXT NOT NULL,
-                UNIQUE(project_id,sha256),
-                FOREIGN KEY(project_id) REFERENCES projects(id));
-            CREATE TABLE IF NOT EXISTS photo_annotations(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,
-                photo_id TEXT NOT NULL,revision INTEGER NOT NULL,document TEXT NOT NULL,created_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id),
-                FOREIGN KEY(photo_id) REFERENCES reference_photos(id));
-            CREATE TABLE IF NOT EXISTS calibrations(asset_id TEXT PRIMARY KEY REFERENCES assets(id),project_id TEXT NOT NULL REFERENCES projects(id),scale REAL NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS design_proposals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,asset_id TEXT NOT NULL,relative_path TEXT NOT NULL,
-                sha256 TEXT NOT NULL,source_sha256 TEXT NOT NULL,scale REAL NOT NULL,created_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id),FOREIGN KEY(asset_id) REFERENCES assets(id));
-            CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,asset_id TEXT NOT NULL,relative_path TEXT NOT NULL,
-                sha256 TEXT NOT NULL,source_sha256 TEXT NOT NULL,scale REAL NOT NULL,created_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id),FOREIGN KEY(asset_id) REFERENCES assets(id));
-            CREATE TABLE IF NOT EXISTS registrations(asset_id TEXT PRIMARY KEY REFERENCES assets(id),id TEXT NOT NULL UNIQUE,
-                project_id TEXT NOT NULL REFERENCES projects(id),relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,
-                source_sha256 TEXT NOT NULL,scale REAL NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,candidate_id TEXT NOT NULL,kind TEXT NOT NULL,relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id));
-            CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL,type TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id));
-            CREATE TABLE IF NOT EXISTS workflows(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,status TEXT NOT NULL,current_step TEXT,payload TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id));
-            CREATE TABLE IF NOT EXISTS questions(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,workflow_id TEXT,prompt TEXT NOT NULL,status TEXT NOT NULL,options TEXT,answer TEXT,created_at TEXT NOT NULL,resolved_at TEXT,
-                FOREIGN KEY(project_id) REFERENCES projects(id));
-            CREATE TABLE IF NOT EXISTS constraints(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,target TEXT NOT NULL,operator TEXT NOT NULL,value TEXT,source TEXT NOT NULL,description TEXT,created_at TEXT NOT NULL,
-                FOREIGN KEY(project_id) REFERENCES projects(id));
-            CREATE INDEX IF NOT EXISTS idx_projects_created ON projects(created_at,id);
-            CREATE INDEX IF NOT EXISTS idx_events_project_seq ON events(project_id,sequence);
-            CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id);
-            CREATE INDEX IF NOT EXISTS idx_questions_project ON questions(project_id);
-            CREATE INDEX IF NOT EXISTS idx_constraints_project ON constraints(project_id);
-            CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id);
-            CREATE INDEX IF NOT EXISTS idx_artifacts_candidate ON artifacts(project_id,candidate_id);
-            CREATE INDEX IF NOT EXISTS idx_photo_annotations_photo ON photo_annotations(project_id,photo_id,revision);
-            """)
-            # Versioned, idempotent migrations run after the idempotent base
-            # table declarations. Keep every migration inside one SQLite
-            # transaction and set user_version only after all steps succeed.
-            c.execute("BEGIN IMMEDIATE")
-            columns = {r["name"] for r in c.execute("PRAGMA table_info(calibrations)")}
-            if "evidence_json" not in columns:
-                c.execute(
-                    """ALTER TABLE calibrations ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{"method":"USER_DIRECT_SCALE","uncertainty":"UNKNOWN"}'"""
-                )
-            c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        initialize_database(self.db)
 
-    def _snapshot_before_migration(self, connection):
-        snapshot = self.root / f"project.sqlite.pre-schema-v{SCHEMA_VERSION}.bak"
-        if snapshot.exists():
-            is_valid = False
-            check_conn = None
-            try:
-                check_conn = sqlite3.connect(
-                    f"file:{snapshot.resolve()}?mode=ro", uri=True
-                )
-                row = check_conn.execute("PRAGMA integrity_check").fetchone()
-                if row and row[0] == "ok":
-                    is_valid = True
-            except Exception:
-                is_valid = False
-            finally:
-                if check_conn is not None:
-                    check_conn.close()
-            if is_valid:
-                return
-            try:
-                snapshot.unlink()
-            except OSError:
-                pass
-        try:
-            descriptor = os.open(
-                snapshot,
-                os.O_CREAT
-                | (os.O_TRUNC if snapshot.exists() else os.O_EXCL)
-                | os.O_WRONLY,
-                0o600,
-            )
-            os.close(descriptor)
-        except FileExistsError as exc:
-            raise RuntimeError("DATABASE_SCHEMA_SNAPSHOT_ALREADY_EXISTS") from exc
-        try:
-            with sqlite3.connect(snapshot) as destination:
-                connection.backup(destination)
-        except Exception as exc:
-            try:
-                snapshot.unlink()
-            except OSError:
-                pass
-            raise RuntimeError("DATABASE_SCHEMA_SNAPSHOT_FAILED") from exc
-
-    @contextmanager
     def connect(self):
-        c = sqlite3.connect(self.db, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA foreign_keys=ON")
-        c.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
-        try:
-            yield c
-            c.commit()
-        except:
-            c.rollback()
-            raise
-        finally:
-            c.close()
+        return connect_database(self.db)
 
     @contextmanager
     def transaction(self):
@@ -345,8 +224,3 @@ class Store:
         finally:
             Path(staged).unlink(missing_ok=True)
         return digest.hexdigest()
-
-
-def migrate_project_store(root: Path | str) -> Store:
-    """Upgrade an existing project database explicitly, preserving a backup."""
-    return Store(root, _allow_schema_migration=True)

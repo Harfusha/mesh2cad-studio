@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from mcp.server.fastmcp import FastMCP, Image
 from scan2cad_recovery.store import Conflict, Corrupt, Store, ident, utc
 from scan2cad_recovery.data_paths import default_data_dir, resolve_data_dir
+from scan2cad_recovery.store_schema import migrate_project_store
 from scan2cad_recovery.cleaning_proposal import (
     cleaning_proposal_sha256,
     validate_cleaning_confirmation,
@@ -25,7 +26,6 @@ from scan2cad_recovery.importers import (
     ScanError,
     file_sha256,
     load_scan,
-    stage_scan_file,
     scan_intake_metadata,
 )
 from scan2cad_recovery.path_policy import open_confined, resolve_approved_path
@@ -36,12 +36,7 @@ from scan2cad_recovery.reference_photos import (
 )
 from scan2cad_recovery.candidate_comparison import annotate_candidate_geometry
 from scan2cad_recovery.candidate_change import CandidateChangeService
-from scan2cad_recovery.compiler_candidate import (
-    COMPILER_ENGINES,
-    checked_compiler_lineage_from_store,
-    compiler_origin_recorded,
-    with_compiler_lineage,
-)
+from scan2cad_recovery.compiler_candidate import with_compiler_lineage
 from scan2cad_recovery.scale_metadata import (
     detect_declared_units_file,
     reference_is_estimated,
@@ -55,12 +50,13 @@ from scan2cad_recovery.frame_registration import (
 )
 from scan2cad_recovery.multiscan_workflow import (
     propose_multiscan,
+    multiscan_asset_provenance,
     multiscan_status as _multiscan_status,
     multiscan_preview as _multiscan_preview,
     multiscan_adjust as _multiscan_adjust,
     confirm_multiscan,
 )
-from scan2cad_recovery.geometry import plate_proposal, GeometryError
+from scan2cad_recovery.geometry import plate_proposal
 from scan2cad_recovery.sleeve_geometry import sleeve_proposal
 
 try:
@@ -80,17 +76,16 @@ except ModuleNotFoundError as exc:
 
     build = build_sleeve = _cadquery_unavailable
 from scan2cad_recovery.contracts import WorkflowCreateRequest
-from scan2cad_recovery.result_quality import (
-    build_reconstruction_assessment_from_validation,
-    confirm_reconstruction_assessment,
-)
+from scan2cad_recovery.result_quality import build_reconstruction_assessment_from_validation
 from scan2cad_recovery.orchestrator import WorkflowContext, choose_next_action
 from scan2cad_recovery.worker_environment import sanitized_worker_environment
 from scan2cad_recovery.mcp_preview import bound_mcp_preview
 from scan2cad_recovery.runtime_identity import runtime_identity
-from scan2cad_recovery.services.candidate_source_service import (
-    _validate_cleaning_candidate,
-    candidate_to_scan,
+from scan2cad_recovery.services.candidate_source_service import candidate_to_scan
+from scan2cad_recovery.services.candidate_validation_service import (
+    candidate_validation_response,
+    confirm_candidate,
+    validate_candidate_geometry,
 )
 
 mcp = FastMCP(
@@ -3475,256 +3470,6 @@ def cad_rebuild(
         }
 
 
-def _candidate_validation_response(
-    store,
-    project_id: str,
-    candidate_id: str,
-    validation: dict,
-    *,
-    candidate_sha256: str | None = None,
-    lineage: dict | None = None,
-) -> dict:
-    """Bind a fresh geometry check to the exact stored candidate and source."""
-    if not isinstance(validation, dict):
-        validation = {"status": "INVALID", "reason": "INVALID_CANDIDATE_VALIDATION"}
-
-    if not isinstance(lineage, dict):
-        with store.connect() as c:
-            lineage_row = c.execute(
-                "SELECT relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='lineage.json'",
-                (project_id, candidate_id),
-            ).fetchone()
-        if lineage_row is not None:
-            try:
-                lineage = json.loads(
-                    store.read_checked(
-                        project_id, lineage_row["relative_path"], lineage_row["sha256"]
-                    )
-                )
-            except (ValueError, OSError, TypeError, KeyError, IndexError):
-                lineage = None
-
-    if compiler_origin_recorded(store, project_id, candidate_id) or (
-        isinstance(lineage, dict)
-        and (
-            "artifact_sha256" in lineage
-            or isinstance(lineage.get("engine"), str)
-            and lineage["engine"] in COMPILER_ENGINES
-        )
-    ):
-        # Compiler provenance cannot gain scan evidence or approval through a
-        # separate validation/confirmation entry point, including MCP.
-        lineage = checked_compiler_lineage_from_store(
-            store, project_id, candidate_id
-        )
-
-    with store.connect() as c:
-        step_row = c.execute(
-            "SELECT relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'",
-            (project_id, candidate_id),
-        ).fetchone()
-    if step_row is not None:
-        try:
-            stored_step_sha256 = step_row["sha256"]
-            step_relative_path = step_row["relative_path"]
-        except (KeyError, IndexError, TypeError):
-            candidate_sha256 = None
-        else:
-            if candidate_sha256 not in (None, stored_step_sha256):
-                candidate_sha256 = None
-            else:
-                candidate_sha256 = stored_step_sha256
-                try:
-                    store.verify_checked(
-                        project_id, step_relative_path, candidate_sha256
-                    )
-                except (
-                    AttributeError,
-                    ValueError,
-                    OSError,
-                    TypeError,
-                    KeyError,
-                    IndexError,
-                ):
-                    candidate_sha256 = None
-    else:
-        candidate_sha256 = None
-
-    source_asset_id = (
-        lineage.get("source_asset_id") if isinstance(lineage, dict) else None
-    )
-    source_sha256 = lineage.get("source_sha256") if isinstance(lineage, dict) else None
-    assessment = None
-    if (
-        isinstance(source_asset_id, str)
-        and source_asset_id
-        and isinstance(source_sha256, str)
-        and len(source_sha256) == 64
-        and isinstance(candidate_sha256, str)
-        and len(candidate_sha256) == 64
-        and (lineage.get("candidate_id") in (None, candidate_id))
-    ):
-        try:
-            assessment = build_reconstruction_assessment_from_validation(
-                validation,
-                source_asset_id=source_asset_id,
-                source_sha256=source_sha256,
-                candidate_id=candidate_id,
-                candidate_sha256=candidate_sha256,
-                reported_surface=lineage.get("engine")
-                == "VERIFIED_SOURCE_OPEN_SURFACE",
-            )
-        except (ValueError, TypeError):
-            assessment = None
-
-    if assessment is not None:
-        confirmation_event_type = f"CAD_CANDIDATE_CONFIRMED:{candidate_id}"
-        try:
-            with store.connect() as c:
-                event_row = c.execute(
-                    "SELECT payload FROM events WHERE project_id=? AND type=? ORDER BY sequence DESC LIMIT 1",
-                    (project_id, confirmation_event_type),
-                ).fetchone()
-            event = json.loads(event_row["payload"]) if event_row is not None else None
-            if (
-                isinstance(event, dict)
-                and event.get("candidate_id") == candidate_id
-                and event.get("candidate_sha256") == assessment["candidate_sha256"]
-                and event.get("source_asset_id") == assessment["source_asset_id"]
-                and event.get("source_sha256") == assessment["source_sha256"]
-                and event.get("assessment_fingerprint")
-                == _candidate_assessment_fingerprint(validation, assessment)
-            ):
-                assessment = confirm_reconstruction_assessment(assessment)
-        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-            pass
-
-    return {
-        **validation,
-        "result_assessment": assessment,
-        "assessment_status": "AVAILABLE"
-        if assessment is not None
-        else "PROVENANCE_INCOMPLETE",
-    }
-
-
-def _candidate_assessment_fingerprint(validation: dict, assessment: dict) -> str:
-    """Hash geometry truth and validator identity, excluding user confirmation."""
-    validator_identity = {
-        key: validation.get(key)
-        for key in (
-            "status",
-            "validation_method",
-            "validation_engine",
-            "occt_version",
-            "surface_representation",
-        )
-        if isinstance(validation.get(key), str)
-    }
-    payload = {
-        "assessment": {
-            key: value for key, value in assessment.items() if key != "user_confirmed"
-        },
-        "validator_identity": validator_identity,
-    }
-    encoded = json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-
-def _confirm_candidate_impl(
-    store,
-    project_id: str,
-    candidate_id: str,
-    *,
-    expected_revision: int,
-    candidate_sha256: str,
-    validation: dict | None = None,
-) -> dict:
-    """Persist consent for the exact current candidate and validated solid state."""
-    if type(expected_revision) is not int or expected_revision < 0:
-        raise Conflict("INVALID_PROJECT_REVISION")
-    if not isinstance(candidate_sha256, str) or len(candidate_sha256) != 64:
-        raise Conflict("CANDIDATE_HASH_MISMATCH")
-    with store.connect() as c:
-        step_row = c.execute(
-            "SELECT sha256 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'",
-            (project_id, candidate_id),
-        ).fetchone()
-    if step_row is None or step_row["sha256"] != candidate_sha256:
-        raise Conflict("CANDIDATE_HASH_MISMATCH")
-    if validation is None:
-        validation = _validate_cleaning_candidate(store, project_id, candidate_id)
-    response = _candidate_validation_response(
-        store,
-        project_id,
-        candidate_id,
-        validation,
-        candidate_sha256=candidate_sha256,
-    )
-    assessment = response.get("result_assessment")
-    if not isinstance(assessment, dict):
-        raise Conflict("CANDIDATE_ASSESSMENT_UNAVAILABLE")
-    if assessment.get("candidate_sha256") != candidate_sha256:
-        raise Conflict("CANDIDATE_HASH_MISMATCH")
-    if (
-        assessment.get("geometry_status") != "VALID_BREP"
-        or assessment.get("validation_status") != "VALID"
-        or assessment.get("transport_status") != "STEP_ROUNDTRIP_VALID"
-    ):
-        raise Conflict("CANDIDATE_NOT_APPROVABLE")
-
-    fingerprint = _candidate_assessment_fingerprint(validation, assessment)
-    event_type = f"CAD_CANDIDATE_CONFIRMED:{candidate_id}"
-    detail = {
-        "candidate_id": candidate_id,
-        "candidate_sha256": assessment["candidate_sha256"],
-        "source_asset_id": assessment["source_asset_id"],
-        "source_sha256": assessment["source_sha256"],
-        "assessment_fingerprint": fingerprint,
-        "expected_revision": expected_revision,
-    }
-    with store.transaction() as c:
-        project = store.check(c, project_id, expected_revision)
-        step_row = c.execute(
-            "SELECT relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'",
-            (project_id, candidate_id),
-        ).fetchone()
-        if step_row is None or step_row["sha256"] != candidate_sha256:
-            raise Conflict("CANDIDATE_HASH_MISMATCH")
-        try:
-            store.verify_checked(
-                project_id, step_row["relative_path"], candidate_sha256
-            )
-        except (
-            AttributeError,
-            ValueError,
-            OSError,
-            TypeError,
-            KeyError,
-            IndexError,
-        ) as exc:
-            raise Conflict("CANDIDATE_HASH_MISMATCH") from exc
-        store.event(c, project_id, event_type, detail)
-        revision = store.bump(c, project_id, project["revision"])
-
-    confirmed = _candidate_validation_response(
-        store,
-        project_id,
-        candidate_id,
-        validation,
-        candidate_sha256=candidate_sha256,
-    )
-    confirmed_assessment = confirmed.get("result_assessment")
-    if (
-        not isinstance(confirmed_assessment, dict)
-        or confirmed_assessment.get("user_confirmed") is not True
-    ):
-        raise Conflict("CANDIDATE_CONFIRMATION_NOT_PERSISTED")
-    return {**confirmed, "revision": revision}
-
-
 @mcp.tool()
 def cad_confirm(
     project_id: str,
@@ -3735,7 +3480,7 @@ def cad_confirm(
     """Explicitly confirm one freshly validated B-Rep candidate by its exact STEP hash."""
     store = get_store()
     try:
-        return _confirm_candidate_impl(
+        return confirm_candidate(
             store,
             project_id,
             candidate_id,
@@ -3761,7 +3506,6 @@ def cad_confirm(
 @mcp.tool()
 def cad_validate(project_id: str, candidate_id: str = "") -> dict:
     """Read a stored STEP candidate and report actual OCCT validity and solid count."""
-    import tempfile
 
     store = get_store()
     with store.connect() as c:
@@ -3782,7 +3526,7 @@ def cad_validate(project_id: str, candidate_id: str = "") -> dict:
             "candidate_id": candidate_id or None,
         }
     try:
-        validation = _validate_cleaning_candidate(
+        validation = validate_candidate_geometry(
             store, project_id, row["candidate_id"]
         )
         candidate_sha256 = None
@@ -3790,7 +3534,7 @@ def cad_validate(project_id: str, candidate_id: str = "") -> dict:
             candidate_sha256 = row["sha256"]
         except (KeyError, IndexError):
             pass
-        validation = _candidate_validation_response(
+        validation = candidate_validation_response(
             store,
             project_id,
             row["candidate_id"],
@@ -4093,12 +3837,12 @@ def question_resolve(project_id: str, question_id: str, answer: str) -> dict:
                         },
                     }
                 try:
-                    prior_registration = _multiscan_asset_provenance(
+                    prior_registration = multiscan_asset_provenance(
                         store,
                         project_id,
                         source_asset,
                     )
-                    resumed_registration = _multiscan_asset_provenance(
+                    resumed_registration = multiscan_asset_provenance(
                         store,
                         project_id,
                         dict(scan_asset),
@@ -4649,7 +4393,6 @@ def reconstruct_arbitrary_object(
         return {"status": "REFUSED", "error": "UNAPPROVED_LOCAL_PATH"}
     from scan2cad_recovery.general_reconstruction import (
         reconstruct_arbitrary_scan,
-        GeneralReconstructionError,
     )
 
     try:
@@ -5173,7 +4916,7 @@ def scan_to_cad(
                 "unknown_regions": provenance.get("unknown_regions", []),
                 "candidate_created": False,
             }
-        multiscan_provenance = _multiscan_asset_provenance(store, project_id, asset)
+        multiscan_provenance = multiscan_asset_provenance(store, project_id, asset)
         source_path = _stored_path(store, project_id, asset["relative_path"])
         bounds_source_units = None
     else:
@@ -5942,110 +5685,6 @@ def _derived_asset_evidence(store, project_id, asset_id):
     ):
         raise Corrupt("INVALID_DERIVED_PROVENANCE")
     return evidence
-
-
-def _multiscan_asset_provenance(store, project_id, asset):
-    """Return verified registration lineage for a confirmed merged scan asset."""
-    with store.connect() as c:
-        workflows = c.execute(
-            "SELECT id,status,payload FROM workflows WHERE project_id=? AND type='MULTISCAN_REGISTRATION'",
-            (project_id,),
-        ).fetchall()
-
-    matches = []
-    for workflow in workflows:
-        try:
-            payload = json.loads(workflow["payload"])
-        except (TypeError, ValueError):
-            raise Corrupt("INVALID_MULTISCAN_PROVENANCE") from None
-        if isinstance(payload, dict) and payload.get("derived_asset_id") == asset["id"]:
-            matches.append((workflow, payload))
-    if not matches:
-        return None
-    if len(matches) != 1:
-        raise Corrupt("AMBIGUOUS_MULTISCAN_PROVENANCE")
-
-    workflow, payload = matches[0]
-    sources = payload.get("sources")
-    transforms = payload.get("transforms")
-    asset_digest = asset.get("sha256")
-    if (
-        workflow["status"] != "CONFIRMED"
-        or payload.get("status") != "CONFIRMED"
-        or payload.get("derived_sha256") != asset_digest
-        or not isinstance(sources, list)
-        or not 2 <= len(sources) <= 8
-        or not isinstance(transforms, list)
-        or len(transforms) != len(sources)
-    ):
-        raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
-
-    source_ids = []
-    verified_sources = []
-    for source in sources:
-        if not isinstance(source, dict):
-            raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
-        source_id, digest, original_name = (
-            source.get("asset_id"),
-            source.get("sha256"),
-            source.get("original_name"),
-        )
-        if (
-            not isinstance(source_id, str)
-            or not source_id
-            or not isinstance(digest, str)
-            or len(digest) != 64
-            or any(ch not in "0123456789abcdef" for ch in digest)
-            or not isinstance(original_name, str)
-        ):
-            raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
-        with store.connect() as c:
-            row = store.row(c, "assets", source_id, project_id)
-        if row["sha256"] != digest or row["original_name"] != original_name:
-            raise Corrupt("MULTISCAN_SOURCE_CHANGED")
-        store.read_checked(project_id, row["relative_path"], digest)
-        source_ids.append(source_id)
-        verified_sources.append(
-            {"asset_id": source_id, "sha256": digest, "original_name": original_name}
-        )
-    if len(set(source_ids)) != len(source_ids):
-        raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
-
-    verified_transforms = []
-    for transform in transforms:
-        matrix = np.asarray(transform, dtype=float)
-        if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
-            raise Corrupt("INVALID_MULTISCAN_TRANSFORM")
-        rotation = matrix[:3, :3]
-        if (
-            not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-6)
-            or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-4)
-            or not math.isclose(
-                float(np.linalg.det(rotation)), 1.0, rel_tol=1e-4, abs_tol=1e-4
-            )
-        ):
-            raise Corrupt("INVALID_MULTISCAN_TRANSFORM")
-        verified_transforms.append(matrix.tolist())
-
-    unknown_regions = payload.get("unknown_regions")
-    if not isinstance(unknown_regions, (str, list)):
-        raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
-    return {
-        "workflow_id": workflow["id"],
-        "status": "CONFIRMED",
-        "source_asset_ids": source_ids,
-        "source_scans": verified_sources,
-        "source_sha256s": [source["sha256"] for source in verified_sources],
-        "transforms": verified_transforms,
-        "pairwise": payload.get("pairwise", []),
-        "confidence_estimate": payload.get("confidence_estimate"),
-        "confidence_label": payload.get(
-            "confidence_label", "Orientační odhad registrace, nikoli měření."
-        ),
-        "unknown_regions": unknown_regions,
-        "derived_asset_id": asset["id"],
-        "derived_sha256": asset_digest,
-    }
 
 
 def _derived_coverage_block(evidence):
@@ -8468,7 +8107,7 @@ def _build_reviewed_mesh_candidate(
             for relative in written:
                 store.path(project_id, relative).unlink(missing_ok=True)
             raise
-    validation = _validate_cleaning_candidate(store, project_id, candidate_id)
+    validation = validate_candidate_geometry(store, project_id, candidate_id)
     usable = validation.get("status") in ("VALID", "OPEN_SURFACE")
     return {
         "status": "REVIEW_REQUIRED" if usable else "CANDIDATE_INVALID",
@@ -9461,7 +9100,7 @@ def _scan_cleaning_confirm_impl(
                 for relative in written:
                     store.path(project_id, relative).unlink(missing_ok=True)
                 raise
-        validation = _validate_cleaning_candidate(store, project_id, candidate_id)
+        validation = validate_candidate_geometry(store, project_id, candidate_id)
         with store.connect() as c:
             current = store.project(c, project_id)["revision"]
         valid = validation.get("status") == "VALID"
@@ -10191,6 +9830,7 @@ def main():
     args = p.parse_args()
     global _data_dir
     _data_dir = resolve_data_dir(args.data_dir)
+    migrate_project_store(_data_dir)
     _prime_scan_runtime()
     mcp.run(transport=args.transport)
 

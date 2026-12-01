@@ -718,7 +718,7 @@ def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
         'Join-Path $env:LOCALAPPDATA "Unity\\Editors\\$version\\Editor\\Unity.exe"'
         in script
     )
-    assert "-AllowEditorVersionMismatch" in script
+    assert "-AllowEditorVersionMismatch" not in script
     assert "Start-Process -FilePath $UnityEditorPath" in script
     assert "$process.ExitCode" in script
     assert "GetComponentInChildren<OVRPassthroughLayer>(true)" in build
@@ -728,3 +728,9 @@ def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
     assert "XRPackageMetadataStore.AssignLoader" in build
     assert "OpenXRLoaderType" in build
     assert "using UnityEngine.XR.Management;" in build
+
+
+def test_pcvr_session_pairing_never_starts_the_camera_stream():
+    bootstrap = (ROOT / "pcvr/Assets/Scan2CAD/QuestSessionBootstrap.cs").read_text(encoding="utf-8")
+    assert "capture.ConfigureConnection(token)" in bootstrap
+    assert "StartRealtime(" not in bootstrap

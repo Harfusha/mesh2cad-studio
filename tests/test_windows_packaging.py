@@ -218,6 +218,6 @@ def test_official_release_uses_locked_python_dependencies_and_hash_bound_sbom():
 
 def test_frozen_executable_defaults_to_studio_but_preserves_cli_subcommands():
     from scripts.run_cli import entrypoint_args
-    assert entrypoint_args([], frozen=True) == ["studio", "--browser"]
+    assert entrypoint_args([], frozen=True) == ["server", "--browser"]
     assert entrypoint_args(["reconstruct", "--help"], frozen=True) == ["reconstruct", "--help"]
     assert entrypoint_args([], frozen=False) == []

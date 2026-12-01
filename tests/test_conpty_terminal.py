@@ -5,8 +5,8 @@ import asyncio, threading, time
 import sys
 import pytest
 from fastapi.testclient import TestClient
-from scan2cad_recovery import api
 from scan2cad_recovery.api import create_app
+from scan2cad_recovery.routes.terminal import _parse_terminal_resize_message
 from scan2cad_recovery import conpty_terminal
 from scan2cad_recovery.conpty_terminal import ConPTYSession
 pytestmark = pytest.mark.integration
@@ -52,11 +52,9 @@ def test_conpty_resize_rejects_out_of_range_dimensions(cols: int, rows: int):
 
 
 def test_terminal_resize_message_parsing_handles_whitespace_and_rejects_bool_dimensions():
-    parse_resize = getattr(api, "_parse_terminal_resize_message", None)
-    assert callable(parse_resize)
-    assert parse_resize('{ "resize" : { "cols": 100, "rows": 30 } }') == (True, (100, 30))
-    assert parse_resize('{"resize":{"cols":true,"rows":30}}') == (True, None)
-    assert parse_resize("echo terminal") == (False, None)
+    assert _parse_terminal_resize_message('{ "resize" : { "cols": 100, "rows": 30 } }') == (True, (100, 30))
+    assert _parse_terminal_resize_message('{"resize":{"cols":true,"rows":30}}') == (True, None)
+    assert _parse_terminal_resize_message("echo terminal") == (False, None)
 
 
 def test_conpty_startup_failure_closes_spawned_process(monkeypatch):

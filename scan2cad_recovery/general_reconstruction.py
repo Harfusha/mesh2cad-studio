@@ -26,7 +26,7 @@ try:
     from OCP.gp import gp_Pnt, gp_Dir, gp_Pln
     from OCP.TopoDS import TopoDS, TopoDS_Shell, TopoDS_Compound
     from OCP.TopExp import TopExp, TopExp_Explorer
-    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL
     from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
 
     HAS_OCP = True
@@ -34,7 +34,7 @@ except ImportError:
     HAS_OCP = False
 
 import trimesh
-from .importers import load_scan, ScanError
+from .importers import load_scan
 from .mesh_acceleration import (
     GPU_MESH_CLUSTER_MIN_FACES,
     GPU_MESH_DEDUP_MIN_VERTICES,
@@ -43,8 +43,6 @@ from .mesh_acceleration import (
     prefer_gpu_mesh_deduplication,
 )
 from .mesh_components import (
-    component_boundary_signature,
-    component_euler_signature,
     connected_face_components,
 )
 from .mesh_quality_budget import (
@@ -54,7 +52,6 @@ from .mesh_quality_budget import (
 )
 from .planar_patches import (
     DEFAULT_MINIMUM_EXPORT_REDUCTION_RATIO,
-    group_coplanar_triangle_patches,
     select_planar_patches_for_export,
 )
 from .geometry_evidence import (
@@ -63,23 +60,13 @@ from .geometry_evidence import (
     select_reconstruction_strategy,
     stable_geometry_feature_id,
 )
-from .geometry import GeometryError, circle_feature_evidence
 from .mesh_sections import validate_automatic_mesh_sections
 from .reconstruction.errors import GeneralReconstructionError
 from .reconstruction.mesh_conditioning import (
+    _automatic_planar_patch_tolerance,
     open_boundary_envelopes,
-    _count_face_components,
-    _mesh_vertex_feature_weights,
-    _simplify_mesh_pymeshlab,
-    reduce_triangle_mesh,
 )
-from .reconstruction.mesh_conditioning import _automatic_planar_patch_tolerance
-from .reconstruction.geometric_evidence import (
-    detect_geometric_primitives,
-    _detect_pockets_evidence,
-    _detect_hole_fillet_combos,
-    _detect_mesh_transition_evidence,
-)
+from .reconstruction.geometric_evidence import detect_geometric_primitives
 
 
 def _step_surface_geometry_report(
@@ -2196,7 +2183,6 @@ def prepare_open_surface_draft(
 ) -> dict[str, Any]:
     """Create a checked open-surface draft without inventing missing surfaces."""
     import io
-    import tempfile
     from scan2cad_recovery.scan_cleaning import prepare_reviewed_mesh
 
     if (

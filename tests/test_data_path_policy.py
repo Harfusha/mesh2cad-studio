@@ -49,3 +49,17 @@ def test_packaged_cli_data_path_inside_install_is_rejected(monkeypatch, tmp_path
 
     with pytest.raises(ValueError, match="DATA_DIR_INSIDE_INSTALL_DIR"):
         resolve_data_dir(install_dir / "workspace")
+
+
+def test_default_data_path_does_not_discover_another_workspace(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("USERNAME", "AlternateProfile")
+    monkeypatch.delenv("SCAN2CAD_DATA_DIR", raising=False)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(
+        Path, "is_file",
+        lambda path: path.name == "project.sqlite" and path.parent.parent.name == "AlternateProfile",
+    )
+
+    assert default_data_dir() == (home / ".scan2cad-recovery").resolve()

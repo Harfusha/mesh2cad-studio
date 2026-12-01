@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 import tempfile
-from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from .importers import (
     load_scan,
     write_binary_ply,
 )
+from .multiscan_state import AlignmentViewState, alignment_view_records
 from .multiscan_registration import (
     INITIAL_SEARCH_GATE_FRACTION,
     MAX_ACCEPTED_RMS_FRACTION,
@@ -39,31 +39,6 @@ from .rust_geometry import rust_library_loaded, voxel_downsample_rust
 MAX_MULTISCAN_ASSETS = 8
 MAX_MULTISCAN_FACES = MAX_TRIANGLES
 MAX_MULTISCAN_VERTICES = MAX_POINTS
-
-
-@dataclass(frozen=True)
-class AlignmentViewState:
-    source_id: str
-    status: str
-    transform_4x4: list[list[float]] | None
-    anchor_id: str | None = None
-    reason: str | None = None
-    confidence: float | None = None
-    confidence_kind: str = "UNKNOWN"
-
-    def to_document(self) -> dict:
-        return {
-            "source_id": self.source_id,
-            "asset_id": self.source_id,
-            "status": self.status,
-            "transform_4x4": self.transform_4x4,
-            "transform": self.transform_4x4,
-            "anchor_id": self.anchor_id,
-            "anchor_asset_id": self.anchor_id,
-            "reason": self.reason,
-            "confidence": self.confidence,
-            "confidence_kind": self.confidence_kind,
-        }
 
 
 class _MeshMergeFallback(ValueError):
@@ -152,12 +127,9 @@ def _surface_summary(rows: list[dict]) -> dict:
     }
 
 
-def _multiscan_preview(rows: list[dict], transforms: list[list[list[float]]]) -> dict:
-    if not rows or len(transforms) > len(rows):
+def _multiscan_preview(rows: list[dict], transforms: list[list[list[float]] | None]) -> dict:
+    if not rows or len(transforms) != len(rows):
         raise Corrupt("MULTISCAN_TRANSFORM_SOURCE_MISMATCH")
-    # Older persisted workflows stored only the successful prefix. Preserve
-    # those payloads as incomplete alignments instead of treating them as corrupt.
-    transforms = [*transforms, *([None] * (len(rows) - len(transforms)))]
     preview_clouds = []
     aligned_asset_ids = []
     unresolved_asset_ids = []
@@ -791,6 +763,101 @@ def _rigid_matrix(value) -> np.ndarray | None:
     return matrix
 
 
+def multiscan_asset_provenance(store, project_id: str, asset: dict) -> dict | None:
+    """Return verified registration lineage for a confirmed merged scan asset."""
+    with store.connect() as c:
+        workflows = c.execute(
+            "SELECT id,status,payload FROM workflows WHERE project_id=? AND type='MULTISCAN_REGISTRATION'",
+            (project_id,),
+        ).fetchall()
+
+    matches = []
+    for workflow in workflows:
+        try:
+            payload = json.loads(workflow["payload"])
+        except (TypeError, ValueError):
+            raise Corrupt("INVALID_MULTISCAN_PROVENANCE") from None
+        if isinstance(payload, dict) and payload.get("derived_asset_id") == asset["id"]:
+            matches.append((workflow, payload))
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise Corrupt("AMBIGUOUS_MULTISCAN_PROVENANCE")
+
+    workflow, payload = matches[0]
+    sources = payload.get("sources")
+    transforms = payload.get("transforms")
+    asset_digest = asset.get("sha256")
+    if (
+        workflow["status"] != "CONFIRMED"
+        or payload.get("status") != "CONFIRMED"
+        or payload.get("derived_sha256") != asset_digest
+        or not isinstance(sources, list)
+        or not 2 <= len(sources) <= 8
+        or not isinstance(transforms, list)
+        or len(transforms) != len(sources)
+    ):
+        raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
+
+    source_ids = []
+    verified_sources = []
+    for source in sources:
+        if not isinstance(source, dict):
+            raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
+        source_id, digest, original_name = (
+            source.get("asset_id"),
+            source.get("sha256"),
+            source.get("original_name"),
+        )
+        if (
+            not isinstance(source_id, str)
+            or not source_id
+            or not isinstance(digest, str)
+            or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest)
+            or not isinstance(original_name, str)
+        ):
+            raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
+        with store.connect() as c:
+            row = store.row(c, "assets", source_id, project_id)
+        if row["sha256"] != digest or row["original_name"] != original_name:
+            raise Corrupt("MULTISCAN_SOURCE_CHANGED")
+        store.read_checked(project_id, row["relative_path"], digest)
+        source_ids.append(source_id)
+        verified_sources.append(
+            {"asset_id": source_id, "sha256": digest, "original_name": original_name}
+        )
+    if len(set(source_ids)) != len(source_ids):
+        raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
+
+    verified_transforms = []
+    for transform in transforms:
+        matrix = _rigid_matrix(transform)
+        if matrix is None:
+            raise Corrupt("INVALID_MULTISCAN_TRANSFORM")
+        verified_transforms.append(matrix.tolist())
+
+    unknown_regions = payload.get("unknown_regions")
+    if not isinstance(unknown_regions, (str, list)):
+        raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
+    return {
+        "workflow_id": workflow["id"],
+        "status": "CONFIRMED",
+        "source_asset_ids": source_ids,
+        "source_scans": verified_sources,
+        "source_sha256s": [source["sha256"] for source in verified_sources],
+        "transforms": verified_transforms,
+        "pairwise": payload.get("pairwise", []),
+        "confidence_estimate": payload.get("confidence_estimate"),
+        "confidence_label": payload.get(
+            "confidence_label", "Orientační odhad registrace, nikoli měření."
+        ),
+        "unknown_regions": unknown_regions,
+        "derived_asset_id": asset["id"],
+        "derived_sha256": asset_digest,
+    }
+
+
 def confirmed_registration_for_asset(store, project_id: str, asset_id: str) -> dict | None:
     """Return source clouds in the confirmed PART_LOCAL frame for one source asset."""
     with store.connect() as connection:
@@ -851,34 +918,6 @@ def confirmed_registration_for_asset(store, project_id: str, asset_id: str) -> d
     return None
 
 
-def _alignment_view_records(
-    rows: list[dict], transforms: list, pairwise: list[dict]
-) -> list[dict]:
-    records = []
-    for index, row in enumerate(rows):
-        transform = transforms[index] if index < len(transforms) else None
-        related = [
-            item for item in pairwise if item.get("moving_asset_id") == row["asset_id"]
-        ]
-        latest = related[-1] if related else {}
-        state = AlignmentViewState(
-            source_id=row["asset_id"],
-            status="UNRESOLVED" if transform is None else "ALIGNED",
-            transform_4x4=transform.tolist()
-            if isinstance(transform, np.ndarray)
-            else transform,
-            anchor_id=rows[0]["asset_id"] if index else None,
-            reason=latest.get("reason") if transform is None else None,
-            confidence=latest.get("confidence"),
-            confidence_kind="ESTIMATED"
-            if latest.get("confidence") is not None
-            else "UNKNOWN",
-        ).to_document()
-        state["suggested_transform_4x4"] = latest.get("suggested_transform")
-        records.append(state)
-    return records
-
-
 def _save_input_required(
     store,
     project_id: str,
@@ -918,7 +957,7 @@ def _save_input_required(
         "sources": sources,
         "transforms": matrix_docs,
         "initial_transforms": matrix_docs,
-        "alignment_views": _alignment_view_records(rows, matrix_docs, pairwise),
+        "alignment_views": alignment_view_records([row["asset_id"] for row in rows], matrix_docs, pairwise),
         "pairwise": pairwise,
         "source_asset_ids": [row["asset_id"] for row in rows],
         "confidence_estimate": confidence,
@@ -1187,7 +1226,7 @@ def propose_multiscan(
     sources = [_source_record(row) for row in rows]
     matrix_docs = [matrix.tolist() for matrix in matrices]
     mean_confidence = float(np.mean([item["confidence"] for item in pairwise]))
-    alignment_views = _alignment_view_records(rows, matrices, pairwise)
+    alignment_views = alignment_view_records(asset_ids, matrix_docs, pairwise)
     payload = {
         "sources": sources,
         "transforms": matrix_docs,
@@ -1252,20 +1291,9 @@ def multiscan_status(store, project_id: str, workflow_id: str) -> dict:
     with store.connect() as c:
         row = store.row(c, "workflows", workflow_id, project_id)
         revision = store.project(c, project_id)["revision"]
+    if row["type"] != "MULTISCAN_REGISTRATION":
+        raise KeyError("MULTISCAN_WORKFLOW_NOT_FOUND")
     payload = json.loads(row["payload"])
-    if "alignment_views" not in payload:
-        sources = payload.get("sources", [])
-        payload["alignment_views"] = _alignment_view_records(
-            [{"asset_id": source.get("asset_id")} for source in sources],
-            payload.get("transforms", []),
-            payload.get("pairwise", []),
-        )
-    if payload.get("next_action") is None and row["status"] == "REVIEW_REQUIRED":
-        payload["next_action"] = (
-            "ADJUST_UNRESOLVED_VIEWS"
-            if payload.get("unresolved_asset_ids")
-            else "REVIEW_ALIGNMENT_AND_CONFIRM"
-        )
     return {
         "project_id": project_id,
         "workflow_id": workflow_id,
@@ -1343,23 +1371,21 @@ def multiscan_adjust(
         raise ValueError(blocked["reason"])
     if any(row["sha256"] != source.get("sha256") for row, source in zip(rows, sources)):
         raise Corrupt("MULTISCAN_SOURCE_CHANGED")
-    transform_docs = payload.get("transforms", [])
-    if len(transform_docs) > len(rows):
+    transform_docs = payload["transforms"]
+    if len(transform_docs) != len(rows):
         raise Corrupt("MULTISCAN_TRANSFORM_SOURCE_MISMATCH")
     transforms = [
         _rigid_matrix(item) if item is not None else None for item in transform_docs
     ]
-    transforms.extend([None] * (len(rows) - len(transforms)))
     index = source_ids.index(asset_id)
     current = transforms[index]
     if reset_to_proposal:
-        initial_docs = payload.get("initial_transforms", payload.get("transforms", []))
-        if len(initial_docs) > len(rows):
+        initial_docs = payload["initial_transforms"]
+        if len(initial_docs) != len(rows):
             raise Corrupt("MULTISCAN_INITIAL_TRANSFORM_SOURCE_MISMATCH")
         initial = [
             _rigid_matrix(item) if item is not None else None for item in initial_docs
         ]
-        initial.extend([None] * (len(rows) - len(initial)))
         transforms[index] = initial[index]
         unresolved = list(payload.get("initial_unresolved_asset_ids", []))
     else:
@@ -1375,14 +1401,11 @@ def multiscan_adjust(
         unresolved = [
             item for item in payload.get("unresolved_asset_ids", []) if item != asset_id
         ]
+    transform_docs = [item.tolist() if item is not None else None for item in transforms]
     payload.update(
         {
-            "transforms": [
-                item.tolist() if item is not None else None for item in transforms
-            ],
-            "alignment_views": _alignment_view_records(
-                rows, transforms, payload.get("pairwise", [])
-            ),
+            "transforms": transform_docs,
+            "alignment_views": alignment_view_records(source_ids, transform_docs, payload["pairwise"]),
             "unresolved_asset_ids": unresolved,
             "alignment_state": "NEEDS_USER_INPUT" if unresolved else "USER_ADJUSTED",
             "needs_user_input": bool(unresolved),
@@ -1474,11 +1497,7 @@ def multiscan_preview(
         return {**blocked, "workflow_id": workflow_id, "revision": revision}
     if any(row["sha256"] != source.get("sha256") for row, source in zip(rows, sources)):
         raise Corrupt("MULTISCAN_SOURCE_CHANGED")
-    transforms = (
-        payload.get("initial_transforms", payload.get("transforms", []))
-        if mode == "initial"
-        else payload.get("transforms", [])
-    )
+    transforms = payload["initial_transforms" if mode == "initial" else "transforms"]
     return {
         "status": row["status"],
         "workflow_id": workflow_id,

@@ -5,9 +5,10 @@ Reports orphan files. Optional collection requires an explicit offline apply fla
 """
 
 from __future__ import annotations
-import argparse, hashlib, json, os, re, sqlite3, stat, sys, time
+import argparse, hashlib, json, re, sqlite3, stat, time
 from pathlib import Path, PurePosixPath
 from .artifact_registry import artifact_type_for_path
+from .store_schema import SCHEMA_VERSION
 
 
 def audit_workspace(root: Path) -> dict:
@@ -24,9 +25,12 @@ def audit_workspace(root: Path) -> dict:
             "verified_files": 0,
         }
     try:
-        c = sqlite3.connect("file:" + str(db) + "?mode=ro", uri=True)
+        c = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
         c.row_factory = sqlite3.Row
         try:
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+            if version != SCHEMA_VERSION:
+                raise sqlite3.DatabaseError(f"UNSUPPORTED_DATABASE_SCHEMA:{version}")
             check = c.execute("PRAGMA integrity_check").fetchone()[0]
             if check != "ok":
                 errors.append("SQLITE_INTEGRITY_FAILED:" + check[:200])
@@ -35,12 +39,6 @@ def audit_workspace(root: Path) -> dict:
                 errors.append("SQLITE_FOREIGN_KEYS_INVALID")
             projects = c.execute("SELECT count(*) FROM projects").fetchone()[0]
             files = []
-            existing_tables = {
-                row["name"]
-                for row in c.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                )
-            }
             for kind in (
                 "assets",
                 "reference_photos",
@@ -49,8 +47,6 @@ def audit_workspace(root: Path) -> dict:
                 "design_proposals",
                 "artifacts",
             ):
-                if kind not in existing_tables:
-                    continue  # Older backups did not contain newer additive tables.
                 for row in c.execute(
                     f"SELECT project_id,relative_path,sha256 FROM {kind}"
                 ):
