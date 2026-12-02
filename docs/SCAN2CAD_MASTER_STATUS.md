@@ -79,6 +79,22 @@ Uživatelské návody a zdrojové technické reference nejsou backlogy a jejich 
 
 `docs/README.md` je rozcestník. Všechny starší plány, specifikace, handoffy a reporty zůstávají dohledatelné a nezměněné; aktuální stav se odteď opravuje pouze zde a podrobné otevřené akceptační podmínky v `SCAN2CAD_REMAINING_GAPS_2026-12-02.md`. Tím se zachovají hashe, původní rozsah a historie bez soupeřících současných seznamů práce.
 
+## Pracovní stav PR #5 po synchronizaci masteru (2. 12. 2026)
+
+Tato část zaznamenává **dosud nesloučené** změny v [PR #5](https://github.com/Harfusha/mesh2cad-studio/pull/5). Master `8150aa7bca201f10090de800ba77334736837e7e` byl začleněn merge commitem `1180f0034c85f31780cebcc8629a1b3870abcc1b`; předchozí konsolidace, výsledky a počty položek nadále platí pouze pro svůj uvedený rozsah. Posouzená pracovní revize kódu je `46f5dfbc87c19f07f937722f59fc388d84904131`.
+
+| Oblast | Implementační posun | Zbývající ověření / mezera |
+|---|---|---|
+| Windows lifecycle | Sidecar a vlastněné llama procesy vznikají suspendované a vstupují do Job Object před spuštěním; doplněno koordinované ukončení přes EOF, omezené čekání, typované Win32 handly a shutdown fronty. | Skutečný Windows instalátor a čistý host, žádné orphan procesy ani reprodukce pádu `vertdll.dll` dosud neověřeny. |
+| Multiscan | Graf párových překryvů, ukotvený maximálně důvěryhodný strom, registrace přes pozdější přemosťující pohled, cyklická kontrola, explicitní nevyřešené transformace a nezávislé ruční úpravy. | Regresní sada a nezávislé kalibrované reálné skeny; Rust ICP zůstává deaktivován kvůli nevyřešené paritě tie-breaků. |
+| CPU/GPU zdroje | Živé rozpočty RAM/VRAM, vnořená CPU politika, kontrola identity vlastníka GPU rezervace proti znovupoužití PID a oddělení skutečného dispatch od přiděleného zařízení. | Cílová GPU měření, zátěžové testy, kompletní koordinace všech úloh a validace telemetry. |
+| STEP AP242 PMI | Nativní XCAF místo textového dopisování PMI; vazby na konkrétní plochy a hash vstupního STEP, číselné tolerance poloměru/průměru, rovinnosti, válcovitosti a kruhovitosti; atomický zápis po kontrole opětovného importu. | Rozšířené datumové tolerance, závity, drsnost a ověřené ISO třídy uložení; nepodporované anotace jsou explicitně odmítnuty. Bez fyzické certifikace. |
+| Dřívější opravy PR | Obnovení Rust ABI, řešení geometrických omezení, NURBS/Class A/DFM kontrakty, výběr a validace adaptivních kandidátů, predictor, kalibrace, fronta, rušení, SSE a polling. | Kompletní integrovaná regrese a širší zbývající body auditu. |
+
+**Cílený důkaz:** izolované lokální spuštění přesných verzí nového PMI modulu a testů na Linuxu, CadQuery 2.8.0 / OCP 7.9.3.1.1: `python -m pytest -q -o 'markers=unit: unit tests' test_step_pmi_exporter.py` — 7 prošlo. Git blob kódu `232411239c937888608221ce7d6cb263e7f671f0` a testů `a42eb55d98863fa2764a1e3bb20549b6accbb29c` odpovídají lokálně testovaným souborům. Experiment odhalil chybu jednotek samostatné GD&T tolerance v OCCT (mm vs. m) a nesprávný roundtrip třídy H7 na H9. První problém je řešen vazbou na skutečnou milimetrovou jednotku STEP modelu, druhý explicitním odmítnutím neověřené třídy. Výsledek neprokazuje plnou interoperabilitu, celý test suite, instalátor ani fyzickou přesnost.
+
+**Stále otevřeno:** kompletní trasování všech S2C požadavků; širší jednotná rekonstrukční pipeline a export; validace a přesnost EvidenceMap; sdílené cache a měření výkonu; Class A CAD a širší výrobní PMI/DFM; sjednocení supervisoru a rozhraní REST/MCP/CLI; dokončení desktopového a PCVR UI, tracking a lifecycle; cílový GPU/Windows/headset a 15 nezávislých fyzických CMM případů. PR zůstává draft, release **NOT_RELEASED**. Nepřenášet výsledky starších CI běhů na tuto revizi.
+
 ## Další práce v pořadí
 
 1. Uzavřít sémantické trasování S2C a nezávislou multiscan recovery proti konkrétním akceptačním scénářům.
