@@ -185,6 +185,13 @@ async function api(path,method='GET',body=null,binary=false,timeoutMs=0){
  }finally{if(timeout!==null)clearTimeout(timeout)}
 }
 const reconstructionStageLabels={get scan_loaded(){return t("app.module.checking.scan.and.scale")},get cpu_general_reconstruction(){return t("copy.reconstructing.the.surface.on.cpu")},get point_cloud_analyzed(){return t("app.module.analyzing.the.surface")},get primitives_segmented(){return t("app.module.finding.observed.shapes")},get design_intent_inferred(){return t("app.module.proposing.geometric.relationships")},get mesh_prepared(){return t("app.module.preparing.the.surface.mesh")},get solid_exported(){return t("app.module.building.the.cad.source")},get metrology_complete(){return t("ui.reconstruction-step-metrology_complete.checking.deviations")}};
+const reconstructionJobTitles=new Map([
+ ['QUEUED','workflow.queuedTitle'],
+ ['FAILED_TERMINAL','workflow.failedTitle'],
+ ['CANCELLED','workflow.cancelledTitle'],
+ ['PAUSED','workflow.pausedTitle'],
+ ['INTERRUPTED','workflow.interruptedTitle'],
+]);
 function renderReconstructionProgress(job){
  state.reconstructionJob=job;
  const status=$('wizard-reconstruction-status'),progress=$('wizard-reconstruction-progress');
@@ -217,6 +224,8 @@ function renderReconstructionProgress(job){
  $('wizard-reconstruction-cancel').disabled=commandPending||['PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status);
  $('wizard-reconstruction-resume').disabled=commandPending||!['PAUSED','INTERRUPTED'].includes(job.status);
  if(skeleton)skeleton.hidden=!ACTIVE_JOB_STATES.includes(job.status);
+ const pauseHelp=$('wizard-reconstruction-pause-help');
+ if(pauseHelp)pauseHelp.hidden=!['RUNNING','PAUSE_REQUESTED'].includes(job.status);
  renderWorkflowState();
 }
 async function pollReconstructionJob(jobId,projectId,isCurrent=()=>state.project?.id===projectId){
@@ -2241,7 +2250,10 @@ function renderWorkflowState() {
   bindAttribute(node,"title",()=>reason?t(reason):t('workflow.stage'+i));
   if(i===currentWizardStep)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');
  }
- if($('workflow-stage-title'))bindText($('workflow-stage-title'),()=>t('workflow.heading'+currentWizardStep));
+ const stageTitle=currentWizardStep===3
+  ? reconstructionJobTitles.get(workflow.jobStatus)||(workflow.processing?'workflow.buildingTitle':'workflow.heading3')
+  : 'workflow.heading'+currentWizardStep;
+ if($('workflow-stage-title'))bindText($('workflow-stage-title'),()=>t(stageTitle));
  const helpKey=['workflow.importHelp','workflow.prepareHelp','workflow.buildHelp','workflow.reviewHelp'][currentWizardStep-1];
  if($('workflow-stage-help'))bindText($('workflow-stage-help'),()=>t(helpKey));
  const next=nextAction(workflow,currentWizardStep);
@@ -3033,6 +3045,7 @@ function resetWizardProgress(){
  Object.keys(reconstructionStageLabels).forEach(stage=>$(`reconstruction-step-${stage}`)?.classList.remove('active','done'));
  if($('wizard-reconstruction-progress'))$('wizard-reconstruction-progress').value=0;
  if($('wizard-reconstruction-skeleton'))$('wizard-reconstruction-skeleton').hidden=true;
+ if($('wizard-reconstruction-pause-help'))$('wizard-reconstruction-pause-help').hidden=true;
  ['pause','resume','cancel'].forEach(action=>{
   const button=$(`wizard-reconstruction-${action}`);if(button){button.hidden=true;button.disabled=false;}
  });

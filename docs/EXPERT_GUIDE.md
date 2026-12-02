@@ -22,6 +22,8 @@ binární STL může být deterministicky vzorkované. Podporované varianty a p
 jsou v [importers.py](../scan2cad_recovery/importers.py); HTTP import používá
 stejné limity a kontrolu obsahu v [routes/scans.py](../scan2cad_recovery/routes/scans.py).
 Nezaměňujte počet bodů zobrazovaných v náhledu s limitem zdrojového souboru.
+Kolečko myši a klávesy `+` / `-` přibližují kameru při práci v 3D náhledu.
+Zkratky s `Ctrl` nebo `Cmd` zůstávají k dispozici pro zoom prohlížeče.
 
 ## Registrace více pohledů
 

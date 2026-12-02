@@ -18,7 +18,7 @@ export async function readProjectSnapshot(read, projectId) {
 /** Search user names without changing their spelling or sending them anywhere. */
 export function filterProjects(projects, query) {
   const normalize = value => String(value ?? '').normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().trim();
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const terms = normalize(query).split(/\s+/).filter(Boolean);
   return projects.filter(project => terms.every(term => normalize(project.name).includes(term)));
 }

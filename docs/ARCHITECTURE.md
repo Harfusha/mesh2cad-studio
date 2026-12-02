@@ -43,6 +43,8 @@ One HTTP server holds an OS lock on `.scan2cad-api.lock` during startup recovery
 
 Public project import accepts PLY, OBJ and STL. [`upload_guard.py`](../scan2cad_recovery/upload_guard.py) checks file type/signature, compressed input and bounded counts before expensive parsing. [`importers.py`](../scan2cad_recovery/importers.py) implements the parsers and deterministic sampling.
 
+The binary PLY exporter writes the header and contiguous little-endian coordinates separately. Its precision metadata uses the spacing between finite coordinates at the selected format's upper limit.
+
 At the reviewed source revision the input file ceiling is **128 MiB**, the PLY/OBJ vertex/point ceiling is **500,000**, and the triangle ceiling is **2,000,000**. These are intake limits, not a claim that the UI draws every element or that every backend can process the maximum input within a fixed time. Preview and backend budgets are separate. Low-level parser helpers are not automatically supported public import formats.
 
 Imported source coordinates are not silently treated as millimetres. The data model distinguishes `SCAN_RAW`, calibrated millimetres (`SCAN_CALIBRATED`), and a confirmed rigid part frame (`PART_LOCAL`). Scale and reference evidence are stored with the source asset. [`frame_registration.py`](../scan2cad_recovery/frame_registration.py) applies rigid transforms; registration is not a way to conceal a scale mismatch. Per-asset confirmed frame records are immutable; a different registration follows the explicit reimport path.
@@ -59,6 +61,8 @@ The codebase contains both family-oriented reconstruction and general/adaptive p
 | General/smart reconstruction | `general_reconstruction.py`, `smart_cad_engine.py`, `universal_cad_reconstruction.py`, `reconstruction/` | Can preserve a mesh/open surface when evidence does not support a trustworthy solid. A successful file export is not a guarantee of analytic features or editable design intent. |
 | Declarative CAD IR | [`cad_compiler.py`](../scan2cad_recovery/cad_compiler.py) | Validates CAD IR, parameters and feature dependencies, builds with CadQuery/OpenCASCADE and exports/validates the candidate. `CadCompiler.SUPPORTED_OPERATIONS` is the operation catalog. |
 | Adaptive reconstruction | [`adaptive/pipeline.py`](../scan2cad_recovery/adaptive/pipeline.py), [`adaptive/workflow_service.py`](../scan2cad_recovery/adaptive/workflow_service.py) | Evaluates registered backends/candidates, records evidence and quality, asks for missing inputs, and resumes project-bound work. |
+
+If the optional CadQuery or OpenCASCADE native library cannot be loaded during startup, the API still serves `/api/v1/version` with the affected CAD and smart reconstruction capabilities disabled.
 
 The CAD IR compiler includes primitives, extrusions, revolve, hole patterns, rigid `TRANSFORM` features, Boolean operations, dress-up features, spline/torus operations and surface-backed operations. Rigid transforms use a finite 4×4 homogeneous matrix with an orthonormal, right-handed rotation. Adaptive CAD hypothesis scores compare a deterministic sample of up to 2,000 measured points bidirectionally with the tessellated B-Rep surface; RMS and worst-direction p95 guide candidate order, while independent validation remains the approval gate. Do not infer support from a handwritten operation count; the actual operation set is in the compiler. Raw Python execution through `cad_compile_script` is disabled; the MCP replacement is validated `cad_compile_ir`.
 

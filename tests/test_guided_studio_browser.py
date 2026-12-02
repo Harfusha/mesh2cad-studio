@@ -136,6 +136,7 @@ def test_czech_header_has_no_overlapping_actions_at_320_pixels(guided_page):
     page, _client, errors = guided_page
     page.set_viewport_size({"width": 320, "height": 720})
     page.locator("#studio-language").select_option("cs")
+    assert page.get_by_role("combobox", name="Jazyk", exact=True).count() == 1
     navigation = page.locator("#studio-primary-nav").bounding_box()
     search = page.locator("#studio-tool-search").bounding_box()
     assert search["y"] + search["height"] <= navigation["y"]
@@ -250,13 +251,41 @@ def test_failed_build_is_visible_and_retryable_without_duplicate_submission(guid
     page.locator("#wizard-run-btn").click()
     page.locator('#workflow-feedback[data-kind="error"]').wait_for(state="visible")
     assert page.locator("#wizard-step-3").is_visible()
+    assert page.locator("#workflow-stage-title").inner_text() == "Build failed"
     assert page.locator("#wizard-reconstruction-retry").is_enabled()
     assert page.locator("#wizard-build-intro").is_hidden()
+    assert page.locator(".wizard-step-3-title").count() == 0
+    assert page.locator("#wizard-reconstruction-pause-help").is_hidden()
+    assert "reconstructing your scan" not in page.locator("#wizard-build-progress").inner_text().lower()
+    assert page.locator("#wizard-reconstruction-progress").get_attribute("value") == "0"
+    assert page.locator(".pipeline-checklist .active").count() == 0
     capture_evidence(page, "desktop-retry-en.png")
     page.locator("#studio-language").select_option("cs")
     assert page.locator('#workflow-feedback[data-kind="error"]').is_visible()
+    assert page.locator("#workflow-stage-title").inner_text() == "Model se nepodařilo vytvořit"
     page.locator("#wizard-reconstruction-retry").click()
     assert len(submissions) == 2
+    assert not errors
+
+
+@pytest.mark.parametrize(("status", "title", "action", "completed"), [
+    ("QUEUED", "Build queued", "cancel", 0),
+    ("PAUSED", "Build paused", "resume", 2),
+])
+def test_waiting_build_has_a_state_heading_and_action(guided_page, status, title, action, completed):
+    page, _client, errors = guided_page
+    create_project(page)
+    upload_scan(page)
+    page.locator('.scale-preset-btn[data-unit="mm"]').click()
+    page.locator("#wizard-prepare-btn").click()
+    page.locator("#wizard-step-3").wait_for(state="visible")
+    job = {"id": "waiting-job", "status": status, "progress": {"completed_stages": completed, "total_stages": 7}}
+
+    page.route("**/smart-gpu/reconstruction-jobs**", lambda route: route.fulfill(json=job))
+    page.locator("#wizard-run-btn").click()
+    page.locator(f"#wizard-reconstruction-{action}").wait_for(state="visible")
+    assert page.locator("#workflow-stage-title").inner_text() == title
+    assert page.locator("#wizard-reconstruction-progress").get_attribute("value") == str(completed)
     assert not errors
 
 

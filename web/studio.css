@@ -572,11 +572,14 @@ footer{display:flex;justify-content:space-between;gap:16px;max-width:1920px;padd
   .workspace-command{padding:8px 9px;margin-bottom:10px}.workspace-heading{align-items:center;gap:4px;flex-wrap:wrap}.workspace-identity{gap:8px;max-width:100%;min-height:27px}.workspace-heading h2{max-width:calc(100vw - 52px);font-size:1.07rem}.workspace-heading-actions{justify-content:flex-start;gap:5px}.workspace-help>summary{font-size:.72rem}.workspace-heading-actions button{font-size:.72rem;padding:6px 8px}
   .workspace-heading{position:relative}.workspace-help{position:static}.workspace-help[open]>p{width:min(320px,100%)}
   .wizard-stepper{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}.step-item{justify-content:flex-start;min-height:35px;padding:5px 7px!important}.step-label{font-size:.74rem}.step-circle{width:20px;height:20px;font-size:.66rem}
-  .editor-workspace,.editor-workspace[data-sources-collapsed=true]{grid-template-columns:minmax(0,1fr);gap:14px}.editor-workspace{grid-template-areas:"sources" "task" "preview"}.editor-workspace[data-sources-collapsed=true]{grid-template-areas:"task" "preview"}.workspace-resizer{display:none}.editor-inspector{max-height:none;padding:18px}.editor-source-tree-content{display:block}
+  .editor-workspace,.editor-workspace[data-sources-collapsed=true]{grid-template-columns:minmax(0,1fr);gap:14px}.editor-workspace{grid-template-areas:"sources" "task" "preview"}.editor-workspace[data-sources-collapsed=true]{grid-template-areas:"task" "preview"}.workspace-resizer{display:none}.editor-inspector{max-height:none;overflow:visible;padding:18px}.editor-source-tree-content{display:block}
   .workspace-mobile-jump{display:inline-flex;align-items:center;min-height:36px;font-size:.75rem;margin:9px 0 0}#workspace-return-to-task{margin:0 0 10px}
   .scan-viewport-wrap{height:clamp(300px,48vh,470px)}.viewer-empty-state{padding:22px}.viewer-empty-state h3{font-size:1rem}.viewer-empty-state p{font-size:.77rem}.viewer-main-toolbar{position:relative;gap:6px}.viewer-extra-tools{position:static;margin-left:0}.viewer-extra-tools[open]>div{right:7px;width:min(220px,calc(100% - 14px))}
   .settings-view{padding-top:10px}.settings-content>.panel{padding:18px}#settings-ai-actions .ai-assistant-grid{grid-template-columns:minmax(0,1fr)}.projects-overview-heading{align-items:center}.projects-overview-heading button{font-size:.73rem}.projects-overview-list{grid-template-columns:1fr}.studio-tool-dialog{padding:16px;width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
   .jobs-diagnostics-drawer{margin-top:20px}.panel{margin-bottom:0}footer{padding:14px 18px;flex-wrap:wrap;font-size:.68rem;gap:5px}
+}
+@media(max-width:740px) and (min-height:500px) and (max-height:800px){
+  .editor-workspace[data-workflow-stage="2"] .editor-inspector{max-height:max(140px,calc(100dvh - 350px));overflow:auto}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 

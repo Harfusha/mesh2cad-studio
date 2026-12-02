@@ -825,6 +825,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    draw();return true;
  }
  canvas.addEventListener('pointerdown',e=>{
+   cancelViewAnimation();
    if(areaSelectionCallback){
      e.preventDefault();dragging=false;areaSelectionPointerId=e.pointerId;areaSelectionStart=selectionPosition(e);areaSelectionPath=[areaSelectionStart];
      canvas.setPointerCapture(e.pointerId);renderAreaSelection(areaSelectionPath);return;
@@ -858,14 +859,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    yaw+=(e.clientX-last[0])*.008;pitch=Math.max(-1.5,Math.min(1.5,pitch+(e.clientY-last[1])*.008));
    last=[e.clientX,e.clientY];draw();
  });
- canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.2,Math.min(6,zoom*Math.exp(-e.deltaY*.002)));draw();},{passive:false});
- canvas.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')yaw-=.1;
+ canvas.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;cancelViewAnimation();e.preventDefault();zoom=Math.max(.2,Math.min(6,zoom*Math.exp(-e.deltaY*.002)));draw();},{passive:false});
+ canvas.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='ArrowLeft')yaw-=.1;
    else if(e.key==='ArrowRight')yaw+=.1;
    else if(e.key==='ArrowUp')pitch=Math.max(-1.5,pitch-.1);
    else if(e.key==='ArrowDown')pitch=Math.min(1.5,pitch+.1);
    else if(e.key==='+')zoom=Math.min(6,zoom*1.2);
    else if(e.key==='-')zoom=Math.max(.2,zoom/1.2);
-   else return;e.preventDefault();draw();});
+   else return;cancelViewAnimation();e.preventDefault();draw();});
   function setCaliperMode(active){
     caliperMode=active;
     caliperPoints=[];
@@ -1099,8 +1100,12 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     }
   }
   let viewAnimId=null;
-  function animateView(targetYaw,targetPitch,targetZoom=1){
+  function cancelViewAnimation(){
     if(viewAnimId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(viewAnimId);
+    viewAnimId=null;
+  }
+  function animateView(targetYaw,targetPitch,targetZoom=1){
+    cancelViewAnimation();
     if(typeof requestAnimationFrame!=='function'){
       yaw=targetYaw;pitch=targetPitch;zoom=targetZoom;draw();return;
     }

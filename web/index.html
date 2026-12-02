@@ -21,7 +21,7 @@
   </nav>
   <button type="button" id="studio-tool-search" class="studio-tool-search quiet-button" aria-haspopup="dialog" aria-controls="studio-tool-dialog" aria-label="Find a tool" data-i18n-aria-label="toolSearch.open"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span data-i18n="toolSearch.open">Find a tool</span><kbd aria-hidden="true">Ctrl K</kbd></button>
   <label class="studio-language-label" for="studio-language"><span data-i18n="shell.language">Language</span>
-    <select id="studio-language"><option value="en" lang="en">English</option><option value="cs" lang="cs">Čeština</option></select>
+    <select id="studio-language" aria-label="Language" data-i18n-aria-label="shell.language"><option value="en" lang="en">English</option><option value="cs" lang="cs">Čeština</option></select>
   </label>
 </header>
 <main id="main-content" tabindex="-1">
@@ -246,7 +246,6 @@
     </div>
     <div id="wizard-build-progress">
     <div class="wizard-step-3-header">
-      <div class="wizard-step-3-title" data-i18n="ui.div.reconstructing.your.scan">Reconstructing your scan</div>
       <div class="wizard-step-3-copy" id="wizard-reconstruction-status" role="status" aria-live="polite" aria-atomic="true" data-i18n="app.resetWizardProgress.preparing.the.server.request">Preparing the server request.</div>
     </div>
     <label for="wizard-reconstruction-progress" class="muted" data-i18n="ui.label.completed.stages">Completed stages</label>
@@ -272,7 +271,7 @@
       <button id="wizard-reconstruction-cancel" type="button" hidden data-i18n="ui.wizard-reconstruction-cancel.cancel.job">Cancel job</button>
       <button id="wizard-reconstruction-retry" type="button" hidden data-i18n="workflow.retry">Try again</button>
     </div>
-    <p class="muted" data-i18n="ui.p.pausing.waits.for.the.current.stage.to">Pausing waits for the current stage to finish safely. The result remains an unverified candidate for review.</p>
+    <p id="wizard-reconstruction-pause-help" class="muted" hidden data-i18n="ui.p.pausing.waits.for.the.current.stage.to">Pausing waits for the current stage to finish safely. The result remains an unverified candidate for review.</p>
     </div>
   </div>
 

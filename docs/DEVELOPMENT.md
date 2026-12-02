@@ -85,6 +85,8 @@ $env:SCAN2CAD_REQUIRE_BROWSER_E2E = "1"
 uv run --locked pytest -q --no-testmon -m browser --junitxml=reports/junit-browser.xml
 ```
 
+The 200% zoom regression uses a temporary Chromium extension to set page zoom and verifies the resulting CSS viewport. Use the Playwright-installed Chromium for this check.
+
 Tests using a physical GPU may skip on a CPU host; report those skips instead of
 claiming hardware coverage. A marker describes the test selection, not the device
 that actually ran it. Distribution tests are separate:

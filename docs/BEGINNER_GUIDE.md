@@ -44,11 +44,14 @@ Podrobnosti a limity vstupů uvádí [technická příručka](EXPERT_GUIDE.md).
 Vyberte jednotky použité při exportu ze skeneru: **mm**, **cm**, **m** nebo **in**.
 Potom zkontrolujte velikost dílu a potvrďte **Confirm scale & continue**.
 
-Pokud používáte **Use a known dimension instead**, pole přijímá **milimetry na
+Pokud používáte **Use a measured dimension**, pole přijímá **milimetry na
 jednotku skenu**, nikoli samotnou skutečnou délku. Například vzdálenost 10 jednotek
 ve skenu, kterou jste změřili jako 100 mm, znamená koeficient `100 / 10 = 10`.
 Doplňte popis fyzicky ověřené reference. Přibližný odhad velikosti nenahrazuje
 kalibraci.
+
+V úzkém okně se nejprve zobrazí aktuální krok. Tlačítka **Show 3D view** a
+**Back to current step** přepnou mezi náhledem a úlohou bez změny zdrojů.
 
 V doplňkových zdrojích lze připojit referenční fotografie a další skeny.
 Fotografie v tomto průvodci slouží jako vizuální reference; samy neurčují měřítko
@@ -63,6 +66,9 @@ neznámá nebo zakrytá místa označená jako neznámá; dopočtená plocha nen
 Spusťte sestavení pomocí **Build model**. Sledujte průběh jednotlivých fází a
 případné otázky k chybějícím údajům. Zpřístupněná tlačítka umožňují úlohu pozastavit,
 zrušit nebo zkusit znovu.
+
+**Build queued** označuje čekání ve frontě. Při **Build failed** zkontrolujte
+důvod a pomocí **Retry build** spusťte nový pokus.
 
 **Pause after this stage** čeká na bezpečné dokončení aktuální fáze.
 **Restart from source data** spouští zpracování znovu ze zdrojových dat; není to

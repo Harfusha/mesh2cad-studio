@@ -13,6 +13,8 @@ In Czech, use natural, direct wording: “Vyberte sken”, “Měřítko potvrze
 | Imported observations | Scan / original scan | Sken / původní sken |
 | Built result, awaiting review if applicable | Model | Model |
 | A saved result after an edit | Model version | Verze modelu |
+| Reconstruction waiting for a worker | Build queued | Model čeká na zpracování |
+| Reconstruction failed | Build failed | Model se nepodařilo vytvořit |
 | A change that has not been applied | Proposed change | Navržená změna |
 | Conversion to physical dimensions | Scale / confirmed scale | Měřítko / potvrzené měřítko |
 | Calibration supported by reference measurements | Calibration | Kalibrace |
