@@ -83,6 +83,5 @@ def test_terminal_is_opt_in_and_tauri_sidecar_does_not_enable_it():
     assert "enable_terminal: bool=False" in ast.unparse(create_app)
     assert '"--enable-terminal"' in server_source
     assert '.args(sidecar_args())' in tauri_source
-    assert 'fn sidecar_args() -> [&\'static str; 3]' in tauri_source
-    assert '["server", "--port", "0"]' in tauri_source
+    assert '["server", "--port", "0", "--shutdown-on-stdin-eof"]' in tauri_source
     assert '"--enable-terminal"' not in tauri_source

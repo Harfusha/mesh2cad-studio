@@ -14,7 +14,7 @@ def _devices():
 
 @pytest.mark.parametrize(
     ("thread_limit", "expected_workers"),
-    [("1", 1), ("4", 4), ("0", 1), ("invalid", 1)],
+    [("1", 1), ("4", 4), ("0", 1), ("invalid", 1), ("999", 32)],
 )
 def test_cpu_kdtree_uses_bounded_worker_thread_limit(
     monkeypatch, thread_limit, expected_workers

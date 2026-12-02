@@ -1308,10 +1308,21 @@ def propose_multiscan(
     }
 
 
+def _multiscan_snapshot(connection, project_id: str, workflow_id: str):
+    row = connection.execute(
+        "SELECT w.*,p.revision AS project_revision FROM workflows w "
+        "JOIN projects p ON p.id=w.project_id "
+        "WHERE w.id=? AND w.project_id=?",
+        (workflow_id, project_id),
+    ).fetchone()
+    if row is None:
+        raise KeyError("NOT_FOUND")
+    return row
+
+
 def multiscan_status(store, project_id: str, workflow_id: str) -> dict:
     with store.connect() as c:
-        row = store.row(c, "workflows", workflow_id, project_id)
-        revision = store.project(c, project_id)["revision"]
+        row = _multiscan_snapshot(c, project_id, workflow_id)
     if row["type"] != "MULTISCAN_REGISTRATION":
         raise KeyError("MULTISCAN_WORKFLOW_NOT_FOUND")
     payload = json.loads(row["payload"])
@@ -1319,7 +1330,7 @@ def multiscan_status(store, project_id: str, workflow_id: str) -> dict:
         "project_id": project_id,
         "workflow_id": workflow_id,
         "status": row["status"],
-        "revision": revision,
+        "revision": row["project_revision"],
         **payload,
     }
 
@@ -1510,8 +1521,7 @@ def multiscan_preview(
     if mode not in {"current", "initial"}:
         raise ValueError("MULTISCAN_PREVIEW_MODE_INVALID")
     with store.connect() as c:
-        row = store.row(c, "workflows", workflow_id, project_id)
-        revision = store.project(c, project_id)["revision"]
+        row = _multiscan_snapshot(c, project_id, workflow_id)
     if row["type"] != "MULTISCAN_REGISTRATION" or row["status"] != "REVIEW_REQUIRED":
         raise ValueError("MULTISCAN_WORKFLOW_NOT_REVIEWABLE")
     payload = json.loads(row["payload"])
@@ -1519,14 +1529,18 @@ def multiscan_preview(
     asset_ids = [source.get("asset_id") for source in sources]
     rows, blocked = _assets(store, project_id, asset_ids)
     if blocked:
-        return {**blocked, "workflow_id": workflow_id, "revision": revision}
+        return {
+            **blocked,
+            "workflow_id": workflow_id,
+            "revision": row["project_revision"],
+        }
     if any(row["sha256"] != source.get("sha256") for row, source in zip(rows, sources)):
         raise Corrupt("MULTISCAN_SOURCE_CHANGED")
     transforms = payload["initial_transforms" if mode == "initial" else "transforms"]
     return {
         "status": row["status"],
         "workflow_id": workflow_id,
-        "revision": revision,
+        "revision": row["project_revision"],
         "mode": mode,
         "preview": _multiscan_preview(rows, transforms),
     }

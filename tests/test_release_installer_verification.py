@@ -26,6 +26,8 @@ def test_release_gate_requires_verified_desktop_restart():
         "launched": True,
         "shutdown": True,
         "desktop_lifecycle_passed": True,
+        "pytorch_import_passed": True,
+        "gpu_operation_passed": True,
     }
 
     assert not _is_clean_install_verified(receipt, is_clean_vm=True)
@@ -450,6 +452,8 @@ def test_offline_release_receipt_requires_process_tree_shutdown():
         "loopback_only": True,
         "external_network_connections": 0,
         "backend_process_tree_shutdown": True,
+        "pytorch_import_passed": True,
+        "gpu_operation_passed": True,
     }
 
     assert _is_offline_cad_verified(receipt)

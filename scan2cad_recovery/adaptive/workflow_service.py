@@ -596,7 +596,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             if primary_row["kind"] in ("ply", "stl", "obj")
             else primary_path.suffix.lstrip(".").lower(),
         ),
-        dtype=np.float32,
+        dtype=np.float64,
     )
 
     extra_clouds: list[np.ndarray] = []
@@ -646,7 +646,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             try:
                 qp = store.path(pid, qr["relative_path"])
                 store.verify_checked(pid, qr["relative_path"], qr["sha256"])
-                q_pts = np.asarray(load_scan(qp, "ply"), dtype=np.float32)
+                q_pts = np.asarray(load_scan(qp, "ply"), dtype=np.float64)
                 if q_pts.ndim == 2 and q_pts.shape[1] == 3 and len(q_pts) >= 5:
                     quest_clouds.append(q_pts)
                     quest_hashes.append(str(qr["sha256"]))
@@ -871,7 +871,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     )
 
     if scale_receipt is not None:
-        extra_clouds = [(cloud / scale_mm).astype(np.float32) for cloud in extra_clouds]
+        extra_clouds = [cloud / scale_mm for cloud in extra_clouds]
     else:
         extra_clouds = []
 

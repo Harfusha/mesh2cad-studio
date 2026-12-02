@@ -95,6 +95,54 @@ def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration(
     assert measured[1].metadata["source_asset_sha256"] == "b" * 64
 
 
+def test_adaptive_pipeline_preserves_float64_scan_precision_through_calibration():
+    from scan2cad_recovery.adaptive.contracts import sha256_of_array
+
+    offsets = np.arange(12, dtype=np.float64)[:, None] * [0.000123, 0.000234, 0.000345]
+    points = np.asarray([1000.0, 2000.0, 3000.0]) + offsets
+    transform = np.eye(4)
+    transform[:3, 3] = [10.0, 20.0, 30.0]
+    pipeline = AdaptiveReconstructionPipeline()
+    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
+        selected_option=ActionKind.STOP.value, action_id="stop", backend_id="system",
+    )
+
+    result = pipeline.run(
+        points,
+        scale_receipt={
+            "asset_hash": sha256_of_array(points), "scale": 1.5,
+            "units": "mm", "status": "USER_CONFIRMED",
+            "reference_id": "precision-mm", "verified": True,
+        },
+        primary_transform_to_part=transform,
+        max_steps=1,
+    )
+
+    measured = result.evidence_map.observations[f"raw_scan_{sha256_of_array(points)[:12]}"]
+    assert measured.samples.dtype == np.float64
+    np.testing.assert_array_equal(measured.samples, points * 1.5 + transform[:3, 3])
+
+
+def test_fallback_icp_preserves_precision_and_reports_applied_transform():
+    from scan2cad_recovery.adaptive.pipeline import _icp_align_clouds
+
+    target = np.random.default_rng(42).uniform(30_000, 30_005, size=(30, 3))
+    angle = 0.015
+    rotation = np.array([
+        [np.cos(angle), -np.sin(angle), 0],
+        [np.sin(angle), np.cos(angle), 0],
+        [0, 0, 1],
+    ])
+    source = (target - target.mean(axis=0)) @ rotation.T + target.mean(axis=0) + 10
+    aligned, transform, before, after = _icp_align_clouds(source, target)
+
+    assert aligned.dtype == np.float64
+    assert before > 1 and after < 1e-8
+    np.testing.assert_allclose(
+        aligned, source @ transform[:3, :3].T + transform[:3, 3], rtol=0, atol=1e-8,
+    )
+
+
 def test_adaptive_pipeline_checks_dimension_range_after_scale():
     from scan2cad_recovery.adaptive.contracts import sha256_of_array
 

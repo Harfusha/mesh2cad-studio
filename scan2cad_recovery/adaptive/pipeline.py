@@ -181,18 +181,20 @@ _CLARIFICATION_SPECS: dict[str, tuple[str, str, bool]] = {
 
 def _icp_align_clouds(
     source: np.ndarray, target: np.ndarray, max_iters: int = 12
-) -> tuple[np.ndarray, float, float]:
-    """Rigid Kabsch/ICP alignment between measured scans returning `(aligned, rms_before, rms_after)`."""
+) -> tuple[np.ndarray, np.ndarray, float, float]:
+    """Return rigid Kabsch/ICP alignment, its transform and before/after RMS."""
     src = np.asarray(source, dtype=np.float64)
     tgt = np.asarray(target, dtype=np.float64)
+    se3 = np.eye(4)
     if len(src) < 10 or len(tgt) < 10:
-        return src.astype(np.float32), float("inf"), float("inf")
+        return src, se3, float("inf"), float("inf")
     tree = scipy.spatial.cKDTree(tgt)
     d0, _ = tree.query(src, k=1)
     rms_before = float(np.sqrt(np.mean(d0**2)))
 
     # Coarse centroid translation if clouds are visibly shifted
-    cur = src + (tgt.mean(axis=0) - src.mean(axis=0))
+    se3[:3, 3] = tgt.mean(axis=0) - src.mean(axis=0)
+    cur = src + se3[:3, 3]
     for _ in range(max_iters):
         dists, nn = tree.query(cur, k=1)
         med = max(float(np.median(dists)) * 2.5, 1.0)
@@ -210,6 +212,8 @@ def _icp_align_clouds(
             vt[-1, :] *= -1.0
             r_mat = vt.T @ u.T
         t_vec = q.mean(axis=0) - r_mat @ p.mean(axis=0)
+        se3[:3, :3] = r_mat @ se3[:3, :3]
+        se3[:3, 3] = r_mat @ se3[:3, 3] + t_vec
         next_pts = (r_mat @ cur.T).T + t_vec
         if float(np.max(np.linalg.norm(next_pts - cur, axis=1))) < 1e-4:
             cur = next_pts
@@ -218,7 +222,7 @@ def _icp_align_clouds(
 
     d1, _ = tree.query(cur, k=1)
     rms_after = float(np.sqrt(np.mean(d1**2)))
-    return cur.astype(np.float32), rms_before, rms_after
+    return cur, se3, rms_before, rms_after
 
 
 class AdaptiveReconstructionPipeline:
@@ -310,7 +314,7 @@ class AdaptiveReconstructionPipeline:
             if kind in resolved_kinds
         }
 
-        pts = np.asarray(scan_points, dtype=np.float32)
+        pts = np.asarray(scan_points)
         if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) < 10:
             return AdaptivePipelineResult(
                 status="FAILED",
@@ -373,11 +377,9 @@ class AdaptiveReconstructionPipeline:
             diagnostics["scale_validation"] = scale_reason
 
         if is_scale_confirmed and scale_factor_mm != 1.0:
-            pts = (pts * float(scale_factor_mm)).astype(np.float32)
+            pts = pts.astype(np.float64, copy=False) * scale_factor_mm
         if primary_transform is not None:
-            pts = (pts @ primary_transform[:3, :3].T + primary_transform[:3, 3]).astype(
-                np.float32
-            )
+            pts = pts @ primary_transform[:3, :3].T + primary_transform[:3, 3]
         if not np.isfinite(pts).all() or float(np.max(np.abs(pts))) > 50_000:
             return AdaptivePipelineResult(
                 status="FAILED",
@@ -419,7 +421,7 @@ class AdaptiveReconstructionPipeline:
                 else None,
                 "registration_workflow_id": registration_workflow_id,
                 "extra_scan_hashes": [
-                    sha256_of_array(np.asarray(cloud, dtype=np.float32))
+                    sha256_of_array(np.asarray(cloud))
                     for cloud in extra_scan_clouds or []
                 ],
                 "extra_scan_calibration_ids": extra_scan_calibration_ids,
@@ -429,7 +431,7 @@ class AdaptiveReconstructionPipeline:
                     matrix.tolist() for matrix in validated_extra_transforms or []
                 ],
                 "quest_hashes": [
-                    sha256_of_array(np.asarray(cloud, dtype=np.float32))
+                    sha256_of_array(np.asarray(cloud))
                     for cloud in quest_observations or []
                 ],
                 "candidate_hashes": [
@@ -508,7 +510,7 @@ class AdaptiveReconstructionPipeline:
         best_validated: Candidate | None = None
         if extra_scan_clouds:
             for e_idx, e_cloud in enumerate(extra_scan_clouds):
-                e_pts = np.asarray(e_cloud, dtype=np.float32)
+                e_pts = np.asarray(e_cloud)
                 if (
                     e_pts.ndim == 2
                     and e_pts.shape[1] == 3
@@ -516,12 +518,10 @@ class AdaptiveReconstructionPipeline:
                     and np.isfinite(e_pts).all()
                 ):
                     if is_scale_confirmed and scale_factor_mm != 1.0:
-                        e_pts = (e_pts * float(scale_factor_mm)).astype(np.float32)
+                        e_pts = e_pts.astype(np.float64, copy=False) * scale_factor_mm
                     if validated_extra_transforms is not None:
                         matrix = validated_extra_transforms[e_idx]
-                        e_pts = (e_pts @ matrix[:3, :3].T + matrix[:3, 3]).astype(
-                            np.float32
-                        )
+                        e_pts = e_pts @ matrix[:3, :3].T + matrix[:3, 3]
                     if (
                         not np.isfinite(e_pts).all()
                         or float(np.max(np.abs(e_pts))) > 50_000
@@ -574,7 +574,7 @@ class AdaptiveReconstructionPipeline:
 
         if quest_observations:
             for q_idx, q_cloud in enumerate(quest_observations):
-                q_pts = np.asarray(q_cloud, dtype=np.float32)
+                q_pts = np.asarray(q_cloud)
                 if (
                     q_pts.ndim == 2
                     and q_pts.shape[1] == 3
@@ -923,13 +923,13 @@ class AdaptiveReconstructionPipeline:
                         )
                     )
                     if not (math.isfinite(rms_a) and rms_a <= rms_b):
-                        aligned_fallback, fb_b, fb_a = _icp_align_clouds(
+                        aligned_fallback, fallback_se3, fb_b, fb_a = _icp_align_clouds(
                             measured_observations[1].samples,
                             measured_observations[0].samples,
                         )
                         if math.isfinite(fb_a) and fb_a < rms_a:
                             aligned, rms_b, rms_a = aligned_fallback, fb_b, fb_a
-                            _se3 = None
+                            _se3 = fallback_se3
                     if math.isfinite(rms_a) and rms_a <= rms_b + 0.05:
                         registered = measured_observations[1]
                         registered.metadata.update(

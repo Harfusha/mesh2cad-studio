@@ -93,7 +93,13 @@ Tato část zaznamenává **dosud nesloučené** změny v [PR #5](https://github
 
 **Cílený důkaz:** izolované lokální spuštění přesných verzí nového PMI modulu a testů na Linuxu, CadQuery 2.8.0 / OCP 7.9.3.1.1: `python -m pytest -q -o 'markers=unit: unit tests' test_step_pmi_exporter.py` — 7 prošlo. Git blob kódu `232411239c937888608221ce7d6cb263e7f671f0` a testů `a42eb55d98863fa2764a1e3bb20549b6accbb29c` odpovídají lokálně testovaným souborům. Experiment odhalil chybu jednotek samostatné GD&T tolerance v OCCT (mm vs. m) a nesprávný roundtrip třídy H7 na H9. První problém je řešen vazbou na skutečnou milimetrovou jednotku STEP modelu, druhý explicitním odmítnutím neověřené třídy. Výsledek neprokazuje plnou interoperabilitu, celý test suite, instalátor ani fyzickou přesnost.
 
-**Stále otevřeno:** kompletní trasování všech S2C požadavků; širší jednotná rekonstrukční pipeline a export; validace a přesnost EvidenceMap; sdílené cache a měření výkonu; Class A CAD a širší výrobní PMI/DFM; sjednocení supervisoru a rozhraní REST/MCP/CLI; dokončení desktopového a PCVR UI, tracking a lifecycle; cílový GPU/Windows/headset a 15 nezávislých fyzických CMM případů. PR zůstává draft, release **NOT_RELEASED**. Nepřenášet výsledky starších CI běhů na tuto revizi.
+### Opravy po ověření předchozího headu
+
+[GitHub Actions pro `c98ae8d14f404908a084fb56043ff07bf310a0ca`](https://github.com/Harfusha/mesh2cad-studio/actions/runs/46781303232) dokončil joby `frontend` a `rust-check` úspěšně. Job `python-windows` selhal v sadě bez browseru. Hromadné selhání startu API způsoboval chybějící callback Quest preview. Další selhání se týkala mimo jiné dostupnosti nativní Rust knihovny, konců řádků v hashovaných testovacích datech a očekávání v testech dostupnosti GPU, procesů a release dokladů.
+
+Navazující opravy vracejí start API, sjednocují stav a náhled multiscan podle revize a zachovávají přesnost souřadnic při kalibraci, registraci a práci s měřenými daty. Testy rozlišují skutečný přístup k zařízení od synteticky řízeného výběru zařízení. Přejímací pravidla pro čistou instalaci zůstávají v platnosti.
+
+**Stále otevřeno:** kompletní trasování všech S2C požadavků; širší jednotná rekonstrukční pipeline a export; nezávislá validace EvidenceMap, sdílené cache a měření výkonu; Class A CAD a širší výrobní PMI/DFM; sjednocení supervisoru a rozhraní REST/MCP/CLI; dokončení desktopového a PCVR UI, tracking a lifecycle; cílový GPU/Windows/headset a 15 nezávislých fyzických CMM případů. PR zůstává draft, release **NOT_RELEASED**. Výsledky CI platí pro uvedený commit.
 
 ## Další práce v pořadí
 

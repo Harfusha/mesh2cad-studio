@@ -283,16 +283,11 @@ def test_model_registry_import_verify_switch_benchmark(tmp_path):
     assert reg.verify_model_hash("test-gguf", "00" * 32) is False
 
 
-def test_llama_server_lifecycle_and_model_detection():
-    from scan2cad_recovery.model_manager import LlamaServerLifecycle, get_llama_server
-    server = get_llama_server()
-    assert server.server_bin is not None
-    assert server.server_bin.name == "llama-server.exe"
-    assert server.model_path is not None
-    assert server.model_path.suffix == ".gguf"
+def test_llama_server_health_probe_fails_closed_without_runtime(tmp_path):
+    from scan2cad_recovery.model_manager import LlamaServerLifecycle
+    server = LlamaServerLifecycle(root=tmp_path, port=0)
     health = server.probe_health(timeout=0.5)
-    assert isinstance(health, dict)
-    assert "online" in health
+    assert health["online"] is False
 
 
 def test_intent_interpreter_parameter_edit():
@@ -343,6 +338,7 @@ def test_vram_hardware_probe_respects_current_usage(monkeypatch):
         lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="", stderr="nvidia-smi unavailable"),
     )
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(model_manager, "cuda_is_usable", lambda _torch: True)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
     monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _index: SimpleNamespace(name="test GPU"))
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _index: (15 * 1024**3, 16 * 1024**3))

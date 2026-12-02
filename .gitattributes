@@ -3,3 +3,9 @@ fixtures/large_scale_benchmark/organic/real_scans/platanus_occidentalis_large_st
 # Keep generated documentation byte-stable across Windows and Unix checkouts.
 docs/DEPENDENCY_MANIFEST.json text eol=lf
 docs/LICENSE_INVENTORY.md text eol=lf
+
+# Hash-verified text fixtures must keep identical bytes on every platform.
+*.json text eol=lf
+*.obj text eol=lf
+fixtures/generate_acceptance_scans.py text eol=lf
+scripts/generate_physical_acceptance_dataset.py text eol=lf

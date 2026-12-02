@@ -81,6 +81,8 @@ def test_clean_install_receipt_requires_every_lifecycle_signal() -> None:
         "desktop_lifecycle_passed": True,
         "desktop_restart_passed": True,
         "desktop_project_persistence_passed": True,
+        "pytorch_import_passed": True,
+        "gpu_operation_passed": True,
     }
 
     assert release_gate._is_clean_install_verified(receipt, True)

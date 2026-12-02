@@ -568,6 +568,13 @@
       "name": "accept_quest_observed_scan"
     },
     {
+      "path": "/api/v1/projects/{pid}/quest/captures/{workflow_id}/supplement",
+      "methods": [
+        "POST"
+      ],
+      "name": "prepare_quest_supplement"
+    },
+    {
       "path": "/api/v1/projects/{pid}/quest/source-preview",
       "methods": [
         "GET"
@@ -643,6 +650,13 @@
         "GET"
       ],
       "name": "workspace_source"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/models/{model_kind}/{model_id}/symmetry",
+      "methods": [
+        "POST"
+      ],
+      "name": "workspace_symmetry"
     },
     {
       "path": "/api/v1/projects/{pid}/questions",

@@ -586,6 +586,8 @@ def multiscan_status(project_id: str, workflow_id: str) -> dict:
         result.pop("transforms", None)
         if result.get("status") == "REVIEW_REQUIRED":
             preview = _multiscan_preview(store, project_id, workflow_id)
+            if preview.get("revision") != result.get("revision"):
+                raise Conflict("PROJECT_REVISION_CONFLICT")
             result["preview"] = preview.get("preview")
         return _bound_multiscan_preview(result)
     except (ValueError, OSError, Conflict, Corrupt, KeyError) as exc:

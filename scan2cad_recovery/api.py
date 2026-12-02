@@ -237,9 +237,6 @@ def create_app(
     from .quest_capture_api import register_quest_capture_routes
 
     register_quest_capture_routes(app, store, auth)
-    from .quest_live import register_quest_live_routes
-
-    register_quest_live_routes(app, store, token)
 
     api_context = ApiContext(
         store=store,
@@ -479,6 +476,10 @@ def create_app(
             "open_boundary_status": "POSSIBLE_MESH_OPEN_EDGES_NOT_CONFIRMED_HOLES",
             "metrology_certified": False,
         }
+
+    from .quest_live import register_quest_live_routes
+
+    register_quest_live_routes(app, store, token, quest_source_preview)
 
     def measured(pid, asset_id, expected_revision, family):
         # Never hold an SQLite writer lock during mesh import, geometry fitting

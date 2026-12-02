@@ -30,9 +30,10 @@ def test_mesh_deduplication_cpu_returns_exact_unique_vertices_and_faces():
     np.testing.assert_array_equal(remapped, inverse[faces])
 
 
-def test_gpu_selector_prefers_duplicate_heavy_mesh_when_cuda_is_available(monkeypatch):
-    torch = pytest.importorskip("torch")
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+def test_gpu_selector_prefers_duplicate_heavy_mesh_when_cuda_probe_succeeds(monkeypatch):
+    monkeypatch.setattr(
+        "scan2cad_recovery.mesh_acceleration.cuda_is_usable", lambda _torch: True
+    )
     vertices, _ = _duplicate_mesh()
 
     assert prefer_gpu_mesh_deduplication(
