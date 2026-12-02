@@ -290,7 +290,7 @@ def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(tmp_path: Pat
         assert any(ckpt_dir.rglob("*.s2ccp")) or any(ckpt_dir.rglob("*.jsonl"))
 
 
-def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path):
+def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path, adaptive_reconstruction_ram):
     """F-067: Lifespan restart transitions stuck RUNNING adaptive job -> INTERRUPTED; resume preserves candidate without dupes."""
     data_dir = tmp_path / "data_restart"
     app1 = create_app(data_dir, token=_TOKEN)
@@ -353,7 +353,9 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path):
         assert before_cids == after_cids
 
 
-def test_adaptive_workflow_does_not_publish_after_project_revision_changes(tmp_path, monkeypatch):
+def test_adaptive_workflow_does_not_publish_after_project_revision_changes(
+    tmp_path, monkeypatch, adaptive_reconstruction_ram
+):
     data_dir = tmp_path / "stale_inputs"
     exported = threading.Event()
     continue_publish = threading.Event()

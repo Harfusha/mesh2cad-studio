@@ -569,7 +569,7 @@ def test_hybrid_cad_mesh_bridge_b16():
     assert "measured_seam_gap_mm" in cand.metrics
 
 
-def test_hybrid_pipeline_e2e():
+def test_hybrid_pipeline_e2e(adaptive_reconstruction_ram):
     pipe = AdaptiveReconstructionPipeline()
     box_pts = _generate_synthetic_box_cloud(240)
     dome_pts = _generate_organic_cloud(240)
