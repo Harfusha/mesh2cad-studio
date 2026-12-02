@@ -87,6 +87,16 @@ uv run --locked pytest -q --no-testmon -m browser --junitxml=reports/junit-brows
 
 The 200% zoom regression uses a temporary Chromium extension to set page zoom and verifies the resulting CSS viewport. Use the Playwright-installed Chromium for this check.
 
+To include the tests that require an explicit Rust library in a local Windows
+run, set these variables before running the non-browser command above. Use the
+path to the candidate DLL when testing a native change.
+
+```powershell
+$env:SCAN2CAD_TEST_RUST_DLL = (Resolve-Path .\scan2cad_recovery\scan2cad_geometry_core.dll).Path
+$env:SCAN2CAD_TEST_PLY_DLL = $env:SCAN2CAD_TEST_RUST_DLL
+$env:SCAN2CAD_TEST_GEOMETRY_DLL = $env:SCAN2CAD_TEST_RUST_DLL
+```
+
 Tests using a physical GPU may skip on a CPU host; report those skips instead of
 claiming hardware coverage. A marker describes the test selection, not the device
 that actually ran it. Distribution tests are separate:
