@@ -1144,6 +1144,7 @@ def propose_multiscan(
             if detail is not None and matrices[index] is not None:
                 detail["suggested_transform"] = matrices[index].tolist()
                 detail["suggested_for_asset_id"] = rows[index]["asset_id"]
+                detail["review_reason"] = "AMBIGUOUS_ALIGNMENT"
         matrices = [matrices[0]] + [None] * (len(rows) - 1)
         return _save_input_required(
             store, project_id, expected_revision, rows, matrices, pairwise,
@@ -1224,12 +1225,18 @@ def propose_multiscan(
                 pose_graph_summary["applied"] = True
             else:
                 unresolved_asset_ids = [row["asset_id"] for row in rows[1:]]
+                for index in range(1, len(rows)):
+                    detail = selected_details.get(index)
+                    if detail is not None:
+                        detail["suggested_transform"] = matrices[index].tolist()
+                        detail["suggested_for_asset_id"] = rows[index]["asset_id"]
+                        detail["review_reason"] = "POSE_GRAPH_OUTSIDE_REVIEWED_BOUNDS"
                 return _save_input_required(
                     store,
                     project_id,
                     expected_revision,
                     rows,
-                    matrices,
+                    [matrices[0]] + [None] * (len(rows) - 1),
                     pairwise,
                     "AMBIGUOUS_ALIGNMENT",
                     unresolved_asset_ids,
@@ -1401,7 +1408,6 @@ def multiscan_adjust(
             _rigid_matrix(item) if item is not None else None for item in initial_docs
         ]
         transforms[index] = initial[index]
-        unresolved = list(payload.get("initial_unresolved_asset_ids", []))
     else:
         pivot_source = np.mean(rows[index]["points"], axis=0)
         if current is None:
@@ -1412,9 +1418,8 @@ def multiscan_adjust(
         transforms[index] = (
             delta_rotation if current is None else delta_rotation @ current
         )
-        unresolved = [
-            item for item in payload.get("unresolved_asset_ids", []) if item != asset_id
-        ]
+    unresolved = [source for source, matrix in zip(source_ids, transforms, strict=True) if matrix is None]
+    previous_views = {view["source_id"]: view for view in payload.get("alignment_views", [])}
     transform_docs = [item.tolist() if item is not None else None for item in transforms]
     payload.update(
         {
@@ -1440,8 +1445,14 @@ def multiscan_adjust(
             ),
         }
     )
-    if not reset_to_proposal and transforms[index] is not None:
-        payload["alignment_views"][index]["status"] = "USER_ADJUSTED"
+    for view in payload["alignment_views"]:
+        source = view["source_id"]
+        manually_adjusted = (
+            not reset_to_proposal if source == asset_id
+            else previous_views.get(source, {}).get("status") == "USER_ADJUSTED"
+        )
+        if manually_adjusted and view["transform_4x4"] is not None:
+            view["status"] = "USER_ADJUSTED"
     history = payload.setdefault("adjustment_history", [])
     history.append(
         {

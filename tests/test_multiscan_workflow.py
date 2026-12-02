@@ -1585,6 +1585,10 @@ def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(
     assert result["status"] == "REVIEW_REQUIRED"
     assert result["reason"] == "AMBIGUOUS_ALIGNMENT"
     assert result["candidate_created"] is False
+    saved = multiscan_status(store, project, result["workflow_id"])
+    assert saved["unresolved_asset_ids"] == ids[1:]
+    assert saved["transforms"][1:] == [None, None]
+    assert all(view["status"] == "UNRESOLVED" for view in saved["alignment_views"][1:])
 
 
 def test_unconfirmed_alignment_never_creates_merged_asset(tmp_path):

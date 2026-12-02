@@ -52,7 +52,7 @@ def alignment_view_records(
             status="UNRESOLVED" if transform is None else "ALIGNED",
             transform_4x4=transform,
             anchor_id=source_ids[0] if index else None,
-            reason=latest.get("reason") if transform is None else None,
+            reason=(latest.get("review_reason") or latest.get("reason")) if transform is None else None,
             confidence=latest.get("confidence"),
             confidence_kind="ESTIMATED"
             if latest.get("confidence") is not None

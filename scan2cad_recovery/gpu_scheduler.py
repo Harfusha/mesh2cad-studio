@@ -47,6 +47,8 @@ def _reservation_database() -> Path:
 
 
 def _process_is_alive(pid: int) -> bool:
+    if type(pid) is not int or pid <= 0:
+        return False
     if os.name == "nt":
         import ctypes
 
@@ -62,13 +64,14 @@ def _process_is_alive(pid: int) -> bool:
         kernel32.CloseHandle.restype = ctypes.c_int
         handle = kernel32.OpenProcess(0x1000, False, pid)
         if not handle:
-            return ctypes.get_last_error() == 5
+            # ERROR_INVALID_PARAMETER means no such PID. Other failures do
+            # not prove termination, so retain the reservation conservatively.
+            return ctypes.get_last_error() != 87
         try:
             exit_code = ctypes.c_ulong()
-            return bool(
-                kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
-                and exit_code.value == 259
-            )
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return True
+            return exit_code.value == 259
         finally:
             kernel32.CloseHandle(handle)
     try:
@@ -256,10 +259,12 @@ class GPUScheduler:
     def detect_available_backends(cls) -> list[DeviceBackend]:
         """Detect all hardware backends supported on this machine."""
         backends: list[DeviceBackend] = ["cpu"]
+        if cls.is_cpu_forced() or cls.task_backend() == "cpu":
+            return backends
         try:
             import torch
 
-            if torch.cuda.is_available() and not cls.is_cpu_forced():
+            if cls.is_gpu_available():
                 backends.append("cuda")
             if (
                 hasattr(torch, "backends")
@@ -336,7 +341,7 @@ class GPUScheduler:
         A SQLite write transaction serializes capacity decisions and survives abrupt
         process exit; stale rows are removed when their owning process is gone.
         """
-         global _ACTIVE_RESERVATIONS_MB
+        global _ACTIVE_RESERVATIONS_MB
         cls.validate_reservation_mb(required_vram_mb)
         backend: DeviceBackend = "cpu"
         available = None
