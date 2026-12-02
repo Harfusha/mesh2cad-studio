@@ -35,6 +35,7 @@ The diagram shows logical dependencies, not a promise that every computation run
 | Native geometry | [`rust_geometry.py`](../scan2cad_recovery/rust_geometry.py), [`crates/scan2cad-geometry-core/`](../crates/scan2cad-geometry-core/) | In-process `ctypes` bridge to the Rust geometry DLL for selected hot paths. This is distinct from the Tauri shell. |
 
 Studio and MCP share projects only when they use the same resolved data directory. [`data_paths.py`](../scan2cad_recovery/data_paths.py) handles explicit `--data-dir`, `SCAN2CAD_DATA_DIR`, and the per-user default. A shared source checkout alone does not select a shared workspace.
+One HTTP server holds an OS lock on `.scan2cad-api.lock` during startup recovery and shutdown. A second HTTP server for the same workspace refuses startup with `API_WORKSPACE_ALREADY_RUNNING`. After forced termination, Windows may take time to release the byte range lock. MCP can still access that workspace directly. [Windows file locking reference](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)
 
 ## 2. Data and geometry flow
 

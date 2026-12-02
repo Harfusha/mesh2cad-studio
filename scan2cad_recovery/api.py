@@ -1,7 +1,7 @@
 """Token-protected loopback FastAPI review workflow and orchestrator conforming to Master Spec v10.0."""
 
 from __future__ import annotations
-import asyncio, hashlib, hmac, json, logging, os, subprocess, sys, tempfile, time, threading
+import asyncio, ctypes, errno, hashlib, hmac, json, logging, os, stat, subprocess, sys, tempfile, threading, time
 import numpy as np
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
@@ -107,44 +107,139 @@ class ReconstructionCancelRequested(Exception):
     pass
 
 
+class _Overlapped(ctypes.Structure):
+    _fields_ = [
+        ("Internal", ctypes.c_void_p),
+        ("InternalHigh", ctypes.c_void_p),
+        ("Offset", ctypes.c_ulong),
+        ("OffsetHigh", ctypes.c_ulong),
+        ("hEvent", ctypes.c_void_p),
+    ]
+
+
+class _WorkspaceApiLock:
+    def __init__(self, workspace: Path):
+        lock_path = workspace / ".scan2cad-api.lock"
+        try:
+            path_info = lock_path.lstat()
+        except FileNotFoundError:
+            path_info = None
+        if path_info is not None and (
+            stat.S_ISLNK(path_info.st_mode)
+            or getattr(path_info, "st_file_attributes", 0) & 0x400
+        ):
+            raise OSError("API_WORKSPACE_LOCK_REPARSE_POINT")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(lock_path, flags, 0o600)
+        self._handle = os.fdopen(fd, "r+b")
+        self._locked = False
+        try:
+            path_info = lock_path.lstat()
+            opened_info = os.fstat(fd)
+            if (
+                stat.S_ISLNK(path_info.st_mode)
+                or getattr(path_info, "st_file_attributes", 0) & 0x400
+                or (opened_info.st_dev, opened_info.st_ino)
+                != (path_info.st_dev, path_info.st_ino)
+            ):
+                raise OSError("API_WORKSPACE_LOCK_REPARSE_POINT")
+            if os.name == "nt":
+                import msvcrt
+                self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                self._kernel32.LockFileEx.argtypes = [
+                    ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                    ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped),
+                ]
+                self._kernel32.LockFileEx.restype = ctypes.c_int
+                self._kernel32.UnlockFileEx.argtypes = [
+                    ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                    ctypes.c_uint32, ctypes.POINTER(_Overlapped),
+                ]
+                self._kernel32.UnlockFileEx.restype = ctypes.c_int
+                self._overlapped = _Overlapped()
+                handle = msvcrt.get_osfhandle(self._handle.fileno())
+                if not self._kernel32.LockFileEx(
+                    handle, 0x1 | 0x2, 0, 1, 0, ctypes.byref(self._overlapped)
+                ):
+                    error = ctypes.get_last_error()
+                    if error == 33:
+                        raise BlockingIOError(errno.EAGAIN, "API_WORKSPACE_ALREADY_RUNNING")
+                    raise ctypes.WinError(error)
+            else:
+                import fcntl
+
+                fcntl.flock(self._handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self._locked = True
+        except OSError as exc:
+            self._handle.close()
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                raise RuntimeError("API_WORKSPACE_ALREADY_RUNNING") from exc
+            raise
+
+    def close(self) -> None:
+        if self._handle.closed:
+            return
+        try:
+            if self._locked:
+                if os.name == "nt":
+                    import msvcrt
+
+                    handle = msvcrt.get_osfhandle(self._handle.fileno())
+                    self._kernel32.UnlockFileEx(
+                        handle, 0, 1, 0, ctypes.byref(self._overlapped)
+                    )
+                else:
+                    import fcntl
+
+                    fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            self._handle.close()
+
+
 @asynccontextmanager
 async def _api_lifespan(app):
     store = app.state.project_store
-    with store.transaction() as c:
-        rows = c.execute(
-            "SELECT id,project_id,payload FROM workflows WHERE type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
-        ).fetchall()
-        for row in rows:
-            payload = json.loads(row["payload"])
-            payload.pop("pause_requested", None)
-            payload.pop("cancel_requested", None)
-            # F-067: Preserve pre-interrupt status so idempotent resume can restore it
-            prior_status = (
-                payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
-            )
-            payload["wf_status_before_interrupt"] = prior_status
-            c.execute(
-                "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
-                ("INTERRUPTED", json.dumps(payload, sort_keys=True), utc(), row["id"]),
-            )
-            store.event(
-                c,
-                row["project_id"],
-                "RECONSTRUCTION_INTERRUPTED",
-                {
-                    "workflow_id": row["id"],
-                    "reason": "SERVER_RESTARTED",
-                    "last_saved_stage": payload.get("last_saved_stage"),
-                },
-            )
-    app.state.start_reconstruction_queue()
+    workspace_lock = _WorkspaceApiLock(store.root)
     try:
-        yield
-    finally:
-        await asyncio.to_thread(app.state.stop_reconstruction_queue)
-        from .model_manager import stop_owned_llama_server
+        with store.transaction() as c:
+            rows = c.execute(
+                "SELECT id,project_id,payload FROM workflows WHERE type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
+            ).fetchall()
+            for row in rows:
+                payload = json.loads(row["payload"])
+                payload.pop("pause_requested", None)
+                payload.pop("cancel_requested", None)
+                # F-067: Preserve pre-interrupt status so idempotent resume can restore it
+                prior_status = (
+                    payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
+                )
+                payload["wf_status_before_interrupt"] = prior_status
+                c.execute(
+                    "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
+                    ("INTERRUPTED", json.dumps(payload, sort_keys=True), utc(), row["id"]),
+                )
+                store.event(
+                    c,
+                    row["project_id"],
+                    "RECONSTRUCTION_INTERRUPTED",
+                    {
+                        "workflow_id": row["id"],
+                        "reason": "SERVER_RESTARTED",
+                        "last_saved_stage": payload.get("last_saved_stage"),
+                    },
+                )
+        app.state.start_reconstruction_queue()
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(app.state.stop_reconstruction_queue)
+            from .model_manager import stop_owned_llama_server
 
-        await asyncio.to_thread(stop_owned_llama_server)
+            await asyncio.to_thread(stop_owned_llama_server)
+    finally:
+        workspace_lock.close()
 
 
 def _new_smart_gpu_engine():
@@ -2217,6 +2312,10 @@ def create_app(
             kinds, docs = candidate_documents(
                 c, pid, candidate_id, verify_payloads=True
             )
+            source_asset = c.execute(
+                "SELECT original_name FROM assets WHERE id=? AND project_id=?",
+                (docs["lineage.json"].get("source_asset_id"), pid),
+            ).fetchone()
         raw_parameters = docs["model.cad.json"].get("parameters", {})
         parameter_values = {}
         if isinstance(raw_parameters, dict):
@@ -2228,6 +2327,7 @@ def create_app(
                     continue
         return {
             "candidate_id": candidate_id,
+            "source_asset_name": source_asset["original_name"] if source_asset else None,
             "lineage": docs["lineage.json"],
             "cad_ir": docs["model.cad.json"],
             "parameter_values": parameter_values,
@@ -2723,17 +2823,7 @@ def create_app(
             ply_path = Path(temp_dir) / "deviation_heatmap.ply"
             result = gen.generate_heatmap(scan_pts, cad_mesh, output_ply_path=ply_path)
             ply_bytes = ply_path.read_bytes()
-        return result, ply_bytes, kinds["model.step"]["sha256"]
-
-    @app.get("/api/v1/projects/{pid}/metrology/heatmap", dependencies=[Depends(auth)])
-    def get_candidate_deviation_heatmap(
-        pid: str, candidate_id: str, tolerance_mm: float = 0.05
-    ):
-        """Returns candidate-bound, calibrated-input geometric distance estimates."""
-        result, _, candidate_sha256 = candidate_heatmap_snapshot(
-            pid, candidate_id, tolerance_mm
-        )
-        return {
+        summary = {
             "status": result["status"],
             "result_kind": result["result_kind"],
             "calibrated": result["calibrated"],
@@ -2741,7 +2831,7 @@ def create_app(
             "distance_kind": result["distance_kind"],
             "project_id": pid,
             "candidate_id": candidate_id,
-            "candidate_sha256": candidate_sha256,
+            "candidate_sha256": kinds["model.step"]["sha256"],
             "tolerance_band_mm": result["tolerance_band_mm"],
             "point_count": result["point_count"],
             "min_deviation_mm": result["min_deviation_mm"],
@@ -2752,6 +2842,15 @@ def create_app(
             "webgl_ready": True,
             "pcvr_ready": True,
         }
+        return summary, ply_bytes
+
+    @app.get("/api/v1/projects/{pid}/metrology/heatmap", dependencies=[Depends(auth)])
+    def get_candidate_deviation_heatmap(
+        pid: str, candidate_id: str, tolerance_mm: float = 0.05
+    ):
+        """Returns candidate-bound, calibrated-input geometric distance estimates."""
+        summary, _ = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
+        return summary
 
     @app.get(
         "/api/v1/projects/{pid}/metrology/heatmap.ply", dependencies=[Depends(auth)]
@@ -2760,16 +2859,15 @@ def create_app(
         pid: str, candidate_id: str, tolerance_mm: float = 0.05
     ):
         """Streams a fresh heatmap tied to the selected candidate and calibrated scan."""
-        _, content, candidate_sha256 = candidate_heatmap_snapshot(
-            pid, candidate_id, tolerance_mm
-        )
+        summary, content = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
         return Response(
             content=content,
             media_type="application/octet-stream",
             headers={
                 "Content-Disposition": f'inline; filename="heatmap-{candidate_id}.ply"',
                 "Cache-Control": "no-store",
-                "X-Candidate-SHA256": candidate_sha256,
+                "X-Candidate-SHA256": summary["candidate_sha256"],
+                "X-Heatmap-Summary": json.dumps(summary, separators=(",", ":"), allow_nan=False),
             },
         )
 

@@ -9,3 +9,10 @@ docs/LICENSE_INVENTORY.md text eol=lf
 *.obj text eol=lf
 fixtures/generate_acceptance_scans.py text eol=lf
 scripts/generate_physical_acceptance_dataset.py text eol=lf
+
+# These hashes were recorded from Windows-generated CRLF artifacts.
+fixtures/large_scale_benchmark/organic/SCAN_MANIFEST.json text eol=crlf
+evidence/physical_scans/farman_ipol/import_validation_receipt.json text eol=crlf
+
+# Hash-bound source notes are LF-stable even on Windows checkouts.
+evidence/physical_scans/farman_ipol/scans/**/scale_reference.md text eol=lf

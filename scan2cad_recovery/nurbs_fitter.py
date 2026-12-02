@@ -85,7 +85,7 @@ def fit_nurbs_surface_patches(
         (local_pts[:, 0], local_pts[:, 1]),
         local_pts[:, 2],
         (u_grid[:, None], v_grid[None, :]),
-        method="linear",
+        method="cubic",
     )
 
     # Fallback nearest for edges

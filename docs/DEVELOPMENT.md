@@ -123,7 +123,11 @@ Mypy has strict overrides for selected modules and ignores errors in several
 others. Use the explicit module list in `.github/workflows/ci.yml` to reproduce
 that gate; `mypy --strict .` is a different, broader check.
 
-The main CI also builds a Python package smoke artifact with `uv build`. This is
+The Windows Python CI runs the two suites in independent jobs. Each uploads its
+own JUnit report even if the other suite fails. The non-browser job also builds
+a Python package smoke artifact with `uv build` and hydrates the Git LFS scan
+used by the byte integrity tests. Run `git lfs pull` if a local checkout only has
+the pointer. The package smoke is
 not the Windows desktop release pipeline.
 
 ## Frontend

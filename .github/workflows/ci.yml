@@ -15,10 +15,16 @@ jobs:
   python-windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [non-browser, browser]
     env:
       SCAN2CAD_TEST_RUST_DLL: ${{ github.workspace }}/scan2cad_recovery/scan2cad_geometry_core.dll
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: ${{ matrix.suite == 'non-browser' }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Build locked Rust geometry runtime
         run: cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml
@@ -35,22 +41,30 @@ jobs:
       - name: Install locked test and quality environment with Torch CPU fallback
         run: uv sync --locked --extra test --extra gpu --extra quality
       - name: Install Playwright Chromium
+        if: matrix.suite == 'browser'
         run: uv run --locked playwright install chromium
       - name: Check application imports and API construction
         run: uv run --locked python -c "from tempfile import TemporaryDirectory; from scan2cad_recovery.api import create_app; import scan2cad_recovery.mcp_server; import scan2cad_recovery.adaptive.pipeline; d = TemporaryDirectory(); create_app(d.name, 'x' * 32); d.cleanup()"
       - name: Check test collection
+        if: matrix.suite == 'non-browser'
         run: uv run --locked pytest --collect-only -q --no-testmon
       - name: Check undefined Python names
+        if: matrix.suite == 'non-browser'
         run: uv run --locked ruff check . --output-format concise
       - name: Check strict types in result contracts
+        if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --follow-imports=silent scan2cad_recovery/calibration.py scan2cad_recovery/contracts.py scan2cad_recovery/dxf_exporter.py scan2cad_recovery/job_objects.py scan2cad_recovery/mesh_quality_budget.py scan2cad_recovery/path_policy.py scan2cad_recovery/question_contracts.py scan2cad_recovery/result_quality.py scan2cad_recovery/scale_transfer.py scan2cad_recovery/step_canonicalizer.py scan2cad_recovery/feature_standardizer.py scan2cad_recovery/flange_geometry.py scan2cad_recovery/pipe_geometry.py scan2cad_recovery/auto_family_classifier.py scan2cad_recovery/design_intent_engine.py scan2cad_recovery/scanner_noise_model.py scan2cad_recovery/cmm_inspector.py scan2cad_recovery/nurbs_fitter.py scan2cad_recovery/step_pmi_exporter.py scan2cad_recovery/fast_cad_engine.py scan2cad_recovery/daemon_worker.py scan2cad_recovery/statistical_denoiser.py scan2cad_recovery/llm_copilot.py scan2cad_recovery/visual_marking_inspector.py scan2cad_recovery/constraint_graph_solver.py scan2cad_recovery/dfm_analyzer.py scan2cad_recovery/feature_tree_exporter.py scan2cad_recovery/assembly_separator.py scan2cad_recovery/cam_toolpath_generator.py scan2cad_recovery/class_a_surfacing.py scan2cad_recovery/heatmap_generator.py scan2cad_recovery/unified_pipeline.py scan2cad_recovery/rust_geometry.py
       - name: Audit locked Python dependencies
+        if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
       - name: Build Python package smoke
+        if: matrix.suite == 'non-browser'
         run: uv build --out-dir "$env:RUNNER_TEMP/scan2cad-build"
       - name: Run non-browser Python suite with JUnit diagnostics
+        if: matrix.suite == 'non-browser'
         run: uv run --locked pytest -q --no-testmon -m "not browser and not distribution" --junitxml=reports/junit-non-browser.xml
       - name: Run browser Python suite with JUnit diagnostics
+        if: matrix.suite == 'browser'
         env:
           SCAN2CAD_REQUIRE_BROWSER_E2E: "1"
         run: uv run --locked pytest -q --no-testmon -m browser --junitxml=reports/junit-browser.xml
@@ -58,7 +72,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pytest-reports
+          name: pytest-reports-${{ matrix.suite }}
           path: reports/
 
   frontend:

@@ -103,6 +103,12 @@ Adaptivní CAD hledá tenké díly v jejich měřeném rámci. Editovatelný mod
 
 Lokálně sestavená DLL pro Windows x64, rustc 1.100.0, cíl `x86_64-pc-windows-msvc`, zdrojový checkout `3c0620e23e674172b36b7af2ba1bc7193fcb3e7f`: `cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml`. Výstup má SHA-256 `3557d3d02d2ac5dbd6b495f7f20ebc65ae60e2517181c65feb0e66c9023915b0` a exportuje `s2c_rust_stl_areas`. Cílené adapterové testy načetly tuto DLL v izolovaném testovacím procesu. CI sestavuje vlastní DLL z aktuálního zdroje, takže hash lokální DLL není identitou CI výstupu ani instalátoru.
 
+Čistý checkout `15cdc7ed07f8ce3d27bc82e1ff9805a52a8cc66e` s připnutým Pythonem 3.11.9 a touto DLL odhalil rozdíl v zaokrouhlení odvozených voxelových průměrů a čtyři problémy s integritou checkoutu v cíleném běhu (370 průchodů, 5 selhání). Opravy zachovávají kontrolu hodnot Rust/Python v numerické toleranci a původní SHA-256 testovacích dat. Windows CI hydratuje LFS pro sadu bez browseru. Browser sada běží samostatně.
+
+Na stejném checkoutu a Windows x64 s RTX 5070 Ti a PyTorch 2.13.0+cu130 prošlo devět cílených testů. Po kontrole skutečné tenzorové operace na CUDA byly spuštěny `pytest -q --no-testmon tests/test_smart_gpu_engine.py::test_gpu_pointcloud_processing tests/test_smart_gpu_engine.py::test_gpu_ransac_plane_and_cylinder tests/test_smart_gpu_engine.py::test_smart_gpu_pipeline_fandisk tests/regression/test_gpu_precision.py`. Rozsah zahrnuje CUDA operace, rekonstrukci jednoho repozitářového skenu a numerické regresní testy. Celý akceptační tok na cílových rozhraních zůstává otevřený.
+
+Další opravy obnovují název vstupního skenu v detailu kandidáta a souhrn odchylek v hlavičce PLY pro PCVR, aktualizují OpenAPI podle běžícího routeru a zamezují obnově živé úlohy druhým serverem stejného workspace. Kubická interpolace NURBS zlepšuje vzdálenost k vytvořené ploše v syntetické regresi. Ta nadále hodnotí vstupy použité pro fit.
+
 **Stále otevřeno:** kompletní trasování všech S2C požadavků; širší jednotná rekonstrukční pipeline a export; nezávislá validace EvidenceMap, sdílené cache a měření výkonu; Class A CAD a širší výrobní PMI/DFM; sjednocení supervisoru a rozhraní REST/MCP/CLI; dokončení desktopového a PCVR UI, tracking a lifecycle; cílový GPU/Windows/headset a 15 nezávislých fyzických CMM případů. PR zůstává draft, release **NOT_RELEASED**. Výsledky CI platí pro uvedený commit.
 
 ## Další práce v pořadí

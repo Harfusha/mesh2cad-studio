@@ -183,11 +183,18 @@ def test_packaged_rust_welford_matches_python_fallback(monkeypatch):
 
     assert calls == [True]
     assert list(actual.voxels) == list(expected.voxels)
-    assert actual.get_surface_cloud().tobytes() == expected.get_surface_cloud().tobytes()
+    np.testing.assert_allclose(
+        actual.get_surface_cloud(), expected.get_surface_cloud(), rtol=0.0, atol=1e-8
+    )
     for coord, expected_voxel in expected.voxels.items():
         actual_voxel = actual.voxels[coord]
         assert actual_voxel.point_count == expected_voxel.point_count
-        assert np.array_equal(actual_voxel.mean_position, expected_voxel.mean_position)
+        np.testing.assert_allclose(
+            actual_voxel.mean_position,
+            expected_voxel.mean_position,
+            rtol=0.0,
+            atol=1e-8,
+        )
         assert actual_voxel.welford_m2 == pytest.approx(
             expected_voxel.welford_m2, rel=1e-6, abs=1e-7
         )
