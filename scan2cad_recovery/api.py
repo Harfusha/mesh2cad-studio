@@ -1,7 +1,7 @@
 """Token-protected loopback FastAPI review workflow and orchestrator conforming to Master Spec v10.0."""
 
 from __future__ import annotations
-import hashlib, hmac, json, logging, os, subprocess, sys, tempfile, time, threading
+import asyncio, hashlib, hmac, json, logging, os, subprocess, sys, tempfile, time, threading
 import numpy as np
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
@@ -141,7 +141,10 @@ async def _api_lifespan(app):
     try:
         yield
     finally:
-        app.state.stop_reconstruction_queue()
+        await asyncio.to_thread(app.state.stop_reconstruction_queue)
+        from .model_manager import stop_owned_llama_server
+
+        await asyncio.to_thread(stop_owned_llama_server)
 
 
 def _new_smart_gpu_engine():
@@ -3752,6 +3755,22 @@ def create_app(
         nonlocal reconstruction_queue_stopping
         with reconstruction_lock:
             reconstruction_queue_stopping = True
+            wid = reconstruction_worker_id
+            worker = reconstruction_threads.get(wid) if wid else None
+            if wid:
+                with store.transaction() as c:
+                    row = c.execute("SELECT payload,status FROM workflows WHERE id=?", (wid,)).fetchone()
+                    if row and row["status"] == "RUNNING":
+                        payload = json.loads(row["payload"])
+                        payload["pause_requested"] = True
+                        c.execute(
+                            "UPDATE workflows SET status='PAUSE_REQUESTED',payload=?,updated_at=? WHERE id=?",
+                            (json.dumps(payload, sort_keys=True), utc(), wid),
+                        )
+        # Never join while holding reconstruction_lock: the worker releases its
+        # reservation in its finally block under the same lock.
+        if worker and worker.is_alive():
+            worker.join(timeout=3.0)
 
     app.state.start_reconstruction_queue = start_reconstruction_queue
     app.state.stop_reconstruction_queue = stop_reconstruction_queue

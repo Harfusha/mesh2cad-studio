@@ -238,6 +238,8 @@ class LlamaServerLifecycle:
         self.log_path = log_dir / "llama-server.log"
         self._log_lock = threading.Lock()
         self._output_thread: threading.Thread | None = None
+        self._process_guard = None
+        self._lifecycle_lock = threading.RLock()
         self._atexit_registered = False
         self.owns_process = False
         self.last_start_status = "STOPPED"
@@ -413,7 +415,15 @@ class LlamaServerLifecycle:
         wait_online_s: float = 15.0,
         cancel_event: threading.Event | None = None,
     ) -> bool:
-        """Start local llama-server.exe subprocess with Q4 KV cache and CUDA (§32.1, §32.3)."""
+        """Serialize startup and cancellation for the owned local runtime."""
+        with self._lifecycle_lock:
+            return self._start_locked(
+                ngl, ctx_size, cache_type_k, cache_type_v, flash_attn, wait_online_s, cancel_event
+            )
+
+    def _start_locked(
+        self, ngl, ctx_size, cache_type_k, cache_type_v, flash_attn, wait_online_s, cancel_event
+    ) -> bool:
         if not math.isfinite(wait_online_s) or wait_online_s < 0:
             self.last_start_status = "INVALID_TIMEOUT"
             self.last_start_error = "INVALID_TIMEOUT"
@@ -434,7 +444,10 @@ class LlamaServerLifecycle:
             self.last_start_status = "OWN_PROCESS_LOADING"
             self.last_start_error = None
         else:
-            self.process = None
+            if self.process is not None:
+                self.stop()
+                if self.process is not None:
+                    return False
             self.owns_process = False
         if not self.server_bin or not self.server_bin.is_file():
             self.last_start_status = "SERVER_BINARY_MISSING"
@@ -466,13 +479,7 @@ class LlamaServerLifecycle:
             cmd.append("--flash-attn")
         if self.process is None:
             try:
-                self.process = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-                    bufsize=0,
-                )
+                self.process = self._spawn_owned_server(cmd)
             except OSError as exc:
                 self.process = None
                 self.last_start_status = "PROCESS_START_FAILED"
@@ -493,8 +500,8 @@ class LlamaServerLifecycle:
                 atexit.register(self.stop)
                 self._atexit_registered = True
 
-        t0 = time.time()
-        while time.time() - t0 < wait_online_s:
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < wait_online_s:
             if cancel_event is not None and cancel_event.is_set():
                 self.last_start_status = "CANCELLED"
                 self.last_start_error = "CANCELLED"
@@ -505,7 +512,7 @@ class LlamaServerLifecycle:
                 self.last_start_error = "PROCESS_EXITED"
                 self.stop()
                 return False
-            remaining = max(0.05, wait_online_s - (time.time() - t0))
+            remaining = max(0.05, wait_online_s - (time.monotonic() - t0))
             h = self.probe_health(timeout=min(1.0, remaining))
             if h.get("online") and h.get("status") == "ok":
                 self.last_start_status = "OWN_PROCESS_HEALTHY"
@@ -517,9 +524,54 @@ class LlamaServerLifecycle:
         self.stop()
         return False
 
+    def _spawn_owned_server(self, cmd):
+        """Assign a suspended Windows child before allowing any execution."""
+        if os.name != "nt":
+            return subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                start_new_session=True, bufsize=0,
+            )
+        from .job_objects import JobObjectGuard
+        from .worker_protocol import _resume_suspended_process
+
+        guard = JobObjectGuard(memory_budget_mb=0)
+        if not guard.job_handle:
+            raise OSError("LLAMA_PROCESS_TREE_GUARD_UNAVAILABLE")
+        child = None
+        try:
+            child = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_SUSPENDED,
+                bufsize=0,
+            )
+            if not guard.assign_process(child):
+                raise OSError("LLAMA_PROCESS_TREE_GUARD_ASSIGN_FAILED")
+            _resume_suspended_process(child)
+        except Exception:
+            guard.close()
+            if child is not None:
+                try:
+                    child.kill()
+                    child.wait(timeout=2.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                if child.stdout is not None:
+                    child.stdout.close()
+            raise
+        self._process_guard = guard
+        return child
+
     def stop(self):
-        """Terminate local llama-server process cleanly."""
+        """Terminate only the owned local runtime; leave external servers alone."""
+        with self._lifecycle_lock:
+            self._stop_locked()
+
+    def _stop_locked(self):
         process = self.process
+        guard = self._process_guard
+        self._process_guard = None
+        if guard is not None:
+            guard.close()
         if process is not None:
             try:
                 if process.poll() is None:
@@ -550,13 +602,14 @@ class LlamaServerLifecycle:
                 self.last_start_error = "PROCESS_CLEANUP_UNCONFIRMED"
                 return
         stream = getattr(process, "stdout", None) if process is not None else None
-        if stream is not None:
+        if self._output_thread is not None:
+            self._output_thread.join(timeout=1.0)
+        # A buffered stream's close can block if another thread is reading it.
+        if stream is not None and (self._output_thread is None or not self._output_thread.is_alive()):
             try:
                 stream.close()
             except (OSError, ValueError):
                 pass
-        if self._output_thread is not None:
-            self._output_thread.join(timeout=1.0)
         self.process = None
         self._output_thread = None
         self.owns_process = False
@@ -610,17 +663,27 @@ class LlamaServerLifecycle:
 
 # Global singleton instance for lifecycle management
 _LLAMA_SERVER_INSTANCE: LlamaServerLifecycle | None = None
+_LLAMA_INSTANCE_LOCK = threading.RLock()
 
 
 def get_llama_server(root: Path | None = None) -> LlamaServerLifecycle:
     global _LLAMA_SERVER_INSTANCE
     resolved_root = (root or Path.cwd()).resolve()
-    if (
-        _LLAMA_SERVER_INSTANCE is None
-        or _LLAMA_SERVER_INSTANCE.root.resolve() != resolved_root
-    ):
-        _LLAMA_SERVER_INSTANCE = LlamaServerLifecycle(root=resolved_root)
-    return _LLAMA_SERVER_INSTANCE
+    with _LLAMA_INSTANCE_LOCK:
+        if _LLAMA_SERVER_INSTANCE is not None and _LLAMA_SERVER_INSTANCE.root.resolve() != resolved_root:
+            _LLAMA_SERVER_INSTANCE.stop()
+            if _LLAMA_SERVER_INSTANCE.process is not None:
+                raise RuntimeError("LLAMA_PREVIOUS_RUNTIME_STOP_FAILED")
+            _LLAMA_SERVER_INSTANCE = None
+        if _LLAMA_SERVER_INSTANCE is None:
+            _LLAMA_SERVER_INSTANCE = LlamaServerLifecycle(root=resolved_root)
+        return _LLAMA_SERVER_INSTANCE
+
+
+def stop_owned_llama_server() -> None:
+    with _LLAMA_INSTANCE_LOCK:
+        if _LLAMA_SERVER_INSTANCE is not None:
+            _LLAMA_SERVER_INSTANCE.stop()
 
 
 class ModelRegistry:

@@ -62,8 +62,8 @@ def test_tauri_configuration():
     rust = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
     assert 'Command::new_sidecar("scan2cad-server")' in rust
     assert '.args(sidecar_args())' in rust
-    assert 'fn sidecar_args() -> [&\'static str; 3]' in rust
-    assert '["server", "--port", "0"]' in rust
+    assert 'fn sidecar_args() -> [&\'static str; 4]' in rust
+    assert '["server", "--port", "0", "--shutdown-on-stdin-eof"]' in rust
     assert "LISTEN_SOCKET_BOUND" in rust
     assert '"/health"' in rust and '"/api/v1/version"' in rust
     assert "Authorization: Bearer" in rust

@@ -53,20 +53,42 @@ class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
     ]
 
 
+def _kernel32_job_api() -> Any:
+    """Declare HANDLE arguments and results explicitly on 64-bit Windows."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    pointer = ctypes.c_void_p
+    dword = ctypes.c_uint32
+    boolean = ctypes.c_int
+    kernel.CreateJobObjectW.argtypes = [pointer, ctypes.c_wchar_p]
+    kernel.CreateJobObjectW.restype = pointer
+    kernel.SetInformationJobObject.argtypes = [pointer, ctypes.c_int, pointer, dword]
+    kernel.SetInformationJobObject.restype = boolean
+    kernel.OpenProcess.argtypes = [dword, boolean, dword]
+    kernel.OpenProcess.restype = pointer
+    kernel.AssignProcessToJobObject.argtypes = [pointer, pointer]
+    kernel.AssignProcessToJobObject.restype = boolean
+    kernel.CloseHandle.argtypes = [pointer]
+    kernel.CloseHandle.restype = boolean
+    kernel.QueryInformationJobObject.argtypes = [pointer, ctypes.c_int, pointer, dword, ctypes.POINTER(dword)]
+    kernel.QueryInformationJobObject.restype = boolean
+    return kernel
+
+
 class JobObjectGuard:
     """Manages a Win32 Job Object or POSIX process group with enforced memory budget."""
 
     def __init__(self, memory_budget_mb: int = 4096) -> None:
         self.memory_budget_mb = memory_budget_mb
-        self.job_handle = None
+        self.job_handle: int | None = None
         self.is_windows = sys.platform == "win32"
         self._posix_pids: set[int] = set()
         if self.is_windows:
             self._init_job()
 
     def _init_job(self) -> None:
-        kernel32 = ctypes.windll.kernel32
-        self.job_handle = kernel32.CreateJobObjectW(None, None)
+        kernel32 = _kernel32_job_api()
+        handle = kernel32.CreateJobObjectW(None, None)
+        self.job_handle = int(handle) if handle else None
         if not self.job_handle:
             return
 
@@ -108,7 +130,7 @@ class JobObjectGuard:
         if not self.job_handle:
             return False
 
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = _kernel32_job_api()
         handle = None
         close_needed = False
 
@@ -141,7 +163,7 @@ class JobObjectGuard:
 
     def close(self) -> None:
         if self.is_windows and self.job_handle:
-            ctypes.windll.kernel32.CloseHandle(self.job_handle)
+            _kernel32_job_api().CloseHandle(self.job_handle)
             self.job_handle = None
         elif not self.is_windows and self._posix_pids:
             for pid in list(self._posix_pids):
@@ -161,7 +183,7 @@ class JobObjectGuard:
             }
         if not self.job_handle:
             return {}
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = _kernel32_job_api()
         info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
         success = kernel32.QueryInformationJobObject(
             self.job_handle,
