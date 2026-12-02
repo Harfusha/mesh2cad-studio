@@ -541,7 +541,7 @@ class LlamaServerLifecycle:
         try:
             child = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_SUSPENDED,
+                creationflags=subprocess.CREATE_NO_WINDOW | getattr(subprocess, "CREATE_SUSPENDED", 0x00000004),
                 bufsize=0,
             )
             if not guard.assign_process(child):

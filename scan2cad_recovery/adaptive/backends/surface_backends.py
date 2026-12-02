@@ -31,6 +31,7 @@ from ...rust_geometry import (
     solve_cell_qef_batch_rust,
 )
 from .registry import ReconstructionBackend
+from ...gpu_runtime import cuda_is_usable
 
 logger = logging.getLogger(__name__)
 
@@ -653,7 +654,7 @@ class RbfDensitySurfaceBackend:
         try:
             import torch
 
-            cuda_avail = bool(torch.cuda.is_available())
+            cuda_avail = bool(cuda_is_usable(torch))
         except ImportError:
             pass
         return CapabilityReport(
@@ -685,7 +686,7 @@ class RbfDensitySurfaceBackend:
             import torch
 
             cuda_ok = bool(
-                torch.cuda.is_available() and request.vram_budget_mb >= 600.0
+                cuda_is_usable(torch) and request.vram_budget_mb >= 600.0
             )
         except ImportError:
             pass
@@ -725,7 +726,7 @@ class RbfDensitySurfaceBackend:
         try:
             import torch
 
-            use_cuda = torch.cuda.is_available() and request.vram_budget_mb >= 600.0
+            use_cuda = cuda_is_usable(torch) and request.vram_budget_mb >= 600.0
             device = torch.device("cuda" if use_cuda else "cpu")
             device_used = device.type
             pts_t = torch.tensor(pts_np, dtype=torch.float32, device=device)
@@ -814,7 +815,7 @@ class NeuralKernelSurfaceBackend:
         try:
             import torch
 
-            cuda_avail = bool(torch.cuda.is_available())
+            cuda_avail = bool(cuda_is_usable(torch))
             try:
                 import nksr  # type: ignore[import-not-found] # noqa: F401
 

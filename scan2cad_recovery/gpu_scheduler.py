@@ -80,6 +80,74 @@ def _process_is_alive(pid: int) -> bool:
         return True
 
 
+def _process_birth_identity(pid: int) -> str | None:
+    """Return a PID-reuse-resistant identity, or None if the OS denies inspection."""
+    if type(pid) is not int or pid <= 0:
+        return None
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        kernel.GetProcessTimes.argtypes = [
+            ctypes.c_void_p, *([ctypes.POINTER(wintypes.FILETIME)] * 4),
+        ]
+        kernel.GetProcessTimes.restype = wintypes.BOOL
+        handle = kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        try:
+            created, exited, kernel_time, user_time = (wintypes.FILETIME() for _ in range(4))
+            if not kernel.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel_time), ctypes.byref(user_time)):
+                return None
+            return f"windows:{(int(created.dwHighDateTime) << 32) | int(created.dwLowDateTime)}"
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        # Linux field 22 is process start time in ticks since boot.
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        ticks = stat[stat.rfind(")") + 2:].split()[19]
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+        return f"linux:{boot_id}:{ticks}"
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _active_reservations(connection: sqlite3.Connection) -> list[tuple]:
+    """Migrate the ephemeral reservation table once, then prune dead/reused owners."""
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS reservations ("
+        "lease_id TEXT PRIMARY KEY, pid INTEGER NOT NULL, reservation_mb INTEGER NOT NULL, "
+        "client TEXT DEFAULT 'scan2cad', owner_birth TEXT)"
+    )
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(reservations)")}
+    if "client" not in columns:
+        connection.execute("ALTER TABLE reservations ADD COLUMN client TEXT DEFAULT 'scan2cad'")
+    if "owner_birth" not in columns:
+        connection.execute("ALTER TABLE reservations ADD COLUMN owner_birth TEXT")
+        # Old active reservations are conservatively retained, never silently
+        # released while a process may still be using the GPU.
+        for lease_id, pid in connection.execute("SELECT lease_id,pid FROM reservations").fetchall():
+            birth = _process_birth_identity(pid)
+            if birth is not None:
+                connection.execute("UPDATE reservations SET owner_birth=? WHERE lease_id=?", (birth, lease_id))
+    active = []
+    for lease_id, pid, amount, client, owner_birth in connection.execute(
+        "SELECT lease_id,pid,reservation_mb,client,owner_birth FROM reservations"
+    ).fetchall():
+        live = _process_is_alive(pid)
+        birth = _process_birth_identity(pid) if live else None
+        if not live or (birth is not None and owner_birth is not None and birth != owner_birth):
+            connection.execute("DELETE FROM reservations WHERE lease_id=?", (lease_id,))
+        else:
+            active.append((lease_id, pid, amount, client))
+    return active
+
+
 MAX_SHARED_VRAM_POOL_MB: int = (
     16384  # 16 GB ceiling for coexisting CAD + Ollama workloads (§32.3, S2C-126)
 )
@@ -99,39 +167,20 @@ def _shared_gpu_reservation(
     with sqlite3.connect(path, timeout=10) as connection:
         connection.execute("PRAGMA busy_timeout=10000")
         connection.execute("BEGIN IMMEDIATE")
-        connection.execute(
-            "CREATE TABLE IF NOT EXISTS reservations ("
-            "lease_id TEXT PRIMARY KEY, pid INTEGER NOT NULL, reservation_mb INTEGER NOT NULL, client TEXT DEFAULT 'scan2cad')"
-        )
-        cols = [
-            col[1]
-            for col in connection.execute("PRAGMA table_info(reservations)").fetchall()
-        ]
-        if "client" not in cols:
-            connection.execute(
-                "ALTER TABLE reservations ADD COLUMN client TEXT DEFAULT 'scan2cad'"
-            )
-
-        rows = connection.execute(
-            "SELECT lease_id, pid, reservation_mb, client FROM reservations"
-        ).fetchall()
-        stale = [lease_id for lease_id, pid, _, _ in rows if not _process_is_alive(pid)]
-        if stale:
-            connection.executemany(
-                "DELETE FROM reservations WHERE lease_id=?", ((item,) for item in stale)
-            )
-        used_mb = sum(
-            amount for lease_id, pid, amount, _ in rows if lease_id not in stale
-        )
+        rows = _active_reservations(connection)
+        used_mb = sum(amount for _, _, amount, _ in rows)
         if (available_mb - used_mb < required_mb) or (
             used_mb + required_mb > max_pool_mb
         ):
             connection.commit()
             return None
         lease_id = uuid.uuid4().hex
+        if not _process_is_alive(effective_pid):
+            return None
+        birth = _process_birth_identity(effective_pid)
         connection.execute(
-            "INSERT INTO reservations(lease_id,pid,reservation_mb,client) VALUES(?,?,?,?)",
-            (lease_id, effective_pid, required_mb, client),
+            "INSERT INTO reservations(lease_id,pid,reservation_mb,client,owner_birth) VALUES(?,?,?,?,?)",
+            (lease_id, effective_pid, required_mb, client, birth),
         )
         connection.commit()
         return lease_id
@@ -144,25 +193,8 @@ def get_shared_vram_status(
     path = _reservation_database()
     with sqlite3.connect(path, timeout=10) as connection:
         connection.execute("PRAGMA busy_timeout=10000")
-        connection.execute(
-            "CREATE TABLE IF NOT EXISTS reservations ("
-            "lease_id TEXT PRIMARY KEY, pid INTEGER NOT NULL, reservation_mb INTEGER NOT NULL, client TEXT DEFAULT 'scan2cad')"
-        )
-        cols = [
-            col[1]
-            for col in connection.execute("PRAGMA table_info(reservations)").fetchall()
-        ]
-        if "client" not in cols:
-            connection.execute(
-                "ALTER TABLE reservations ADD COLUMN client TEXT DEFAULT 'scan2cad'"
-            )
-        rows = connection.execute(
-            "SELECT lease_id, pid, reservation_mb, client FROM reservations"
-        ).fetchall()
-        stale = [lease_id for lease_id, pid, _, _ in rows if not _process_is_alive(pid)]
-        active = [
-            (lid, pid, amt, cli) for lid, pid, amt, cli in rows if lid not in stale
-        ]
+        connection.execute("BEGIN IMMEDIATE")
+        active = _active_reservations(connection)
         used_mb = sum(amt for _, _, amt, _ in active)
         clients: dict[str, int] = {}
         for _, _, amt, cli in active:
@@ -204,16 +236,21 @@ class GPUScheduler:
         return val in ("1", "true", "yes", "on")
 
     @classmethod
-    def is_gpu_available(cls) -> bool:
-        """Return True only if GPU is physically available and not administratively disabled."""
-        if cls.is_cpu_forced():
-            return False
+    @contextlib.contextmanager
+    def cpu_scope(cls) -> Generator[DeviceBackend, None, None]:
+        """Prevent nested operations from silently re-enabling CUDA."""
+        token = _TASK_BACKEND.set("cpu")
         try:
-            import torch
+            yield "cpu"
+        finally:
+            _TASK_BACKEND.reset(token)
 
-            return bool(torch.cuda.is_available())
-        except ImportError:
-            return False
+    @classmethod
+    def is_gpu_available(cls) -> bool:
+        """Return True only when the current task is allowed to use a usable GPU."""
+        from .gpu_runtime import cuda_is_usable
+
+        return cuda_is_usable()
 
     @classmethod
     def detect_available_backends(cls) -> list[DeviceBackend]:
@@ -299,8 +336,7 @@ class GPUScheduler:
         A SQLite write transaction serializes capacity decisions and survives abrupt
         process exit; stale rows are removed when their owning process is gone.
         """
-        # shortcut: PID reuse can retain a stale lease and force CPU; add process start identity if observed.
-        global _ACTIVE_RESERVATIONS_MB
+         global _ACTIVE_RESERVATIONS_MB
         cls.validate_reservation_mb(required_vram_mb)
         backend: DeviceBackend = "cpu"
         available = None
@@ -315,7 +351,7 @@ class GPUScheduler:
             except Exception as exc:
                 _logger.warning("GPU admission probe failed; using CPU: %s", exc)
         with _LOCK:
-            if not cls.is_cpu_forced() and available is not None:
+            if not cls.is_cpu_forced() and cls.task_backend() != "cpu" and available is not None:
                 try:
                     lease_id = _shared_gpu_reservation(
                         required_vram_mb,
@@ -381,7 +417,7 @@ class GPUScheduler:
                 )
         lease_id = None
         with _LOCK:
-            if not cls.is_cpu_forced() and available is not None:
+            if not cls.is_cpu_forced() and cls.task_backend() != "cpu" and available is not None:
                 try:
                     lease_id = _shared_gpu_reservation(
                         required_vram_mb,

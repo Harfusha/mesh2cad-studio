@@ -1007,9 +1007,9 @@ class AdaptiveReconstructionPipeline:
                 backend_id=chosen_backend,
                 actual_backend=backend_res.backend_id,
                 actual_device=str(
-                    backend_res.diagnostic_details.get(
-                        "scheduler_assigned_device", "cpu"
-                    )
+                    backend_res.diagnostic_details.get("device")
+                    or backend_res.diagnostic_details.get("actual_device")
+                    or ("cpu" if backend_res.diagnostic_details.get("scheduler_assigned_device") == "cpu" else "unknown")
                 ),
                 dependency_hashes=[o.asset_hash for o in req.observations],
                 output_artifact_hashes=[
