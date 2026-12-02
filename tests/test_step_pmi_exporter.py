@@ -99,6 +99,27 @@ def test_step_pmi_export_invalid_step_file_raises(tmp_path):
                             expected_source_sha256=hashlib.sha256(data).hexdigest())
 
 
+def test_step_pmi_rejects_compound_with_loose_face(tmp_path):
+    solid = cq.Workplane("XY").box(10, 10, 10).val()
+    loose_face = cq.Face.makeFromWires(
+        cq.Wire.makeCircle(2, cq.Vector(20, 0, 0), cq.Vector(0, 0, 1))
+    )
+    mixed = cq.Compound.makeCompound([solid, loose_face])
+    base = tmp_path / "mixed.step"
+    cq.exporters.export(mixed, str(base))
+    imported = cq.importers.importStep(str(base)).vals()
+    assert len(imported) == 1 and len(imported[0].Solids()) == 1
+    with pytest.raises(ValueError, match="INVALID_STEP_FILE"):
+        inspect_step_pmi_features(base)
+
+
+def test_step_pmi_accepts_compound_wrapping_only_the_solid():
+    solid = cq.Workplane("XY").box(10, 10, 10).val()
+    wrapped = cq.Compound.makeCompound([solid])
+    assert wrapped.isValid() and len(wrapped.Solids()) == 1
+    assert semantic_pmi._contains_only_solid_geometry(wrapped, wrapped.Solids()[0])
+
+
 def test_step_pmi_rejects_ambiguous_face_binding(tmp_path, sleeve, monkeypatch):
     base, digest, bore, _ = sleeve
     monkeypatch.setattr(semantic_pmi, "_face_signature", lambda face: ("PLANE", (0.0,) * 10))

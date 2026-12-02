@@ -27,11 +27,18 @@ def _read_solid(path: Path) -> Any:
         shapes = cq.importers.importStep(str(path)).vals()
         if len(shapes) == 1:
             shape = shapes[0]
-            if shape.isValid() and len(shape.Solids()) == 1 and shape.Volume() > 0:
+            solids = shape.Solids()
+            if (len(solids) == 1 and shape.isValid() and shape.Volume() > 0
+                    and _contains_only_solid_geometry(shape, solids[0])):
                 return shape
     except Exception as exc:
         raise ValueError("INVALID_STEP_FILE: Cannot import a valid solid") from exc
     raise ValueError("INVALID_STEP_FILE: Expected exactly one valid solid")
+
+
+def _contains_only_solid_geometry(shape: Any, solid: Any) -> bool:
+    return all(set(getattr(solid, kind)()).issuperset(getattr(shape, kind)())
+               for kind in ("Faces", "Edges", "Vertices"))
 
 
 def _validate_step_envelope(raw: bytes) -> None:
