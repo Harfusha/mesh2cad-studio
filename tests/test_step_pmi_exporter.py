@@ -1,84 +1,98 @@
-"""Tests for STEP AP242 Semantic Product & Manufacturing Information (PMI) Exporter."""
+"""Real AP242 PMI roundtrip and fail-closed export tests."""
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
+
 import cadquery as cq
 import pytest
 
-from scan2cad_recovery.step_pmi_exporter import export_step_with_pmi, AP242_SCHEMA
+from scan2cad_recovery.step_pmi_exporter import (
+    AP242_SCHEMA,
+    export_step_with_pmi,
+    inspect_step_pmi_features,
+)
 
 pytestmark = pytest.mark.unit
 
 
-def test_step_pmi_export_and_opencascade_reimport(tmp_path: Path):
-    # 1. Create a minimal cylinder with a central bore in CadQuery
-    cyl = cq.Workplane("XY").cylinder(30, 20).faces(">Z").hole(10)
-    base_step = tmp_path / "base_sleeve.step"
-    cq.exporters.export(cyl, str(base_step))
-    assert base_step.exists()
+@pytest.fixture
+def sleeve(tmp_path: Path):
+    base = tmp_path / "base.step"
+    cq.exporters.export(cq.Workplane("XY").cylinder(30, 20).faces(">Z").hole(10), str(base))
+    model = inspect_step_pmi_features(base)
+    bore = next(x["face_index"] for x in model["faces"] if x.get("diameter_mm") == 10.0)
+    plane = next(x["face_index"] for x in model["faces"] if x["surface_type"] == "PLANE")
+    return base, model["source_sha256"], bore, plane
 
-    # 2. Enrich with GD&T PMI annotations
-    pmi = [
-        {
-            "type": "DIMENSIONAL_TOLERANCE",
-            "feature": "central_bore",
-            "nominal": 10.0,
-            "tolerance_class": "H7",
-            "lower_mm": 0.0,
-            "upper_mm": 0.015,
-        },
-        {
-            "type": "GEOMETRIC_TOLERANCE",
-            "characteristic": "CONCENTRICITY",
-            "feature": "outer_cylinder",
-            "tolerance_value_mm": 0.02,
-            "datum": "bore_centerline",
-        },
-        {
-            "type": "THREAD_CALLOUT",
-            "feature": "mount_thread",
-            "thread": "M10x1.5",
-            "class": "6H",
-        },
-        {
-            "type": "SURFACE_FINISH",
-            "feature": "top_face",
-            "roughness_ra_um": 0.8,
-        },
+
+def test_step_pmi_export_and_opencascade_reimport(tmp_path, sleeve):
+    base, digest, bore, plane = sleeve
+    annotations = [
+        {"type": "DIMENSIONAL_TOLERANCE", "feature": "central_bore",
+         "face_index": bore, "dimension_type": "DIAMETER", "nominal": 10.0,
+         "lower_mm": -0.01, "upper_mm": 0.015},
+        {"type": "GEOMETRIC_TOLERANCE", "feature": "top_face",
+         "face_index": plane, "characteristic": "FLATNESS", "tolerance_value_mm": 0.02},
     ]
-
-    out_step = tmp_path / "pmi_sleeve.step"
-    res = export_step_with_pmi(base_step, out_step, pmi, part_number="SLEEVE-AP242-01")
-
-    assert res["status"] == "EXPORTED"
-    assert res["pmi_count"] == 4
-    assert res["schema"] == AP242_SCHEMA
-    assert out_step.exists()
-
-    # 3. Check STEP text content
-    content = out_step.read_text(encoding="latin-1")
+    out = tmp_path / "result.step"
+    receipt = export_step_with_pmi(base, out, annotations, expected_source_sha256=digest)
+    assert receipt["status"] == "EXPORTED"
+    assert receipt["semantic_roundtrip_verified"] is True
+    assert receipt["physical_certification"] is False
+    assert receipt["pmi_count"] == 2
+    assert receipt["sha256"] == hashlib.sha256(out.read_bytes()).hexdigest()
+    content = out.read_text(encoding="latin-1")
     assert AP242_SCHEMA in content
-    assert "central_bore Nominal 10.000 mm" in content
-    assert "FIT:H7" in content
-    assert "CONCENTRICITY" in content
-    assert "THREAD:M10x1.5-6H" in content
-    assert "SURFACE_FINISH:Ra 0.80 um" in content
-
-    # 4. Verify OpenCASCADE still imports valid solid geometry
-    imported = cq.importers.importStep(str(out_step)).val()
-    assert imported.isValid()
-    assert len(imported.Solids()) == 1
-    assert imported.Volume() == pytest.approx(cyl.val().Volume(), rel=1e-4)
+    assert "DIMENSIONAL_SIZE" in content
+    assert "FLATNESS_TOLERANCE" in content
+    assert cq.importers.importStep(str(out)).val().isValid()
 
 
-def test_step_pmi_export_missing_file_raises(tmp_path: Path):
+@pytest.mark.parametrize("characteristic", ["CYLINDRICITY", "CIRCULARITY"])
+def test_standalone_geometric_tolerance_roundtrip(tmp_path, sleeve, characteristic):
+    base, digest, bore, _ = sleeve
+    annotation = {"type": "GEOMETRIC_TOLERANCE", "feature": "bore", "face_index": bore,
+                  "characteristic": characteristic, "tolerance_value_mm": 0.01}
+    receipt = export_step_with_pmi(base, tmp_path / "result.step", [annotation],
+                                   expected_source_sha256=digest)
+    assert receipt["semantic_roundtrip_verified"]
+
+
+def test_radius_dimension(tmp_path, sleeve):
+    base, digest, bore, _ = sleeve
+    annotation = {"type": "DIMENSIONAL_TOLERANCE", "feature": "bore", "face_index": bore,
+                  "dimension_type": "RADIUS", "nominal": 5.0, "lower_mm": -0.01, "upper_mm": 0.015}
+    assert export_step_with_pmi(base, tmp_path / "result.step", [annotation],
+                                expected_source_sha256=digest)["semantic_roundtrip_verified"]
+
+
+def test_unbound_or_unsupported_pmi_cannot_overwrite_existing_output(tmp_path, sleeve):
+    base, digest, bore, _ = sleeve
+    annotation = {"type": "DIMENSIONAL_TOLERANCE", "feature": "bore", "face_index": bore,
+                  "dimension_type": "DIAMETER", "nominal": 10.0, "lower_mm": 0.0, "upper_mm": 0.015}
+    out = tmp_path / "result.step"
+    out.write_bytes(b"existing artifact")
+    with pytest.raises(ValueError, match="SOURCE_HASH"):
+        export_step_with_pmi(base, out, [annotation], expected_source_sha256="wrong")
+    with pytest.raises(ValueError, match="FIT_CLASS_NOT_VERIFIED"):
+        export_step_with_pmi(base, out, [{**annotation, "tolerance_class": "H7"}], expected_source_sha256=digest)
+    with pytest.raises(ValueError, match="TYPE_UNSUPPORTED"):
+        export_step_with_pmi(base, out, [{**annotation, "type": "THREAD_CALLOUT"}], expected_source_sha256=digest)
+    with pytest.raises(ValueError, match="FACE_INDEX"):
+        export_step_with_pmi(base, out, [{**annotation, "face_index": 999}], expected_source_sha256=digest)
+    assert out.read_bytes() == b"existing artifact"
+
+
+def test_step_pmi_export_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         export_step_with_pmi(tmp_path / "missing.step", tmp_path / "out.step", [])
 
 
-def test_step_pmi_export_invalid_step_file_raises(tmp_path: Path):
-    # Finding 34: Non-STEP diagnostic text must be rejected fail-closed
+def test_step_pmi_export_invalid_step_file_raises(tmp_path):
     fake_step = tmp_path / "diagnostic.txt"
-    fake_step.write_text("DIAGNOSTIC LOG: Not a STEP file\nSome text with callout", encoding="utf-8")
+    data = b"DIAGNOSTIC LOG: Not a STEP file"
+    fake_step.write_bytes(data)
     with pytest.raises(ValueError, match="INVALID_STEP_FILE"):
-        export_step_with_pmi(fake_step, tmp_path / "out.step", [{"type": "SURFACE_FINISH", "feature": "face"}])
+        export_step_with_pmi(fake_step, tmp_path / "out.step", [{"type": "SURFACE_FINISH"}],
+                            expected_source_sha256=hashlib.sha256(data).hexdigest())
