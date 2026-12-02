@@ -9,7 +9,8 @@
 [CmdletBinding()]
 param(
     [string]$UnityEditorPath = '',
-    [switch]$SkipBackendSmoke
+    [switch]$SkipBackendSmoke,
+    [ValidateRange(1, 1440)][int]$UnityTimeoutMinutes = 120
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -59,14 +60,46 @@ $logs = Join-Path $project 'BuildLogs'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
 
+function Stop-UnityProcessTree {
+    param([System.Diagnostics.Process]$Process)
+    $Process.Refresh()
+    if ($Process.HasExited) { return }
+    $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+    $null = & $taskkill /PID $Process.Id /T /F 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $Process.Refresh()
+        if (-not $Process.HasExited) {
+            throw "taskkill failed with exit code $LASTEXITCODE for Unity process $($Process.Id)."
+        }
+    }
+}
+
 function Invoke-UnityMethod {
     param([string]$Method, [string]$Name)
     $log = Join-Path $logs "$stamp-$Name.log"
     Write-Host "Unity $Method"
-    $process = Start-Process -FilePath $UnityEditorPath -ArgumentList @(
-        '-batchmode', '-nographics', '-quit', '-projectPath', $project,
-        '-buildTarget', 'Win64', '-executeMethod', $Method, '-logFile', $log
-    ) -Wait -PassThru -NoNewWindow
+    try {
+        $process = Start-Process -FilePath $UnityEditorPath -ArgumentList @(
+            '-batchmode', '-nographics', '-quit', '-projectPath', "`"$project`"",
+            '-buildTarget', 'Win64', '-executeMethod', $Method, '-logFile', "`"$log`""
+        ) -PassThru -NoNewWindow
+    } catch {
+        throw "Unity method could not start: $Method. Log: $log. $($_.Exception.Message)"
+    }
+    $timeoutMilliseconds = [int]($UnityTimeoutMinutes * 60000)
+    if (-not $process.WaitForExit($timeoutMilliseconds)) {
+        $terminationError = $null
+        try {
+            Stop-UnityProcessTree -Process $process
+        } catch {
+            $terminationError = $_.Exception.Message
+        }
+        if (-not $process.WaitForExit(5000) -and -not $terminationError) {
+            $terminationError = "Unity process $($process.Id) did not exit after termination."
+        }
+        $detail = if ($terminationError) { " $terminationError" } else { '' }
+        throw "Unity method timed out after $UnityTimeoutMinutes minutes: $Method.$detail Log: $log"
+    }
     if ($process.ExitCode -ne 0) {
         if (Test-Path -LiteralPath $log) {
             Get-Content -Path $log -Tail 100 | Write-Host

@@ -77,15 +77,17 @@ normal UI changes do not require manual scene regeneration.
 For scene regeneration and a reproducible Windows build, use:
 
 ```powershell
-uv run --no-sync powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1
+uv run --locked --no-sync powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1
 ```
 
 The wrapper finds the editor version from `ProjectVersion.txt`, generates the
 scene, sets the package version from `pyproject.toml`, configures the Standalone
 OpenXR loader, validates the scene and builds the player. Use `-UnityEditorPath`
-for a nonstandard editor location. `-AllowEditorVersionMismatch` is an explicit
-compatibility-build override, not the normal setup. `-SkipBackendSmoke` skips only
-the optional live backend preflight; it does not turn a failed build into a pass.
+for a nonstandard editor location. The selected editor must match the pinned
+version. Scene generation and player build each have a 120-minute timeout.
+Override it with `-UnityTimeoutMinutes`. On timeout, the wrapper stops the
+launched Unity process tree and reports its log path. `-SkipBackendSmoke` skips
+the optional live backend check.
 
 Build outputs:
 
