@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import inspect
 import numpy as np
@@ -110,6 +111,101 @@ def test_octree_root_retains_order_with_strided_points_and_colors(tmp_path, coun
         expected += colors[::step].tobytes()
     assert builder.get_node_bytes("r") == expected
     assert meta["nodes"]["r"]["point_count"] == len(expected_points)
+
+
+def test_octree_partition_falls_back_without_rust_library(monkeypatch):
+    from scan2cad_recovery import rust_geometry
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    assert rust_geometry.octree_partition_node_rust(
+        np.arange(60, dtype=np.float32).reshape(20, 3),
+        None,
+        3,
+        np.zeros(3, dtype=np.float32),
+    ) is None
+
+
+def test_octree_partition_falls_back_without_symbol(monkeypatch):
+    from scan2cad_recovery import rust_geometry
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: object())
+    assert rust_geometry.octree_partition_node_rust(
+        np.arange(60, dtype=np.float32).reshape(20, 3),
+        None,
+        3,
+        np.zeros(3, dtype=np.float32),
+    ) is None
+
+
+def test_octree_small_nodes_skip_native_partition(monkeypatch, tmp_path):
+    from scan2cad_recovery import rust_geometry
+
+    def unexpected_native_call(*args):
+        pytest.fail("Small octree nodes should stay on the NumPy path")
+
+    monkeypatch.setattr(rust_geometry, "octree_partition_node_rust", unexpected_native_call)
+    points = np.random.default_rng(20261202).uniform(-4, 4, size=(8_001, 3)).astype(np.float32)
+    meta = PointCloudOctreeBuilder(tmp_path / "small", max_points_per_node=4_000).build(points)
+    assert meta["total_points"] == len(points)
+
+
+@pytest.mark.parametrize("with_colors", [False, True])
+def test_octree_rust_partition_matches_python_tiles(
+    tmp_path, monkeypatch, with_colors
+):
+    from scan2cad_recovery import rust_geometry
+
+    test_library = os.environ.get("SCAN2CAD_TEST_RUST_DLL")
+    library = Path(test_library) if test_library else rust_geometry._find_rust_library()
+    if library is None or not library.is_file():
+        pytest.skip("Build the Rust geometry release library to exercise the FFI.")
+    monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
+    monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: library)
+    lib = rust_geometry._get_rust_lib()
+    native = getattr(lib, "s2c_rust_octree_partition", None) if lib else None
+    if native is None:
+        pytest.skip("Rust geometry DLL does not expose octree partition yet.")
+
+    count = 50_001
+    rng = np.random.default_rng(20261202 + count)
+    points = rng.uniform(-4, 4, size=(count, 3)).astype(np.float32)
+    points[:8] = np.asarray(
+        [
+            [-4, -4, -4], [4, 4, 4], [0, 0, 0], [0, -4, 4],
+            [4, 0, -4], [-4, 4, 0], [0, 4, -4], [4, -4, 0],
+        ],
+        dtype=np.float32,
+    )
+    colors = (
+        rng.integers(0, 256, size=(count, 3), dtype=np.uint8)
+        if with_colors
+        else None
+    )
+    native_partition = rust_geometry.octree_partition_node_rust
+    calls = []
+
+    def observe_partition(*args):
+        result = native_partition(*args)
+        if result is not None:
+            calls.append(len(args[0]))
+        return result
+
+    monkeypatch.setattr(rust_geometry, "octree_partition_node_rust", observe_partition)
+    native_dir = tmp_path / "native"
+    native_meta = PointCloudOctreeBuilder(
+        native_dir, max_points_per_node=5_000, max_depth=3
+    ).build(points, colors)
+    native_files = {path.name: path.read_bytes() for path in native_dir.iterdir()}
+    assert calls == [count]
+
+    monkeypatch.setattr(rust_geometry, "octree_partition_node_rust", lambda *args: None)
+    python_dir = tmp_path / "python"
+    python_meta = PointCloudOctreeBuilder(
+        python_dir, max_points_per_node=5_000, max_depth=3
+    ).build(points, colors)
+    python_files = {path.name: path.read_bytes() for path in python_dir.iterdir()}
+    assert native_meta == python_meta
+    assert native_files == python_files
 
 
 def test_octree_error_guards(tmp_path: Path):

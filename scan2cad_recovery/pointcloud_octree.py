@@ -170,19 +170,33 @@ class PointCloudOctreeBuilder:
             if n_node > self.max_points and depth < self.max_depth:
                 # Retain a random or uniform subset for this internal node
                 step = max(1, n_node // self.max_points)
-                keep_mask = np.zeros(n_node, dtype=bool)
-                keep_mask[::step] = True
                 stored_pts = node_pts[::step]
                 stored_cols = node_cols[::step] if node_cols is not None else None
 
-                # Child points
-                child_pts = node_pts[~keep_mask]
-                child_cols = node_cols[~keep_mask] if node_cols is not None else None
+                native_partition = None
+                if step > 1 and n_node >= 50_000:
+                    from .rust_geometry import octree_partition_node_rust
+
+                    mid = (b_min + b_max) * 0.5
+                    native_partition = octree_partition_node_rust(
+                        node_pts, node_cols, step, mid
+                    )
+                if native_partition is None:
+                    keep_mask = np.zeros(n_node, dtype=bool)
+                    keep_mask[::step] = True
+                    child_pts = node_pts[~keep_mask]
+                    child_cols = (
+                        node_cols[~keep_mask] if node_cols is not None else None
+                    )
+                    child_offsets = None
+                else:
+                    child_pts, child_cols, child_offsets = native_partition
             else:
                 stored_pts = node_pts
                 stored_cols = node_cols
                 child_pts = None
                 child_cols = None
+                child_offsets = None
 
             # Write node binary file: packed [X, Y, Z] float32 + optional [R, G, B] uint8
             node_file = self.output_dir / f"{node_id}.bin"
@@ -201,17 +215,32 @@ class PointCloudOctreeBuilder:
             children_mask = 0
             # Partition into 8 octants
             if child_pts is not None and len(child_pts) > 0 and depth < self.max_depth:
-                mid = (b_min + b_max) * 0.5
-                octant_indices = (
-                    ((child_pts[:, 0] >= mid[0]).astype(int) << 0)
-                    | ((child_pts[:, 1] >= mid[1]).astype(int) << 1)
-                    | ((child_pts[:, 2] >= mid[2]).astype(int) << 2)
-                )
+                if child_offsets is None:
+                    mid = (b_min + b_max) * 0.5
+                    octant_indices = (
+                        ((child_pts[:, 0] >= mid[0]).astype(int) << 0)
+                        | ((child_pts[:, 1] >= mid[1]).astype(int) << 1)
+                        | ((child_pts[:, 2] >= mid[2]).astype(int) << 2)
+                    )
 
                 for octant in range(8):
-                    in_oct = octant_indices == octant
-                    if not in_oct.any():
-                        continue
+                    if child_offsets is None:
+                        in_oct = octant_indices == octant
+                        if not in_oct.any():
+                            continue
+                        child_sub_pts = child_pts[in_oct]
+                        child_sub_cols = (
+                            child_cols[in_oct] if child_cols is not None else None
+                        )
+                    else:
+                        start = int(child_offsets[octant])
+                        stop = int(child_offsets[octant + 1])
+                        if start == stop:
+                            continue
+                        child_sub_pts = child_pts[start:stop]
+                        child_sub_cols = (
+                            child_cols[start:stop] if child_cols is not None else None
+                        )
                     children_mask |= 1 << octant
                     sub_bmin = b_min.copy()
                     sub_bmax = b_max.copy()
@@ -221,10 +250,6 @@ class PointCloudOctreeBuilder:
                         else:
                             sub_bmax[dim] = mid[dim]
 
-                    child_sub_pts = child_pts[in_oct]
-                    child_sub_cols = (
-                        child_cols[in_oct] if child_cols is not None else None
-                    )
                     process_node(
                         f"{node_id}{octant}",
                         child_sub_pts,

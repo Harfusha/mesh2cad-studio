@@ -5023,8 +5023,184 @@ pub unsafe extern "C" fn s2c_rust_extract_ascii_ply_triangles(
     i32::from(parse_ascii_ply_triangles(bytes, rows, limit, Some(values)))
 }
 
+/// Stably remove each `step`th point and bucket remaining rows by octant.
+///
+/// # Safety
+/// Input/output buffers must be aligned, valid, and nonoverlapping. `offsets`
+/// must reference nine writable `u64` values.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_octree_partition(
+    points: *const f32,
+    points_len: usize,
+    step: usize,
+    midpoint: *const f32,
+    colors: *const u8,
+    colors_len: usize,
+    child_points: *mut f32,
+    child_points_len: usize,
+    child_colors: *mut u8,
+    child_colors_len: usize,
+    offsets: *mut u64,
+    offsets_len: usize,
+) -> c_int {
+    if points.is_null()
+        || midpoint.is_null()
+        || child_points.is_null()
+        || offsets.is_null()
+        || !(points as usize).is_multiple_of(std::mem::align_of::<f32>())
+        || !(midpoint as usize).is_multiple_of(std::mem::align_of::<f32>())
+        || !(child_points as usize).is_multiple_of(std::mem::align_of::<f32>())
+        || !(offsets as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !points_len.is_multiple_of(3)
+        || points_len > isize::MAX as usize / std::mem::size_of::<f32>()
+        || child_points_len > isize::MAX as usize / std::mem::size_of::<f32>()
+        || colors_len > isize::MAX as usize
+        || child_colors_len > isize::MAX as usize
+        || offsets_len > isize::MAX as usize / std::mem::size_of::<u64>()
+        || step < 2
+        || offsets_len != 9
+    {
+        return -1;
+    }
+    let n = points_len / 3;
+    if n < 2 {
+        return -1;
+    }
+    let sampled_count = (n - 1) / step + 1;
+    let child_count = n - sampled_count;
+    let Some(expected_child_len) = child_count.checked_mul(3) else {
+        return -1;
+    };
+    let Some(expected_colors_len) = n.checked_mul(3) else {
+        return -1;
+    };
+    if child_count == 0 || child_points_len != expected_child_len {
+        return -1;
+    }
+    let has_colors = !colors.is_null();
+    if has_colors != !child_colors.is_null()
+        || (has_colors
+            && (colors_len != expected_colors_len
+                || child_colors_len != expected_child_len
+                || !(colors as usize).is_multiple_of(std::mem::align_of::<u8>())
+                || !(child_colors as usize).is_multiple_of(std::mem::align_of::<u8>())))
+        || (!has_colors && (colors_len != 0 || child_colors_len != 0))
+    {
+        return -1;
+    }
+
+    let points = std::slice::from_raw_parts(points, points_len);
+    let midpoint = std::slice::from_raw_parts(midpoint, 3);
+    let colors = if has_colors {
+        Some(std::slice::from_raw_parts(colors, colors_len))
+    } else {
+        None
+    };
+    let child_points = std::slice::from_raw_parts_mut(child_points, child_points_len);
+    let mut child_colors = if has_colors {
+        Some(std::slice::from_raw_parts_mut(
+            child_colors,
+            child_colors_len,
+        ))
+    } else {
+        None
+    };
+    let offsets = std::slice::from_raw_parts_mut(offsets, offsets_len);
+    let mut counts = [0usize; 8];
+    for index in (0..n).filter(|index| index % step != 0) {
+        let base = index * 3;
+        let octant = (u8::from(points[base] >= midpoint[0]) as usize)
+            | ((u8::from(points[base + 1] >= midpoint[1]) as usize) << 1)
+            | ((u8::from(points[base + 2] >= midpoint[2]) as usize) << 2);
+        counts[octant] += 1;
+    }
+    offsets[0] = 0;
+    for octant in 0..8 {
+        offsets[octant + 1] = offsets[octant] + counts[octant] as u64;
+    }
+    let mut cursors = [0usize; 8];
+    for octant in 0..8 {
+        cursors[octant] = offsets[octant] as usize;
+    }
+    for index in (0..n).filter(|index| index % step != 0) {
+        let source = index * 3;
+        let octant = (u8::from(points[source] >= midpoint[0]) as usize)
+            | ((u8::from(points[source + 1] >= midpoint[1]) as usize) << 1)
+            | ((u8::from(points[source + 2] >= midpoint[2]) as usize) << 2);
+        let target = cursors[octant] * 3;
+        child_points[target..target + 3].copy_from_slice(&points[source..source + 3]);
+        if let (Some(source_colors), Some(target_colors)) = (colors, child_colors.as_deref_mut()) {
+            target_colors[target..target + 3].copy_from_slice(&source_colors[source..source + 3]);
+        }
+        cursors[octant] += 1;
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn octree_partition_stably_buckets_points_and_colors() {
+        let points = [
+            0.0, 0.0, 0.0, // sampled
+            1.0, -1.0, -1.0, // octant 1
+            0.0, 0.0, 0.0, // sampled
+            2.0, -2.0, -2.0, // octant 1, stable after prior row
+            0.0, 0.0, 0.0, // sampled
+            -1.0, 2.0, -1.0, // octant 2
+            0.0, 0.0, 0.0, // sampled
+            3.0, 3.0, 3.0, // octant 7
+        ];
+        let colors: [u8; 24] = std::array::from_fn(|index| index as u8);
+        let midpoint = [0.0f32; 3];
+        let mut child_points = [0.0f32; 12];
+        let mut child_colors = [0u8; 12];
+        let mut offsets = [0u64; 9];
+        let status = unsafe {
+            super::s2c_rust_octree_partition(
+                points.as_ptr(),
+                points.len(),
+                2,
+                midpoint.as_ptr(),
+                colors.as_ptr(),
+                colors.len(),
+                child_points.as_mut_ptr(),
+                child_points.len(),
+                child_colors.as_mut_ptr(),
+                child_colors.len(),
+                offsets.as_mut_ptr(),
+                offsets.len(),
+            )
+        };
+        assert_eq!(status, 0);
+        assert_eq!(offsets, [0, 0, 2, 3, 3, 3, 3, 3, 4]);
+        assert_eq!(
+            child_points,
+            [1.0, -1.0, -1.0, 2.0, -2.0, -2.0, -1.0, 2.0, -1.0, 3.0, 3.0, 3.0]
+        );
+        assert_eq!(child_colors, [3, 4, 5, 9, 10, 11, 15, 16, 17, 21, 22, 23]);
+        assert_eq!(
+            unsafe {
+                super::s2c_rust_octree_partition(
+                    points.as_ptr(),
+                    points.len(),
+                    2,
+                    midpoint.as_ptr(),
+                    colors.as_ptr(),
+                    colors.len(),
+                    child_points.as_mut_ptr(),
+                    child_points.len(),
+                    child_colors.as_mut_ptr(),
+                    child_colors.len(),
+                    offsets.as_mut_ptr(),
+                    offsets.len() - 1,
+                )
+            },
+            -1
+        );
+    }
+
     #[test]
     fn feature_edge_groups_preserve_order_and_reject_bad_buffers() {
         let faces: [i64; 9] = [0, 1, 2, 2, 1, 3, 0, 0, 1];

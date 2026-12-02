@@ -448,6 +448,15 @@ def _get_rust_lib() -> ctypes.CDLL | None:
         lib.s2c_rust_validate_ascii_ply_vertices.argtypes = [c_char_p, c_size_t, c_size_t, c_size_t]
         lib.s2c_rust_validate_ascii_ply_vertices.restype = c_int
 
+        octree_partition = getattr(lib, "s2c_rust_octree_partition", None)
+        if octree_partition is not None:
+            octree_partition.argtypes = [
+                POINTER(c_float), c_size_t, c_size_t, POINTER(c_float),
+                POINTER(c_ubyte), c_size_t, POINTER(c_float), c_size_t,
+                POINTER(c_ubyte), c_size_t, POINTER(c_uint64), c_size_t,
+            ]
+            octree_partition.restype = c_int
+
         _RUST_LIB = lib
         return _RUST_LIB
     except (OSError, AttributeError):
@@ -645,6 +654,58 @@ def neighbor_centroid_deltas_rust(points: np.ndarray, neighbors: np.ndarray) -> 
         output.ctypes.data_as(POINTER(c_double)), output.size,
     )
     return output if status == 0 else None
+
+
+def octree_partition_node_rust(
+    points: np.ndarray,
+    colors: np.ndarray | None,
+    step: int,
+    midpoint: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray] | None:
+    """Return stably octant-grouped child points, or None without a compatible kernel."""
+    try:
+        pts = np.asarray(points)
+        mid = np.asarray(midpoint)
+        step = int(step)
+        cols = np.asarray(colors) if colors is not None else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        pts.dtype != np.float32 or pts.ndim != 2 or pts.shape[1] != 3
+        or not pts.flags.c_contiguous or step <= 1 or len(pts) <= 1
+        or mid.dtype != np.float32 or mid.shape != (3,) or not mid.flags.c_contiguous
+        or (cols is not None and (
+            cols.dtype != np.uint8 or cols.shape != pts.shape or not cols.flags.c_contiguous
+        ))
+    ):
+        return None
+    child_count = len(pts) - ((len(pts) - 1) // step + 1)
+    if child_count <= 0:
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_octree_partition", None) if lib else None
+    if native is None:
+        return None
+    child_points = np.empty((child_count, 3), dtype=np.float32)
+    child_colors = np.empty((child_count, 3), dtype=np.uint8) if cols is not None else None
+    offsets = np.empty(9, dtype=np.uint64)
+    color_ptr = (
+        cols.ctypes.data_as(POINTER(c_ubyte)) if cols is not None else POINTER(c_ubyte)()
+    )
+    child_color_ptr = (
+        child_colors.ctypes.data_as(POINTER(c_ubyte))
+        if child_colors is not None
+        else POINTER(c_ubyte)()
+    )
+    status = native(
+        pts.ctypes.data_as(POINTER(c_float)), pts.size, step,
+        mid.ctypes.data_as(POINTER(c_float)), color_ptr,
+        cols.size if cols is not None else 0,
+        child_points.ctypes.data_as(POINTER(c_float)), child_points.size,
+        child_color_ptr, child_colors.size if child_colors is not None else 0,
+        offsets.ctypes.data_as(POINTER(c_uint64)), offsets.size,
+    )
+    return (child_points, child_colors, offsets) if status == 0 else None
 
 
 def plane_scores_guarded_rust(points: np.ndarray, planes: np.ndarray, threshold: float) -> np.ndarray | None:
