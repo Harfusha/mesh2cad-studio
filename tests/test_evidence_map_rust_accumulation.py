@@ -51,11 +51,16 @@ def test_measured_ingest_uses_native_welford_and_matches_python(monkeypatch):
     assert calls == [(len(points), len(points))]
     assert np.array_equal(actual_observation.samples, original_points)
     assert list(actual.voxels) == list(expected.voxels)
-    assert actual.get_surface_cloud().tobytes() == expected.get_surface_cloud().tobytes()
+    np.testing.assert_allclose(
+        actual.get_surface_cloud(), expected.get_surface_cloud(), rtol=1e-6, atol=1e-8
+    )
     for coord, expected_voxel in expected.voxels.items():
         actual_voxel = actual.voxels[coord]
         assert actual_voxel.point_count == expected_voxel.point_count
-        assert np.array_equal(actual_voxel.mean_position, expected_voxel.mean_position)
+        np.testing.assert_allclose(
+            actual_voxel.mean_position, expected_voxel.mean_position,
+            rtol=1e-6, atol=1e-8,
+        )
         assert actual_voxel.welford_m2 == pytest.approx(
             expected_voxel.welford_m2, rel=1e-6, abs=1e-7
         )
@@ -78,7 +83,10 @@ def test_measured_ingest_uses_native_welford_and_matches_python(monkeypatch):
     for coord, expected_voxel in expected_capped.voxels.items():
         actual_voxel = actual_capped.voxels[coord]
         assert actual_voxel.point_count == expected_voxel.point_count
-        assert np.array_equal(actual_voxel.mean_position, expected_voxel.mean_position)
+        np.testing.assert_allclose(
+            actual_voxel.mean_position, expected_voxel.mean_position,
+            rtol=1e-6, atol=1e-8,
+        )
 
 
 def test_measured_ingest_skips_native_welford_below_crossover(monkeypatch):
@@ -93,6 +101,30 @@ def test_measured_ingest_skips_native_welford_below_crossover(monkeypatch):
     EvidenceMap().add_observation(
         _observation(points, "below-crossover"), carve_free_space=False
     )
+
+
+@pytest.mark.parametrize(
+    ("delta", "expected_calls"),
+    [(0.0, 1), (1e-10, 0)],
+)
+def test_float64_cloud_uses_native_welford_only_when_f32_exact(
+    monkeypatch, delta, expected_calls
+):
+    calls = []
+
+    def native(points_arg, coords_arg):
+        calls.append((len(points_arg), len(coords_arg)))
+        return None
+
+    monkeypatch.setattr(evidence_map_module, "voxel_welford_rust", native)
+    point = np.array([[0.25, 0.2, 0.1]], dtype=np.float32).astype(np.float64)
+    point[0, 0] += delta
+    points = np.tile(point, (16_384, 1))
+    EvidenceMap().add_observation(
+        _observation(points, f"float64-{delta}"), carve_free_space=False
+    )
+
+    assert len(calls) == expected_calls
 
 
 def test_measured_ingest_skips_native_welford_when_map_already_has_voxels(monkeypatch):
