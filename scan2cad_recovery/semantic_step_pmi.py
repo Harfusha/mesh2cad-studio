@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -22,6 +23,7 @@ _EXPORT_LOCK = threading.RLock()
 
 def _read_solid(path: Path) -> Any:
     try:
+        _validate_step_envelope(path.read_bytes())
         shapes = cq.importers.importStep(str(path)).vals()
         if len(shapes) == 1:
             shape = shapes[0]
@@ -30,6 +32,27 @@ def _read_solid(path: Path) -> Any:
     except Exception as exc:
         raise ValueError("INVALID_STEP_FILE: Cannot import a valid solid") from exc
     raise ValueError("INVALID_STEP_FILE: Expected exactly one valid solid")
+
+
+def _validate_step_envelope(raw: bytes) -> None:
+    """Check section markers only; OCP remains responsible for STEP syntax."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16")
+    else:
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")
+    text = text.lstrip("\ufeff \t\r\n")
+    upper = text.upper()
+    header_start = upper.find("HEADER;")
+    header_end = upper.find("ENDSEC;", header_start) if header_start >= 0 else -1
+    data_match = (re.search(r"\bDATA\s*(?:\([^;]*\))?\s*;", text[header_end + 7:], re.I)
+                  if header_end >= 0 else None)
+    data_end = upper.find("ENDSEC;", header_end + 7 + data_match.end()) if data_match else -1
+    if not (upper.startswith("ISO-10303-21;") and header_end >= 0 and data_match
+            and data_end >= 0 and upper.find("END-ISO-10303-21;", data_end) >= 0):
+        raise ValueError("missing ISO 10303-21 envelope")
 
 
 def _face_signature(face: Any) -> tuple[str, tuple[float, ...]]:
@@ -86,6 +109,7 @@ def export_step_with_pmi(
 
     Thread, roughness and tolerance-class annotations are rejected rather than
     represented as fake semantic STEP entities. A bound source hash is mandatory.
+    The OCP writer emits standard PMI names; custom ``feature`` labels are not preserved.
     """
     source_path, output_path = Path(base_step_path), Path(output_step_path)
     data = source_path.read_bytes()
@@ -109,6 +133,16 @@ def export_step_with_pmi(
         root = st.AddShape(shape.wrapped, False)
         TDataStd.TDataStd_Name.Set_s(root, TCollection.TCollection_ExtendedString(part))
         expected = []
+        face_signatures: list[tuple[str, tuple[float, ...]] | None] = [None] * len(faces)
+        unique_faces: dict[int, bool] = {}
+
+        def face_signature(index: int) -> tuple[str, tuple[float, ...]]:
+            if face_signatures[index] is None:
+                face_signatures[index] = _face_signature(faces[index])
+            signature = face_signatures[index]
+            assert signature is not None
+            return signature
+
         for annotation in pmi_annotations:
             if not isinstance(annotation, dict):
                 raise ValueError("INVALID_PMI_ANNOTATION")
@@ -116,11 +150,16 @@ def export_step_with_pmi(
             if type(index) is not int or not 0 <= index < len(faces):
                 raise ValueError("PMI_FACE_INDEX_REQUIRED_OR_INVALID")
             face = faces[index]
+            signature = face_signature(index)
+            if index not in unique_faces:
+                unique_faces[index] = sum(_same_face(signature, face_signature(i))
+                                          for i in range(len(faces))) == 1
+            if not unique_faces[index]:
+                raise ValueError("PMI_FACE_SELECTOR_AMBIGUOUS")
             name = TCollection.TCollection_HAsciiString(_ascii_name(annotation.get("feature")))
             label = st.AddSubShape(root, face.wrapped)
             if label.IsNull():
                 raise ValueError("PMI_FACE_ASSOCIATION_FAILED")
-            signature = _face_signature(face)
             kind = annotation.get("type")
             if kind == "DIMENSIONAL_TOLERANCE":
                 if annotation.get("tolerance_class"):
@@ -187,13 +226,14 @@ def export_step_with_pmi(
                 Interface.Interface_Static.SetCVal_s("write.step.schema", previous_schema)
             if AP242_SCHEMA not in target.read_text(encoding="latin-1").split("ENDSEC;", 1)[0]:
                 raise RuntimeError("AP242_SCHEMA_MISMATCH")
-            _verify_semantic_roundtrip(target, shape, expected)
+            _verify_semantic_roundtrip(target, shape, expected, part)
             artifact = target.read_bytes()
             os.replace(target, output_path)
     return {"status": "EXPORTED", "schema": AP242_SCHEMA, "pmi_count": len(expected),
             "source_sha256": digest, "sha256": hashlib.sha256(artifact).hexdigest(),
             "output_path": str(output_path), "byte_size": len(artifact),
-            "semantic_roundtrip_verified": True, "physical_certification": False}
+            "semantic_roundtrip_verified": True, "feature_names_preserved": False,
+            "physical_certification": False}
 
 
 def _bind_geometric_tolerance_units(writer: Any) -> None:
@@ -214,7 +254,11 @@ def _bind_geometric_tolerance_units(writer: Any) -> None:
             entity.Magnitude().SetUnitComponent(unit)
 
 
-def _verify_semantic_roundtrip(path: Path, source: Any, expected: list[Any]) -> None:
+def _verify_semantic_roundtrip(path: Path, source: Any, expected: list[Any], part_number: str) -> None:
+    text = path.read_text(encoding="latin-1")
+    escaped_part = part_number.replace("'", "''")
+    if f"PRODUCT('{escaped_part}'" not in text:
+        raise RuntimeError("AP242_PART_NUMBER_ROUNDTRIP_MISMATCH")
     reader = STEPCAFControl.STEPCAFControl_Reader()
     reader.SetGDTMode(True)
     doc = _new_document()

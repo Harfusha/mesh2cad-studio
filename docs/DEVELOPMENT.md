@@ -169,6 +169,7 @@ manifest from `scripts/build_windows_dist.ps1`. Follow the
 Native Rust geometry tests, Python adapter parity tests and measured CUDA paths
 are separate evidence. Building the Rust crate alone does not prove that Python
 loaded its DLL or that a particular operation used the native backend.
+The Windows Python CI job runs `cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml` and stages the resulting DLL at `scan2cad_recovery/scan2cad_geometry_core.dll` before application smoke, adapter tests, and package build. This is the same package path that the runtime loads. A normal Python dependency sync uses the checked-in library and does not compile Rust.
 
 ## PCVR validation
 

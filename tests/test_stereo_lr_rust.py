@@ -30,15 +30,8 @@ def test_rust_stereo_lr_kernel_matches_numpy_reference(monkeypatch):
     kernel = getattr(rust_geometry, "stereo_lr_consistency_rust", None)
     assert callable(kernel), "Rust stereo LR kernel must be exposed through the bridge"
 
-    rust_library = (
-        rust_geometry._ROOT
-        / "crates"
-        / "scan2cad-geometry-core"
-        / "target"
-        / "release"
-        / "scan2cad_geometry_core.dll"
-    )
-    if not rust_library.is_file():
+    rust_library = rust_geometry._find_rust_library()
+    if rust_library is None or not rust_library.is_file():
         pytest.skip("release Rust geometry library is not built")
     monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: rust_library)
     monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
@@ -79,15 +72,8 @@ def test_rust_stereo_lr_kernel_matches_numpy_reference(monkeypatch):
 
 
 def test_stereo_pipeline_uses_rust_kernel_when_available(monkeypatch):
-    rust_library = (
-        rust_geometry._ROOT
-        / "crates"
-        / "scan2cad-geometry-core"
-        / "target"
-        / "release"
-        / "scan2cad_geometry_core.dll"
-    )
-    if not rust_library.is_file():
+    rust_library = rust_geometry._find_rust_library()
+    if rust_library is None or not rust_library.is_file():
         pytest.skip("release Rust geometry library is not built")
     monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: rust_library)
     monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
@@ -112,30 +98,18 @@ def test_stereo_pipeline_uses_rust_kernel_when_available(monkeypatch):
     assert result[1].shape == gray1.shape
 
 
-def test_stereo_loader_does_not_search_other_builds_when_primary_lacks_export(monkeypatch, tmp_path):
-    loaded_paths = []
-
-    class TrackingCDLLMeta(type):
-        def __instancecheck__(cls, instance):
-            return False
-
-    class TrackingCDLL(metaclass=TrackingCDLLMeta):
-        def __new__(cls, path):
-            loaded_paths.append(path)
-            return object()
-
-    monkeypatch.setattr(rust_geometry, "_STEREO_RUST_LIB", None)
-    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: object())
-    monkeypatch.setattr(rust_geometry, "_ROOT", tmp_path)
-    monkeypatch.setattr(rust_geometry.ctypes, "CDLL", TrackingCDLL)
-
+def test_stereo_loader_does_not_load_other_build_when_runtime_lacks_kernel(monkeypatch):
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: SimpleNamespace())
+    monkeypatch.setattr(
+        rust_geometry.ctypes,
+        "CDLL",
+        lambda *_args, **_kwargs: pytest.fail("stereo must use the shared Rust runtime"),
+    )
     result = rust_geometry.stereo_lr_consistency_rust(
         np.ones((2, 2), dtype=np.float32), np.ones((2, 2), dtype=np.float32),
         num_disparities=1, lr_tolerance=1.0, min_disp=0.0,
     )
-
     assert result is None
-    assert loaded_paths == []
 
 
 @pytest.mark.gpu

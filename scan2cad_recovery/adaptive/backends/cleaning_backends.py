@@ -269,22 +269,21 @@ class ParetoCleaningBackend:
         )
 
     def execute(self, request: ReconstructionRequest) -> BackendResult:
-        pts_64, _ = _extract_roi_points(
+        pts, _ = _extract_roi_points(
             request,
             allowed_kinds={EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED},
         )
-        if len(pts_64) == 0:
+        if len(pts) == 0:
             return BackendResult(
                 backend_id="pareto_cleaning", status="FAILED", failure_code="NO_POINTS"
             )
-        if len(pts_64) < 10:
+        if len(pts) < 10:
             return BackendResult(
                 backend_id="pareto_cleaning",
                 status="FAILED",
                 failure_code="INSUFFICIENT_POINTS",
             )
 
-        pts = pts_64.astype(np.float32)
         kdtree = scipy.spatial.KDTree(pts)
         k = min(16, len(pts))
         dists, _ = kdtree.query(pts, k=k)

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import cadquery as cq
 import pytest
+import scan2cad_recovery.semantic_step_pmi as semantic_pmi
 
 from scan2cad_recovery.step_pmi_exporter import (
     AP242_SCHEMA,
@@ -96,3 +97,56 @@ def test_step_pmi_export_invalid_step_file_raises(tmp_path):
     with pytest.raises(ValueError, match="INVALID_STEP_FILE"):
         export_step_with_pmi(fake_step, tmp_path / "out.step", [{"type": "SURFACE_FINISH"}],
                             expected_source_sha256=hashlib.sha256(data).hexdigest())
+
+
+def test_step_pmi_rejects_ambiguous_face_binding(tmp_path, sleeve, monkeypatch):
+    base, digest, bore, _ = sleeve
+    monkeypatch.setattr(semantic_pmi, "_face_signature", lambda face: ("PLANE", (0.0,) * 10))
+    annotation = {"type": "DIMENSIONAL_TOLERANCE", "feature": "bore", "face_index": bore,
+                  "dimension_type": "DIAMETER", "nominal": 10.0,
+                  "lower_mm": -0.01, "upper_mm": 0.015}
+    with pytest.raises(ValueError, match="FACE_SELECTOR_AMBIGUOUS"):
+        export_step_with_pmi(base, tmp_path / "result.step", [annotation],
+                             expected_source_sha256=digest)
+
+
+def test_step_pmi_step_envelope_accepts_utf8_bom_and_named_data_section():
+    semantic_pmi._validate_step_envelope(
+        b"\xef\xbb\xbfISO-10303-21;\nHEADER;\nENDSEC;\nDATA('named');\nENDSEC;\nEND-ISO-10303-21;"
+    )
+
+
+def test_step_pmi_readback_failure_preserves_existing_output(tmp_path, sleeve, monkeypatch):
+    base, digest, bore, _ = sleeve
+    out = tmp_path / "result.step"
+    out.write_bytes(b"existing artifact")
+    annotation = {"type": "DIMENSIONAL_TOLERANCE", "feature": "bore", "face_index": bore,
+                  "dimension_type": "DIAMETER", "nominal": 10.0,
+                  "lower_mm": -0.01, "upper_mm": 0.015}
+
+    def fail_readback(*args):
+        raise RuntimeError("FORCED_READBACK_FAILURE")
+
+    monkeypatch.setattr(semantic_pmi, "_verify_semantic_roundtrip", fail_readback)
+    with pytest.raises(RuntimeError, match="FORCED_READBACK_FAILURE"):
+        export_step_with_pmi(base, out, [annotation], expected_source_sha256=digest)
+    assert out.read_bytes() == b"existing artifact"
+
+
+def test_step_pmi_keeps_two_types_on_same_face_and_reports_label_limit(tmp_path, sleeve):
+    base, digest, bore, _ = sleeve
+    annotations = [
+        {"type": "DIMENSIONAL_TOLERANCE", "feature": "bore_size", "face_index": bore,
+         "dimension_type": "DIAMETER", "nominal": 10.0, "lower_mm": -0.01, "upper_mm": 0.015},
+        {"type": "GEOMETRIC_TOLERANCE", "feature": "bore_form", "face_index": bore,
+         "characteristic": "CYLINDRICITY", "tolerance_value_mm": 0.01},
+    ]
+    out = tmp_path / "result.step"
+    receipt = export_step_with_pmi(base, out, annotations, part_number="SLEEVE-42",
+                                   expected_source_sha256=digest)
+    assert receipt["pmi_count"] == 2
+    assert receipt["semantic_roundtrip_verified"] is True
+    assert receipt["feature_names_preserved"] is False
+    content = out.read_text(encoding="latin-1")
+    assert "PRODUCT('SLEEVE-42'" in content
+    assert "bore_size" not in content and "bore_form" not in content

@@ -15,8 +15,11 @@ jobs:
   python-windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      SCAN2CAD_TEST_RUST_DLL: ${{ github.workspace }}/scan2cad_recovery/scan2cad_geometry_core.dll
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: astral-sh/setup-uv@v5
         with:
           version: "0.11.30"
@@ -29,9 +32,13 @@ jobs:
         run: uv sync --locked --extra test --extra gpu --extra quality
       - name: Install Playwright Chromium
         run: uv run --locked playwright install chromium
+      - name: Build locked Rust geometry runtime
+        run: cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+      - name: Stage Rust runtime for Python tests and package smoke
+        run: Copy-Item crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll scan2cad_recovery/scan2cad_geometry_core.dll -Force
       - name: Check application imports and test collection
         run: |
-          uv run --locked python -c "import scan2cad_recovery.api; import scan2cad_recovery.mcp_server; import scan2cad_recovery.adaptive.pipeline"
+          uv run --locked python -c "from tempfile import TemporaryDirectory; from scan2cad_recovery.api import create_app; import scan2cad_recovery.mcp_server; import scan2cad_recovery.adaptive.pipeline; d = TemporaryDirectory(); create_app(d.name, 'x' * 32); d.cleanup()"
           uv run --locked pytest --collect-only -q --no-testmon
       - name: Check undefined Python names
         run: uv run --locked ruff check . --output-format concise

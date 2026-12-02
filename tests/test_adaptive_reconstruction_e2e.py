@@ -307,7 +307,7 @@ def test_t07_competing_incompatible_poses():
 # Scenario T08: good raw scan (no-op wins, derived obs marked ANALYTIC_INFERRED F-045)
 # ==========================================
 def test_t08_good_raw_scan_noop_wins():
-    pts = _generate_synthetic_box_cloud(180)
+    pts = _generate_synthetic_box_cloud(180).astype(np.float64) + 1e-8
     backend = ParetoCleaningBackend()
     req = ReconstructionRequest(
         request_id="req_t08",
@@ -317,7 +317,7 @@ def test_t08_good_raw_scan_noop_wins():
     res = backend.execute(req)
     assert res.status == "SUCCESS"
     assert res.candidates[0].metadata.get("selected_filter") == "NO_OP_PRESERVE_DETAILS"
-    assert len(res.candidates[0].geometry_ref) == len(pts)
+    np.testing.assert_array_equal(res.candidates[0].geometry_ref, pts)
     assert res.evidence_produced[0].evidence_kind == EvidenceKind.ANALYTIC_INFERRED
 
 

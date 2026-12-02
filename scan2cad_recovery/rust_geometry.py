@@ -782,6 +782,9 @@ def stereo_lr_consistency_rust(
     lib = _get_rust_lib()
     if lib is None:
         return None
+    native = getattr(lib, "s2c_rust_stereo_lr_consistency", None)
+    if native is None:
+        return None
 
     left = np.ascontiguousarray(left)
     right = np.ascontiguousarray(right)
@@ -789,7 +792,7 @@ def stereo_lr_consistency_rust(
     error = np.empty(left.shape, dtype=np.float32)
     yy = np.empty(left.shape, dtype=np.int64)
     xr = np.empty(left.shape, dtype=np.int32)
-    result = lib.s2c_rust_stereo_lr_consistency(
+    result = native(
         left.ctypes.data_as(POINTER(c_float)),
         right.ctypes.data_as(POINTER(c_float)),
         c_int(height),
