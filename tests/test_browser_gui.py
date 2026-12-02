@@ -8,6 +8,7 @@ but does NOT qualify as direct network/browser or native Windows acceptance.
 from __future__ import annotations
 import base64,os,shutil,socket,subprocess,sys,time
 import re
+from urllib.parse import urlsplit
 from pathlib import Path
 import httpx
 import pytest
@@ -204,7 +205,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                     }""")
                     assert columns['tracks'] == 5 and columns['center']['width'] > columns['left']['width'], columns
                     assert columns['left']['right'] <= columns['center']['x'] <= columns['right']['x'], columns
-                advanced_panel.locator(':scope > summary').click()
+                page.locator('#workspace-stage-tools').click()
                 assert advanced_panel.evaluate('(node) => node.open')
                 nav.get_by_role('link',name='Projekty').click()
                 assert page.locator('#projects-overview').is_visible()
@@ -218,7 +219,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                     background:style.getPropertyValue('--studio-color-app').trim(),
                     colorScheme:style.colorScheme};
                 }""")
-                assert theme_tokens['space'] and theme_tokens['background'] and theme_tokens['colorScheme']=='dark'
+                assert theme_tokens['space'] and theme_tokens['background'] and theme_tokens['colorScheme']=='light'
                 nav.get_by_role('link',name='Pracovní prostor').click()
                 workspace=page.locator('#editor-workspace')
                 assert workspace.count()==1
@@ -1199,15 +1200,21 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
                 page=browser.new_page(viewport={'width':1280,'height':960})
                 page.route('**/api/v1/version',lambda route:route.fulfill(status=200,content_type='application/json',
                 body='{"engine_version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}'))
-                page.route('**/smart-gpu/reconstruction-jobs',lambda route:route.fulfill(
-                    status=503,content_type='application/json',body='{"detail":"ENGINE_UNAVAILABLE"}'))
+                def unavailable_reconstruction(route):
+                    request=route.request
+                    if request.method=='POST' and urlsplit(request.url).path.endswith('/smart-gpu/reconstruction-jobs'):
+                        return route.fulfill(status=503,content_type='application/json',body='{"detail":"ENGINE_UNAVAILABLE"}')
+                    return route.continue_()
+                page.route('**/smart-gpu/reconstruction-jobs**',unavailable_reconstruction)
                 page.goto(base+'/studio/')
                 page.locator('#studio-language').select_option('cs')
                 open_model_workflow_in_browser(page)
                 upload_files_in_browser(page, str(PLY))
                 wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('.scale-preset-btn[data-unit="mm"]').click()
-                with page.expect_response('**/smart-gpu/reconstruction-jobs') as response:
+                with page.expect_response(lambda response:
+                    response.request.method=='POST'
+                    and urlsplit(response.url).path.endswith('/smart-gpu/reconstruction-jobs')) as response:
                     build_model_in_browser(page)
                 assert response.value.status==503
                 page.locator('#wizard-step-3').wait_for(state='visible')
@@ -1937,8 +1944,12 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
             x2=canvas['x']+canvas['width']-10;y2=canvas['y']+canvas['height']-10
             page.mouse.move(x1,y1);page.mouse.down();page.mouse.move(x2,y2,steps=8);page.mouse.up()
             wait_for_browser_condition(page,"document.querySelectorAll('#clean-region-strokes li').length > 2")
-            asset_a_count=page.locator('#clean-region-strokes li').count()
-            assert 0<asset_a_count<=32
+            asset_a_remove_count=page.locator('#clean-region-strokes li').evaluate_all(
+                "nodes=>nodes.filter(node=>node.firstChild?.textContent?.startsWith('Odebrat ·')).length")
+            asset_a_keep_count=page.locator('#clean-region-strokes li').evaluate_all(
+                "nodes=>nodes.filter(node=>node.firstChild?.textContent?.startsWith('Zachovat ·')).length")
+            assert 1<=asset_a_remove_count<=32 and asset_a_keep_count==1
+            asset_a_count=asset_a_remove_count+asset_a_keep_count
 
             reveal_studio_control(page, '#asset-list').select_option(assets[1]['asset_id'])
             wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-b.ply')")
@@ -2350,8 +2361,7 @@ def test_chromium_reconstruction_job_pause_resume_cancel_controls(tmp_path, smar
 
                 def job_api(route):
                     request = route.request
-                    url = request.url
-                    if request.method == 'POST' and url.endswith('/reconstruction-jobs'):
+                    if request.method == 'POST' and urlsplit(request.url).path.endswith('/reconstruction-jobs'):
                         state['actions'].append('create')
                         route.fulfill(status=202, json={
                             'id': 'workflow-browser-e2e', 'status': 'RUNNING',
