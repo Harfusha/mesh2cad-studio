@@ -25,6 +25,12 @@ modul, který je potřeba přesouvat do nějakého dalšího projektu.
 
 ## Současné technické reference
 
+Aktuální společný stav plánů, specifikací, auditů a handoffů je v [hlavním
+stavovém dokumentu](SCAN2CAD_MASTER_STATUS.md). Ten je jediným udržovaným
+souhrnem dokončení; [detailní mezery a akceptační důkazy](SCAN2CAD_REMAINING_GAPS_2026-12-02.md)
+rozepisují otevřené body. Ostatní datované plány a reporty jsou historické
+podklady, nikoli souběžné aktuální backlogy.
+
 | Dokument | Co popisuje |
 |---|---|
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | Současné implementované hranice a známá omezení; odděluje existující kód od provedeného ověření. |
