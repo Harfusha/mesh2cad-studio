@@ -77,17 +77,19 @@ def validate_scan_signature(
     if kind not in {"ply", "obj", "stl"}:
         raise UploadRejected("UNSUPPORTED_SCAN_TYPE")
     if kind == "ply":
-        _preflight_ply_counts(source)
+        preflight_ply_face_count(source)
     elif kind == "obj":
         _preflight_obj_counts(source)
     else:
         _preflight_stl_count(source, size)
 
 
-def _preflight_ply_counts(path: Path) -> None:
+def preflight_ply_face_count(path: Path) -> int:
     elements: dict[str, int] = {}
     try:
         with path.open("rb") as stream:
+            if stream.readline(6) not in (b"ply\n", b"ply\r\n"):
+                raise UploadRejected("INVALID_PLY_MAGIC")
             for _ in range(16_384):
                 line = stream.readline(1025)
                 if not line or len(line) > 1024:
@@ -98,7 +100,9 @@ def _preflight_ply_counts(path: Path) -> None:
                     fields = line.decode("ascii", errors="strict").split()
                 except UnicodeError as exc:
                     raise UploadRejected("INVALID_PLY_HEADER") from exc
-                if len(fields) == 3 and fields[0] == "element":
+                if fields and fields[0] == "element":
+                    if len(fields) != 3 or fields[1] in elements:
+                        raise UploadRejected("INVALID_PLY_HEADER")
                     try:
                         count = int(fields[2], 10)
                     except ValueError as exc:
@@ -114,8 +118,10 @@ def _preflight_ply_counts(path: Path) -> None:
         raise UploadRejected("MISSING_VERTEX_ELEMENT")
     if elements["vertex"] > MAX_SCAN_VERTICES:
         raise UploadRejected("VERTEX_COUNT_LIMIT")
-    if elements.get("face", 0) > MAX_SCAN_TRIANGLES:
+    faces = elements.get("face", 0)
+    if faces > MAX_SCAN_TRIANGLES:
         raise UploadRejected("TRIANGLE_COUNT_LIMIT")
+    return faces
 
 
 def _preflight_obj_counts(path: Path) -> None:

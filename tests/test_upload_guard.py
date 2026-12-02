@@ -198,22 +198,23 @@ def test_preview_worker_requires_approved_workspace_and_writes_within_it(tmp_pat
     (b"\xff\nend_header\n", "INVALID_PLY_HEADER"),
     (b"element vertex no\nend_header\n", "INVALID_PLY_ELEMENT_COUNT"),
     (b"element vertex -1\nend_header\n", "INVALID_PLY_ELEMENT_COUNT"),
+    (b"element vertex 3\nelement face 1\nelement face 0\nend_header\n", "INVALID_PLY_HEADER"),
     (b"end_header\n", "MISSING_VERTEX_ELEMENT"),
 ])
 def test_ply_preflight_rejects_malformed_headers(tmp_path, payload, error):
     source = tmp_path / "bad-header.ply"
-    source.write_bytes(payload)
+    source.write_bytes(b"ply\n" + payload)
 
     with pytest.raises(UploadRejected, match=error):
-        upload_guard._preflight_ply_counts(source)
+        upload_guard.preflight_ply_face_count(source)
 
 
 def test_ply_preflight_rejects_header_limit_without_end_header(tmp_path):
     source = tmp_path / "header-without-end.ply"
-    source.write_bytes(b"\n" * 16_384)
+    source.write_bytes(b"ply\n" + b"\n" * 16_384)
 
     with pytest.raises(UploadRejected, match="INVALID_PLY_HEADER"):
-        upload_guard._preflight_ply_counts(source)
+        upload_guard.preflight_ply_face_count(source)
 
 
 @pytest.mark.parametrize(("payload", "error"), [
@@ -287,7 +288,7 @@ def test_preflight_reports_missing_sources(tmp_path):
     with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
         validate_scan_signature(missing, "ply")
     with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
-        upload_guard._preflight_ply_counts(missing)
+        upload_guard.preflight_ply_face_count(missing)
     with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
         upload_guard._preflight_obj_counts(missing)
     with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):

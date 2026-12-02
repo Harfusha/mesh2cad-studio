@@ -996,12 +996,13 @@ def test_open_surface_draft_in_browser(tmp_path):
         server.terminate();server.wait(timeout=10)
 
 
-def test_large_open_mesh_preflights_before_expensive_gpu_engine(tmp_path, monkeypatch):
+@pytest.mark.parametrize('kind', ['stl', 'ply'])
+def test_large_open_mesh_preflights_before_expensive_gpu_engine(tmp_path, monkeypatch, kind):
     pytest.importorskip('torch')
     from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
 
-    source = tmp_path / 'open.stl'
-    source.write_bytes(open_mesh().export(file_type='stl'))
+    source = tmp_path / f'open.{kind}'
+    source.write_bytes(open_mesh().export(file_type=kind))
     monkeypatch.setattr('scan2cad_recovery.smart_cad_engine.OPEN_SURFACE_PREFLIGHT_BYTES', 1, raising=False)
     monkeypatch.setattr('scan2cad_recovery.smart_cad_engine.load_scan',
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(
@@ -1046,6 +1047,44 @@ def test_small_open_mesh_uses_topology_preflight_before_expensive_gpu_engine(tmp
     assert result['status'] == 'OPEN_SURFACE_DRAFT'
     assert result['unknown_regions']
     assert (tmp_path / 'candidate' / 'model.step').is_file()
+
+
+@pytest.mark.parametrize('face_header', ['', 'element face 0\nproperty list uchar int vertex_indices\n'])
+def test_large_point_only_ply_skips_open_mesh_preflight_and_uses_cpu_fallback(tmp_path, monkeypatch, face_header):
+    pytest.importorskip('torch')
+    import torch
+    from scan2cad_recovery import general_reconstruction, smart_cad_engine
+
+    source = tmp_path / 'points.ply'
+    source.write_text(
+        'ply\nformat ascii 1.0\nelement vertex 4\n'
+        'property float x\nproperty float y\nproperty float z\n'
+        f'{face_header}end_header\n'
+        '0 0 0\n1 0 0\n0 1 0\n0 0 1\n',
+        encoding='ascii',
+    )
+    monkeypatch.setattr(smart_cad_engine, 'OPEN_SURFACE_PREFLIGHT_BYTES', 1)
+    preflight_calls = []
+    fallback_calls = []
+
+    def reject_preflight(*_args, **_kwargs):
+        preflight_calls.append(True)
+        raise general_reconstruction.GeneralReconstructionError('TOPOLOGY_REQUIRED')
+
+    def reconstruct(*args, **kwargs):
+        fallback_calls.append((args, kwargs))
+        return {'status': 'CPU_POINT_CLOUD_SURFACE_RECONSTRUCTION'}
+
+    monkeypatch.setattr(general_reconstruction, 'prepare_open_surface_draft', reject_preflight)
+    monkeypatch.setattr(general_reconstruction, 'reconstruct_arbitrary_scan', reconstruct)
+
+    result = smart_cad_engine.SmartGPUEngine(device=torch.device('cpu')).process_and_reconstruct(
+        source, tmp_path / 'candidate', scale_mm=1.0
+    )
+
+    assert result['status'] == 'CPU_POINT_CLOUD_SURFACE_RECONSTRUCTION'
+    assert preflight_calls == []
+    assert len(fallback_calls) == 1
 
 
 def test_api_publishes_large_open_preflight_draft_with_safe_validation(fixture_client, monkeypatch):

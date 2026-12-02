@@ -17,6 +17,7 @@ from .gpu_metrology import GPUMetrologyInspector
 from .vision_assistant import VisionDesignAssistant
 from .result_quality import classify_reconstruction_result
 from .reconstruction_checkpoints import ReconstructionCheckpointStore
+from .upload_guard import UploadRejected, preflight_ply_face_count
 
 OPEN_SURFACE_PREFLIGHT_BYTES = 32 * 1024 * 1024
 RECONSTRUCTION_STAGES = (
@@ -306,11 +307,19 @@ class SmartGPUEngine:
         # mesh topology too; byte size must not decide whether open geometry survives.
         topology_probe = None
         needs_open_surface_preflight = False
+        large_point_cloud = False
         if latest_stage is None and kind in ("stl", "obj", "ply"):
             needs_open_surface_preflight = (
                 input_path.stat().st_size >= OPEN_SURFACE_PREFLIGHT_BYTES
             )
-            if not needs_open_surface_preflight:
+            if needs_open_surface_preflight and kind == "ply":
+                try:
+                    large_point_cloud = preflight_ply_face_count(input_path) == 0
+                except UploadRejected:
+                    pass
+                if large_point_cloud:
+                    needs_open_surface_preflight = False
+            if not needs_open_surface_preflight and not large_point_cloud:
                 try:
                     import trimesh
 
@@ -403,7 +412,7 @@ class SmartGPUEngine:
 
             mesh_vertices = None
             faces_to_sew = None
-            if kind in ("stl", "obj", "ply"):
+            if kind in ("stl", "obj", "ply") and not large_point_cloud:
                 try:
                     import trimesh
 
