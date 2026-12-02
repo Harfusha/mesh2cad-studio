@@ -1,0 +1,92 @@
+# Scan2CAD Studio — hlavní stav projektu
+
+**Stav k 2. 12. 2026. Poslední posouzený zdrojový commit: `d92272df0b9ce1107f2da7504892059edecb2dec`; checkout při konsolidaci: `09108b919987ed0fbc1f0fb88612bd5069c17dfc` (navazující dokumentační commit).** Tento dokument je jediný aktuální souhrn stavu plánů, specifikací, auditů a handoffů. Dílčí uživatelské návody, technické reference a původní testovací důkazy zůstávají na svých místech.
+
+## Jak číst stav
+
+- **Hotovo** — práce a uvedené cílené ověření jsou doložené v citovaném rozsahu.
+- **Částečně hotovo** — implementace nebo dílčí ověření existuje, ale přijetí vyžaduje další uvedený důkaz.
+- **Otevřeno** — požadovaná práce nebo ověření chybí.
+- **Blokováno** — uzavření vyžaduje nedostupný host, hardware nebo nezávislé fyzické podklady.
+- **Historické** — záznam platí pro svou uvedenou revizi; jeho checkbox ani výsledek se nepřenáší na dnešní checkout.
+
+„Hotovo“ u implementace nikdy samo o sobě neznamená fyzickou přesnost, certifikaci nebo připravené vydání. Stav release zůstává **NOT_RELEASED**.
+
+## Aktuální plán a přejímka
+
+Poslední plánový přehled zaznamenaný v [aktuálním soupisu mezer](SCAN2CAD_REMAINING_GAPS_2026-12-02.md) uvádí 21 položek hotových, 2 probíhající, 2 blokované a 0 připravených/plánovaných. Přehled se vztahuje k plánu `plan_scan2cad-completion-2026-11` na `master` při výše uvedeném zdrojovém commitu. Následující commit `09108b9` zaznamenal dokumentaci; tento stavový přehled neuvádí žádnou změnu runtime kódu ani nové běhy testů.
+
+| Stav | Oblast | Co je doloženo / co zbývá |
+|---|---|---|
+| **Částečně hotovo** | Audit požadavků S2C | Existují rozsáhlé implementační, testovací a trasovací záznamy. Sémantické uzavření všech požadavků s aktuálním důkazem stále probíhá. |
+| **Částečně hotovo** | Multiscan recovery | Sampling má úzce vymezenou Rust/NumPy paritu a výkonové receipt-y na Bunny/Fandisk fixtures. Nezávislé kalibrované snímky 2–8 pohledů, registrace a celý tok nejsou uzavřené. |
+| **Blokováno** | Modelový runtime / čistý host | Chybí nezávisle ověřený čistý Windows receipt; poslední kandidátní evidence hlásí orphan proces a chybu `0xc0000005` v `vertdll.dll`. Je nutné doložit start, zrušení a ukončení celého stromu procesů na čistém hostu. |
+| **Blokováno** | Nezávislá fyzická metrologie | Stav je **0/15**. Chybí 15 autentických nezávislých CMM měření spojených s reálnými scany, kalibrací, měřítkem a proveniencí. Syntetická data ani neověřené CMM soubory tuto bránu nesplňují. |
+| **Otevřeno** | Integrační přejímka | Není doložen jediný nezávislý receipt pro import → měřítko/kalibraci → registraci → rekonstrukci → review/validaci → STEP export → potvrzení kandidáta napříč cílovými rozhraními. |
+| **Otevřeno** | GPU a celý výkonový tok | Jednotlivé CPU/Rust/CUDA měření je nutné držet v jejich skutečném rozsahu. Chybí nezávisle ověřený celý tok na RTX 5070 Ti s identitou vstupů, reálným dispatch, CPU fallbackem, časy etap a spotřebou paměti. |
+
+Podrobné akceptační podmínky, blokátory, korekce benchmarkových tvrzení a seznam chybějících ověření zůstávají v [aktuálním soupisu mezer](SCAN2CAD_REMAINING_GAPS_2026-12-02.md). Ten je zdrojovým detailním auditem; tento dokument je jeho rozcestník a konsolidovaný stav.
+
+## Hotové a částečně hotové cíle
+
+### Cíle z plánu 27. listopadu
+
+| Cíl | Stav | Důkaz a hranice |
+|---|---|---|
+| Diagnostika prázdného/černého passthrough | **Částečně hotovo** | Implementace a cílené statické/regresní testy jsou označené hotové. Skutečný Quest/headset běh není doložen. |
+| Samostatný Windows/PCVR balík | **Částečně hotovo** | Plán uvádí úspěšný Unity standalone build, metadata, hashování a 172 souborů. Quest 3 a cílový runtime zůstávají neověřené. |
+| ISO technický výkres PDF | **Hotovo v rozsahu plánu** | Vektorové PDF, pole razítka, kóty a řez mají cílené testy a vykreslený vzorek byl vizuálně zkontrolován. Fyzické rozměrové přijetí dílu je samostatná brána. |
+| Volitelné CNC postprocesory | **Hotovo v rozsahu plánu** | GRBL, LinuxCNC, Heidenhain a Fanuc mají cílené testy validace a serializace. Tím není potvrzen bezpečný výstup na reálném stroji ani obecné DFM. |
+| Intake reálných scanů s proveniencí/CMM | **Částečně hotovo** | Proveniencí podmíněný intake a integrita mají cílené testy; dodané CMM hodnoty/soubory nejsou autentizované a fyzické přijetí zůstává blokované. |
+| Cílená validace pěti cílů | **Hotovo v zaznamenaném rozsahu** | Plán uvádí cílené pytest/Ruff/PowerShell ověření a zaznamenané blokátory Unity/headsetu a fyzických měření. Nešlo o úplnou regresi ani release acceptance. |
+
+Zdroj: [specifikace cíle](superpowers/specs/scan2cad-goal-objective-2026-11-27-design.md) a [implementační plán](superpowers/plans/2026-11-27-scan2cad-goal-objective.md).
+
+### Výkon, guided Studio a PCVR
+
+| Oblast | Stav | Co skutečně platí |
+|---|---|---|
+| Rust/CUDA hotpaths | **Částečně hotovo** | Doložené úzké zisky a shoda existují, včetně Rust voxel samplingu na dvou check-in fixtures (**7,43×** medián, přesná shoda bodů/metadat; cílené 2 testy) a EvidenceMap/Welford na Bunny (**1,65×**, omezená fixture). To není fyzická přesnost, celý multiscan ani GPU přínos. |
+| KNN/ICP parity | **Otevřeno pro Rust dispatch** | Neshodné tie-break indexy Rust/SciPy byly reprodukovány; produkční Rust ICP dispatch je vypnutý. Tie-check varianta byla pomalejší (**0,54–0,62×**), proto nebyla přijata. |
+| Runtime optimalizace | **Částečně hotovo** | Profilování a řada bezpečných měřených dílčích změn jsou zaznamenány; inventura není dynamickým profilem všech cest. Zbývají další kandidáti, ověření release DLL a hardwarové/integrační acceptance. |
+| Guided Studio EN/CS | **Částečně hotovo** | Plán uvádí dokončený browserový tok a 15 snímků; 37 publikovaných souborů odpovídalo kontrolovanému zdroji. Nativní Windows/script execution, Unity/Quest a zabalený desktop nejsou tímto důkazem uzavřené. |
+| PCVR HUD Polish | **Otevřeno** | Plán z 28. listopadu má všechny pracovní kroky dosud nezaškrtnuté; žádné Unity Editor, Meta XR Simulator ani headset přijetí zde není doloženo. |
+
+Podklady: [plán Rust/CUDA hotpaths](superpowers/plans/2026-11-29-rust-cuda-hotpaths.md), [plán úplné runtime optimalizace](superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md), [plán GPU auditu](superpowers/plans/2026-11-29-hotpath-gpu-audit.md), [guided Studio](superpowers/plans/2026-11-29-guided-studio-en-cs.md) a [PCVR HUD](superpowers/plans/2026-11-28-pcvr-hud-polish.md).
+
+## Stav ostatních plánů, specifikací a handoffů
+
+| Zdroj | Konsolidovaný stav | Použití |
+|---|---|---|
+| `SCAN2CAD_COMPLETION_PLAN.md` | **Historické, částečně hotovo** | Kumulativní backlog s posledními datovanými follow-upy do 23. 11.; staré checkboxy nepřebírají dnešní stav. |
+| `FINAL_COMPLETION_PLAN.md` | **Historické** | Starší souhrn a release/Agent OS stav. Nahrazen pro aktuální priority tabulkou výše a detailním auditem z 2. 12. |
+| `AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.md` a `.json` | **Historické, částečně hotovo** | Registr nálezů a navazujících experimentů. Zachovat jako evidenci; release gates zůstávají otevřené. |
+| `SCAN2CAD_AUDIT_TRACEABILITY.md`, `REQUIREMENTS_TRACEABILITY.md`, `SCAN2CAD_COVERAGE_MATRIX_2026-11-24.md` | **Částečně hotovo / historické** | Trasování a matice pokrytí obsahují hotové i otevřené řádky z dřívější revize. Vyžadují řádkové ověření proti aktuálnímu zdroji, ne přenos souhrnného PASS. |
+| `SCAN2CAD_AUDIT_2026-11-24.md`, `SCAN2CAD_FULL_AUDIT_2026-11-24.md`, `SCAN2CAD_SCOPE_AUDIT_2026-11-24.md`, `SCAN2CAD_AUDIT_BASELINE_2026-11-16.md`, `SCAN2CAD_CLEANUP_DESIGN_2026-11-24.md` | **Historické; opravy částečně hotové** | Audity a návrh úklidu popisují konkrétní snapshoty. Novější opravy existují, ale instalační, fyzická a release přejímka není uzavřená. |
+| `AUDIT5_AGENT_REMAINING.md`, `AUDIT8_AGENT_REMAINING.md` až `AUDIT17_AGENT_REMAINING.md` | **Historické handoffy; implementace částečná** | Každý handoff zachovává vlastní scope, revizi a blokátory. Není samostatným aktuálním backlogem; jeho otevřené požadavky se musí převést přes aktuální trasování. |
+| `superpowers/plans/2026-11-24-scan2cad-{api,mcp,ui,reconstruction,packaging}.md` | **Historické; částečně hotovo** | Implementační plány mají smíšené checkboxy a starší rozsah. Nepovažovat za úplné jen proto, že následná práce existuje; nové acceptance patří do aktuálního plánu. |
+| `superpowers/plans/2026-11-21-visual-marking-vision.md`, `2026-11-21-in-hand-scanning.md`, `2026-11-18-s2c-051-fillet-groove-evidence.md`, `2026-11-08-scan2cad-product-improvement.md` | **Historické; stav jednotlivých požadavků podle aktuální traceability** | Zachovat původní návrhy a důkazy. Žádné datum ani plan checkbox samo o sobě neuzavírá současný požadavek. |
+| `superpowers/specs/scan2cad-goal-objective-2026-11-27-design.md` | **Částečně splněná specifikace** | Pět implementačních cílů má cílenou práci; headset a fyzické CMM přijetí zůstávají odděleně otevřené. |
+| `superpowers/specs/rust-cuda-hotpaths-design.md`, `exhaustive-runtime-optimization-design.md` | **Částečně splněné specifikace** | Některé optimalizace jsou změřené a přijaté; inventura, širší parity a cílové runtime důkazy pokračují. |
+| `superpowers/specs/2026-11-28-pcvr-gui-polish-design.md` | **Návrh / otevřeno** | Plán přijetí nebyl dokončen; simulator i skutečný headset zůstávají neověřené. |
+| `SCAN2CAD_PRODUCT_SPEC.md` | **Aktuální požadavkový zdroj, ne stav implementace** | Použít s `IMPLEMENTATION_STATUS.md` a aktuální traceability. Požadavek není důkaz hotové funkce. |
+| `MASTER_SPEC_v10_UNCHANGED.md`, `archive/specifikace.md`, `archive/plans/IMPLEMENTATION_PLAN_UNCHANGED.md` | **Historické specifikace/plány** | Ponechat beze změny jako původní vstupy. Nepoužívat staré architektury, checkboxy ani pokyny jako současný kontrakt. |
+| `README_STAGE6_HANDOFF.md`, `DESIGN_AROUND_STAGE3.md`, `*_STAGE*.md`, `TEST_REPORT*.md`, `TEST_COVERAGE_REPORT_2026-11-28.md`, `RELEASE_EVIDENCE.md`, `evidence/**/README.md` | **Historické důkazy / předání** | Výsledky platí pouze pro uvedený commit, data, host a přesný příkaz. Neukazují automaticky aktuální suite, release ani fyzické přijetí. |
+
+## Dokumenty, které zůstávají samostatné
+
+Uživatelské návody a zdrojové technické reference nejsou backlogy a jejich sloučení by zhoršilo použití. Nadále se udržují samostatně: `BEGINNER_GUIDE.md`, `EXPERT_GUIDE.md`, `WINDOWS_CLEAN_INSTALL_GUIDE.md`, `TROUBLESHOOTING_AND_FAQ.md`, `DEVELOPMENT.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_STATUS.md`, `INTEGRATION_GUIDE.md`, `MCP_CAPABILITY_MATRIX.md`, `QUEST_PCVR_REALTIME.md`, `QUEST_PCVR_ACCEPTANCE.md`, manifesty, copy guide a samostatná README PCVR. Platí, že zdrojový kód, lockfiles, schémata a CI určují aktuální chování.
+
+`docs/README.md` je rozcestník. Všechny starší plány, specifikace, handoffy a reporty zůstávají dohledatelné a nezměněné; aktuální stav se odteď opravuje pouze zde a podrobné otevřené akceptační podmínky v `SCAN2CAD_REMAINING_GAPS_2026-12-02.md`. Tím se zachovají hashe, původní rozsah a historie bez soupeřících současných seznamů práce.
+
+## Další práce v pořadí
+
+1. Uzavřít sémantické trasování S2C a nezávislou multiscan recovery proti konkrétním akceptačním scénářům.
+2. Na čistém Windows hostu opravit a přímo ověřit lifecycle backend procesu a přesný instalátor.
+3. Dodat autentická kalibrační/CMM data a nezávisle uzavřít 15/15 fyzických případů.
+4. Zaznamenat jeden připnutý integrační receipt celého toku v cílové aplikaci/MCP/browseru/desktopu; odděleně ověřit Quest/headset a skutečné GPU dispatch.
+5. Teprve podle těchto důkazů měnit release stav. Tato dokumentační konsolidace sama žádnou akceptační bránu nezavírá.
+
+## Ověření této konsolidace
+
+Toto je dokumentační změna. Nebyly spuštěny pytest, buildy, Unity, benchmarky ani fyzické ověřování. Před commitem ověřit Markdown odkazy a příslušné dokumentační kontraktové testy; neuvádět výsledek starších receiptů jako nově provedený.

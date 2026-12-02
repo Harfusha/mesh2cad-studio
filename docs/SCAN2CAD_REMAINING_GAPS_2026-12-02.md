@@ -1,5 +1,7 @@
 # Scan2CAD: zbývající mezery a důkazy k uzavření
 
+> Aktuální sjednocený stav plánů, specifikací a handoffů je v [hlavním stavovém dokumentu](SCAN2CAD_MASTER_STATUS.md). Tento audit zůstává detailním zdrojem otevřených akceptačních podmínek a měřicích důkazů.
+
 **Stav k 2. 12. 2026 · větev `master` · výchozí HEAD `d92272df0b9ce1107f2da7504892059edecb2dec`**
 
 ## Účel a hranice tohoto auditu
