@@ -460,14 +460,47 @@ fn sanitize_diagnostic_line(line: &str, token: &str) -> String {
 fn diagnostic_tail(lines: &Arc<Mutex<VecDeque<String>>>) -> String {
     match lines.lock() {
         Ok(lines) if !lines.is_empty() => lines.iter().cloned().collect::<Vec<_>>().join("\n"),
-        _ => "Backend neposkytl další diagnostiku.".to_string(),
+        _ => "No additional diagnostics were provided by the backend.".to_string(),
     }
 }
 
-fn startup_error_script(message: &str) -> Result<String, serde_json::Error> {
+fn startup_error_script(message: &str, stopped: bool) -> Result<String, serde_json::Error> {
     let message = serde_json::to_string(message)?;
     Ok(format!(
-        "document.body.replaceChildren();document.body.className='startup-error';const title=document.createElement('h1');title.textContent='Backend se nepodařilo spustit';const detail=document.createElement('p');detail.textContent={message};const label=document.createElement('p');label.textContent='Stav diagnostiky';const status=document.createElement('pre');status.textContent={message};const retry=document.createElement('button');retry.className='startup-error-retry';retry.textContent='Zkusit znovu';retry.addEventListener('click',async()=>{{retry.disabled=true;status.textContent='Spouštím backend…';try{{await window.__TAURI__.tauri.invoke('restart_backend')}}catch(error){{status.textContent=String(error);retry.disabled=false}}}});document.body.append(title,detail,label,status,retry);",
+        r#"
+        const showStartupError = () => {{
+            const cs = document.documentElement.lang === 'cs';
+            document.documentElement.lang = cs ? 'cs' : 'en';
+            document.body.className = 'startup-error';
+            const title = document.createElement('h1');
+            title.textContent = {stopped}
+                ? (cs ? 'Backend se zastavil' : 'Backend stopped')
+                : (cs ? 'Backend se nepodařilo spustit' : 'Backend unavailable');
+            const label = document.createElement('p');
+            label.textContent = cs ? 'Diagnostika' : 'Diagnostics';
+            const status = document.createElement('pre');
+            status.setAttribute('role', 'status');
+            status.textContent = {message};
+            const retry = document.createElement('button');
+            retry.className = 'startup-error-retry';
+            retry.textContent = cs ? 'Zkusit znovu' : 'Try again';
+            retry.addEventListener('click', async () => {{
+                retry.disabled = true;
+                status.textContent = cs ? 'Spouští se backend…' : 'Starting backend…';
+                try {{
+                    await window.__TAURI__.tauri.invoke('restart_backend');
+                }} catch (error) {{
+                    status.textContent = String(error);
+                    retry.disabled = false;
+                    retry.focus();
+                }}
+            }});
+            document.body.replaceChildren(title, label, status, retry);
+            retry.focus();
+        }};
+        if (document.body) showStartupError();
+        else document.addEventListener('DOMContentLoaded', showStartupError, {{once: true}});
+        "#,
         message = message
     ))
 }
@@ -541,9 +574,7 @@ fn monitor_backend(
         };
         if let Some(reason) = exit_status {
             if generation.load(Ordering::SeqCst) == expected_generation {
-                if let Ok(script) = startup_error_script(&format!(
-                    "Backend se zastavil. Restartujte jej tlačítkem.\n{reason}"
-                )) {
+                if let Ok(script) = startup_error_script(&reason, true) {
                     let _ = window.eval(&script);
                 }
             }
@@ -614,7 +645,7 @@ fn main() {
                         );
                         window.eval(&redirect)?;
                     }
-                    Err(error) => window.eval(&startup_error_script(&error)?)?,
+                    Err(error) => window.eval(&startup_error_script(&error, false)?)?,
                 }
             }
 
@@ -752,11 +783,14 @@ mod tests {
 
     #[test]
     fn startup_error_ui_uses_text_nodes_and_offers_restart() {
-        let script = startup_error_script("<img src=x onerror=alert(1)>").unwrap();
-        assert!(script.contains("detail.textContent="));
-        assert!(script.contains("status.textContent="));
+        let script = startup_error_script("<img src=x onerror=alert(1)>", false).unwrap();
+        assert!(script.contains("Backend unavailable"));
+        assert!(script.contains("document.documentElement.lang"));
+        assert!(script.contains("status.setAttribute('role', 'status')"));
+        assert!(script.contains("retry.focus()"));
+        assert!(script.contains("status.textContent"));
         assert!(script.contains("invoke('restart_backend')"));
-        assert!(!script.contains("detail.innerHTML"));
+        assert!(!script.contains(".innerHTML"));
     }
 
     #[test]

@@ -69,9 +69,10 @@ def test_tauri_configuration():
     assert "Authorization: Bearer" in rust
     assert "restart_backend" in rust
     assert "monitor_backend" in rust
-    assert "Backend se zastavil. Restartujte jej tlačítkem." in rust
-    assert "Backend se nepodařilo spustit" in rust
-    assert "Stav diagnostiky" in rust
+    assert "Backend stopped" in rust and "Backend se zastavil" in rust
+    assert "Backend unavailable" in rust and "Backend se nepodařilo spustit" in rust
+    assert "Diagnostics" in rust and "Diagnostika" in rust
+    assert "status.setAttribute('role', 'status')" in rust and "retry.focus()" in rust
     assert "diagnostic_tail" in rust and "[redacted]" in rust
     assert '.stderr(Stdio::piped())' in rust
     assert "generate_handler![restart_backend]" in rust

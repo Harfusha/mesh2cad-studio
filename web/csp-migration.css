@@ -23,4 +23,5 @@
 .multiscan-adjust-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:6px}
 #caliper-toggle.is-active{background:var(--studio-color-accent)}
 .startup-error{font:16px "Segoe UI",sans-serif;background:#101827;color:#e5edf7;padding:48px;max-width:760px;margin:auto}
+.startup-error pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .startup-error-retry{padding:10px 18px;font:inherit;cursor:pointer}
