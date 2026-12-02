@@ -1111,7 +1111,7 @@ def test_mcp_workflow_and_questions(mcp_env):
     assert ms.workflow_get_status(pid)["status"] == "NO_WORKFLOW"
     with store.transaction() as c:
         c.execute("INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                  ("wf-mcp-test", pid, "RECONSTRUCTION", "RUNNING", "RECONSTRUCTION", "{}", "now", "now"))
+                  ("wf-mcp-test", pid, "REVERSE_ENGINEERING", "RUNNING", "RECONSTRUCTION", "{}", "now", "now"))
     wf = ms.workflow_get_status(pid)
     assert wf["status"] == "OK"
     assert wf["workflows"][0]["status"] == "RUNNING"

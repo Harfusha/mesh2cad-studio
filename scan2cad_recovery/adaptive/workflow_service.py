@@ -1519,6 +1519,15 @@ def resume_adaptive_workflow(
         ).fetchone()
         if not wf:
             raise KeyError("WORKFLOW_NOT_FOUND")
+        wf_payload = json.loads(wf["payload"]) if wf["payload"] else {}
+        if (
+            wf["type"] != "ADAPTIVE_RECONSTRUCTION"
+            and (
+                not isinstance(wf_payload, dict)
+                or wf_payload.get("mode") != "ADAPTIVE_RECONSTRUCTION"
+            )
+        ):
+            raise Conflict("WORKFLOW_NOT_ADAPTIVE")
         if wf["status"] in ("COMPLETED", "CANCELLED"):
             raise Conflict("WORKFLOW_ALREADY_TERMINAL")
         if wf["status"] == "RUNNING" or (

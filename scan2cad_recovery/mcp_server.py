@@ -4231,26 +4231,38 @@ def _set_workflow_status(
 ) -> dict:
     store = get_store()
     expected_states = (expected,) if isinstance(expected, str) else expected
+    lifecycle_types = (
+        "REVERSE_ENGINEERING",
+        "DESIGN_AROUND",
+        "BATCH_REBUILD",
+    )
     with store.transaction() as c:
         try:
             store.project(c, project_id)
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id}
         placeholders = ",".join("?" for _ in expected_states)
+        type_placeholders = ",".join("?" for _ in lifecycle_types)
         rows = c.execute(
-            f"SELECT id FROM workflows WHERE project_id=? AND status IN ({placeholders})",
-            (project_id, *expected_states),
+            f"SELECT id,payload FROM workflows WHERE project_id=? AND status IN ({placeholders}) "
+            f"AND type IN ({type_placeholders})",
+            (project_id, *expected_states, *lifecycle_types),
         ).fetchall()
-        if not rows:
+        ids = [
+            row["id"]
+            for row in rows
+            if json.loads(row["payload"]).get("mode") != "ADAPTIVE_RECONSTRUCTION"
+        ]
+        if not ids:
             return {
                 "status": "NO_MATCHING_WORKFLOW",
                 "project_id": project_id,
                 "expected_status": list(expected_states),
             }
-        ids = [r["id"] for r in rows]
+        id_placeholders = ",".join("?" for _ in ids)
         c.execute(
-            f"UPDATE workflows SET status=?,updated_at=? WHERE project_id=? AND status IN ({placeholders})",
-            (target, utc(), project_id, *expected_states),
+            f"UPDATE workflows SET status=?,updated_at=? WHERE project_id=? AND id IN ({id_placeholders})",
+            (target, utc(), project_id, *ids),
         )
         store.event(c, project_id, event, {"workflow_ids": ids})
     return {"status": target, "project_id": project_id, "workflow_ids": ids}

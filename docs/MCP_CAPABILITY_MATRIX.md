@@ -56,7 +56,7 @@ All tool names below are current registrations. A registration can intentionally
 | Metrology summaries | `metrology_evaluate_gdt`, `generate_metrology_report` | Geometry/tolerance reports. No independent CMM or certification claim follows from a successful tool response. |
 | Fixture removal / selection | `fixture_removal_propose`, `manual_fixture_cut_suggest`, `manual_fixture_cut_propose`, `manual_fixture_region_propose`, `crop_box_cleaning_propose` | Separate-fixture alignment or explicit manual selection/crop proposals. A manual cut does not recognize the fixture semantically. |
 | Cleaning and symmetry review | `symmetry_repair_propose`, `scan_cleaning_outliers_preview`, `scan_cleaning_status`, `scan_cleaning_resume`, `scan_cleaning_confirm` | Review bounded previews and exact proposal hashes. Unsupported or ambiguous repairs remain preview-only or require clarification. |
-| General workflow records | `workflow_create`, `workflow_get_status`, `workflow_pause`, `workflow_resume`, `workflow_cancel` | Project-bound workflow records. The generic pause/resume/cancel tools change persisted statuses; see the execution distinction below. |
+| General workflow records | `workflow_create`, `workflow_get_status`, `workflow_pause`, `workflow_resume`, `workflow_cancel` | Project-bound workflow records. Pause, resume and cancel update guided records of supported types. |
 | Adaptive reconstruction | `adaptive_workflow_start`, `adaptive_workflow_status`, `adaptive_workflow_resolve`, `adaptive_workflow_resume` | Project-bound adaptive execution, structured status/questions and checkpoint-aware continuation. |
 | Local AI / classifier | `s2c_local_ai_status`, `s2c_classify_scan_geometry`, `s2c_suggest_pmi` | Runtime readiness, deterministic geometric classification and review-only PMI proposals. Classifier confidence is a heuristic score. Proposed tolerance values and fit classes require independent engineering review and explicit face binding before export. |
 
@@ -82,7 +82,9 @@ Cleaning results carry a `proposal_sha256` and proposal/revision context. `scan_
 
 ### Workflow execution
 
-`workflow_get_status(project_id)` reads all persisted workflows for a project. `workflow_pause`, `workflow_resume` and `workflow_cancel` update matching records by project; `workflow_resume` does **not** itself launch an adaptive worker. For an adaptive workflow, use `adaptive_workflow_resume(project_id, workflow_id)` to continue computation, or `adaptive_workflow_resolve(question_id, answer_json, expected_revision)` to answer and continue. MCP adaptive start/resume runs synchronously in the tool call; the HTTP workflow service can dispatch it in a background thread.
+`workflow_get_status(project_id)` reads all persisted workflows for a project. `workflow_pause`, `workflow_resume` and `workflow_cancel` update guided `REVERSE_ENGINEERING`, `DESIGN_AROUND` and `BATCH_REBUILD` records with eligible states and return the changed IDs. For adaptive workflows, use `adaptive_workflow_resume(project_id, workflow_id)` to continue from a checkpoint or `adaptive_workflow_resolve(question_id, answer_json, expected_revision)` to answer and continue. Adaptive resume rejects IDs from other workflow types. MCP adaptive start and resume run synchronously in the tool call. REST can dispatch adaptive execution in a background thread.
+
+For `SMART_GPU_RECONSTRUCTION` use the REST controls at `/api/v1/workflows/{wid}/pause`, `/api/v1/workflows/{wid}/resume` and `/api/v1/workflows/{wid}/cancel`. The CLI `scan2cad-recovery reconstruct --adaptive` runs synchronously in a temporary workspace and exposes no durable job controls.
 
 The generic `workflow_create` records the next orchestration action for ordinary workflows; it executes adaptive reconstruction only for its adaptive mode/type. Do not equate a stored `RUNNING` status with observed work or a complete model.
 
