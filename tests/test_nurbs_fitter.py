@@ -57,3 +57,15 @@ def test_nurbs_fitter_rejects_insufficient_points():
     pts = np.zeros((8, 3))
     with pytest.raises(ValueError, match="INSUFFICIENT_GEOMETRY"):
         fit_nurbs_surface_patches(pts)
+
+
+def test_nurbs_reports_actual_open_surface_and_rejects_bad_grid():
+    x, y = np.meshgrid(np.linspace(-4, 4, 12), np.linspace(-3, 3, 12))
+    points = np.column_stack((x.ravel(), y.ravel(), (0.1*x*x).ravel()))
+    result = fit_nurbs_surface_patches(points, grid_res_u=5, grid_res_v=5)
+    assert result["representation"] == "OPEN_SHEET"
+    assert result["residual_method"] == "POINT_TO_BREP_SURFACE"
+    assert result["residual_sample_count"] == len(points)
+    assert not result["independent_validation"]
+    with pytest.raises(ValueError, match="INVALID_NURBS_GRID_RESOLUTION"):
+        fit_nurbs_surface_patches(points, grid_res_u=1)

@@ -1,4 +1,6 @@
 import atexit
+import platform
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -31,6 +33,12 @@ class BuildMetadata(build_py):
 
 class WindowsWheel(bdist_wheel):
     def finalize_options(self):
+        if (
+            sys.platform != "win32"
+            or platform.machine().lower() not in ("amd64", "x86_64")
+            or struct.calcsize("P") != 8
+        ):
+            raise RuntimeError("Scan2CAD's bundled native library requires Windows x64")
         super().finalize_options()
         self.root_is_pure = False
 

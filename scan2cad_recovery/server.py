@@ -1,7 +1,7 @@
 """Loopback-only offline server with OS-selected port and startup handshake."""
 
 from __future__ import annotations
-import argparse, json, os, secrets, signal, socket, threading, webbrowser
+import argparse, json, os, secrets, signal, socket, sys, threading, webbrowser
 from pathlib import Path
 import uvicorn
 from .api import create_app
@@ -12,6 +12,16 @@ from .store_schema import migrate_project_store
 def _install_ctrl_break_handler(server: uvicorn.Server) -> None:
     if os.name == "nt" and hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, lambda *_: setattr(server, "should_exit", True))
+
+
+def _wait_for_parent_disconnect(server: uvicorn.Server, stream) -> None:
+    """The desktop owns the write end of this pipe; EOF is its shutdown signal."""
+    try:
+        while stream.read(4096):
+            pass
+    except (OSError, ValueError):
+        pass
+    server.should_exit = True
 
 
 def main(argv=None):
@@ -35,6 +45,10 @@ def main(argv=None):
         "--enable-terminal",
         action="store_true",
         help="Enable the authenticated local ConPTY terminal",
+    )
+    ap.add_argument(
+        "--shutdown-on-stdin-eof", action="store_true",
+        help="Exit when the owning desktop closes its stdin pipe",
     )
     args = ap.parse_args(argv)
     if not 0 <= args.port <= 65535:
@@ -79,6 +93,14 @@ def main(argv=None):
             uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False)
         )
         _install_ctrl_break_handler(server)
+        if args.shutdown_on_stdin_eof:
+            if sys.stdin is None:
+                raise RuntimeError("DESKTOP_SHUTDOWN_PIPE_UNAVAILABLE")
+            threading.Thread(
+                target=lambda: _wait_for_parent_disconnect(server, sys.stdin.buffer),
+                name="scan2cad-parent-disconnect",
+                daemon=True,
+            ).start()
         server.run(sockets=[sock])
     finally:
         sock.close()

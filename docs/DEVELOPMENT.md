@@ -123,7 +123,11 @@ Mypy has strict overrides for selected modules and ignores errors in several
 others. Use the explicit module list in `.github/workflows/ci.yml` to reproduce
 that gate; `mypy --strict .` is a different, broader check.
 
-The main CI also builds a Python package smoke artifact with `uv build`. This is
+The Windows Python CI runs the two suites in independent jobs. Each uploads its
+own JUnit report even if the other suite fails. The non-browser job also builds
+a Python package smoke artifact with `uv build` and hydrates the Git LFS scan
+used by the byte integrity tests. Run `git lfs pull` if a local checkout only has
+the pointer. The package smoke is
 not the Windows desktop release pipeline.
 
 ## Frontend
@@ -169,6 +173,7 @@ manifest from `scripts/build_windows_dist.ps1`. Follow the
 Native Rust geometry tests, Python adapter parity tests and measured CUDA paths
 are separate evidence. Building the Rust crate alone does not prove that Python
 loaded its DLL or that a particular operation used the native backend.
+The Windows Python CI job runs `cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml` and stages the resulting DLL at `scan2cad_recovery/scan2cad_geometry_core.dll` before application smoke, adapter tests, and package build. This is the same package path that the runtime loads. A normal Python dependency sync uses the checked-in library and does not compile Rust.
 
 ## PCVR validation
 

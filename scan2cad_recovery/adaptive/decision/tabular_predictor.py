@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 import numpy as np
@@ -168,7 +171,7 @@ class TabularLossPredictor:
         val = float(w.get("bias", 1.0))
         for feat_name in FEATURE_NAMES:
             val += float(w.get(feat_name, 0.0)) * norm_f.get(feat_name, 0.0)
-        return float(np.clip(val, 0.0, 25.0))
+        return float(np.clip(val, -25.0, 25.0))
 
     def fit(
         self, records: list[ReconstructionStepRecord], l2_reg: float = 1.0
@@ -187,10 +190,14 @@ class TabularLossPredictor:
             if len(group) < 3:
                 continue
 
-            # Deterministic 80/20 split when >= 5 samples for offline generalization telemetry
-            split_idx = max(3, int(len(group) * 0.8)) if len(group) >= 5 else len(group)
-            train_grp = group[:split_idx]
-            val_grp = group[split_idx:]
+            # Keep entire projects together. Steps of one object are correlated,
+            # so a within-project split is not independent generalization evidence.
+            project_ids = sorted({r.project_id for r in group})
+            holdout_ids = set(project_ids[-max(1, len(project_ids) // 5):]) if len(project_ids) >= 2 else set()
+            train_grp = [r for r in group if r.project_id not in holdout_ids]
+            val_grp = [r for r in group if r.project_id in holdout_ids]
+            if len(train_grp) < 3:
+                train_grp, val_grp = group, []
 
             X_list: list[list[float]] = []
             y_list: list[float] = []
@@ -230,7 +237,7 @@ class TabularLossPredictor:
                         )
                         errs.append(
                             abs(
-                                float(np.clip(pred_y, 0.0, 25.0))
+                                float(np.clip(pred_y, -25.0, 25.0))
                                 - float(vr.loss_reduction)
                             )
                         )
@@ -265,24 +272,43 @@ class TabularLossPredictor:
             "train_record_count": self.train_record_count,
             "weights": self.weights,
         }
-        p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        fd, temporary = tempfile.mkstemp(prefix=".s2c-predictor-", dir=p.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, indent=2, allow_nan=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, p)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     @classmethod
     def load(cls, file_path: Path | str) -> TabularLossPredictor:
         """Deserialize predictor verifying schema compatibility and digest."""
         raw = json.loads(Path(file_path).read_text(encoding="utf-8"))
-        if isinstance(raw, dict) and "weights" in raw and "schema_version" in raw:
-            weights = raw["weights"]
-            if raw.get("feature_names") != FEATURE_NAMES:
-                raise ValueError("PREDICTOR_FEATURE_SCHEMA_MISMATCH")
-            inst = cls(
-                model_weights=weights,
-                model_version=str(raw.get("model_version", "loaded")),
-                is_trained=bool(raw.get("is_trained", False)),
-                train_record_count=int(raw.get("train_record_count", 0)),
-            )
-            expected_dig = raw.get("model_digest")
-            if expected_dig and inst.model_digest != expected_dig:
-                raise ValueError("PREDICTOR_DIGEST_MISMATCH")
-            return inst
-        return cls(model_weights=raw)
+        if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != MODEL_SCHEMA_VERSION:
+            raise ValueError("PREDICTOR_SCHEMA_VERSION_UNSUPPORTED")
+        if raw.get("feature_names") != FEATURE_NAMES:
+            raise ValueError("PREDICTOR_FEATURE_SCHEMA_MISMATCH")
+        weights = raw.get("weights")
+        if not isinstance(weights, dict) or not weights:
+            raise ValueError("PREDICTOR_INVALID_WEIGHTS")
+        expected_features = set(FEATURE_NAMES) | {"bias"}
+        for action, coefficients in weights.items():
+            if not isinstance(action, str) or not action or not isinstance(coefficients, dict) or set(coefficients) != expected_features:
+                raise ValueError("PREDICTOR_INVALID_WEIGHTS")
+            if any(type(value) not in (int, float) or not math.isfinite(value) for value in coefficients.values()):
+                raise ValueError("PREDICTOR_NONFINITE_WEIGHTS")
+        model_version = raw.get("model_version")
+        trained = raw.get("is_trained")
+        count = raw.get("train_record_count")
+        if not isinstance(model_version, str) or not model_version or type(trained) is not bool or type(count) is not int or count < 0:
+            raise ValueError("PREDICTOR_INVALID_METADATA")
+        expected_digest = raw.get("model_digest")
+        inst = cls(
+            model_weights=weights, model_version=model_version,
+            is_trained=trained, train_record_count=count,
+        )
+        if not isinstance(expected_digest, str) or inst.model_digest != expected_digest:
+            raise ValueError("PREDICTOR_DIGEST_MISMATCH")
+        return inst

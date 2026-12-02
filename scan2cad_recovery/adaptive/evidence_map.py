@@ -39,6 +39,16 @@ _MEASURED_KINDS = frozenset(
 )
 
 
+def _is_exactly_representable_as_float32(values: np.ndarray) -> bool:
+    values = np.asarray(values, dtype=np.float64)
+    with np.errstate(over="ignore", invalid="ignore"):
+        narrowed = values.astype(np.float32)
+    return bool(
+        np.isfinite(narrowed).all()
+        and np.array_equal(values, narrowed.astype(np.float64))
+    )
+
+
 def _python_sensor_ray_coords(
     point: np.ndarray,
     origin: np.ndarray,
@@ -78,10 +88,10 @@ class EvidenceVoxel:
     point_count: int = 0
     confidence: float = 0.0
     mean_position: np.ndarray = field(
-        default_factory=lambda: np.zeros(3, dtype=np.float32)
+        default_factory=lambda: np.zeros(3, dtype=np.float64)
     )
     mean_normal: np.ndarray = field(
-        default_factory=lambda: np.zeros(3, dtype=np.float32)
+        default_factory=lambda: np.zeros(3, dtype=np.float64)
     )
     variance: float = 0.0
     welford_m2: float = 0.0
@@ -97,7 +107,7 @@ class EvidenceVoxel:
     prior_point_count: int = 0
     prior_confidence: float = 0.0
     prior_mean_position: np.ndarray = field(
-        default_factory=lambda: np.zeros(3, dtype=np.float32)
+        default_factory=lambda: np.zeros(3, dtype=np.float64)
     )
     source_observation_ids: dict[str, str] = field(
         default_factory=dict
@@ -165,7 +175,8 @@ class EvidenceMap:
             # Idempotent: same id + same hash -> no metric/confidence change
             return set(self.obs_to_regions.get(obs.id, set()))
 
-        raw_samples = np.asarray(obs.samples, dtype=np.float32)
+        source_samples = np.asarray(obs.samples)
+        raw_samples = np.asarray(source_samples, dtype=np.float64)
         if raw_samples.size > 0:
             if raw_samples.ndim != 2 or raw_samples.shape[1] != 3:
                 raise ValueError(f"INVALID_OBSERVATION_SHAPE: {raw_samples.shape}")
@@ -181,7 +192,7 @@ class EvidenceMap:
             cam_pos = obs.metadata.get("sensor_origin")
         cam_arr: np.ndarray | None = None
         if cam_pos is not None:
-            cam_arr = np.asarray(cam_pos, dtype=np.float32).reshape(-1)
+            cam_arr = np.asarray(cam_pos, dtype=np.float64).reshape(-1)
             if cam_arr.shape != (3,) or not np.isfinite(cam_arr).all():
                 raise ValueError("INVALID_SENSOR_CAMERA_POSITION")
             if float(np.max(np.abs(cam_arr))) > self.max_coord_mm:
@@ -189,7 +200,7 @@ class EvidenceMap:
 
         normals = obs.normals
         if normals is not None:
-            norm_arr = np.asarray(normals, dtype=np.float32)
+            norm_arr = np.asarray(normals, dtype=np.float64)
             if raw_samples.size > 0 and norm_arr.shape != raw_samples.shape:
                 raise ValueError(f"INVALID_NORMALS_SHAPE: {norm_arr.shape}")
             if not np.isfinite(norm_arr).all():
@@ -251,6 +262,7 @@ class EvidenceMap:
         aggregates = None
         if (
             len(pts) >= 16_384
+            and _is_exactly_representable_as_float32(pts)
             and not self.voxels
             and not self.regions
             and is_measured_obs
@@ -471,15 +483,21 @@ class EvidenceMap:
         step = max(1, n_pts // 500)
         sampled_pts = surface_pts[::step]
 
-        origin = sensor_origin.astype(np.float32)
+        origin = sensor_origin
 
-        native_rays = sensor_ray_voxels_rust(
-            sampled_pts, origin, self.voxel_size_mm, self.inv_voxel_size
-        )
-        if native_rays is None:
-            native_rays = sensor_ray_voxels_cuda(
+        # Native ray kernels use float32; preserve the Python result when that cast
+        # would move a measured point or calibrated sensor origin.
+        native_rays = None
+        if _is_exactly_representable_as_float32(sampled_pts) and (
+            _is_exactly_representable_as_float32(origin)
+        ):
+            native_rays = sensor_ray_voxels_rust(
                 sampled_pts, origin, self.voxel_size_mm, self.inv_voxel_size
             )
+            if native_rays is None:
+                native_rays = sensor_ray_voxels_cuda(
+                    sampled_pts, origin, self.voxel_size_mm, self.inv_voxel_size
+                )
         if native_rays is None:
             ray_groups = (
                 _python_sensor_ray_coords(
@@ -544,7 +562,7 @@ class EvidenceMap:
         if not surface_voxels:
             return []
 
-        pts = np.array([v.mean_position for v in surface_voxels], dtype=np.float32)
+        pts = np.array([v.mean_position for v in surface_voxels], dtype=np.float64)
         min_b = pts.min(axis=0)
         max_b = pts.max(axis=0)
         extent = np.maximum(max_b - min_b, self.voxel_size_mm)
@@ -578,13 +596,13 @@ class EvidenceMap:
             idx_arr = np.asarray(voxel_indices, dtype=np.int64)
             cell_pts = pts[idx_arr]
             reg_min = min_b + np.array(
-                [ix * step, iy * step, iz * step], dtype=np.float32
+                [ix * step, iy * step, iz * step], dtype=np.float64
             )
-            reg_max = reg_min + np.array([step, step, step], dtype=np.float32)
+            reg_max = reg_min + np.array([step, step, step], dtype=np.float64)
             reg_id = f"reg_{ix}_{iy}_{iz}"
 
             cell_normals = np.array(
-                [surface_voxels[int(i)].mean_normal for i in idx_arr], dtype=np.float32
+                [surface_voxels[int(i)].mean_normal for i in idx_arr], dtype=np.float64
             )
             norm_lengths = np.linalg.norm(cell_normals, axis=1)
             valid_normals = cell_normals[norm_lengths > 1e-3]
@@ -664,7 +682,7 @@ class EvidenceMap:
         ]
         if not surface_voxels:
             return
-        pts = np.array([v.mean_position for v in surface_voxels], dtype=np.float32)
+        pts = np.array([v.mean_position for v in surface_voxels], dtype=np.float64)
         for rid in targets:
             reg = self.regions.get(rid)
             if reg is None:
@@ -817,8 +835,8 @@ class EvidenceMap:
             ]
 
         if not pts:
-            return np.zeros((0, 3), dtype=np.float32)
-        return np.array(pts, dtype=np.float32)
+            return np.zeros((0, 3), dtype=np.float64)
+        return np.array(pts, dtype=np.float64)
 
     def get_prior_cloud(self, region_ids: list[str] | None = None) -> np.ndarray:
         """Extract separate prior / generative hypothesis points without mixing into observed surface."""
@@ -829,8 +847,8 @@ class EvidenceMap:
             and (region_ids is None or v.region_id in region_ids)
         ]
         if not pts:
-            return np.zeros((0, 3), dtype=np.float32)
-        return np.array(pts, dtype=np.float32)
+            return np.zeros((0, 3), dtype=np.float64)
+        return np.array(pts, dtype=np.float64)
 
     def evaluate_free_space_violations(self, candidate_points: np.ndarray) -> float:
         """Evaluate penalty for geometry intruding into known free space."""

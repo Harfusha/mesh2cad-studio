@@ -27,6 +27,17 @@ from .photogrammetry_backend import _decode_image_bgr, _extract_camera
 from .registry import ReconstructionBackend
 
 logger = logging.getLogger(__name__)
+_CAD_FIT_POINT_LIMIT = 2000
+_CAD_EXACT_FALLBACK_FACE_LIMIT = 4096
+
+
+def _cad_quality_sample(points: np.ndarray) -> np.ndarray:
+    if len(points) <= _CAD_FIT_POINT_LIMIT:
+        return points
+    indices = np.random.default_rng(0).choice(
+        len(points), size=_CAD_FIT_POINT_LIMIT, replace=False
+    )
+    return points[indices]
 
 
 def parametric_box_cad_ir(
@@ -218,12 +229,13 @@ def _detect_interior_hole_evidence(
     return {"has_hole": False, "estimated_radius": 0.0, "confidence": 0.0}
 
 
-def _score_cad_shape_fit(solid: Any, pts: np.ndarray) -> tuple[float, float]:
-    """Tessellate OCC shape and measure bidirectional fit RMS (mm) and calibrated heuristic score."""
+def _score_cad_shape_fit(solid: Any, pts: np.ndarray) -> tuple[float, float, float]:
+    """Score deterministically sampled bidirectional tessellated-surface fit."""
     try:
+        pts = _cad_quality_sample(np.asarray(pts, dtype=np.float64))
         verts_raw, tris_raw = solid.tessellate(0.5)
         if not verts_raw or not tris_raw:
-            return float("inf"), 0.1
+            return float("inf"), float("inf"), 0.1
         import trimesh
 
         mesh = trimesh.Trimesh(
@@ -232,20 +244,97 @@ def _score_cad_shape_fit(solid: Any, pts: np.ndarray) -> tuple[float, float]:
             process=True,
         )
         samples, _ = trimesh.sample.sample_surface(
-            mesh, min(2000, max(200, len(pts) * 3))
+            mesh, min(2000, max(200, len(pts) * 3)), seed=0
         )
-        s_tree = scipy.spatial.KDTree(samples)
-        p_to_m, _ = s_tree.query(pts)
+        triangles = np.asarray(mesh.triangles, dtype=np.float64)
+        points = np.asarray(pts, dtype=np.float64)
+        origin = triangles[0, 0].copy()
+        from ...scan_cleaning import _closest_surface_distances
+        from ...triangle_distance import point_triangle_distances_safe
+
+        shifted_triangles = triangles - origin
+        shifted_points = points - origin
+        p_to_m, complete = _closest_surface_distances(
+            shifted_points, shifted_triangles, point_batch_size=64
+        )
+        # shortcut: retain conservative bounds above 4096 faces; revisit with an accelerated exact search.
+        if len(shifted_triangles) <= _CAD_EXACT_FALLBACK_FACE_LIMIT:
+            for index in np.flatnonzero(~complete):
+                point = np.broadcast_to(
+                    shifted_points[index], (len(shifted_triangles), 3)
+                )
+                p_to_m[index] = float(
+                    np.min(point_triangle_distances_safe(point, shifted_triangles))
+                )
         p_tree = scipy.spatial.KDTree(pts)
         m_to_p, _ = p_tree.query(samples)
         rms = float(
             math.sqrt(0.5 * (float(np.mean(p_to_m**2)) + float(np.mean(m_to_p**2))))
         )
+        p95 = float(max(np.percentile(p_to_m, 95), np.percentile(m_to_p, 95)))
         ext_diag = max(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0))), 1.0)
         conf = float(np.clip(math.exp(-rms / (ext_diag * 0.08)), 0.05, 0.96))
-        return rms, conf
+        return rms, p95, conf
     except Exception:
-        return float("inf"), 0.1
+        return float("inf"), float("inf"), 0.1
+
+
+def _cad_point_frame(points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Use a right-handed PCA frame for thin measured parts; preserve other frames."""
+    origin = np.mean(points, axis=0)
+    covariance = np.cov(points - origin, rowvar=False)
+    values, vectors = np.linalg.eigh(covariance)
+    if values[1] < max(values[2], 1e-12) * 0.01 or values[0] >= max(
+        values[1], 1e-12
+    ) * 0.1:
+        return points, np.eye(3), np.zeros(3)
+    z_axis = vectors[:, 0]
+    x_axis = vectors[:, 2]
+    y_axis = np.cross(z_axis, x_axis)
+    y_axis /= np.linalg.norm(y_axis)
+    axes = np.column_stack((x_axis, y_axis, z_axis))
+    local = (points - origin) @ axes
+    return local, axes, origin
+
+
+def _place_cad_shape(shape: Any, axes: np.ndarray, origin: np.ndarray) -> Any:
+    """Map a part-local OCC shape back into the measured coordinate frame."""
+    from scipy.spatial.transform import Rotation
+
+    rotation = Rotation.from_matrix(axes)
+    rotvec = rotation.as_rotvec()
+    angle = float(np.linalg.norm(rotvec))
+    if angle > 1e-12:
+        shape = shape.rotate((0, 0, 0), tuple(rotvec / angle), math.degrees(angle))
+    return shape.translate(tuple(origin))
+
+
+def _cad_frame_metadata(axes: np.ndarray, origin: np.ndarray) -> dict[str, Any]:
+    transform = np.eye(4, dtype=np.float64)
+    transform[:3, :3] = axes
+    transform[:3, 3] = origin
+    return {"coordinate_frame_transform": transform.tolist()}
+
+
+def _parametric_cad_ir_in_frame(
+    cad_ir: dict[str, Any], axes: np.ndarray, origin: np.ndarray
+) -> dict[str, Any]:
+    transform = np.asarray(
+        _cad_frame_metadata(axes, origin)["coordinate_frame_transform"], dtype=np.float64
+    )
+    if np.allclose(transform, np.eye(4), atol=1e-12, rtol=0.0):
+        return cad_ir
+    previous = cad_ir["result_feature_id"]
+    cad_ir["features"].append(
+        {
+            "id": "measured_coordinate_frame",
+            "operation": "TRANSFORM",
+            "target": previous,
+            "parameters": {"matrix": transform.tolist()},
+        }
+    )
+    cad_ir["result_feature_id"] = "measured_coordinate_frame"
+    return cad_ir
 
 
 class MultiHypothesisCadBackend:
@@ -310,13 +399,21 @@ class MultiHypothesisCadBackend:
                 failure_code="NO_POINTS",
             )
 
-        pts = np.vstack(all_pts).astype(np.float64)
-        if len(pts) < 10:
+        measured_pts = np.vstack(all_pts).astype(np.float64)
+        if len(measured_pts) < 10:
             return BackendResult(
                 backend_id="multi_hypothesis_cad",
                 status="FAILED",
                 failure_code="INSUFFICIENT_POINTS",
             )
+
+        pts, cad_axes, cad_origin = _cad_point_frame(measured_pts)
+        frame_metadata = _cad_frame_metadata(cad_axes, cad_origin)
+        fit_pts = _cad_quality_sample(measured_pts)
+        fit_metadata = {
+            "source_fit_sample_count": len(fit_pts),
+            "source_fit_measured_point_count": len(measured_pts),
+        }
 
         min_b = pts.min(axis=0)
         max_b = pts.max(axis=0)
@@ -334,7 +431,8 @@ class MultiHypothesisCadBackend:
                 .translate((float(center[0]), float(center[1]), float(center[2])))
                 .val()
             )
-            rms, conf = _score_cad_shape_fit(solid_box, pts)
+            solid_box = _place_cad_shape(solid_box, cad_axes, cad_origin)
+            rms, p95, conf = _score_cad_shape_fit(solid_box, fit_pts)
             ghash = compute_geometry_hash(solid_box)
             candidates.append(
                 Candidate(
@@ -348,14 +446,19 @@ class MultiHypothesisCadBackend:
                     confidence=conf,
                     validation_status="UNVALIDATED",
                     metrics={
+                        **fit_metadata,
                         "volume_mm3": float(solid_box.Volume()),
                         "source_fit_rms_mm": rms,
+                        "source_fit_p95_mm": p95,
                     },
                     metadata={
+                        **frame_metadata,
                         "family": "plate",
                         "features": ["box"],
-                        "parametric_cad_ir": parametric_box_cad_ir(
-                            extents, center, len(pts)
+                        "parametric_cad_ir": _parametric_cad_ir_in_frame(
+                            parametric_box_cad_ir(extents, center, len(pts)),
+                            cad_axes,
+                            cad_origin,
                         ),
                     },
                 )
@@ -382,7 +485,8 @@ class MultiHypothesisCadBackend:
                         .hole(hole_r * 2.0, depth=depth)
                         .val()
                     )
-                rms, conf = _score_cad_shape_fit(plate_bored, pts)
+                plate_bored = _place_cad_shape(plate_bored, cad_axes, cad_origin)
+                rms, p95, conf = _score_cad_shape_fit(plate_bored, fit_pts)
                 ghash = compute_geometry_hash(plate_bored)
                 candidates.append(
                     Candidate(
@@ -396,19 +500,26 @@ class MultiHypothesisCadBackend:
                         confidence=conf,
                         validation_status="UNVALIDATED",
                         metrics={
+                            **fit_metadata,
                             "volume_mm3": float(plate_bored.Volume()),
                             "source_fit_rms_mm": rms,
+                            "source_fit_p95_mm": p95,
                         },
                         metadata={
+                            **frame_metadata,
                             "family": "plate",
                             "features": ["box", "evidence_hole"],
                             "hole_info": hole_info,
-                            "parametric_cad_ir": parametric_holed_plate_cad_ir(
-                                extents,
-                                center,
-                                [(0.0, 0.0, hole_r)],
-                                len(pts),
-                                hole_depth=None if hole_info["is_through"] else depth,
+                            "parametric_cad_ir": _parametric_cad_ir_in_frame(
+                                parametric_holed_plate_cad_ir(
+                                    extents,
+                                    center,
+                                    [(0.0, 0.0, hole_r)],
+                                    len(pts),
+                                    hole_depth=None if hole_info["is_through"] else depth,
+                                ),
+                                cad_axes,
+                                cad_origin,
                             ),
                         },
                     )
@@ -439,7 +550,8 @@ class MultiHypothesisCadBackend:
                             .hole(float(h["radius"] * 2.0), float(extents[2]) * 1.2)
                         )
                     solid_holed = plate_wp.val()
-                    rms, conf = _score_cad_shape_fit(solid_holed, pts)
+                    solid_holed = _place_cad_shape(solid_holed, cad_axes, cad_origin)
+                    rms, p95, conf = _score_cad_shape_fit(solid_holed, fit_pts)
                     ghash = compute_geometry_hash(solid_holed)
                     candidates.append(
                         Candidate(
@@ -453,26 +565,33 @@ class MultiHypothesisCadBackend:
                             confidence=conf,
                             validation_status="UNVALIDATED",
                             metrics={
+                                **fit_metadata,
                                 "volume_mm3": float(solid_holed.Volume()),
                                 "source_fit_rms_mm": rms,
+                                "source_fit_p95_mm": p95,
                                 "holes_count": len(holes),
                             },
                             metadata={
+                                **frame_metadata,
                                 "family": "plate",
                                 "features": ["box", "holes"],
                                 "holes": holes,
-                                "parametric_cad_ir": parametric_holed_plate_cad_ir(
-                                    extents,
-                                    center,
-                                    [
-                                        (
-                                            float(h["cx"] - center[0]),
-                                            float(h["cy"] - center[1]),
-                                            float(h["radius"]),
-                                        )
-                                        for h in holes
-                                    ],
-                                    len(pts),
+                                "parametric_cad_ir": _parametric_cad_ir_in_frame(
+                                    parametric_holed_plate_cad_ir(
+                                        extents,
+                                        center,
+                                        [
+                                            (
+                                                float(h["cx"] - center[0]),
+                                                float(h["cy"] - center[1]),
+                                                float(h["radius"]),
+                                            )
+                                            for h in holes
+                                        ],
+                                        len(pts),
+                                    ),
+                                    cad_axes,
+                                    cad_origin,
                                 ),
                             },
                         )
@@ -490,7 +609,8 @@ class MultiHypothesisCadBackend:
                 .translate((float(center[0]), float(center[1]), float(center[2])))
                 .val()
             )
-            rms, conf = _score_cad_shape_fit(cyl_solid, pts)
+            cyl_solid = _place_cad_shape(cyl_solid, cad_axes, cad_origin)
+            rms, p95, conf = _score_cad_shape_fit(cyl_solid, fit_pts)
             ghash = compute_geometry_hash(cyl_solid)
             candidates.append(
                 Candidate(
@@ -504,14 +624,19 @@ class MultiHypothesisCadBackend:
                     confidence=conf,
                     validation_status="UNVALIDATED",
                     metrics={
+                        **fit_metadata,
                         "volume_mm3": float(cyl_solid.Volume()),
                         "source_fit_rms_mm": rms,
+                        "source_fit_p95_mm": p95,
                     },
                     metadata={
+                        **frame_metadata,
                         "family": "cylinder",
                         "features": ["cylinder"],
-                        "parametric_cad_ir": parametric_cylinder_cad_ir(
-                            radius, height, center, len(pts)
+                        "parametric_cad_ir": _parametric_cad_ir_in_frame(
+                            parametric_cylinder_cad_ir(radius, height, center, len(pts)),
+                            cad_axes,
+                            cad_origin,
                         ),
                     },
                 )
@@ -542,7 +667,8 @@ class MultiHypothesisCadBackend:
                             and u_solid.isValid()
                             and float(u_solid.Volume()) > 0.0
                         ):
-                            u_rms, u_conf = _score_cad_shape_fit(u_solid, pts)
+                            u_solid = _place_cad_shape(u_solid, cad_axes, cad_origin)
+                            u_rms, u_p95, u_conf = _score_cad_shape_fit(u_solid, fit_pts)
                             u_hash = compute_geometry_hash(u_solid)
                             candidates.append(
                                 Candidate(
@@ -556,10 +682,13 @@ class MultiHypothesisCadBackend:
                                     confidence=u_conf,
                                     validation_status="UNVALIDATED",
                                     metrics={
+                                        **fit_metadata,
                                         "volume_mm3": float(u_solid.Volume()),
                                         "source_fit_rms_mm": u_rms,
+                                        "source_fit_p95_mm": u_p95,
                                     },
                                     metadata={
+                                        **frame_metadata,
                                         "family": str(
                                             ucad.get("strategy", "universal_csg")
                                         ).lower(),
@@ -574,7 +703,27 @@ class MultiHypothesisCadBackend:
             except Exception as exc:
                 logger.debug("Universal CSG/revolve hypothesis skipped: %s", exc)
 
-        candidates.sort(key=lambda c: c.metrics.get("source_fit_rms_mm", float("inf")))
+        scoring_failures = sum(
+            not all(
+                math.isfinite(c.metrics.get(metric, float("inf")))
+                for metric in ("source_fit_rms_mm", "source_fit_p95_mm")
+            )
+            for c in candidates
+        )
+        candidates = [
+            c
+            for c in candidates
+            if all(
+                math.isfinite(c.metrics.get(metric, float("inf")))
+                for metric in ("source_fit_rms_mm", "source_fit_p95_mm")
+            )
+        ]
+        candidates.sort(
+            key=lambda c: (
+                c.metrics.get("source_fit_rms_mm", float("inf")),
+                c.metrics.get("source_fit_p95_mm", float("inf")),
+            )
+        )
         return BackendResult(
             backend_id="multi_hypothesis_cad",
             status="SUCCESS" if candidates else "FAILED",
@@ -583,6 +732,7 @@ class MultiHypothesisCadBackend:
             diagnostic_details={
                 "hypotheses_generated": len(candidates),
                 "hole_detected": hole_info["has_hole"],
+                "surface_fit_scoring_failures": scoring_failures,
             },
         )
 
@@ -625,7 +775,7 @@ class PointCloudCompletionBackend:
                 failure_code="NO_POINTS",
             )
 
-        pts = np.vstack(all_pts).astype(np.float32)
+        pts = np.vstack(all_pts).astype(np.float64, copy=False)
         if len(pts) < 10:
             return BackendResult(
                 backend_id="point_cloud_completion",
@@ -640,13 +790,13 @@ class PointCloudCompletionBackend:
         ext_diag = max(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0))), 1.0)
 
         # Evaluate reflection residuals across all 3 principal axes; keep mirror only if asymmetry residual low (F-044)
-        best_sym_inferred = np.zeros((0, 3), dtype=np.float32)
+        best_sym_inferred = np.zeros((0, 3), dtype=np.float64)
         best_sym_rms = float("inf")
         sym_verified = False
         diff = pts - centroid
         for ax in range(3):
             n_ax = eigvecs[:, ax]
-            refl = (pts - 2.0 * np.dot(diff, n_ax)[:, None] * n_ax).astype(np.float32)
+            refl = pts - 2.0 * np.dot(diff, n_ax)[:, None] * n_ax
             d_r, _ = kdtree.query(refl)
             # Mirror overlap score on points that DO have counterparts (< 15% diag) vs far missing side
             near_mask = d_r <= ext_diag * 0.15
@@ -687,13 +837,13 @@ class PointCloudCompletionBackend:
                     dist_c = float(np.linalg.norm(inward_vec))
                     if 2.0 < dist_c < 40.0:
                         step_pt = bp + (inward_vec / dist_c) * min(3.0, dist_c * 0.5)
-                        hole_inferred_pts.append(step_pt.astype(np.float32))
+                        hole_inferred_pts.append(step_pt)
 
         pool: list[np.ndarray] = []
         if sym_verified and len(best_sym_inferred) > 0:
             pool.append(best_sym_inferred)
         if hole_inferred_pts:
-            h_pts = np.array(hole_inferred_pts, dtype=np.float32)
+            h_pts = np.array(hole_inferred_pts, dtype=np.float64)
             h_dists, _ = kdtree.query(h_pts)
             valid_h = h_pts[h_dists > 2.0]
             if len(valid_h) > 0:
@@ -701,9 +851,9 @@ class PointCloudCompletionBackend:
 
         # F-009 / F-044: Hypothesis observation contains ONLY inferred points, NEVER mutating or re-emitting raw points!
         inferred_only = (
-            np.vstack(pool).astype(np.float32)
+            np.vstack(pool).astype(np.float64, copy=False)
             if pool
-            else np.zeros((0, 3), dtype=np.float32)
+            else np.zeros((0, 3), dtype=np.float64)
         )
         obs_hash = sha256_of_array(inferred_only)
         prior_conf = 0.55 if sym_verified else 0.30
@@ -970,7 +1120,7 @@ class InverseRenderingOptimizerBackend:
             .translate((float(center[0]), float(center[1]), float(center[2])))
             .val()
         )
-        rms_mm, conf = _score_cad_shape_fit(optimized_solid, pts)
+        rms_mm, p95_mm, conf = _score_cad_shape_fit(optimized_solid, pts)
         # Blend pixel IoU into calibration-free score
         conf = float(np.clip(0.5 * conf + 0.5 * final_iou, 0.05, 0.96))
         ghash = compute_geometry_hash(optimized_solid)
@@ -990,6 +1140,7 @@ class InverseRenderingOptimizerBackend:
                 "cost": final_cost,
                 "silhouette_iou": final_iou,
                 "source_fit_rms_mm": rms_mm,
+                "source_fit_p95_mm": p95_mm,
             },
             metadata={"optimized_dimensions": [float(x) for x in optimized_dim]},
         )

@@ -41,6 +41,9 @@ revision, consent and input checks.
 | `POST /api/v1/projects/{pid}/quest/captures?expected_revision=N` | Import an `application/zip` capture bundle |
 | `GET /api/v1/projects/{pid}/quest/captures/{workflow_id}` | Read capture metadata and source/photo provenance |
 | `POST /api/v1/projects/{pid}/quest/captures/{workflow_id}/observations/accept` | Explicitly import a new uncalibrated source from a reviewed cloud |
+| `POST /api/v1/projects/{pid}/quest/captures/{workflow_id}/supplement` | Prepare a supplemental review asset after confirmation and artifact hash and revision checks |
+| `POST /api/v1/projects/{pid}/quest/workspace/models/{model_kind}/{model_id}/symmetry` | Propose or save symmetry axis hints for a source scan or CAD candidate without changing its geometry |
+| `GET /api/v1/projects/{pid}/metrology/heatmap.ply?candidate_id=…` | Candidate-bound deviation preview. The response carries the STEP digest in `X-Candidate-SHA256` and the summary for the same sample in `X-Heatmap-Summary`. Distances are geometric estimates. |
 | `POST /api/v1/projects/{pid}/quest/workspace/auto-snap` | Calculate a proposed rigid alignment; does not change source geometry |
 | `GET` / `POST /api/v1/projects/{pid}/quest/workspace/calibration/optical` | Read/save the project's optical-calibration configuration |
 | `GET` / `POST /api/v1/projects/{pid}/quest/workspace/calibration/environment` | Read/save environment-filter configuration |

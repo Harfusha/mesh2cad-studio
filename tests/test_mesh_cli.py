@@ -69,7 +69,12 @@ def test_cli_without_family_does_not_infer_four_hole_plate(tmp_path):
 
     if result.returncode==0:
         assert json.loads(result.stdout)['status']=='INSUFFICIENT_DATA'
-        assert not (target/'model.step').exists()
+        cad_ir=json.loads((target/'model.cad.json').read_text())
+        assert cad_ir['family']=='GENERAL_ARBITRARY_BREP'
+        validation=json.loads((target/'validation.json').read_text())
+        assert validation['candidate_kind']=='OPEN_SURFACE'
+        assert validation['solid_count']==0
+        assert validation['step_roundtrip_valid'] is True
     else:
         assert result.returncode==2
         assert json.loads(result.stderr)=={

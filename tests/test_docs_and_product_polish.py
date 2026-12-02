@@ -28,7 +28,7 @@ def test_readme_documentation_contract_and_links():
 
     # 2. Required sections
     assert "## Rychlá instalace a spuštění" in content
-    assert "## První model ve čtyřech krocích" in content
+    assert "## První model ve třech krocích" in content
     assert "## Podporované formáty a standardy" in content
     assert "## Bezpečnost dat a offline politika" in content
     assert "## Použití přes MCP (Model Context Protocol)" in content

@@ -1,16 +1,7 @@
-"""Global Geometric Constraint Graph Solver (Pillar 25).
+"""Numerically solve and explicitly verify geometric point constraints.
 
-Solves coupled non-linear systems of 2D/3D geometric constraints:
-  - PERPENDICULAR (orthogonality: n1 · n2 = 0)
-  - PARALLEL (collinearity: n1 × n2 = 0)
-  - COINCIDENT (point-to-point / point-on-line: dist = 0)
-  - DISTANCE (fixed parametric length or offset)
-  - RADIUS (snapped cylinder/bore radius)
-  - HORIZONTAL / VERTICAL (alignment with primary axes)
-
-Uses SciPy non-linear least squares (Levenberg-Marquardt / Truncated Newton)
-to find the exact configuration that satisfies all topological constraints
-while minimizing deformation from raw scan observations.
+Distances/radii are in millimeters; angular residuals are dimensionless.
+Solver convergence is not a geometric acceptance result.
 """
 
 from __future__ import annotations
@@ -22,13 +13,14 @@ import numpy as np
 from scipy.optimize import least_squares  # type: ignore[import-untyped]
 
 
-# ---------------------------------------------------------------------------
-# Constraint Solver Implementation
-# ---------------------------------------------------------------------------
 class ConstraintGraphSolver:
-    """Coupled geometric constraint solver for regularizing reverse-engineered CAD."""
+    """Coupled point constraints with fixed-dimensional residuals and no silent omissions."""
 
     def __init__(self, tolerance: float = 1e-5, max_nfev: int = 100) -> None:
+        if not math.isfinite(tolerance) or tolerance <= 0:
+            raise ValueError("INVALID_CONSTRAINT_TOLERANCE")
+        if isinstance(max_nfev, bool) or not isinstance(max_nfev, int) or max_nfev < 1:
+            raise ValueError("INVALID_CONSTRAINT_ITERATION_LIMIT")
         self.tolerance = tolerance
         self.max_nfev = max_nfev
 
@@ -37,130 +29,121 @@ class ConstraintGraphSolver:
         points: dict[str, list[float] | np.ndarray],
         constraints: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """Solve point locations subject to geometric constraints.
+        names = sorted(points)
+        original: dict[str, np.ndarray] = {}
+        for name in names:
+            point = np.asarray(points[name], dtype=np.float64)
+            if point.shape != (3,) or not np.isfinite(point).all():
+                raise ValueError(f"INVALID_CONSTRAINT_POINT: {name}")
+            original[name] = point
 
-        Args:
-            points: dict of point_name -> [x, y, z] (initial raw positions).
-            constraints: list of constraint definitions, e.g.:
-              {"type": "DISTANCE", "p1": "A", "p2": "B", "target": 50.0}
-              {"type": "PERPENDICULAR", "p1": "A", "p2": "B", "p3": "C"}  (BA ⊥ BC)
-              {"type": "HORIZONTAL", "p1": "A", "p2": "B"} (y_A == y_B, z_A == z_B)
-              {"type": "VERTICAL", "p1": "A", "p2": "B"}   (x_A == x_B, z_A == z_B)
-              {"type": "COINCIDENT", "p1": "A", "p2": "B"}
+        required = {
+            "DISTANCE": ("p1", "p2"),
+            "RADIUS": ("p1", "p2"),
+            "PERPENDICULAR": ("p1", "p2", "p3"),
+            "PARALLEL": ("p1", "p2", "p3", "p4"),
+            "COINCIDENT": ("p1", "p2"),
+            "HORIZONTAL": ("p1", "p2"),
+            "VERTICAL": ("p1", "p2"),
+        }
+        prepared: list[tuple[str, tuple[str, ...], float | None]] = []
+        for c in constraints:
+            kind = str(c.get("type", "")).upper()
+            if kind not in required:
+                raise ValueError(f"UNSUPPORTED_CONSTRAINT_TYPE: {kind}")
+            refs = tuple(str(c.get(key, "")) for key in required[kind])
+            if any(ref not in original for ref in refs):
+                raise ValueError(f"UNKNOWN_CONSTRAINT_POINT: {kind}")
+            target = None
+            if kind in ("DISTANCE", "RADIUS"):
+                raw = c.get("target")
+                if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                    raise ValueError(f"INVALID_CONSTRAINT_TARGET: {kind}")
+                target = float(raw)
+                if not math.isfinite(target) or target < 0 or (kind == "RADIUS" and target == 0):
+                    raise ValueError(f"INVALID_CONSTRAINT_TARGET: {kind}")
+            prepared.append((kind, refs, target))
 
-        Returns:
-            Dict containing:
-              - 'status': 'SOLVED' | 'PARTIAL'
-              - 'solved_points': dict of point_name -> [x, y, z]
-              - 'max_constraint_residual': float
-              - 'iterations': int
-        """
-        p_names = sorted(list(points.keys()))
-        n_pts = len(p_names)
-        if n_pts == 0 or not constraints:
+        if not prepared:
             return {
                 "status": "UNCHANGED",
-                "solved_points": {k: np.asarray(v).tolist() for k, v in points.items()},
+                "solved_points": {k: v.tolist() for k, v in original.items()},
                 "max_constraint_residual": 0.0,
                 "iterations": 0,
+                "constraint_count": 0,
+                "constraint_results": [],
             }
 
-        name_to_idx = {name: i for i, name in enumerate(p_names)}
+        indices = {name: i for i, name in enumerate(names)}
+        x0 = np.concatenate([original[name] for name in names])
 
-        # Flatten initial coordinates: x0 of shape (3 * n_pts,)
-        x0 = np.empty(3 * n_pts, dtype=np.float64)
-        for name, i in name_to_idx.items():
-            x0[3 * i : 3 * i + 3] = points[name]
+        def unpack(x: np.ndarray) -> dict[str, np.ndarray]:
+            return {name: x[3 * i:3 * i + 3] for name, i in indices.items()}
 
-        # Anchor the first point to fix rigid translation if not constrained
-        anchor_p0 = x0[:3].copy()
+        def hard_residuals(x: np.ndarray) -> list[tuple[np.ndarray, bool]]:
+            cur = unpack(x)
+            residuals: list[tuple[np.ndarray, bool]] = []
+            for kind, refs, target in prepared:
+                a, b = cur[refs[0]], cur[refs[1]]
+                degenerate = False
+                if kind in ("DISTANCE", "RADIUS"):
+                    assert target is not None
+                    values = np.array([np.linalg.norm(a - b) - target])
+                elif kind in ("PERPENDICULAR", "PARALLEL"):
+                    u = a - b
+                    v = (
+                        cur[refs[2]] - b
+                        if kind == "PERPENDICULAR"
+                        else cur[refs[2]] - cur[refs[3]]
+                    )
+                    nu, nv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
+                    degenerate = nu <= 1e-9 or nv <= 1e-9
+                    if degenerate:
+                        # Keep the residual dimension constant even at zero-length vectors.
+                        values = np.ones(1 if kind == "PERPENDICULAR" else 3)
+                    elif kind == "PERPENDICULAR":
+                        values = np.array([np.dot(u / nu, v / nv)])
+                    else:
+                        values = np.cross(u / nu, v / nv)
+                elif kind == "COINCIDENT":
+                    values = a - b
+                elif kind == "HORIZONTAL":
+                    values = (a - b)[[1, 2]]
+                else:  # VERTICAL
+                    values = (a - b)[[0, 2]]
+                residuals.append((values, degenerate))
+            return residuals
 
-        def _unpack(x: np.ndarray) -> dict[str, np.ndarray]:
-            return {name: x[3 * i : 3 * i + 3] for name, i in name_to_idx.items()}
+        def residuals(x: np.ndarray) -> np.ndarray:
+            hard = np.concatenate([r for r, _ in hard_residuals(x)])
+            # A tiny soft regularizer fixes the translation gauge and minimizes
+            # displacement without replacing the explicit hard acceptance gate.
+            return np.concatenate([hard, (x - x0) * 1e-6])
 
-        def _residuals(x: np.ndarray) -> np.ndarray:
-            cur = _unpack(x)
-            res: list[float] = []
-
-            # Soft regularization: stay close to original scan points
-            for name, i in name_to_idx.items():
-                orig = np.asarray(points[name], dtype=np.float64)
-                # small weight for keeping points near initial positions
-                diff = (cur[name] - orig) * 0.05
-                res.extend(diff.tolist())
-
-            # Hard constraint residuals
-            for c in constraints:
-                ctype = c["type"].upper()
-
-                if ctype == "DISTANCE":
-                    p1 = cur[c["p1"]]
-                    p2 = cur[c["p2"]]
-                    target = float(c["target"])
-                    dist = float(np.linalg.norm(p1 - p2))
-                    res.append((dist - target) * 10.0)
-
-                elif ctype == "PERPENDICULAR":
-                    # Angle between (p1 - p2) and (p3 - p2) should be 90 deg -> dot = 0
-                    p1 = cur[c["p1"]]
-                    p2 = cur[c["p2"]]
-                    p3 = cur[c["p3"]]
-                    v1 = p1 - p2
-                    v2 = p3 - p2
-                    norm1 = np.linalg.norm(v1)
-                    norm2 = np.linalg.norm(v2)
-                    if norm1 > 1e-9 and norm2 > 1e-9:
-                        cos_th = float(np.dot(v1, v2) / (norm1 * norm2))
-                        res.append(cos_th * 20.0)
-
-                elif ctype == "PARALLEL":
-                    # Cross product between (p1 - p2) and (p3 - p4) should be 0
-                    p1 = cur[c["p1"]]
-                    p2 = cur[c["p2"]]
-                    p3 = cur[c.get("p3", c["p1"])]
-                    p4 = cur[c.get("p4", c["p2"])]
-                    v1 = p1 - p2
-                    v2 = p3 - p4
-                    norm1 = np.linalg.norm(v1)
-                    norm2 = np.linalg.norm(v2)
-                    if norm1 > 1e-9 and norm2 > 1e-9:
-                        cross = np.linalg.norm(np.cross(v1 / norm1, v2 / norm2))
-                        res.append(float(cross) * 20.0)
-
-                elif ctype == "COINCIDENT":
-                    p1 = cur[c["p1"]]
-                    p2 = cur[c["p2"]]
-                    diff = p1 - p2
-                    res.extend((diff * 10.0).tolist())
-
-                elif ctype == "HORIZONTAL":
-                    # Y and Z coordinates equal
-                    p1 = cur[c["p1"]]
-                    p2 = cur[c["p2"]]
-                    res.append((p1[1] - p2[1]) * 10.0)
-                    res.append((p1[2] - p2[2]) * 10.0)
-
-                elif ctype == "VERTICAL":
-                    # X and Z coordinates equal
-                    p1 = cur[c["p1"]]
-                    p2 = cur[c["p2"]]
-                    res.append((p1[0] - p2[0]) * 10.0)
-                    res.append((p1[2] - p2[2]) * 10.0)
-
-            return np.asarray(res, dtype=np.float64)
-
-        opt = least_squares(_residuals, x0, method="lm", max_nfev=self.max_nfev)
-
-        final_pts = _unpack(opt.x)
-        final_res = _residuals(opt.x)
-        max_err = float(np.max(np.abs(final_res))) if len(final_res) > 0 else 0.0
-
+        opt = least_squares(
+            residuals, x0, method="trf", max_nfev=self.max_nfev,
+            ftol=1e-12, xtol=1e-12, gtol=1e-12,
+        )
+        final = unpack(opt.x)
+        checks: list[dict[str, Any]] = []
+        for (kind, refs, _target), (values, degenerate) in zip(
+            prepared, hard_residuals(opt.x), strict=True
+        ):
+            error = float(np.linalg.norm(values, ord=2))
+            checks.append({
+                "type": kind, "points": list(refs), "residual": error,
+                "residual_unit": "dimensionless" if kind in ("PERPENDICULAR", "PARALLEL") else "mm",
+                "satisfied": not degenerate and math.isfinite(error) and error <= self.tolerance,
+                "degenerate": degenerate,
+            })
         return {
-            "status": "SOLVED" if opt.success else "PARTIAL",
-            "solved_points": {k: v.tolist() for k, v in final_pts.items()},
-            "max_constraint_residual": max_err,
+            "status": "SOLVED" if opt.success and all(c["satisfied"] for c in checks) else "PARTIAL",
+            "solver_converged": bool(opt.success),
+            "solved_points": {k: v.tolist() for k, v in final.items()},
+            "max_constraint_residual": max(float(c["residual"]) for c in checks),
             "iterations": int(opt.nfev),
-            "constraint_count": len(constraints),
+            "constraint_count": len(prepared),
+            "constraint_results": checks,
         }
 
 
@@ -168,6 +151,5 @@ def solve_geometric_constraints(
     points: dict[str, list[float] | np.ndarray],
     constraints: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Solve geometric constraint graph."""
-    solver = ConstraintGraphSolver()
-    return solver.solve(points, constraints)
+    """Solve point constraints; RADIUS uses p1=center, p2=point on circumference."""
+    return ConstraintGraphSolver().solve(points, constraints)

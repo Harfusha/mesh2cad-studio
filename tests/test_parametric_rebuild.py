@@ -83,16 +83,20 @@ def test_edit_locked_parameter_requires_explicit_unlock_and_produces_independent
     assert audit_workspace(root)['status']=='PASS'
 
 
-def test_parent_remains_accessible_and_multi_generation_lineage_is_persistent(fixture_client):
-    c,root,pid,base,aid,proposal,initial=prepared(fixture_client)
-    parent_id=initial['candidate_id']
-    first=c.post(base+f'/cad/candidates/{parent_id}/rebuild',json=update(base,parent_id,4,{'thickness':4.5}))
-    assert first.status_code==201,first.text
-    current=first.json()['candidate_id']
-    second=c.post(base+f'/cad/candidates/{current}/rebuild',json=update(base,current,5,{'hole_diameter':4.8}))
-    assert second.status_code==201,second.text
-    child=second.json()['candidate_id']
-    assert len(c.get(base+'/cad/candidates').json())==3
+def test_parent_remains_accessible_and_multi_generation_lineage_is_persistent(tmp_path):
+    root = tmp_path / 'workspace'
+    token = 'P' * 40
+    with TestClient(create_app(root, token=token), base_url='http://127.0.0.1',
+                    headers={'Authorization': 'Bearer ' + token}) as c:
+        c,root,pid,base,aid,proposal,initial=prepared((c,root))
+        parent_id=initial['candidate_id']
+        first=c.post(base+f'/cad/candidates/{parent_id}/rebuild',json=update(base,parent_id,4,{'thickness':4.5}))
+        assert first.status_code==201,first.text
+        current=first.json()['candidate_id']
+        second=c.post(base+f'/cad/candidates/{current}/rebuild',json=update(base,current,5,{'hole_diameter':4.8}))
+        assert second.status_code==201,second.text
+        child=second.json()['candidate_id']
+        assert len(c.get(base+'/cad/candidates').json())==3
     project2=create_app(root,token='R'*40)
     with TestClient(project2,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'R'*40}) as again:
         assert again.get(base).json()['revision']==6

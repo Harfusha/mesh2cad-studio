@@ -8,7 +8,7 @@ Gracefully falls back to optimized NumPy algorithms if the native library is not
 from __future__ import annotations
 
 import ctypes
-from ctypes import c_char_p, c_double, c_float, c_int, c_int64, c_size_t, c_ubyte, Structure, POINTER
+from ctypes import c_char_p, c_double, c_float, c_int, c_int64, c_uint64, c_size_t, c_ubyte, Structure, POINTER
 import math
 import os
 from pathlib import Path
@@ -383,6 +383,71 @@ def _get_rust_lib() -> ctypes.CDLL | None:
         ]
         lib.s2c_rust_stereo_lr_consistency.restype = c_int
 
+        # Current production kernels share the same versioned ABI.
+        lib.s2c_rust_stl_areas.argtypes = [
+            POINTER(c_ubyte), c_size_t, POINTER(c_double), c_size_t
+        ]
+        lib.s2c_rust_stl_areas.restype = c_int
+
+        lib.s2c_rust_voxel_welford.argtypes = [
+            POINTER(c_float), c_size_t, POINTER(c_int), c_size_t,
+            POINTER(c_int), POINTER(c_float), POINTER(c_double),
+            POINTER(c_size_t), c_size_t, POINTER(c_size_t),
+        ]
+        lib.s2c_rust_voxel_welford.restype = c_int
+
+        lib.s2c_rust_plane_scores_guarded.argtypes = [
+            POINTER(c_double), c_size_t, POINTER(c_double), c_size_t,
+            c_double, POINTER(c_size_t), c_size_t, POINTER(c_ubyte), c_size_t,
+        ]
+        lib.s2c_rust_plane_scores_guarded.restype = c_int
+
+        lib.s2c_rust_neighbor_centroid_deltas.argtypes = [
+            POINTER(c_double), c_size_t, POINTER(c_int64), c_size_t,
+            c_size_t, POINTER(c_double), c_size_t,
+        ]
+        lib.s2c_rust_neighbor_centroid_deltas.restype = c_int
+
+        lib.s2c_rust_weighted_face_pairs.argtypes = [
+            POINTER(c_double), c_size_t, POINTER(c_double), c_size_t,
+            POINTER(c_double), c_size_t,
+        ]
+        lib.s2c_rust_weighted_face_pairs.restype = c_int
+
+        lib.s2c_rust_boundary_components.argtypes = [
+            POINTER(c_uint64), c_size_t, POINTER(c_uint64), c_size_t,
+            c_size_t, POINTER(c_uint64), c_size_t,
+        ]
+        lib.s2c_rust_boundary_components.restype = c_int
+
+        lib.s2c_rust_component_euler.argtypes = [
+            POINTER(c_uint64), c_size_t, POINTER(c_uint64), c_size_t,
+            c_size_t, POINTER(c_int64), c_size_t,
+        ]
+        lib.s2c_rust_component_euler.restype = c_int
+
+        lib.s2c_rust_full_boundary.argtypes = [
+            POINTER(c_uint64), c_size_t, POINTER(c_uint64), c_size_t,
+            c_size_t, POINTER(c_uint64), c_size_t,
+        ]
+        lib.s2c_rust_full_boundary.restype = c_int
+
+        lib.s2c_rust_feature_edge_groups.argtypes = [
+            POINTER(c_int64), c_size_t, POINTER(c_int64), c_size_t, POINTER(c_size_t),
+        ]
+        lib.s2c_rust_feature_edge_groups.restype = c_int
+
+        lib.s2c_rust_validate_ascii_ply_triangles.argtypes = [c_char_p, c_size_t, c_size_t, c_uint64]
+        lib.s2c_rust_validate_ascii_ply_triangles.restype = c_int
+
+        lib.s2c_rust_extract_ascii_ply_triangles.argtypes = [
+            c_char_p, c_size_t, c_size_t, c_uint64, POINTER(c_uint64), c_size_t,
+        ]
+        lib.s2c_rust_extract_ascii_ply_triangles.restype = c_int
+
+        lib.s2c_rust_validate_ascii_ply_vertices.argtypes = [c_char_p, c_size_t, c_size_t, c_size_t]
+        lib.s2c_rust_validate_ascii_ply_vertices.restype = c_int
+
         _RUST_LIB = lib
         return _RUST_LIB
     except (OSError, AttributeError):
@@ -392,6 +457,310 @@ def _get_rust_lib() -> ctypes.CDLL | None:
 def is_rust_available() -> bool:
     """Return True if the native Rust geometry acceleration engine is loaded."""
     return _get_rust_lib() is not None
+
+
+def rust_library_loaded() -> bool:
+    """Report whether the native library was already loaded in this process."""
+    return _RUST_LIB is not None
+
+
+def feature_edge_groups_rust(faces: np.ndarray) -> np.ndarray | None:
+    """Return ordered edge groups when the optional native ABI is available."""
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_feature_edge_groups", None) if lib else None
+    if native is None:
+        return None
+    try:
+        faces = np.asarray(faces)
+        if faces.ndim != 2 or faces.shape[1:] != (3,) or not 1 <= len(faces) <= 250_000 or faces.dtype != np.int64:
+            return None
+        faces = np.ascontiguousarray(faces)
+        output = np.empty((faces.size, 5), dtype=np.int64)
+        count = c_size_t()
+        status = native(faces.ctypes.data_as(POINTER(c_int64)), faces.size,
+                        output.ctypes.data_as(POINTER(c_int64)), output.size, ctypes.byref(count))
+        if status != 0 or count.value > len(output):
+            return None
+        return output[:count.value]
+    except (MemoryError, OverflowError, TypeError, ValueError, OSError):
+        return None
+
+
+def full_boundary_rust(faces: np.ndarray, owners: np.ndarray, component_count: int) -> np.ndarray | None:
+    """Return boundary counts, raise for invalid geometry, or decline native execution."""
+    try:
+        faces = np.asarray(faces)
+        owners = np.asarray(owners)
+        if (
+            isinstance(component_count, bool) or not isinstance(component_count, (int, np.integer))
+            or not 1 <= component_count <= 250_000
+            or faces.ndim != 2 or faces.shape[1:] != (3,) or not 1 <= len(faces) <= 250_000
+            or faces.dtype.kind not in "iu" or owners.dtype.kind not in "iu"
+            or owners.shape != (len(faces),) or np.any(faces < 0)
+            or np.any(owners < 0) or np.any(owners >= component_count)
+        ):
+            return None
+        faces = np.ascontiguousarray(faces, dtype=np.uint64)
+        owners = np.ascontiguousarray(owners, dtype=np.uint64)
+        output = np.empty(int(component_count), dtype=np.uint64)
+    except (TypeError, ValueError, OverflowError, MemoryError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_full_boundary", None) if lib else None
+    if native is None:
+        return None
+    status = native(
+        faces.ctypes.data_as(POINTER(c_uint64)), faces.size,
+        owners.ctypes.data_as(POINTER(c_uint64)), owners.size,
+        int(component_count), output.ctypes.data_as(POINTER(c_uint64)), output.size,
+    )
+    if status == 1:
+        raise ValueError("INVALID_COMPONENT_BOUNDARY_SIGNATURE")
+    return output if status == 0 else None
+
+
+def component_euler_rust(faces: np.ndarray, owners: np.ndarray, component_count: int) -> np.ndarray | None:
+    """Return per-component Euler values, or None when native execution is unavailable."""
+    try:
+        faces = np.asarray(faces)
+        owners = np.asarray(owners)
+        if (
+            isinstance(component_count, bool) or not isinstance(component_count, (int, np.integer))
+            or not 1 <= component_count <= 250_000
+            or faces.ndim != 2 or faces.shape[1:] != (3,) or not 1 <= len(faces) <= 250_000
+            or faces.dtype.kind not in "iu" or owners.dtype.kind not in "iu"
+            or owners.shape != (len(faces),) or np.any(faces < 0)
+            or np.any(owners < 0) or np.any(owners >= component_count)
+        ):
+            return None
+        faces = np.ascontiguousarray(faces, dtype=np.uint64)
+        owners = np.ascontiguousarray(owners, dtype=np.uint64)
+        output = np.empty(int(component_count), dtype=np.int64)
+    except (TypeError, ValueError, OverflowError, MemoryError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_component_euler", None) if lib else None
+    if native is None:
+        return None
+    status = native(
+        faces.ctypes.data_as(POINTER(c_uint64)), faces.size,
+        owners.ctypes.data_as(POINTER(c_uint64)), owners.size,
+        int(component_count), output.ctypes.data_as(POINTER(c_int64)), output.size,
+    )
+    return output if status == 0 else None
+
+
+def boundary_components_rust(edges: np.ndarray, owners: np.ndarray, component_count: int) -> np.ndarray | None:
+    """Return boundary graph counts, or None if the native path is unavailable."""
+    try:
+        edges = np.asarray(edges)
+        owners = np.asarray(owners)
+        if (
+            isinstance(component_count, bool) or not isinstance(component_count, (int, np.integer))
+            or not 1 <= component_count <= 250_000
+            or edges.ndim != 2 or edges.shape[1:] != (2,) or not 1 <= len(edges) <= 750_000
+            or edges.dtype.kind not in "iu" or owners.dtype.kind not in "iu"
+            or owners.shape != (len(edges),) or np.any(edges < 0)
+            or np.any(owners < 0) or np.any(owners >= component_count)
+        ):
+            return None
+        edges = np.ascontiguousarray(edges, dtype=np.uint64)
+        owners = np.ascontiguousarray(owners, dtype=np.uint64)
+    except (TypeError, ValueError, OverflowError, MemoryError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_boundary_components", None) if lib else None
+    if native is None:
+        return None
+    try:
+        output = np.empty(int(component_count), dtype=np.uint64)
+    except MemoryError:
+        return None
+    status = native(
+        edges.ctypes.data_as(POINTER(c_uint64)), edges.size,
+        owners.ctypes.data_as(POINTER(c_uint64)), owners.size,
+        int(component_count), output.ctypes.data_as(POINTER(c_uint64)), output.size,
+    )
+    return output if status == 0 else None
+
+
+def weighted_face_pairs_rust(values: np.ndarray, weights: np.ndarray) -> np.ndarray | None:
+    """Return exact two-face weighted averages, or None when native execution is unsuitable."""
+    try:
+        values = np.asarray(values)
+        weights = np.asarray(weights)
+        modes = np.geterr()
+        if (
+            values.dtype != np.float64 or weights.dtype != np.float64
+            or values.ndim != 4 or values.shape[1:] != (3, 2, 3)
+            or weights.shape != (len(values), 2) or not 1 <= len(values) <= 250_000
+            or modes["under"] != "ignore" or "raise" in modes.values()
+            or not np.isfinite(values).all() or np.any(np.abs(values) > 1e100)
+            or not np.isfinite(weights).all() or np.any(weights < 0)
+            or np.any(weights > 1e100) or np.any(weights.sum(axis=1) <= 0)
+        ):
+            return None
+        values = np.ascontiguousarray(values)
+        weights = np.ascontiguousarray(weights)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_weighted_face_pairs", None) if lib else None
+    if native is None:
+        return None
+    output = np.empty((len(values), 3, 3), dtype=np.float64)
+    status = native(
+        values.ctypes.data_as(POINTER(c_double)), values.size,
+        weights.ctypes.data_as(POINTER(c_double)), weights.size,
+        output.ctypes.data_as(POINTER(c_double)), output.size,
+    )
+    return output if status == 0 else None
+
+
+def neighbor_centroid_deltas_rust(points: np.ndarray, neighbors: np.ndarray) -> np.ndarray | None:
+    """Return exact neighbor-centroid offsets or None when native execution is unavailable."""
+    try:
+        pts = np.ascontiguousarray(points, dtype=np.float64)
+        idx = np.asarray(neighbors)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        pts.ndim != 2 or pts.shape[1] != 3 or not len(pts)
+        or idx.ndim != 2 or idx.shape[0] != len(pts) or not 1 <= idx.shape[1] <= 15
+        or idx.dtype.kind not in "iu"
+        or np.any(idx < 0) or np.any(idx >= len(pts))
+        or not np.isfinite(pts).all() or np.max(np.abs(pts)) > 1e100
+        or any(mode == "raise" for mode in np.geterr().values())
+    ):
+        return None
+    idx = np.ascontiguousarray(idx, dtype=np.int64)
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_neighbor_centroid_deltas", None) if lib else None
+    if native is None:
+        return None
+    output = np.empty_like(pts)
+    status = native(
+        pts.ctypes.data_as(POINTER(c_double)), pts.size,
+        idx.ctypes.data_as(POINTER(c_int64)), idx.size, idx.shape[1],
+        output.ctypes.data_as(POINTER(c_double)), output.size,
+    )
+    return output if status == 0 else None
+
+
+def plane_scores_guarded_rust(points: np.ndarray, planes: np.ndarray, threshold: float) -> np.ndarray | None:
+    """Score bounded-normal planes; return None if native execution is unavailable."""
+    try:
+        pts = np.ascontiguousarray(points, dtype=np.float64)
+        candidates = np.ascontiguousarray(planes, dtype=np.float64)
+        distance = float(threshold)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        pts.ndim != 2 or pts.shape[1] != 3 or not len(pts)
+        or candidates.ndim != 2 or candidates.shape[1] != 4 or not len(candidates)
+        or not np.isfinite(distance) or distance < 0
+        or not np.isfinite(pts).all() or not np.isfinite(candidates).all()
+        or np.any(np.abs(candidates[:, :3]) > 1.0 + 1e-14)
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_plane_scores_guarded", None) if lib else None
+    if native is None:
+        return None
+    counts = np.empty(len(candidates), dtype=np.uintp)
+    uncertain = np.empty(len(candidates), dtype=np.uint8)
+    status = native(
+        pts.ctypes.data_as(POINTER(c_double)), pts.size,
+        candidates.ctypes.data_as(POINTER(c_double)), candidates.size,
+        distance, counts.ctypes.data_as(POINTER(c_size_t)), counts.size,
+        uncertain.ctypes.data_as(POINTER(c_ubyte)), uncertain.size,
+    )
+    if status != 0 or np.any(uncertain > 1) or np.any(counts > len(pts)):
+        return None
+    for index in np.flatnonzero(uncertain):
+        plane = candidates[index]
+        counts[index] = np.count_nonzero(np.abs(np.dot(pts, plane[:3]) + plane[3]) <= distance)
+    return counts
+
+
+def binary_stl_areas_rust(records: np.ndarray, areas: np.ndarray) -> int | None:
+    """Return the native validation status, or None when native execution is unavailable."""
+    if (
+        records.dtype != np.uint8
+        or records.ndim != 1
+        or not records.flags.c_contiguous
+        or records.size != areas.size * 50
+        or areas.dtype != np.float64
+        or areas.ndim != 1
+        or not areas.flags.c_contiguous
+        or not areas.flags.aligned
+        or not areas.flags.writeable
+        or np.shares_memory(records, areas)
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_stl_areas", None) if lib else None
+    if native is None:
+        return None
+    status = native(
+        records.ctypes.data_as(POINTER(c_ubyte)), records.size,
+        areas.ctypes.data_as(POINTER(c_double)), areas.size,
+    )
+    return status if status in (0, 1, 2, 3) else None
+
+
+def voxel_welford_rust(
+    points: np.ndarray, voxel_coords: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """Return first-seen voxel coordinates and sequential measured-point statistics."""
+    pts = np.asarray(points, dtype=np.float32)
+    coords = np.asarray(voxel_coords)
+    if (
+        pts.ndim != 2
+        or pts.shape[1] != 3
+        or coords.shape != pts.shape
+        or not np.issubdtype(coords.dtype, np.integer)
+        or len(pts) == 0
+        or len(pts) > 1_000_000
+    ):
+        return None
+    limits = np.iinfo(np.int32)
+    if np.any(coords < limits.min) or np.any(coords > limits.max):
+        return None
+    pts = np.ascontiguousarray(pts)
+    coords = np.ascontiguousarray(coords, dtype=np.int32)
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_voxel_welford", None) if lib else None
+    if native is None:
+        return None
+
+    capacity = len(pts)
+    out_coords = np.empty((capacity, 3), dtype=np.int32)
+    out_means = np.empty((capacity, 3), dtype=np.float32)
+    out_m2 = np.empty(capacity, dtype=np.float64)
+    out_counts = np.empty(capacity, dtype=np.uintp)
+    out_count = c_size_t(0)
+    rc = native(
+        pts.ctypes.data_as(POINTER(c_float)),
+        c_size_t(pts.size),
+        coords.ctypes.data_as(POINTER(c_int)),
+        c_size_t(coords.size),
+        out_coords.ctypes.data_as(POINTER(c_int)),
+        out_means.ctypes.data_as(POINTER(c_float)),
+        out_m2.ctypes.data_as(POINTER(c_double)),
+        out_counts.ctypes.data_as(POINTER(c_size_t)),
+        c_size_t(capacity),
+        ctypes.byref(out_count),
+    )
+    if rc != 0 or out_count.value > capacity:
+        return None
+    count = out_count.value
+    return (
+        out_coords[:count],
+        out_means[:count],
+        out_m2[:count],
+        out_counts[:count],
+    )
 
 
 def stereo_lr_consistency_rust(
@@ -413,6 +782,9 @@ def stereo_lr_consistency_rust(
     lib = _get_rust_lib()
     if lib is None:
         return None
+    native = getattr(lib, "s2c_rust_stereo_lr_consistency", None)
+    if native is None:
+        return None
 
     left = np.ascontiguousarray(left)
     right = np.ascontiguousarray(right)
@@ -420,7 +792,7 @@ def stereo_lr_consistency_rust(
     error = np.empty(left.shape, dtype=np.float32)
     yy = np.empty(left.shape, dtype=np.int64)
     xr = np.empty(left.shape, dtype=np.int32)
-    result = lib.s2c_rust_stereo_lr_consistency(
+    result = native(
         left.ctypes.data_as(POINTER(c_float)),
         right.ctypes.data_as(POINTER(c_float)),
         c_int(height),

@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,7 +16,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::Manager;
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+#[cfg(windows)]
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+};
 #[cfg(windows)]
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
@@ -22,7 +28,10 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 #[cfg(windows)]
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, OpenThread, ResumeThread, CREATE_SUSPENDED, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    THREAD_SUSPEND_RESUME,
+};
 
 const SIDECAR_PORT_STARTUP_TIMEOUT_SECONDS: u64 = 120;
 
@@ -54,14 +63,17 @@ struct ManagedSidecar {
 
 impl ManagedSidecar {
     fn stop(mut self) {
-        #[cfg(windows)]
-        self.job.terminate();
-        if !wait_for_child_exit(&mut self.child, Duration::from_secs(2)) {
-            let _ = self.child.kill();
+        // EOF asks the owned backend to stop accepting work and shut down normally.
+        drop(self.child.stdin.take());
+        if !wait_for_child_exit(&mut self.child, Duration::from_secs(6)) {
             #[cfg(windows)]
             self.job.terminate();
-            let _ = wait_for_child_exit(&mut self.child, Duration::from_secs(2));
+            let _ = self.child.kill();
+            if !wait_for_child_exit(&mut self.child, Duration::from_secs(2)) {
+                eprintln!("backend did not exit within the shutdown deadline");
+            }
         }
+        // Kill any remaining descendants even if the bootstrap process exited first.
         drop(self.job);
     }
 }
@@ -161,6 +173,42 @@ impl SidecarJob {
     fn assign(&self, _process_id: u32) -> Result<(), String> {
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn resume_suspended_child(pid: u32) -> Result<(), String> {
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(format!(
+            "thread snapshot failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let mut entry = THREADENTRY32 {
+        dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+        ..Default::default()
+    };
+    let result = (|| {
+        let mut found = unsafe { Thread32First(snapshot, &mut entry) };
+        while found != 0 {
+            if entry.th32OwnerProcessID == pid {
+                let handle = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+                if !handle.is_null() {
+                    let resumed = unsafe { ResumeThread(handle) };
+                    unsafe { CloseHandle(handle) };
+                    if resumed != u32::MAX {
+                        return Ok(());
+                    }
+                    return Err("failed to resume suspended sidecar thread".to_string());
+                }
+            }
+            entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+            found = unsafe { Thread32Next(snapshot, &mut entry) };
+        }
+        Err("suspended sidecar thread not found".to_string())
+    })();
+    unsafe { CloseHandle(snapshot) };
+    result
 }
 
 fn sidecar_port(stdout: impl Read + Send + 'static) -> mpsc::Receiver<u16> {
@@ -303,8 +351,8 @@ fn wait_for_health(
     }
 }
 
-fn sidecar_args() -> [&'static str; 3] {
-    ["server", "--port", "0"]
+fn sidecar_args() -> [&'static str; 4] {
+    ["server", "--port", "0", "--shutdown-on-stdin-eof"]
 }
 
 fn start_backend(token: &str) -> Result<(ManagedSidecar, u16), String> {
@@ -312,13 +360,27 @@ fn start_backend(token: &str) -> Result<(ManagedSidecar, u16), String> {
     let sidecar_command = tauri::api::process::Command::new_sidecar("scan2cad-server")
         .map_err(|error| format!("sidecar command unavailable: {error}"))?
         .args(sidecar_args());
-    let mut sidecar = Command::from(sidecar_command)
+    let mut command = Command::from(sidecar_command);
+    command
         .env("SCAN2CAD_SESSION_TOKEN", token)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    // The onefile bootstrap must not create a child before it joins the job.
+    #[cfg(windows)]
+    command.creation_flags(CREATE_SUSPENDED);
+    let mut sidecar = command
         .spawn()
         .map_err(|error| format!("sidecar launch failed: {error}"))?;
     if let Err(error) = job.assign(sidecar.id()) {
+        let _ = sidecar.kill();
+        let _ = sidecar.wait();
+        return Err(error);
+    }
+
+    #[cfg(windows)]
+    if let Err(error) = resume_suspended_child(sidecar.id()) {
+        job.terminate();
         let _ = sidecar.kill();
         let _ = sidecar.wait();
         return Err(error);
@@ -352,10 +414,14 @@ fn start_backend(token: &str) -> Result<(ManagedSidecar, u16), String> {
     {
         Ok(port) => port,
         Err(error) => {
+            #[cfg(windows)]
+            job.terminate();
             let _ = sidecar.kill();
-            let _ = sidecar.wait();
+            let _ = wait_for_child_exit(&mut sidecar, Duration::from_secs(2));
             if let Some(reader) = stderr_reader {
-                let _ = reader.join();
+                if reader.is_finished() {
+                    let _ = reader.join();
+                }
             }
             return Err(format!(
                 "backend did not report a loopback port: {error}\n{}",
@@ -364,10 +430,14 @@ fn start_backend(token: &str) -> Result<(ManagedSidecar, u16), String> {
         }
     };
     if let Err(error) = wait_for_health(&mut sidecar, port, token, Duration::from_secs(20)) {
+        #[cfg(windows)]
+        job.terminate();
         let _ = sidecar.kill();
-        let _ = sidecar.wait();
+        let _ = wait_for_child_exit(&mut sidecar, Duration::from_secs(2));
         if let Some(reader) = stderr_reader {
-            let _ = reader.join();
+            if reader.is_finished() {
+                let _ = reader.join();
+            }
         }
         return Err(format!("{error}\n{}", diagnostic_tail(&diagnostics)));
     }
@@ -555,21 +625,13 @@ fn main() {
         })
         .on_window_event(|event| match event.event() {
             tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
-                let phase = if matches!(event.event(), tauri::WindowEvent::CloseRequested { .. }) {
-                    "close"
-                } else {
-                    "destroyed"
-                };
-                let debug_path = std::env::temp_dir().join("scan2cad-close-debug.txt");
-                let _ = fs::write(&debug_path, phase);
                 let state = event.window().state::<BackendState>();
-                let mut guard = state.process.lock();
-                if let Ok(ref mut guard) = guard {
-                    if let Some(child) = guard.take() {
-                        thread::spawn(move || child.stop());
-                    }
+                state.generation.fetch_add(1, Ordering::SeqCst);
+                let child = state.process.lock().ok().and_then(|mut guard| guard.take());
+                if let Some(child) = child {
+                    // Complete bounded cleanup before the last window can exit.
+                    child.stop();
                 }
-                let _ = fs::write(debug_path, "handler-returned");
             }
             _ => {}
         })
@@ -625,6 +687,20 @@ mod tests {
         assert!(child.try_wait().unwrap().is_some());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn suspended_child_is_contained_before_execution() {
+        let mut command = Command::new("cmd.exe");
+        command.args(["/C", "ping -n 60 127.0.0.1 >NUL"]);
+        command.creation_flags(CREATE_SUSPENDED);
+        let mut child = command.spawn().unwrap();
+        let job = SidecarJob::new().unwrap();
+        job.assign(child.id()).unwrap();
+        resume_suspended_child(child.id()).unwrap();
+        drop(job);
+        assert!(wait_for_child_exit(&mut child, Duration::from_secs(3)));
+    }
+
     #[test]
     fn accepts_only_explicit_loopback_port_handshake() {
         let output = Cursor::new(
@@ -638,7 +714,10 @@ mod tests {
 
     #[test]
     fn starts_packaged_server_with_its_cli_subcommand() {
-        assert_eq!(sidecar_args(), ["server", "--port", "0"]);
+        assert_eq!(
+            sidecar_args(),
+            ["server", "--port", "0", "--shutdown-on-stdin-eof"]
+        );
     }
 
     #[test]

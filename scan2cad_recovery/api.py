@@ -1,7 +1,7 @@
 """Token-protected loopback FastAPI review workflow and orchestrator conforming to Master Spec v10.0."""
 
 from __future__ import annotations
-import hashlib, hmac, json, os, subprocess, sys, tempfile, time, threading
+import asyncio, hashlib, hmac, json, logging, os, subprocess, sys, tempfile, threading, time
 import numpy as np
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
@@ -11,6 +11,7 @@ from .runtime_identity import runtime_identity
 from .studio_security import STUDIO_CSP
 
 _API_RUNTIME_IDENTITY = runtime_identity(Path(__file__))
+logger = logging.getLogger(__name__)
 from fastapi import (
     FastAPI,
     HTTPException,
@@ -62,6 +63,7 @@ from .geometry import GeometryError
 from .calibration import ReferenceConflict
 from .importers import load_scan, ScanError
 from .store import Store, Conflict, Corrupt, utc, ident
+from .workspace_api_lock import WorkspaceApiLock
 from .compiler_candidate import checked_compiler_origin, with_compiler_lineage
 from .services.project_service import ProjectService
 from .multiscan_workflow import multiscan_asset_provenance
@@ -109,34 +111,45 @@ class ReconstructionCancelRequested(Exception):
 @asynccontextmanager
 async def _api_lifespan(app):
     store = app.state.project_store
-    with store.transaction() as c:
-        rows = c.execute(
-            "SELECT id,project_id,payload FROM workflows WHERE type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
-        ).fetchall()
-        for row in rows:
-            payload = json.loads(row["payload"])
-            payload.pop("pause_requested", None)
-            payload.pop("cancel_requested", None)
-            # F-067: Preserve pre-interrupt status so idempotent resume can restore it
-            prior_status = (
-                payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
-            )
-            payload["wf_status_before_interrupt"] = prior_status
-            c.execute(
-                "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
-                ("INTERRUPTED", json.dumps(payload, sort_keys=True), utc(), row["id"]),
-            )
-            store.event(
-                c,
-                row["project_id"],
-                "RECONSTRUCTION_INTERRUPTED",
-                {
-                    "workflow_id": row["id"],
-                    "reason": "SERVER_RESTARTED",
-                    "last_saved_stage": payload.get("last_saved_stage"),
-                },
-            )
-    yield
+    workspace_lock = WorkspaceApiLock(store.root)
+    try:
+        with store.transaction() as c:
+            rows = c.execute(
+                "SELECT id,project_id,payload FROM workflows WHERE type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
+            ).fetchall()
+            for row in rows:
+                payload = json.loads(row["payload"])
+                payload.pop("pause_requested", None)
+                payload.pop("cancel_requested", None)
+                # F-067: Preserve pre-interrupt status so idempotent resume can restore it
+                prior_status = (
+                    payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
+                )
+                payload["wf_status_before_interrupt"] = prior_status
+                c.execute(
+                    "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
+                    ("INTERRUPTED", json.dumps(payload, sort_keys=True), utc(), row["id"]),
+                )
+                store.event(
+                    c,
+                    row["project_id"],
+                    "RECONSTRUCTION_INTERRUPTED",
+                    {
+                        "workflow_id": row["id"],
+                        "reason": "SERVER_RESTARTED",
+                        "last_saved_stage": payload.get("last_saved_stage"),
+                    },
+                )
+        app.state.start_reconstruction_queue()
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(app.state.stop_reconstruction_queue)
+            from .model_manager import stop_owned_llama_server
+
+            await asyncio.to_thread(stop_owned_llama_server)
+    finally:
+        workspace_lock.close()
 
 
 def _new_smart_gpu_engine():
@@ -164,6 +177,9 @@ def create_app(
     app = FastAPI(title="Scan2CAD Studio API", version="0.6.0", lifespan=_api_lifespan)
     app.state.project_store = store
     reconstruction_threads: dict[str, threading.Thread] = {}
+    reconstruction_lock = threading.RLock()
+    reconstruction_worker_id: str | None = None
+    reconstruction_queue_stopping = False
 
     @app.middleware("http")
     async def origin_guard(request: Request, call_next):
@@ -226,9 +242,6 @@ def create_app(
     from .quest_capture_api import register_quest_capture_routes
 
     register_quest_capture_routes(app, store, auth)
-    from .quest_live import register_quest_live_routes
-
-    register_quest_live_routes(app, store, token)
 
     api_context = ApiContext(
         store=store,
@@ -468,6 +481,10 @@ def create_app(
             "open_boundary_status": "POSSIBLE_MESH_OPEN_EDGES_NOT_CONFIRMED_HOLES",
             "metrology_certified": False,
         }
+
+    from .quest_live import register_quest_live_routes
+
+    register_quest_live_routes(app, store, token, quest_source_preview)
 
     def measured(pid, asset_id, expected_revision, family):
         # Never hold an SQLite writer lock during mesh import, geometry fitting
@@ -2134,11 +2151,20 @@ def create_app(
 
             with store.transaction() as c:
                 store.check(c, pid, body.expected_revision)
+                if job_context:
+                    job = c.execute(
+                        "SELECT status FROM workflows WHERE id=? AND project_id=?",
+                        (job_context["workflow_id"], pid),
+                    ).fetchone()
+                    if not job or job["status"] in ("CANCEL_REQUESTED", "CANCELLED"):
+                        raise ReconstructionCancelRequested()
+                    if job["status"] in ("PAUSE_REQUESTED", "PAUSED", "INTERRUPTED"):
+                        raise ReconstructionPauseRequested()
+                    if job["status"] != "RUNNING":
+                        raise Conflict("RECONSTRUCTION_JOB_NOT_RUNNING")
                 for name, data in blobs.items():
-                    h = hashlib.sha256(data).hexdigest()
                     rel = f"cad/{candidate_id}/{name}"
-                    store.path(pid, rel).parent.mkdir(parents=True, exist_ok=True)
-                    store.path(pid, rel).write_bytes(data)
+                    h = store.publish(pid, rel, data)
                     c.execute(
                         "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
                         (ident("artifact"), pid, candidate_id, name, rel, h, utc()),
@@ -2196,6 +2222,10 @@ def create_app(
             kinds, docs = candidate_documents(
                 c, pid, candidate_id, verify_payloads=True
             )
+            source_asset = c.execute(
+                "SELECT original_name FROM assets WHERE id=? AND project_id=?",
+                (docs["lineage.json"].get("source_asset_id"), pid),
+            ).fetchone()
         raw_parameters = docs["model.cad.json"].get("parameters", {})
         parameter_values = {}
         if isinstance(raw_parameters, dict):
@@ -2207,6 +2237,7 @@ def create_app(
                     continue
         return {
             "candidate_id": candidate_id,
+            "source_asset_name": source_asset["original_name"] if source_asset else None,
             "lineage": docs["lineage.json"],
             "cad_ir": docs["model.cad.json"],
             "parameter_values": parameter_values,
@@ -2702,17 +2733,7 @@ def create_app(
             ply_path = Path(temp_dir) / "deviation_heatmap.ply"
             result = gen.generate_heatmap(scan_pts, cad_mesh, output_ply_path=ply_path)
             ply_bytes = ply_path.read_bytes()
-        return result, ply_bytes, kinds["model.step"]["sha256"]
-
-    @app.get("/api/v1/projects/{pid}/metrology/heatmap", dependencies=[Depends(auth)])
-    def get_candidate_deviation_heatmap(
-        pid: str, candidate_id: str, tolerance_mm: float = 0.05
-    ):
-        """Returns candidate-bound, calibrated-input geometric distance estimates."""
-        result, _, candidate_sha256 = candidate_heatmap_snapshot(
-            pid, candidate_id, tolerance_mm
-        )
-        return {
+        summary = {
             "status": result["status"],
             "result_kind": result["result_kind"],
             "calibrated": result["calibrated"],
@@ -2720,7 +2741,7 @@ def create_app(
             "distance_kind": result["distance_kind"],
             "project_id": pid,
             "candidate_id": candidate_id,
-            "candidate_sha256": candidate_sha256,
+            "candidate_sha256": kinds["model.step"]["sha256"],
             "tolerance_band_mm": result["tolerance_band_mm"],
             "point_count": result["point_count"],
             "min_deviation_mm": result["min_deviation_mm"],
@@ -2731,6 +2752,15 @@ def create_app(
             "webgl_ready": True,
             "pcvr_ready": True,
         }
+        return summary, ply_bytes
+
+    @app.get("/api/v1/projects/{pid}/metrology/heatmap", dependencies=[Depends(auth)])
+    def get_candidate_deviation_heatmap(
+        pid: str, candidate_id: str, tolerance_mm: float = 0.05
+    ):
+        """Returns candidate-bound, calibrated-input geometric distance estimates."""
+        summary, _ = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
+        return summary
 
     @app.get(
         "/api/v1/projects/{pid}/metrology/heatmap.ply", dependencies=[Depends(auth)]
@@ -2739,16 +2769,15 @@ def create_app(
         pid: str, candidate_id: str, tolerance_mm: float = 0.05
     ):
         """Streams a fresh heatmap tied to the selected candidate and calibrated scan."""
-        _, content, candidate_sha256 = candidate_heatmap_snapshot(
-            pid, candidate_id, tolerance_mm
-        )
+        summary, content = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
         return Response(
             content=content,
             media_type="application/octet-stream",
             headers={
                 "Content-Disposition": f'inline; filename="heatmap-{candidate_id}.ply"',
                 "Cache-Control": "no-store",
-                "X-Candidate-SHA256": candidate_sha256,
+                "X-Candidate-SHA256": summary["candidate_sha256"],
+                "X-Heatmap-Summary": json.dumps(summary, separators=(",", ":"), allow_nan=False),
             },
         )
 
@@ -3531,33 +3560,30 @@ def create_app(
             "execution": lineage.get("execution"),
         }
 
-    def start_reconstruction_job(pid: str, wid: str) -> None:
-        current = reconstruction_threads.get(wid)
-        if current and current.is_alive():
-            return
-        with store.connect() as c:
-            workflow = c.execute(
-                "SELECT payload FROM workflows WHERE id=? AND project_id=? AND type=?",
-                (wid, pid, "SMART_GPU_RECONSTRUCTION"),
-            ).fetchone()
-            if not workflow:
-                raise HTTPException(
-                    404, detail={"code": "RECONSTRUCTION_JOB_NOT_FOUND"}
-                )
-            payload = json.loads(workflow["payload"])
-        request_body = SmartGpuReconstructRequest(**payload["request"])
-        directory = reconstruction_job_directory(pid, wid)
-        context = {
-            "workflow_id": wid,
-            "directory": directory,
-            "candidate_id": payload["candidate_id"],
-            "cpu_fallback_result": payload.get("cpu_fallback_result"),
-            "cpu_fallback_output": payload.get("cpu_fallback_output"),
-        }
+    def start_reconstruction_job(pid: str, wid: str, retry_status: str) -> None:
+        nonlocal reconstruction_worker_id
 
         def run():
-            token = _RECONSTRUCTION_JOB_CONTEXT.set(context)
+            nonlocal reconstruction_worker_id
+            token = None
             try:
+                with store.connect() as c:
+                    workflow = c.execute(
+                        "SELECT payload FROM workflows WHERE id=? AND project_id=? AND type=?",
+                        (wid, pid, "SMART_GPU_RECONSTRUCTION"),
+                    ).fetchone()
+                if not workflow:
+                    return
+                payload = json.loads(workflow["payload"])
+                request_body = SmartGpuReconstructRequest(**payload["request"])
+                context = {
+                    "workflow_id": wid,
+                    "directory": reconstruction_job_directory(pid, wid),
+                    "candidate_id": payload["candidate_id"],
+                    "cpu_fallback_result": payload.get("cpu_fallback_result"),
+                    "cpu_fallback_output": payload.get("cpu_fallback_output"),
+                }
+                token = _RECONSTRUCTION_JOB_CONTEXT.set(context)
                 result = recovered_candidate_result(pid, context["candidate_id"])
                 if result is None:
                     result = smart_gpu_reconstruct(pid, request_body)
@@ -3589,8 +3615,27 @@ def create_app(
                             "candidate_id": result["candidate_id"],
                         },
                     )
-            except (ReconstructionPauseRequested, ReconstructionCancelRequested):
-                pass
+            except (ReconstructionPauseRequested, ReconstructionCancelRequested) as exc:
+                stopped = "CANCELLED" if isinstance(exc, ReconstructionCancelRequested) else "PAUSED"
+                with store.transaction() as c:
+                    row = c.execute(
+                        "SELECT payload,status FROM workflows WHERE id=? AND project_id=?",
+                        (wid, pid),
+                    ).fetchone()
+                    if row and row["status"] in ("PAUSE_REQUESTED", "CANCEL_REQUESTED"):
+                        if row["status"] == "CANCEL_REQUESTED":
+                            stopped = "CANCELLED"
+                        stopped_payload = json.loads(row["payload"])
+                        stopped_payload.pop("pause_requested", None)
+                        stopped_payload.pop("cancel_requested", None)
+                        c.execute(
+                            "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
+                            (stopped, json.dumps(stopped_payload, sort_keys=True), utc(), wid),
+                        )
+                        store.event(c, pid, "RECONSTRUCTION_" + stopped, {
+                            "workflow_id": wid,
+                            "last_saved_stage": stopped_payload.get("last_saved_stage"),
+                        })
             except HTTPException as exc:
                 detail = exc.detail
                 code = detail.get("code") if isinstance(detail, dict) else str(detail)
@@ -3650,30 +3695,103 @@ def create_app(
                             },
                         )
             finally:
-                _RECONSTRUCTION_JOB_CONTEXT.reset(token)
-                reconstruction_threads.pop(wid, None)
+                if token is not None:
+                    _RECONSTRUCTION_JOB_CONTEXT.reset(token)
+                with reconstruction_lock:
+                    reconstruction_threads.pop(wid, None)
+                    reconstruction_worker_id = None
+                    schedule_reconstruction_queue()
 
         thread = threading.Thread(
             target=run, name=f"scan2cad-reconstruction-{wid}", daemon=True
         )
+        reconstruction_worker_id = wid
         reconstruction_threads[wid] = thread
-        thread.start()
+        try:
+            thread.start()
+        except RuntimeError:
+            reconstruction_threads.pop(wid, None)
+            reconstruction_worker_id = None
+            with store.transaction() as c:
+                c.execute(
+                    "UPDATE workflows SET status=?,updated_at=? WHERE id=? AND status='RUNNING'",
+                    (retry_status, utc(), wid),
+                )
+            raise
 
-    def ensure_reconstruction_slot(c, wid: str | None = None) -> None:
-        query = "SELECT id FROM workflows WHERE type='SMART_GPU_RECONSTRUCTION' AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
-        params = ()
-        if wid is not None:
-            query += " AND id<>?"
-            params = (wid,)
-        if c.execute(query + " LIMIT 1", params).fetchone():
+    def ensure_reconstruction_slot(c) -> None:
+        if reconstruction_worker_id is not None or c.execute(
+            "SELECT id FROM workflows WHERE type='SMART_GPU_RECONSTRUCTION' "
+            "AND status IN ('QUEUED','RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED') LIMIT 1"
+        ).fetchone():
             raise Conflict("RECONSTRUCTION_JOB_ALREADY_RUNNING")
+
+    def schedule_reconstruction_queue() -> str | None:
+        with reconstruction_lock:
+            if reconstruction_queue_stopping or reconstruction_worker_id is not None:
+                return None
+            if not (SMART_RECONSTRUCTION_AVAILABLE or CAD_RECONSTRUCTION_AVAILABLE):
+                return None
+            with store.transaction() as c:
+                row = c.execute(
+                    "SELECT id,project_id FROM workflows "
+                    "WHERE type='SMART_GPU_RECONSTRUCTION' AND status='QUEUED' "
+                    "AND NOT EXISTS (SELECT 1 FROM workflows "
+                    "WHERE type='SMART_GPU_RECONSTRUCTION' "
+                    "AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')) "
+                    "ORDER BY rowid LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    return None
+                c.execute(
+                    "UPDATE workflows SET status='RUNNING',updated_at=? WHERE id=?",
+                    (utc(), row["id"]),
+                )
+            try:
+                start_reconstruction_job(row["project_id"], row["id"], "QUEUED")
+            except RuntimeError:
+                logger.exception("Could not start queued reconstruction %s", row["id"])
+                return None
+            return row["id"]
+
+    def start_reconstruction_queue() -> None:
+        nonlocal reconstruction_queue_stopping
+        with reconstruction_lock:
+            reconstruction_queue_stopping = False
+            schedule_reconstruction_queue()
+
+    def stop_reconstruction_queue() -> None:
+        nonlocal reconstruction_queue_stopping
+        with reconstruction_lock:
+            reconstruction_queue_stopping = True
+            wid = reconstruction_worker_id
+            worker = reconstruction_threads.get(wid) if wid else None
+            if wid:
+                with store.transaction() as c:
+                    row = c.execute("SELECT payload,status FROM workflows WHERE id=?", (wid,)).fetchone()
+                    if row and row["status"] == "RUNNING":
+                        payload = json.loads(row["payload"])
+                        payload["pause_requested"] = True
+                        c.execute(
+                            "UPDATE workflows SET status='PAUSE_REQUESTED',payload=?,updated_at=? WHERE id=?",
+                            (json.dumps(payload, sort_keys=True), utc(), wid),
+                        )
+        # Never join while holding reconstruction_lock: the worker releases its
+        # reservation in its finally block under the same lock.
+        if worker and worker.is_alive():
+            worker.join(timeout=3.0)
+
+    app.state.start_reconstruction_queue = start_reconstruction_queue
+    app.state.stop_reconstruction_queue = stop_reconstruction_queue
 
     @app.post(
         "/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs",
         status_code=202,
         dependencies=[Depends(auth)],
     )
-    def create_reconstruction_job(pid: str, body: SmartGpuReconstructRequest):
+    def create_reconstruction_job(
+        pid: str, body: SmartGpuReconstructRequest, queue_if_busy: bool = False
+    ):
         if not SMART_RECONSTRUCTION_AVAILABLE and not CAD_RECONSTRUCTION_AVAILABLE:
             raise HTTPException(
                 503, detail={"code": "RESUMABLE_RECONSTRUCTION_UNAVAILABLE"}
@@ -3714,40 +3832,60 @@ def create_app(
                 "total_stages": 7 if SMART_RECONSTRUCTION_AVAILABLE else 1,
             },
         }
-        with store.transaction() as c:
-            store.check(c, pid, body.expected_revision)
-            ensure_reconstruction_slot(c)
-            now = utc()
-            c.execute(
-                "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                (
-                    wid,
-                    pid,
-                    "SMART_GPU_RECONSTRUCTION",
-                    "RUNNING",
-                    "scan_loaded",
-                    json.dumps(payload, sort_keys=True),
-                    now,
-                    now,
-                ),
-            )
-            store.event(
-                c,
-                pid,
-                "RECONSTRUCTION_QUEUED",
-                {
-                    "workflow_id": wid,
-                    "asset_id": asset["id"],
-                    "source_sha256": asset["sha256"],
-                },
-            )
-        start_reconstruction_job(pid, wid)
+        status = "QUEUED" if queue_if_busy else "RUNNING"
+        current_step = "scan_loaded"
+        with reconstruction_lock:
+            with store.transaction() as c:
+                store.check(c, pid, body.expected_revision)
+                existing = None
+                if queue_if_busy:
+                    existing = c.execute(
+                        "SELECT id,status,current_step,payload FROM workflows "
+                        "WHERE project_id=? AND type='SMART_GPU_RECONSTRUCTION' "
+                        "AND status IN ('QUEUED','RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')",
+                        (pid,),
+                    ).fetchone()
+                else:
+                    ensure_reconstruction_slot(c)
+                if existing:
+                    payload = json.loads(existing["payload"])
+                    if payload["request"] != request_data or existing["status"] not in (
+                        "QUEUED",
+                        "RUNNING",
+                    ):
+                        raise Conflict("RECONSTRUCTION_JOB_ALREADY_RUNNING")
+                    wid, status = existing["id"], existing["status"]
+                    current_step = existing["current_step"]
+                else:
+                    now = utc()
+                    c.execute(
+                        "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                        (
+                            wid, pid, "SMART_GPU_RECONSTRUCTION", status, current_step,
+                            json.dumps(payload, sort_keys=True), now, now,
+                        ),
+                    )
+                    store.event(
+                        c,
+                        pid,
+                        "RECONSTRUCTION_QUEUED",
+                        {
+                            "workflow_id": wid,
+                            "asset_id": asset["id"],
+                            "source_sha256": asset["sha256"],
+                        },
+                    )
+            if queue_if_busy:
+                if schedule_reconstruction_queue() == wid:
+                    status = "RUNNING"
+            else:
+                start_reconstruction_job(pid, wid, "INTERRUPTED")
         return {
             "id": wid,
             "project_id": pid,
             "type": "SMART_GPU_RECONSTRUCTION",
-            "status": "RUNNING",
-            "current_step": "scan_loaded",
+            "status": status,
+            "current_step": current_step,
             "progress": payload["progress"],
             "events_url": f"/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}/events",
         }
@@ -3810,7 +3948,7 @@ def create_app(
 
     @app.post("/api/v1/workflows/{wid}/pause", dependencies=[Depends(auth)])
     def pause_workflow(wid: str):
-        with store.transaction() as c:
+        with reconstruction_lock, store.transaction() as c:
             r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
             if not r:
                 raise HTTPException(404, detail={"code": "WORKFLOW_NOT_FOUND"})
@@ -3824,6 +3962,8 @@ def create_app(
                         },
                     )
                 payload = json.loads(r["payload"])
+                if c.execute("SELECT 1 FROM artifacts WHERE project_id=? AND candidate_id=? LIMIT 1", (r["project_id"], payload.get("candidate_id"))).fetchone():
+                    raise Conflict("RECONSTRUCTION_ALREADY_PUBLISHED")
                 payload["pause_requested"] = True
                 c.execute(
                     "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
@@ -3862,7 +4002,6 @@ def create_app(
 
     @app.post("/api/v1/workflows/{wid}/resume", dependencies=[Depends(auth)])
     def resume_workflow(wid: str):
-        reconstruction_project_id = None
         current_thread = reconstruction_threads.get(wid)
         with store.connect() as c:
             current = c.execute(
@@ -3878,68 +4017,68 @@ def create_app(
             current_thread.join(timeout=2)
             if current_thread.is_alive():
                 raise HTTPException(409, detail={"code": "RECONSTRUCTION_JOB_STOPPING"})
-        with store.transaction() as c:
-            r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
-            if not r:
-                raise HTTPException(404, detail={"code": "WORKFLOW_NOT_FOUND"})
-            if r["type"] == "SMART_GPU_RECONSTRUCTION":
-                if r["status"] not in ("PAUSED", "INTERRUPTED"):
-                    raise HTTPException(
-                        409,
-                        detail={
-                            "code": "RECONSTRUCTION_JOB_NOT_RESUMABLE",
-                            "current_status": r["status"],
+        with reconstruction_lock:
+            with store.transaction() as c:
+                r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
+                if not r:
+                    raise HTTPException(404, detail={"code": "WORKFLOW_NOT_FOUND"})
+                if r["type"] == "SMART_GPU_RECONSTRUCTION":
+                    if r["status"] not in ("PAUSED", "INTERRUPTED"):
+                        raise HTTPException(
+                            409,
+                            detail={
+                                "code": "RECONSTRUCTION_JOB_NOT_RESUMABLE",
+                                "current_status": r["status"],
+                            },
+                        )
+                    payload = json.loads(r["payload"])
+                    request_data = payload["request"]
+                    store.check(c, r["project_id"], request_data["expected_revision"])
+                    ensure_reconstruction_slot(c)
+                    payload.pop("pause_requested", None)
+                    payload.pop("cancel_requested", None)
+                    c.execute(
+                        "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
+                        ("RUNNING", json.dumps(payload, sort_keys=True), utc(), wid),
+                    )
+                    store.event(
+                        c,
+                        r["project_id"],
+                        "RECONSTRUCTION_RESUME_REQUESTED",
+                        {
+                            "workflow_id": wid,
+                            "from_stage": payload.get("progress", {}).get("stage"),
                         },
                     )
-                payload = json.loads(r["payload"])
-                request_data = payload["request"]
-                store.check(c, r["project_id"], request_data["expected_revision"])
-                ensure_reconstruction_slot(c, wid)
-                payload.pop("pause_requested", None)
-                payload.pop("cancel_requested", None)
-                c.execute(
-                    "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
-                    ("RUNNING", json.dumps(payload, sort_keys=True), utc(), wid),
-                )
-                store.event(
-                    c,
-                    r["project_id"],
-                    "RECONSTRUCTION_RESUME_REQUESTED",
-                    {
-                        "workflow_id": wid,
-                        "from_stage": payload.get("progress", {}).get("stage"),
-                    },
-                )
-                reconstruction_project_id = r["project_id"]
-            else:
-                if r["status"] != "PAUSED":
-                    raise HTTPException(
-                        409,
-                        detail={
-                            "code": "WORKFLOW_NOT_PAUSED",
-                            "current_status": r["status"],
-                        },
+                else:
+                    if r["status"] != "PAUSED":
+                        raise HTTPException(
+                            409,
+                            detail={
+                                "code": "WORKFLOW_NOT_PAUSED",
+                                "current_status": r["status"],
+                            },
+                        )
+                    c.execute(
+                        "UPDATE workflows SET status=?, updated_at=? WHERE id=?",
+                        ("RUNNING", utc(), wid),
                     )
-                c.execute(
-                    "UPDATE workflows SET status=?, updated_at=? WHERE id=?",
-                    ("RUNNING", utc(), wid),
-                )
-                store.event(
-                    c, r["project_id"], "WORKFLOW_RESUMED", {"workflow_id": wid}
-                )
-                return {"id": wid, "status": "RUNNING"}
-        if reconstruction_project_id:
-            start_reconstruction_job(reconstruction_project_id, wid)
+                    store.event(
+                        c, r["project_id"], "WORKFLOW_RESUMED", {"workflow_id": wid}
+                    )
+                    return {"id": wid, "status": "RUNNING"}
+            start_reconstruction_job(r["project_id"], wid, r["status"])
             return {"id": wid, "status": "RUNNING", "resumed_from_saved_stage": True}
+
 
     @app.post("/api/v1/workflows/{wid}/cancel", dependencies=[Depends(auth)])
     def cancel_workflow(wid: str):
-        with store.transaction() as c:
+        with reconstruction_lock, store.transaction() as c:
             r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
             if not r:
                 raise HTTPException(404, detail={"code": "WORKFLOW_NOT_FOUND"})
             if r["type"] == "SMART_GPU_RECONSTRUCTION":
-                if r["status"] in ("PAUSED", "INTERRUPTED"):
+                if r["status"] in ("QUEUED", "PAUSED", "INTERRUPTED"):
                     payload = json.loads(r["payload"])
                     payload.pop("pause_requested", None)
                     payload.pop("cancel_requested", None)
@@ -3966,6 +4105,8 @@ def create_app(
                         },
                     )
                 payload = json.loads(r["payload"])
+                if c.execute("SELECT 1 FROM artifacts WHERE project_id=? AND candidate_id=? LIMIT 1", (r["project_id"], payload.get("candidate_id"))).fetchone():
+                    raise Conflict("RECONSTRUCTION_ALREADY_PUBLISHED")
                 payload.pop("pause_requested", None)
                 payload["cancel_requested"] = True
                 c.execute(

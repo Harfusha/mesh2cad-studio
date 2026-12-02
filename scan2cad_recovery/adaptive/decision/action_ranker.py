@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -55,11 +56,28 @@ class ActionRanker:
         self.action_failure_counts: dict[str, int] = {}
         self.consecutive_stagnant_iterations: int = 0
         self.last_loss: float = float("inf")
+        self.evidence_revision: int | None = None
+
+    def reset_execution_history(self) -> None:
+        self.executed_action_hashes.clear()
+        self.action_failure_counts.clear()
+        self.consecutive_stagnant_iterations = 0
+        self.last_loss = float("inf")
+        self.evidence_revision = None
+
+    def prepare_evidence(self, revision: int) -> None:
+        """A changed observation set permits re-evaluation and resets plateau detection."""
+        if self.evidence_revision is not None and revision != self.evidence_revision:
+            self.consecutive_stagnant_iterations = 0
+            self.last_loss = float("inf")
+        self.evidence_revision = revision
 
     @staticmethod
     def _action_signature(act: Action, evidence_revision: int | None = None) -> str:
-        # Include evidence revision or hash only for non-repeating identical state attempts
-        return f"{act.backend_id}_{act.operation.value}_{sorted(act.target_regions)}"
+        return json.dumps(
+            [evidence_revision, act.backend_id, act.operation.value, sorted(act.target_regions)],
+            separators=(",", ":"),
+        )
 
     def rank_actions(
         self,
@@ -69,6 +87,7 @@ class ActionRanker:
         available_backends: set[str] | None = None,
     ) -> list[RankedAction]:
         """Generate, capability-filter, and rank all feasible next actions."""
+        self.prepare_evidence(evidence_map.revision)
         proposed_actions = self._generate_candidate_actions(
             evidence_map, candidates, profile, available_backends=available_backends
         )
@@ -84,7 +103,7 @@ class ActionRanker:
         compute_w = self.lambda_compute * profile_compute_mult
 
         for act in proposed_actions:
-            act_sig = self._action_signature(act)
+            act_sig = self._action_signature(act, self.evidence_revision)
             if (
                 act_sig in self.executed_action_hashes
                 and act.operation != ActionKind.STOP
@@ -133,7 +152,7 @@ class ActionRanker:
         self, action: Action, loss_after: float, *, success: bool = True
     ) -> None:
         """Record action attempt, failure count, and signed loss progress (F-026)."""
-        act_sig = self._action_signature(action)
+        act_sig = self._action_signature(action, self.evidence_revision)
         self.executed_action_hashes.add(act_sig)
         if not success:
             self.action_failure_counts[act_sig] = (

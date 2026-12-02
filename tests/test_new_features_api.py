@@ -213,8 +213,7 @@ def test_3mf_export_uses_confirmed_hash_checked_candidate(fixture_client):
     assert b"element vertex" in heatmap_ply.content
     assert heatmap_ply.headers["X-Candidate-SHA256"] == heatmap.json()["candidate_sha256"]
     ply_summary = json.loads(heatmap_ply.headers["X-Heatmap-Summary"])
-    assert ply_summary["candidate_id"] == candidate_id
-    assert ply_summary["point_count"] == heatmap.json()["point_count"]
+    assert ply_summary == heatmap.json()
 
 
 def test_metrology_report_requires_an_exact_candidate(fixture_client):

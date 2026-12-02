@@ -3129,7 +3129,7 @@
       "title": "s2c_suggest_pmiArguments",
       "type": "object"
     },
-    "description": "Suggest ISO 286 / ISO 1101 semantic GD&T PMI annotations via local LLM or rule engine."
+    "description": "Suggest unverified PMI for review using a local model or static examples."
   },
   {
     "name": "adaptive_workflow_start",

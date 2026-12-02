@@ -551,6 +551,43 @@ def test_multiscan_confirmation_refuses_a_changed_raw_source(tmp_path, monkeypat
         )
 
 
+def test_multiscan_confirmation_discards_output_when_revision_changes_mid_build(
+    tmp_path, monkeypatch
+):
+    from scan2cad_recovery import multiscan_workflow as workflow
+
+    monkeypatch.setattr(workflow, "_load_surface_mesh", lambda *_: None)
+    store, project, ids = _project(tmp_path)
+    proposal = propose_multiscan(store, project, 5, ids)
+    original_sample = workflow._balanced_multiscan_points
+
+    def adjust_during_build(rows, transforms, **kwargs):
+        workflow.multiscan_adjust(
+            store,
+            project,
+            proposal["workflow_id"],
+            proposal["revision"],
+            ids[1],
+            rotation_delta_deg=[0.0, 0.0, 0.0],
+            translation_delta=[0.0, 0.0, 0.0],
+        )
+        return original_sample(rows, transforms, **kwargs)
+
+    monkeypatch.setattr(workflow, "_balanced_multiscan_points", adjust_during_build)
+    with pytest.raises(Conflict, match="PROJECT_REVISION_CONFLICT"):
+        workflow.confirm_multiscan(
+            store, project, proposal["workflow_id"], proposal["revision"], True
+        )
+
+    with store.connect() as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM assets WHERE project_id=?", (project,)
+        ).fetchone()[0] == len(ids)
+        assert store.row(connection, "workflows", proposal["workflow_id"], project)[
+            "status"
+        ] == "REVIEW_REQUIRED"
+
+
 def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path):
     import anyio
     import json
@@ -1585,6 +1622,10 @@ def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(
     assert result["status"] == "REVIEW_REQUIRED"
     assert result["reason"] == "AMBIGUOUS_ALIGNMENT"
     assert result["candidate_created"] is False
+    saved = multiscan_status(store, project, result["workflow_id"])
+    assert saved["unresolved_asset_ids"] == ids[1:]
+    assert saved["transforms"][1:] == [None, None]
+    assert all(view["status"] == "UNRESOLVED" for view in saved["alignment_views"][1:])
 
 
 def test_unconfirmed_alignment_never_creates_merged_asset(tmp_path):
@@ -1792,6 +1833,7 @@ def test_mcp_multiscan_status_exposes_bounded_preview_without_transform_matrices
         lambda *_: {
             "status": "REVIEW_REQUIRED",
             "workflow_id": "workflow-review",
+            "revision": 4,
             "transforms": [[[1.0, 0.0, 0.0, 0.0]]],
             "candidate_created": False,
         },
@@ -1801,6 +1843,7 @@ def test_mcp_multiscan_status_exposes_bounded_preview_without_transform_matrices
         "_multiscan_preview",
         lambda *_: {
             "status": "REVIEW_REQUIRED",
+            "revision": 4,
             "preview": {
                 "status": "PREVIEW_ONLY",
                 "display_points": points,
@@ -1820,6 +1863,31 @@ def test_mcp_multiscan_status_exposes_bounded_preview_without_transform_matrices
     assert preview["display_point_count_before_compaction"] == 1200
     assert preview["bounds"]["max"] == [1199.0, 0.0, 0.0]
     assert len(json.dumps(result, separators=(",", ":"))) < 20_000
+
+
+def test_mcp_multiscan_status_refuses_preview_from_newer_revision(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "cadquery", types.ModuleType("cadquery"))
+    from scan2cad_recovery import mcp_server
+
+    monkeypatch.setattr(mcp_server, "get_store", lambda: object())
+    monkeypatch.setattr(
+        mcp_server,
+        "_multiscan_status",
+        lambda *_: {"status": "REVIEW_REQUIRED", "revision": 7},
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "_multiscan_preview",
+        lambda *_: {"revision": 8, "preview": {"status": "PREVIEW_ONLY"}},
+    )
+
+    assert mcp_server.multiscan_status("project-test", "workflow-review") == {
+        "status": "REFUSED",
+        "error": "PROJECT_REVISION_CONFLICT",
+    }
 
 
 def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path):
@@ -2624,3 +2692,29 @@ def test_multiscan_point_limit_uses_cuda_voxels_when_available():
     assert np.isfinite(points).all()
     assert float(points[:, 0].min() - origin[0]) < 1.0
     assert float(points[:, 0].max() - origin[0]) > 249.0
+
+
+def test_registration_graph_resolves_earlier_view_through_later_bridge(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+    store, project, ids = _chain_project(tmp_path)
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
+    calls = []
+
+    def align(_reference, _moving):
+        calls.append(True)
+        if len(calls) == 1:
+            return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0,
+                    "rms_source_units_estimate": float("inf"), "matrix": None}
+        matrix = np.eye(4)
+        matrix[0, 3] = 4.0 if len(calls) == 2 else 1.0
+        return {"status": "ALIGNED", "matrix": matrix.tolist(), "confidence": 0.9}
+
+    monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", align)
+    result = propose_multiscan(store, project, 2, ids)
+    assert len(calls) == 3
+    assert result["alignment_state"] == "ALIGNED"
+    assert result["candidate_created"] is False
+    saved = multiscan_status(store, project, result["workflow_id"])
+    np.testing.assert_allclose(np.asarray(saved["transforms"][1])[:3, 3], [3.0, 0.0, 0.0])
+    np.testing.assert_allclose(np.asarray(saved["transforms"][2])[:3, 3], [4.0, 0.0, 0.0])
+    assert result["pairwise"][0]["rms_source_units_estimate"] is None

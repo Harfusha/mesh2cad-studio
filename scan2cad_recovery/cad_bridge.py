@@ -49,7 +49,7 @@ class FreeCadScriptBridge:
         }
         if features and any(
             feat.get("operation") not in {
-                "EXTRUDED_RECTANGLE", "BOX", "CYLINDER", "HOLE", "HOLE_PATTERN"
+                "EXTRUDED_RECTANGLE", "BOX", "CYLINDER", "HOLE", "HOLE_PATTERN", "TRANSFORM"
             }
             for feat in features
         ):
@@ -62,6 +62,42 @@ class FreeCadScriptBridge:
                 raise ValueError("CAD_FREECAD_PARAMETERS_INVALID")
 
         if features:
+            transform_compiler = None
+            transform_index = next(
+                (
+                    index
+                    for index, feature in enumerate(features)
+                    if feature.get("operation") == "TRANSFORM"
+                ),
+                None,
+            )
+            if transform_index is not None:
+                transform = features[transform_index]
+                target_id = transform.get("target") or next(
+                    iter(transform.get("depends_on", [])), None
+                )
+                prefix = features[:transform_index]
+                primitive_count = sum(
+                    feature.get("operation")
+                    in ("EXTRUDED_RECTANGLE", "BOX", "CYLINDER")
+                    for feature in prefix
+                )
+                if (
+                    transform_index != len(features) - 1
+                    or transform_index == 0
+                    or target_id != features[transform_index - 1].get("id")
+                    or primitive_count != 1
+                    or features[0].get("operation")
+                    not in ("EXTRUDED_RECTANGLE", "BOX", "CYLINDER")
+                    or self.data.get("result_feature_id", features[-1].get("id"))
+                    != features[-1].get("id")
+                ):
+                    raise ValueError("CAD_FREECAD_TRANSFORM_CHAIN_UNSUPPORTED")
+                from .cad_compiler import CadCompiler
+
+                transform_compiler = CadCompiler(self.data)
+                transform_compiler.validate_schema()
+
             for idx, feat in enumerate(features):
                 fid = feat.get("id", f"feature_{idx}")
                 op = feat.get("operation", "")
@@ -157,6 +193,29 @@ class FreeCadScriptBridge:
                         f"    cutter = Part.makeCylinder({diameter / 2:.4f}, solids[0].BoundBox.ZLength + 2.0, App.Vector(hx, hy, solids[0].BoundBox.ZMin - 1.0))",
                         "    solids[0] = solids[0].cut(cutter)",
                     ])
+                elif op == "TRANSFORM":
+                    matrix = transform_compiler._transform_matrix(
+                        p.get("matrix"), fid
+                    )
+                    from scipy.spatial.transform import Rotation
+
+                    rotvec = Rotation.from_matrix(matrix[:3, :3]).as_rotvec()
+                    angle_radians = math.sqrt(
+                        sum(float(component) ** 2 for component in rotvec)
+                    )
+                    angle = math.degrees(angle_radians)
+                    if angle > 1e-12:
+                        axis = tuple(float(component / angle_radians) for component in rotvec)
+                        lines.append(
+                            "solids[0].rotate(App.Vector(0, 0, 0), "
+                            f"App.Vector({axis[0]!r}, {axis[1]!r}, "
+                            f"{axis[2]!r}), {angle!r})"
+                        )
+                    translation = tuple(float(value) for value in matrix[:3, 3])
+                    lines.append(
+                        f"solids[0].translate(App.Vector({translation[0]!r}, "
+                        f"{translation[1]!r}, {translation[2]!r}))"
+                    )
                 else:
                     raise ValueError("CAD_FREECAD_OPERATION_UNSUPPORTED")
         else:

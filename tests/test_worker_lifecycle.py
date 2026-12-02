@@ -127,7 +127,7 @@ def test_active_job_revalidates_mutated_limits_before_launch(tmp_path):
     assert job.process is None
 
 
-def test_job_manifest_roundtrips_resource_class_and_rejects_limits_over_class_cap():
+def test_job_manifest_roundtrips_resource_class_and_rejects_limits_over_class_cap(monkeypatch):
     limits = JobLimits(timeout_seconds=30, memory_budget_mb=1024, cpu_threads=2, requires_gpu=True)
     manifest = JobManifest(
         job_id="job-gpu",
@@ -142,6 +142,8 @@ def test_job_manifest_roundtrips_resource_class_and_rejects_limits_over_class_ca
     assert payload["job_class"] == "gpu"
     assert JobManifest.from_dict(payload).job_class is JobClass.GPU
 
+    # Keep the invalid value under the host's OS limit so this reaches the class cap.
+    monkeypatch.setattr("scan2cad_recovery.worker_protocol.os.cpu_count", lambda: 4)
     manifest.limits.cpu_threads = 3
     with pytest.raises(ValueError, match="JOB_RESOURCE_CLASS_LIMIT_EXCEEDED"):
         manifest.validate_resource_policy()

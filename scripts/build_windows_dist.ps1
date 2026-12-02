@@ -89,8 +89,6 @@ Write-Host "Building native geometry kernel from source..."
 & cargo build --locked --release --manifest-path $geometryManifest
 if ($LASTEXITCODE -ne 0) { throw "Rust geometry kernel build failed." }
 if (-not (Test-Path -LiteralPath $geometryDll -PathType Leaf)) { throw "Rust geometry kernel output is missing: $geometryDll" }
-Copy-Item -LiteralPath $geometryDll -Destination $geometryRuntime -Force
-if ((Get-Item -LiteralPath $geometryRuntime).Length -le 0) { throw "Rust geometry kernel runtime DLL is empty." }
 
 # 2. Build the Python package and self-contained backend sidecar
 Write-Host "[2/3] Building Python wheel and Tauri backend sidecar..."
@@ -108,9 +106,20 @@ try {
     if ($LASTEXITCODE -ne 0 -or $torchCudaVersion -ne "13.0") { throw "The release environment must contain the CUDA 13.0 PyTorch wheel; found CUDA runtime: '$torchCudaVersion'." }
     $buildMetadataPath = Join-Path $outputPath "scan2cad-build-metadata.json"
     $metadataGenerator = Join-Path $repoRoot "scripts/generate_build_metadata.py"
-    & $buildPython $metadataGenerator --root $repoRoot --output $buildMetadataPath --geometry-runtime $geometryRuntime
+    & $buildPython $metadataGenerator --root $repoRoot --output $buildMetadataPath --geometry-runtime $geometryDll
     if ($LASTEXITCODE -ne 0) { throw "Could not generate build metadata." }
+    $geometrySourceHash = (Get-FileHash -LiteralPath $geometryDll -Algorithm SHA256).Hash.ToLowerInvariant()
+    $buildMetadata = Get-Content -LiteralPath $buildMetadataPath -Raw | ConvertFrom-Json
+    if ($buildMetadata.geometry_core_sha256 -ne $geometrySourceHash) {
+        throw "Build metadata does not bind the freshly built geometry DLL."
+    }
     if (Test-Path -LiteralPath $rootBuildMetadataPath) { throw "Refusing to overwrite existing build metadata: $rootBuildMetadataPath" }
+    Copy-Item -LiteralPath $geometryDll -Destination $geometryRuntime -Force -ErrorAction Stop
+    $geometryRuntimeItem = Get-Item -LiteralPath $geometryRuntime
+    $geometryRuntimeHash = (Get-FileHash -LiteralPath $geometryRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($geometryRuntimeItem.Length -le 0 -or $geometryRuntimeHash -ne $geometrySourceHash) {
+        throw "Packaged geometry DLL does not match the build metadata."
+    }
     Copy-Item -LiteralPath $buildMetadataPath -Destination $rootBuildMetadataPath
     $createdRootBuildMetadata = $true
     $env:SCAN2CAD_BUILD_METADATA_PATH = $buildMetadataPath

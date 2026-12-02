@@ -286,3 +286,14 @@ def test_same_scale_partial_surfaces_with_bad_fit_are_not_mislabeled_as_scale_co
     assert proposal["status"] == "NEEDS_REVIEW"
     assert proposal["reason"] == "ALIGNMENT_RESIDUAL_HIGH"
     assert "SCALE_CONFLICT" in proposal["possible_causes"]
+
+
+def test_pairwise_registration_tolerance_does_not_depend_on_frame_translation():
+    cloud = _asymmetric_cloud(count=800)
+    shifted = cloud + np.array([30000.0, -10000.0, 5000.0])
+    original = propose_pairwise_alignment(cloud, cloud)
+    offset = propose_pairwise_alignment(cloud, shifted)
+    assert original["status"] == offset["status"] == "ALIGNED"
+    assert offset["overlap_fraction"] == pytest.approx(original["overlap_fraction"])
+    np.testing.assert_allclose(np.asarray(offset["matrix"])[:3, 3],
+                               [-30000., 10000., -5000.], atol=0.01)

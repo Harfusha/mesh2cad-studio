@@ -176,6 +176,10 @@ def test_b06_fpfh_global_plus_gicp_aligns_large_45deg_rotation():
     assert rms_after < rms_before * 0.35
     assert rms_after < 1.8
     assert abs(float(np.linalg.det(se3[:3, :3])) - 1.0) < 1e-3
+    assert aligned.dtype == np.float64
+    np.testing.assert_allclose(
+        aligned, src_pts @ se3[:3, :3].T + se3[:3, 3], rtol=0, atol=1e-9,
+    )
 
 
 def test_b10_a21_a22_envelope_poisson_and_multiscale_detail_transfer():

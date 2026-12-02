@@ -55,3 +55,31 @@ def test_solve_empty_constraints():
     res = solve_geometric_constraints(pts, [])
     assert res["status"] == "UNCHANGED"
     assert res["solved_points"]["A"] == [1.0, 2.0, 3.0]
+
+
+def test_incompatible_constraints_never_report_solved():
+    res = ConstraintGraphSolver().solve(
+        {"A": [0., 0., 0.], "B": [10., 0., 0.]},
+        [{"type": "DISTANCE", "p1": "A", "p2": "B", "target": x} for x in (10., 20.)],
+    )
+    assert res["status"] == "PARTIAL"
+    assert res["max_constraint_residual"] >= 4.99
+    assert not all(c["satisfied"] for c in res["constraint_results"])
+
+
+def test_radius_and_invalid_constraints_are_not_ignored():
+    points = {"C": [0., 0., 0.], "P": [3., 0., 0.]}
+    res = ConstraintGraphSolver().solve(points, [{"type": "RADIUS", "p1": "C", "p2": "P", "target": 5.}])
+    assert res["status"] == "SOLVED"
+    assert res["max_constraint_residual"] <= 1e-5
+    with pytest.raises(ValueError, match="UNSUPPORTED_CONSTRAINT_TYPE"):
+        ConstraintGraphSolver().solve(points, [{"type": "TYPO"}])
+
+
+def test_degenerate_perpendicular_is_not_satisfied():
+    res = ConstraintGraphSolver().solve(
+        {"A": [0., 0., 0.], "B": [0., 0., 0.], "C": [0., 1., 0.]},
+        [{"type": "PERPENDICULAR", "p1": "A", "p2": "A", "p3": "C"}],
+    )
+    assert res["status"] == "PARTIAL"
+    assert res["constraint_results"][0]["degenerate"]

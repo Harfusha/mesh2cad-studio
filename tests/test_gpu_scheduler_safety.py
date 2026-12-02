@@ -69,3 +69,16 @@ def test_shared_vram_status_migrates_legacy_schema_and_counts_active_rows(
     assert status["available_pool_mb"] == 768
     assert status["reservations_count"] == 1
     assert status["client_usage_mb"] == {"scan2cad": 256}
+
+
+def test_reservations_expire_when_pid_is_reused(monkeypatch, tmp_path):
+    database = tmp_path / "reservations.sqlite3"
+    monkeypatch.setattr(gpu_scheduler, "_reservation_database", lambda: database)
+    monkeypatch.setattr(gpu_scheduler, "_process_is_alive", lambda pid: True)
+    owner = ["birth-1"]
+    monkeypatch.setattr(gpu_scheduler, "_process_birth_identity", lambda pid: owner[0])
+    lease = gpu_scheduler._shared_gpu_reservation(512, 1024, max_pool_mb=1024)
+    assert lease
+    assert gpu_scheduler.get_shared_vram_status(1024)["allocated_mb"] == 512
+    owner[0] = "birth-2"
+    assert gpu_scheduler.get_shared_vram_status(1024)["allocated_mb"] == 0

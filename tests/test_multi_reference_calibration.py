@@ -49,34 +49,38 @@ def test_conflicting_reference_is_reported_independently_of_average(fixture_clie
     assert good.status_code==200,good.text
 
 
-def test_consistent_multi_scale_is_persistent_and_used_by_real_native_cad(fixture_client):
-    c,root=fixture_client;pid,aid=project_and_import(c);base=f'/api/v1/projects/{pid}'
-    raw=list((root/'project_files'/pid/'raw').glob('*.ply'))[0]
-    original=hashlib.sha256(raw.read_bytes()).hexdigest()
-    answer=c.post(base+'/calibrate/references',json=body(aid))
-    assert answer.status_code==200,answer.text
-    assert answer.json()['revision']==2
-    assert answer.json()['scale_mm_per_source_unit']==pytest.approx(2)
-    persisted=c.get(base+'/calibration/'+aid)
-    assert persisted.status_code==200
-    assert persisted.json()['references'][0]['reference_id']=='measurement-1'
-    assert persisted.json()['uncertainty']['not_metrological_certification']
-    draft=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid,'family':'PLATE_FOUR_HOLES'})
-    assert draft.status_code==201,draft.text
-    j=draft.json();assert j['parameters']['length']==pytest.approx(160,abs=.001)
-    assert j['parameters']['hole_diameter']==pytest.approx(10,abs=.001)
-    built=c.post(base+'/cad/build',json={'expected_revision':3,'asset_id':aid,
-            'proposal_id':j['proposal_id'],'user_confirmed':True,**j['parameters']})
-    assert built.status_code==201,built.text
-    assert built.json()['validation']['status']=='INSUFFICIENT_DATA'
+def test_consistent_multi_scale_is_persistent_and_used_by_real_native_cad(tmp_path):
+    root = tmp_path / 'workspace'
+    token = 'Q' * 48
+    with TestClient(create_app(root, token=token), base_url='http://127.0.0.1',
+                    headers={'Authorization': 'Bearer ' + token}) as c:
+        pid,aid=project_and_import(c);base=f'/api/v1/projects/{pid}'
+        raw=list((root/'project_files'/pid/'raw').glob('*.ply'))[0]
+        original=hashlib.sha256(raw.read_bytes()).hexdigest()
+        answer=c.post(base+'/calibrate/references',json=body(aid))
+        assert answer.status_code==200,answer.text
+        assert answer.json()['revision']==2
+        assert answer.json()['scale_mm_per_source_unit']==pytest.approx(2)
+        persisted=c.get(base+'/calibration/'+aid)
+        assert persisted.status_code==200
+        assert persisted.json()['references'][0]['reference_id']=='measurement-1'
+        assert persisted.json()['uncertainty']['not_metrological_certification']
+        draft=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid,'family':'PLATE_FOUR_HOLES'})
+        assert draft.status_code==201,draft.text
+        j=draft.json();assert j['parameters']['length']==pytest.approx(160,abs=.001)
+        assert j['parameters']['hole_diameter']==pytest.approx(10,abs=.001)
+        built=c.post(base+'/cad/build',json={'expected_revision':3,'asset_id':aid,
+                'proposal_id':j['proposal_id'],'user_confirmed':True,**j['parameters']})
+        assert built.status_code==201,built.text
+        assert built.json()['validation']['status']=='INSUFFICIENT_DATA'
     import cadquery as cq
     step=root/'project_files'/pid/'cad'/built.json()['candidate_id']/'model.step'
     shape=cq.importers.importStep(str(step)).val()
     assert shape.isValid() and len(shape.Solids())==1
     assert shape.Volume()==pytest.approx((80*40*5-4*math.pi*(2.5**2)*5)*8,abs=.01)
     assert hashlib.sha256(raw.read_bytes()).hexdigest()==original
-    reopened=create_app(root,token='Q'*48)
-    with TestClient(reopened,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'Q'*48}) as r:
+    reopened=create_app(root,token=token)
+    with TestClient(reopened,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+token}) as r:
         cal_res = r.get(base+'/calibration/'+aid)
         assert cal_res.status_code==200, f"status={cal_res.status_code} text={cal_res.text}"
         assert cal_res.json()['reference_count']==3

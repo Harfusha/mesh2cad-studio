@@ -5,6 +5,7 @@ metrological proof. No ground truth CAD is read by the production detector.
 """
 from __future__ import annotations
 import hashlib, json, math, tempfile
+from contextlib import contextmanager
 from pathlib import Path
 import cadquery as cq
 import numpy as np
@@ -19,8 +20,8 @@ pytestmark = pytest.mark.integration
 
 SOURCE=Path(__file__).resolve().parents[1]/'fixtures/synthetic_annular_sleeve.ply'
 
-@pytest.fixture
-def scene(tmp_path):
+@contextmanager
+def _open_scene(tmp_path):
     app=create_app(tmp_path/'workspace',token='S'*48)
     with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'S'*48}) as c:
         project=c.post('/api/v1/projects',json={'name':'Synthetic sleeve'}).json()
@@ -30,6 +31,12 @@ def scene(tmp_path):
         assert upload.status_code==201,upload.text
         aid=upload.json()['asset_id']
         yield c,base,pid,aid,tmp_path
+
+
+@pytest.fixture
+def scene(tmp_path):
+    with _open_scene(tmp_path) as values:
+        yield values
 
 
 def calibrated(scene):
@@ -120,52 +127,53 @@ def test_http_requires_calibration_and_part_frame(scene):
     assert proposed(scene,3).status_code==409
 
 
-def test_http_sleeve_build_rebuild_and_persistent_lineage(scene):
-    c,b,p,a,root=scene
-    calibrated(scene);registered(scene)
-    suggestion=proposed(scene).json()
-    params=suggestion['parameters']
-    payload={'expected_revision':4,'asset_id':a,'proposal_id':suggestion['proposal_id'],
-             'user_confirmed':False,**params}
-    assert c.post(b+'/cad/build/sleeve',json=payload).status_code==409
-    # A sleeve proposal must not be consumable using the legacy plate route.
-    plate=c.post(b+'/cad/build',json={'expected_revision':4,'asset_id':a,'proposal_id':suggestion['proposal_id'],
-            'user_confirmed':True,'length':80.,'width':40.,
-            'thickness':5.,'hole_diameter':5.,'pitch_x':60.,'pitch_y':20.})
-    assert plate.status_code==409
-    result=c.post(b+'/cad/build/sleeve',json={**payload,'user_confirmed':True})
-    assert result.status_code==201,result.text
-    built=result.json();assert built['revision']==5
-    assert built['validation']['status']=='INSUFFICIENT_DATA'
-    original_step=None
-    for kind,artifact in built['artifacts'].items():
-        response=c.get(artifact['url'])
-        assert response.status_code==200
-        assert hashlib.sha256(response.content).hexdigest()==artifact['sha256']
-        if kind=='model.step':original_step=response.content
-    info=c.get(b+'/cad/candidates/'+built['candidate_id']).json()
-    assert info['cad_ir']['family']=='COAXIAL_THROUGH_BORE_SLEEVE'
-    assert info['lineage']['family']=='COAXIAL_THROUGH_BORE_SLEEVE'
-    assert set(info['cad_ir']['parameters'])=={'outer_radius','bore_radius','height'}
-    changed={'outer_radius':15.75}
-    path=b+'/cad/candidates/'+built['candidate_id']+'/rebuild'
-    assert c.post(path,json={'expected_revision':5,'user_confirmed':False,'changes':changed,
-            'unlock_parameters':['outer_radius']}).status_code==409
-    assert c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':changed,
-            'unlock_parameters':[]}).status_code==409
-    assert c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':{'length':100.},
-            'unlock_parameters':['length']}).status_code==409
-    new=c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':changed,
-            'unlock_parameters':['outer_radius']})
-    assert new.status_code==201,new.text
-    after=new.json();assert after['parent_candidate_id']==built['candidate_id']
-    assert after['revision']==6 and after['validation']['step_roundtrip_valid']
-    assert after['validation']['volume_mm3']>built['validation']['volume_mm3']
-    old_download=c.get(built['artifacts']['model.step']['url'])
-    assert old_download.content==original_step
-    assert c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':changed,
-            'unlock_parameters':['outer_radius']}).status_code==409
-    # Re-open a new app instance on disk and check permanent lineage/revisions.
+def test_http_sleeve_build_rebuild_and_persistent_lineage(tmp_path):
+    with _open_scene(tmp_path) as scene_data:
+        c, b, _, a, root = scene_data
+        calibrated(scene_data);registered(scene_data)
+        suggestion=proposed(scene_data).json()
+        params=suggestion['parameters']
+        payload={'expected_revision':4,'asset_id':a,'proposal_id':suggestion['proposal_id'],
+                 'user_confirmed':False,**params}
+        assert c.post(b+'/cad/build/sleeve',json=payload).status_code==409
+        # A sleeve proposal must not be consumable using the legacy plate route.
+        plate=c.post(b+'/cad/build',json={'expected_revision':4,'asset_id':a,'proposal_id':suggestion['proposal_id'],
+                'user_confirmed':True,'length':80.,'width':40.,
+                'thickness':5.,'hole_diameter':5.,'pitch_x':60.,'pitch_y':20.})
+        assert plate.status_code==409
+        result=c.post(b+'/cad/build/sleeve',json={**payload,'user_confirmed':True})
+        assert result.status_code==201,result.text
+        built=result.json();assert built['revision']==5
+        assert built['validation']['status']=='INSUFFICIENT_DATA'
+        original_step=None
+        for kind,artifact in built['artifacts'].items():
+            response=c.get(artifact['url'])
+            assert response.status_code==200
+            assert hashlib.sha256(response.content).hexdigest()==artifact['sha256']
+            if kind=='model.step':original_step=response.content
+        info=c.get(b+'/cad/candidates/'+built['candidate_id']).json()
+        assert info['cad_ir']['family']=='COAXIAL_THROUGH_BORE_SLEEVE'
+        assert info['lineage']['family']=='COAXIAL_THROUGH_BORE_SLEEVE'
+        assert set(info['cad_ir']['parameters'])=={'outer_radius','bore_radius','height'}
+        changed={'outer_radius':15.75}
+        path=b+'/cad/candidates/'+built['candidate_id']+'/rebuild'
+        assert c.post(path,json={'expected_revision':5,'user_confirmed':False,'changes':changed,
+                'unlock_parameters':['outer_radius']}).status_code==409
+        assert c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':changed,
+                'unlock_parameters':[]}).status_code==409
+        assert c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':{'length':100.},
+                'unlock_parameters':['length']}).status_code==409
+        new=c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':changed,
+                'unlock_parameters':['outer_radius']})
+        assert new.status_code==201,new.text
+        after=new.json();assert after['parent_candidate_id']==built['candidate_id']
+        assert after['revision']==6 and after['validation']['step_roundtrip_valid']
+        assert after['validation']['volume_mm3']>built['validation']['volume_mm3']
+        old_download=c.get(built['artifacts']['model.step']['url'])
+        assert old_download.content==original_step
+        assert c.post(path,json={'expected_revision':5,'user_confirmed':True,'changes':changed,
+                'unlock_parameters':['outer_radius']}).status_code==409
+    # Re-open only after the first server has shut down cleanly.
     reopen=create_app(root/'workspace',token='S'*48)
     with TestClient(reopen,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'S'*48}) as again:
         assert again.get(b).json()['revision']==6

@@ -35,6 +35,7 @@ The diagram shows logical dependencies, not a promise that every computation run
 | Native geometry | [`rust_geometry.py`](../scan2cad_recovery/rust_geometry.py), [`crates/scan2cad-geometry-core/`](../crates/scan2cad-geometry-core/) | In-process `ctypes` bridge to the Rust geometry DLL for selected hot paths. This is distinct from the Tauri shell. |
 
 Studio and MCP share projects only when they use the same resolved data directory. [`data_paths.py`](../scan2cad_recovery/data_paths.py) handles explicit `--data-dir`, `SCAN2CAD_DATA_DIR`, and the per-user default. A shared source checkout alone does not select a shared workspace.
+One HTTP server holds an OS lock on `.scan2cad-api.lock` during startup recovery and shutdown. A second HTTP server for the same workspace refuses startup with `API_WORKSPACE_ALREADY_RUNNING`. After forced termination, Windows may take time to release the byte range lock. MCP can still access that workspace directly. [Windows file locking reference](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)
 
 ## 2. Data and geometry flow
 
@@ -59,7 +60,9 @@ The codebase contains both family-oriented reconstruction and general/adaptive p
 | Declarative CAD IR | [`cad_compiler.py`](../scan2cad_recovery/cad_compiler.py) | Validates CAD IR, parameters and feature dependencies, builds with CadQuery/OpenCASCADE and exports/validates the candidate. `CadCompiler.SUPPORTED_OPERATIONS` is the operation catalog. |
 | Adaptive reconstruction | [`adaptive/pipeline.py`](../scan2cad_recovery/adaptive/pipeline.py), [`adaptive/workflow_service.py`](../scan2cad_recovery/adaptive/workflow_service.py) | Evaluates registered backends/candidates, records evidence and quality, asks for missing inputs, and resumes project-bound work. |
 
-The CAD IR compiler includes primitives, extrusions, revolve, hole patterns, Boolean operations, dress-up features, spline/torus operations and surface-backed operations. Do not infer support from a handwritten count of “12 CSG operations”; the actual schema and operation set are in the compiler and contracts. Raw Python execution through `cad_compile_script` is disabled; the MCP replacement is validated `cad_compile_ir`.
+The CAD IR compiler includes primitives, extrusions, revolve, hole patterns, rigid `TRANSFORM` features, Boolean operations, dress-up features, spline/torus operations and surface-backed operations. Rigid transforms use a finite 4×4 homogeneous matrix with an orthonormal, right-handed rotation. Adaptive CAD hypothesis scores compare a deterministic sample of up to 2,000 measured points bidirectionally with the tessellated B-Rep surface; RMS and worst-direction p95 guide candidate order, while independent validation remains the approval gate. Do not infer support from a handwritten operation count; the actual operation set is in the compiler. Raw Python execution through `cad_compile_script` is disabled; the MCP replacement is validated `cad_compile_ir`.
+
+FreeCAD script export supports the terminal rigid transform of a supported single-body model. It validates the transform with the CAD IR compiler before emitting the rotation and translation.
 
 [`adaptive/contracts.py`](../scan2cad_recovery/adaptive/contracts.py) distinguishes measured evidence (`RAW_MEASURED`, `REGISTERED_MEASURED`, `MULTIVIEW_TRIANGULATED`) from image constraints, AI priors, analytic inference, generated hypotheses and unknowns. Candidate representations include B-Rep solids/sheets, meshes, hybrid CAD/mesh, implicit surfaces and point clouds. They must retain their identity when ranked, validated and exported.
 

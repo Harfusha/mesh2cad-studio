@@ -27,7 +27,7 @@ pub(crate) fn accumulate_voxel_welford(
     groups.try_reserve_exact(point_count).ok()?;
     indices.try_reserve(point_count).ok()?;
 
-    for (index, point) in points.chunks_exact(3).enumerate() {
+    for (index, point) in points.as_chunks::<3>().0.iter().enumerate() {
         let coord = [
             coords[index * 3],
             coords[index * 3 + 1],

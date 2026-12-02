@@ -19,3 +19,11 @@ def test_ctrl_break_requests_graceful_uvicorn_shutdown(monkeypatch):
     installed[signal.SIGBREAK](signal.SIGBREAK, None)
 
     assert instance.should_exit is True
+
+
+def test_desktop_pipe_eof_requests_graceful_shutdown():
+    import io
+
+    instance = SimpleNamespace(should_exit=False)
+    server._wait_for_parent_disconnect(instance, io.BytesIO(b"ignored"))
+    assert instance.should_exit is True

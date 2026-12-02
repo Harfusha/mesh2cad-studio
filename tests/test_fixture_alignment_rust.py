@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import numpy as np
 import pytest
-from pathlib import Path
 
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery import scan_cleaning
@@ -11,15 +13,9 @@ pytestmark = pytest.mark.unit
 
 
 def test_fixture_alignment_rust_candidate_screen_matches_python_lengths(monkeypatch):
-    library = (
-        Path(__file__).resolve().parents[1]
-        / "crates"
-        / "scan2cad-geometry-core"
-        / "target"
-        / "release"
-        / "scan2cad_geometry_core.dll"
-    )
-    if not library.is_file():
+    test_library = os.environ.get("SCAN2CAD_TEST_RUST_DLL")
+    library = Path(test_library) if test_library else rust_geometry._find_rust_library()
+    if library is None or not library.is_file():
         pytest.skip("Build the Rust geometry release library to exercise the FFI.")
     monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
     monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: library)

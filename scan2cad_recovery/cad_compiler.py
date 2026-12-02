@@ -10,6 +10,7 @@ import json, math, os
 from pathlib import Path
 from typing import Any
 import cadquery as cq
+import numpy as np
 
 
 class CompilerError(ValueError):
@@ -34,6 +35,7 @@ class CadCompiler:
         "CHAMFER",
         "TORUS_SEGMENT",
         "MIRROR",
+        "TRANSFORM",
         "BSPLINE_EXTRUSION",
         "GENERAL_BREP_SOLID",
         "MESH_SURFACE_SOLID",
@@ -155,6 +157,30 @@ class CadCompiler:
         if isinstance(v, list):
             return [self._resolve_val(x) for x in v]
         return v
+
+    def _transform_matrix(self, value: Any, feature_id: str) -> np.ndarray:
+        try:
+            matrix = np.asarray(self._resolve_val(value), dtype=np.float64)
+        except (TypeError, ValueError):
+            raise CompilerError(f"INVALID_TRANSFORM_MATRIX: {feature_id}") from None
+        if (
+            matrix.shape != (4, 4)
+            or not np.isfinite(matrix).all()
+            or not np.allclose(
+                matrix[3], (0.0, 0.0, 0.0, 1.0), atol=1e-9, rtol=0.0
+            )
+            or not np.allclose(
+                matrix[:3, :3].T @ matrix[:3, :3],
+                np.eye(3),
+                atol=1e-8,
+                rtol=0.0,
+            )
+            or not math.isclose(
+                float(np.linalg.det(matrix[:3, :3])), 1.0, abs_tol=1e-8
+            )
+        ):
+            raise CompilerError(f"INVALID_TRANSFORM_MATRIX: {feature_id}")
+        return matrix
 
     def _hole_pattern_workplane(
         self,
@@ -519,6 +545,22 @@ class CadCompiler:
                 except Exception as exc:
                     raise CompilerError(f"MIRROR_FAILED: {exc}") from exc
 
+            elif op == "TRANSFORM":
+                target_id = f.get("target") or (f.get("depends_on", [None])[0])
+                if not target_id or target_id not in built_solids:
+                    raise CompilerError(f"TRANSFORM_TARGET_MISSING: {target_id}")
+                matrix = self._transform_matrix(params.get("matrix"), fid)
+                from scipy.spatial.transform import Rotation
+
+                rotvec = Rotation.from_matrix(matrix[:3, :3]).as_rotvec()
+                angle = float(np.linalg.norm(rotvec))
+                solid = built_solids[target_id]
+                if angle > 1e-12:
+                    solid = solid.rotate(
+                        (0, 0, 0), tuple(rotvec / angle), math.degrees(angle)
+                    )
+                solid = solid.translate(tuple(matrix[:3, 3]))
+
             elif op == "BSPLINE_EXTRUSION":
                 pts = self._resolve_val(params.get("points", []))
                 height = self._resolve_val(params.get("height", 5.0))
@@ -859,6 +901,24 @@ class CadCompiler:
                 lines.append(
                     f"solids[{fid!r}] = solids[{target!r}].mirror(mirrorPlane={plane!r}, union={keep_original!r})"
                 )
+
+            elif op == "TRANSFORM":
+                target = f.get("target") or f.get("depends_on", [None])[0]
+                matrix = self._transform_matrix(p.get("matrix"), fid)
+                from scipy.spatial.transform import Rotation
+
+                rotvec = Rotation.from_matrix(matrix[:3, :3]).as_rotvec()
+                angle = float(np.linalg.norm(rotvec))
+                expression = f"solids[{target!r}]"
+                if angle > 1e-12:
+                    axis = tuple(float(value) for value in rotvec / angle)
+                    expression += (
+                        f".rotate((0, 0, 0), {axis!r}, "
+                        f"{math.degrees(angle)!r})"
+                    )
+                translation = tuple(float(value) for value in matrix[:3, 3])
+                expression += f".translate({translation!r})"
+                lines.append(f"solids[{fid!r}] = {expression}")
 
             elif op == "BSPLINE_EXTRUSION":
                 pts = self._resolve_val(p.get("points", []))

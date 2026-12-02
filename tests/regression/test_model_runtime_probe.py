@@ -171,7 +171,7 @@ def _runnable_lifecycle(tmp_path):
 def test_llama_server_drains_and_rotates_bounded_logs(tmp_path, monkeypatch):
     lifecycle = _runnable_lifecycle(tmp_path)
     process = FakeProcess(b"x" * (LlamaServerLifecycle.MAX_LOG_BYTES + 200_000))
-    monkeypatch.setattr("scan2cad_recovery.model_manager.subprocess.Popen", lambda *_a, **_k: process)
+    monkeypatch.setattr(lifecycle, "_spawn_owned_server", lambda *_a, **_k: process)
     health_calls = iter([
         {"online": False},
         {"online": True, "status": "ok"},
@@ -191,7 +191,7 @@ def test_llama_server_drains_and_rotates_bounded_logs(tmp_path, monkeypatch):
 def test_llama_server_init_timeout_stops_child(tmp_path, monkeypatch):
     lifecycle = _runnable_lifecycle(tmp_path)
     process = FakeProcess()
-    monkeypatch.setattr("scan2cad_recovery.model_manager.subprocess.Popen", lambda *_a, **_k: process)
+    monkeypatch.setattr(lifecycle, "_spawn_owned_server", lambda *_a, **_k: process)
     monkeypatch.setattr(lifecycle, "probe_health", lambda **_: {"online": False})
 
     assert lifecycle.start(wait_online_s=0.0) is False
@@ -219,7 +219,7 @@ def test_llama_server_distinguishes_healthy_external_runtime(tmp_path, monkeypat
 def test_llama_server_cancellation_stops_child(tmp_path, monkeypatch):
     lifecycle = _runnable_lifecycle(tmp_path)
     process = FakeProcess()
-    monkeypatch.setattr("scan2cad_recovery.model_manager.subprocess.Popen", lambda *_a, **_k: process)
+    monkeypatch.setattr(lifecycle, "_spawn_owned_server", lambda *_a, **_k: process)
     monkeypatch.setattr(lifecycle, "probe_health", lambda **_: {"online": False})
     cancel = threading.Event()
     cancel.set()
@@ -257,3 +257,17 @@ def test_llama_server_stop_cleans_up_if_process_exits_before_terminate(tmp_path)
     assert lifecycle.process is None
     assert lifecycle.owns_process is False
     assert lifecycle.last_start_status == "STOPPED"
+
+
+def test_switching_owned_runtime_root_stops_previous_instance(tmp_path, monkeypatch):
+    from scan2cad_recovery import model_manager
+    monkeypatch.setattr(model_manager, "_LLAMA_SERVER_INSTANCE", None)
+    first = model_manager.get_llama_server(tmp_path / "first")
+    process = FakeProcess()
+    first.process = process
+    first.owns_process = True
+    second = model_manager.get_llama_server(tmp_path / "second")
+    assert process._terminated
+    assert first.process is None
+    assert second is not first
+    model_manager.stop_owned_llama_server()

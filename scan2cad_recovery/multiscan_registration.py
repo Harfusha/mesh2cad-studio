@@ -228,8 +228,12 @@ def propose_pairwise_alignment(
             "confidence": 0.0,
         }
 
-    all_points = np.vstack((reference, moving))
-    diagonal = float(np.linalg.norm(np.ptp(all_points, axis=0)))
+    # The scans are in independent coordinate frames. A translation between
+    # those frames must not inflate geometric acceptance tolerances.
+    diagonal = max(
+        float(np.linalg.norm(np.ptp(reference, axis=0))),
+        float(np.linalg.norm(np.ptp(moving, axis=0))),
+    )
     if not math.isfinite(diagonal) or diagonal <= 1e-9:
         return {
             "status": "NEEDS_REVIEW",
@@ -348,7 +352,7 @@ def propose_pairwise_alignment(
             "reason": "LOW_OVERLAP",
             "matrix": None,
             "overlap_fraction": best["overlap"],
-            "rms_source_units_estimate": best["rms"],
+            "rms_source_units_estimate": best["rms"] if math.isfinite(best["rms"]) else None,
             "scale_applied": False,
             "confidence": 0.0,
         }

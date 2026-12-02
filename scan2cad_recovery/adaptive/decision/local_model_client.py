@@ -23,7 +23,7 @@ def check_ollama_available(
     try:
         assert_local_url(host, allow_lan=False)
         reg = ModelRegistry()
-        probe = reg.probe_ollama(host=host)
+        probe = reg.probe_ollama(host=host, timeout=timeout_s)
         return bool(probe.get("online"))
     except NetworkPolicyViolation:
         raise

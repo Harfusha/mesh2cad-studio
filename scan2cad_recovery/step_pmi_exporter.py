@@ -1,162 +1,15 @@
-"""STEP AP242 Semantic Product & Manufacturing Information (PMI) Exporter.
-
-Enriches raw geometric STEP models with semantic GD&T tolerances (ISO 286,
-ISO 1101, ASME Y14.5), thread specifications, and surface roughness.
-"""
+"""Geometry-bound STEP AP242 export and unverified PMI suggestions."""
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any
 
-from .step_canonicalizer import canonicalize_step
-
-AP242_SCHEMA = "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF"
-
-
-def export_step_with_pmi(
-    base_step_path: Path | str,
-    output_step_path: Path | str,
-    pmi_annotations: list[dict[str, Any]],
-    part_number: str = "S2C-PART-001",
-) -> dict[str, Any]:
-    """Upgrades a STEP file to AP242 with embedded semantic PMI annotations.
-
-    Args:
-        base_step_path: Path to existing OpenCASCADE / CadQuery STEP file.
-        output_step_path: Target path for the AP242 enriched STEP file.
-        pmi_annotations: List of semantic GD&T, fit, or thread callouts.
-        part_number: Component identifier for product definition.
-
-    Returns:
-        Dict with "status", "pmi_count", "schema", "output_path", "byte_size".
-    """
-    in_path = Path(base_step_path)
-    out_path = Path(output_step_path)
-
-    if not in_path.is_file():
-        raise FileNotFoundError(f"Base STEP file not found: {in_path}")
-
-    text = in_path.read_text(encoding="latin-1", errors="replace")
-
-    # Validate that base file is a genuine STEP file with header and data sections
-    if "ISO-10303-21;" not in text or "DATA;" not in text or "ENDSEC;" not in text:
-        raise ValueError(
-            "INVALID_STEP_FILE: File lacks ISO-10303-21 header or DATA section"
-        )
-
-    # Find existing entity IDs (#123) in file to verify geometry and avoid collisions
-    existing_ids = [int(m.group(1)) for m in re.finditer(r"#(\d+)\s*=", text)]
-    if not existing_ids:
-        raise ValueError("INVALID_STEP_FILE: No geometric entities found in STEP file")
-
-    next_id = max(existing_ids) + 1
-    base_geom_entity_id = existing_ids[0]
-
-    # 1. Upgrade schema in header
-    # Replace AP203 / AP214 / DEFAULT schema declaration with AP242
-    if "FILE_SCHEMA" in text:
-        text = re.sub(
-            r"FILE_SCHEMA\s*\(\s*\([^)]*\)\s*\)\s*;",
-            f"FILE_SCHEMA(('{AP242_SCHEMA}', 'AUTOMOTIVE_DESIGN'));",
-            text,
-            count=1,
-        )
-    else:
-        # Fallback if missing
-        header_end = text.find("ENDSEC;")
-        if header_end != -1:
-            schema_decl = f"\nFILE_SCHEMA(('{AP242_SCHEMA}'));\n"
-            text = text[:header_end] + schema_decl + text[header_end:]
-
-    # 3. Format PMI entities in DATA section
-    pmi_lines = []
-    pmi_lines.append("\n/* ======================================================== */")
-    pmi_lines.append("/* STEP AP242 SEMANTIC PMI (GD&T, FITS, THREADS, ROUGHNESS) */")
-    pmi_lines.append("/* ======================================================== */")
-
-    added_count = 0
-    for ann in pmi_annotations:
-        ann_type = ann.get("type", "DIMENSIONAL_TOLERANCE").upper()
-        feature = ann.get("feature", "GENERAL_FEATURE")
-
-        if ann_type == "DIMENSIONAL_TOLERANCE":
-            nom = ann.get("nominal", 0.0)
-            fit = ann.get("tolerance_class", "")
-            lower = ann.get("lower_mm", 0.0)
-            upper = ann.get("upper_mm", 0.0)
-            desc = (
-                f"FIT:{fit} [{lower:+.4f}/{upper:+.4f}]"
-                if fit
-                else f"[{lower:+.4f}/{upper:+.4f}]"
-            )
-
-            id_val = next_id
-            next_id += 1
-            id_tol = next_id
-            next_id += 1
-
-            pmi_lines.append(
-                f"#{id_val}=DESCRIPTIVE_REPRESENTATION_ITEM('{feature} Nominal {nom:.3f} mm', '{desc}');"
-            )
-            pmi_lines.append(
-                f"#{id_tol}=TOLERANCE_VALUE(LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({upper - lower:.4f}),#1));"
-            )
-            added_count += 1
-
-        elif ann_type == "GEOMETRIC_TOLERANCE":
-            char = ann.get("characteristic", "POSITION").upper()
-            val = float(ann.get("tolerance_value_mm", 0.05))
-            datum = ann.get("datum", "DATUM_A")
-
-            id_geom = next_id
-            next_id += 1
-            pmi_lines.append(
-                f"#{id_geom}=GEOMETRIC_TOLERANCE('{char}', '{feature}', LENGTH_MEASURE({val:.4f}), '{datum}');"
-            )
-            added_count += 1
-
-        elif ann_type == "THREAD_CALLOUT":
-            thread = ann.get("thread", "M8x1.25")
-            th_class = ann.get("class", "6H")
-            id_th = next_id
-            next_id += 1
-            pmi_lines.append(
-                f"#{id_th}=DESCRIPTIVE_REPRESENTATION_ITEM('{feature}', 'THREAD:{thread}-{th_class}');"
-            )
-            added_count += 1
-
-        elif ann_type == "SURFACE_FINISH":
-            ra = float(ann.get("roughness_ra_um", 1.6))
-            id_sf = next_id
-            next_id += 1
-            pmi_lines.append(
-                f"#{id_sf}=DESCRIPTIVE_REPRESENTATION_ITEM('{feature}', 'SURFACE_FINISH:Ra {ra:.2f} um');"
-            )
-            added_count += 1
-
-    # Insert before the last ENDSEC;
-    last_endsec = text.rfind("ENDSEC;")
-    if last_endsec != -1:
-        pmi_block = "\n".join(pmi_lines) + "\n"
-        enriched_text = text[:last_endsec] + pmi_block + text[last_endsec:]
-    else:
-        enriched_text = text + "\n" + "\n".join(pmi_lines)
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(enriched_text, encoding="latin-1")
-
-    # Canonicalize timestamps for reproducibility
-    canonicalize_step(out_path)
-
-    return {
-        "status": "EXPORTED",
-        "pmi_count": added_count,
-        "schema": AP242_SCHEMA,
-        "output_path": str(out_path),
-        "byte_size": out_path.stat().st_size,
-    }
+from .semantic_step_pmi import (
+    AP242_SCHEMA as AP242_SCHEMA,
+    export_step_with_pmi as export_step_with_pmi,
+    inspect_step_pmi_features as inspect_step_pmi_features,
+)
 
 
 def suggest_pmi_from_geometry(
@@ -165,10 +18,10 @@ def suggest_pmi_from_geometry(
     model_id: str = "qwen2.5-coder:3b",
     timeout: float = 15.0,
 ) -> list[dict[str, Any]]:
-    """Suggest semantic PMI annotations for a reconstructed mechanical part.
+    """Suggest unverified, review-only PMI annotations for a reconstructed part.
 
-    Queries local LLM if available; otherwise returns deterministic standard
-    ISO 286 / ISO 1101 / ISO 273 annotations tailored to the part family.
+    Queries the local LLM if available; otherwise returns static example values.
+    Fallback values and fit-class labels are not verified against standards tables.
 
     Args:
         family: Mechanical family (e.g. 'CYLINDRICAL_SHAFT', 'HOLLOW_CYLINDER').
@@ -177,7 +30,7 @@ def suggest_pmi_from_geometry(
         timeout: LLM query timeout in seconds.
 
     Returns:
-        List of semantic PMI annotation dicts suitable for export_step_with_pmi().
+        Review-only suggestions. They require confirmed face bindings and validated values before export.
     """
     import json
     from .llm_copilot import ask_local_llm, _extract_json
@@ -197,7 +50,10 @@ def suggest_pmi_from_geometry(
     prompt = (
         f"Mechanical family: {family}\n"
         f"Dimensions: {json.dumps(clean_params)}\n\n"
-        "Generate semantic GD&T and ISO 286 PMI annotations in JSON list format.\n"
+        "Generate review-only PMI suggestions in JSON list format. Values and fit classes are unverified; "
+        "do not claim standard compliance, cite or invent sources, or describe values as table-validated.\n"
+        "The input has no datum definitions: never invent datum labels or references. For geometric form "
+        "tolerances, use only FLATNESS, CYLINDRICITY, or CIRCULARITY and omit 'datum'.\n"
         "Each annotation must have 'type' ('DIMENSIONAL_TOLERANCE'|'GEOMETRIC_TOLERANCE'|'SURFACE_FINISH'), "
         "'feature', and appropriate fields ('nominal', 'tolerance_class', 'lower_mm', 'upper_mm', 'characteristic', 'tolerance_value_mm', 'roughness_ra_um')."
     )
@@ -213,7 +69,7 @@ def suggest_pmi_from_geometry(
             except Exception:
                 pass
 
-    # 2. Rule-based ISO default fallback
+    # 2. Static review-only fallback; values are not table-verified.
     annotations: list[dict[str, Any]] = []
 
     if family in ("CYLINDRICAL_SHAFT", "STEPPED_ROTARY_SHAFT"):
@@ -234,7 +90,6 @@ def suggest_pmi_from_geometry(
                 "feature": "SHAFT_CYLINDER",
                 "characteristic": "CYLINDRICITY",
                 "tolerance_value_mm": 0.015,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(
@@ -272,9 +127,8 @@ def suggest_pmi_from_geometry(
             {
                 "type": "GEOMETRIC_TOLERANCE",
                 "feature": "INNER_BORE",
-                "characteristic": "CONCENTRICITY",
+                "characteristic": "CYLINDRICITY",
                 "tolerance_value_mm": 0.020,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(
@@ -292,7 +146,6 @@ def suggest_pmi_from_geometry(
                 "feature": "FLANGE_MATING_FACE",
                 "characteristic": "FLATNESS",
                 "tolerance_value_mm": 0.030,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(
@@ -311,7 +164,6 @@ def suggest_pmi_from_geometry(
                 "feature": "BASE_PLANE",
                 "characteristic": "FLATNESS",
                 "tolerance_value_mm": 0.050,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(

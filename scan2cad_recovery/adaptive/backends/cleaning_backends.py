@@ -101,7 +101,7 @@ def global_fpfh_plus_gicp_align(
     tgt_full = np.asarray(target_pts, dtype=np.float64)
     if len(src_full) < 10 or len(tgt_full) < 10:
         return (
-            src_full.astype(np.float32),
+            src_full,
             np.eye(4),
             float("inf"),
             float("inf"),
@@ -219,7 +219,7 @@ def global_fpfh_plus_gicp_align(
     d1, _ = tgt_tree_full.query(cur_full, k=1)
     rms_after = float(np.sqrt(np.mean(d1**2)))
     return (
-        cur_full.astype(np.float32),
+        cur_full,
         se3,
         rms_before,
         rms_after,
@@ -269,22 +269,21 @@ class ParetoCleaningBackend:
         )
 
     def execute(self, request: ReconstructionRequest) -> BackendResult:
-        pts_64, _ = _extract_roi_points(
+        pts, _ = _extract_roi_points(
             request,
             allowed_kinds={EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED},
         )
-        if len(pts_64) == 0:
+        if len(pts) == 0:
             return BackendResult(
                 backend_id="pareto_cleaning", status="FAILED", failure_code="NO_POINTS"
             )
-        if len(pts_64) < 10:
+        if len(pts) < 10:
             return BackendResult(
                 backend_id="pareto_cleaning",
                 status="FAILED",
                 failure_code="INSUFFICIENT_POINTS",
             )
 
-        pts = pts_64.astype(np.float32)
         kdtree = scipy.spatial.KDTree(pts)
         k = min(16, len(pts))
         dists, _ = kdtree.query(pts, k=k)

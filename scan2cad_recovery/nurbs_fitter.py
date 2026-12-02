@@ -1,7 +1,6 @@
-"""NURBS & B-Spline Multi-Patch Surface Fitting Engine.
+"""Fit an open single-valued B-spline sheet in a local PCA coordinate frame.
 
-Reconstructs organic, aerodynamic, and freeform surfaces from unorganized
-scan point clouds into watertight OpenCASCADE B-Rep shells.
+This is not a closed-object or arbitrary multi-valued surface reconstructor.
 """
 
 from __future__ import annotations
@@ -14,6 +13,7 @@ from typing import Any
 import cadquery as cq
 import numpy as np
 from scipy.interpolate import griddata  # type: ignore[import-untyped]
+from scipy.ndimage import gaussian_filter  # type: ignore[import-untyped]
 
 
 def fit_nurbs_surface_patches(
@@ -38,24 +38,28 @@ def fit_nurbs_surface_patches(
         raise ValueError("points must be (N, 3) float array")
     if len(pts) < 16:
         raise ValueError("INSUFFICIENT_GEOMETRY_FOR_NURBS_FITTING")
+    if not np.isfinite(pts).all():
+        raise ValueError("NONFINITE_NURBS_POINTS")
+    if not all(isinstance(value, int) and not isinstance(value, bool) and 2 <= value <= 128 for value in (grid_res_u, grid_res_v)):
+        raise ValueError("INVALID_NURBS_GRID_RESOLUTION")
+    if not math.isfinite(smoothing_factor) or not 0 <= smoothing_factor <= 4:
+        raise ValueError("INVALID_NURBS_SMOOTHING_FACTOR")
 
     # 1. PCA alignment to local UVW coordinate frame
     from .gpu_runtime import cuda_is_usable
 
-    gpu_active = bool(cuda_is_usable())
-    if gpu_active and len(pts) > 100:
+    gpu_active = bool(cuda_is_usable()) and len(pts) > 100
+    if gpu_active:
         import torch
 
         device = torch.device("cuda")
-        t_pts = torch.tensor(pts, dtype=torch.float32, device=device)
-        t_center = t_pts.mean(dim=0)
-        t_centered = t_pts - t_center
+        center = pts.mean(axis=0)
+        t_centered = torch.tensor(pts - center, dtype=torch.float32, device=device)
         t_cov = (t_centered.T @ t_centered) / len(pts)
         t_vals, t_vecs = torch.linalg.eigh(t_cov)
         sort_idx = torch.argsort(t_vals, descending=True)
         basis = t_vecs[:, sort_idx].cpu().numpy().astype(np.float64)
-        center = t_center.cpu().numpy().astype(np.float64)
-        local_pts = (t_centered @ t_vecs[:, sort_idx]).cpu().numpy().astype(np.float64)
+        local_pts = (pts - center) @ basis
     else:
         center = pts.mean(axis=0)
         centered = pts - center
@@ -81,7 +85,7 @@ def fit_nurbs_surface_patches(
         (local_pts[:, 0], local_pts[:, 1]),
         local_pts[:, 2],
         (u_grid[:, None], v_grid[None, :]),
-        method="linear",
+        method="cubic",
     )
 
     # Fallback nearest for edges
@@ -93,6 +97,8 @@ def fit_nurbs_surface_patches(
     )
     nan_mask = np.isnan(grid_z)
     grid_z[nan_mask] = grid_z_near[nan_mask]
+    if smoothing_factor > 0:
+        grid_z = gaussian_filter(grid_z, sigma=smoothing_factor, mode="nearest")
 
     # Transform back to global coordinates: P_global = center + P_local @ basis.T
     spline_wires = []
@@ -117,10 +123,13 @@ def fit_nurbs_surface_patches(
         if isinstance(w1, (cq.Wire, cq.Edge)) and isinstance(w2, (cq.Wire, cq.Edge)):
             try:
                 face = cq.Face.makeRuledSurface(w1, w2)  # type: ignore[arg-type]
-                if face.isValid():
-                    faces.append(face)
-            except Exception:
-                continue
+                if not face.isValid():
+                    raise ValueError("INVALID_NURBS_PATCH")
+                faces.append(face)
+            except Exception as exc:
+                raise ValueError(f"NURBS_PATCH_FAILED: {i}") from exc
+        else:
+            raise ValueError(f"INVALID_NURBS_PROFILE: {i}")
 
     if not faces:
         raise ValueError("FAILED_TO_GENERATE_VALID_BREP_FACES")
@@ -129,35 +138,19 @@ def fit_nurbs_surface_patches(
     shell = cq.Shell.makeShell(faces) if len(faces) > 1 else faces[0]
     total_area = float(sum(f.Area() for f in faces))
 
-    # 3. Residual evaluation against original points
-    # Sample heights at original (u, v) and compare with actual local_pts[:, 2]
-    # Fast bilinear interpolation from grid_z
-    u_idx = np.clip(np.searchsorted(u_grid, local_pts[:, 0]) - 1, 0, grid_res_u - 2)
-    v_idx = np.clip(np.searchsorted(v_grid, local_pts[:, 1]) - 1, 0, grid_res_v - 2)
+    if not shell.isValid() or len(faces) != grid_res_u - 1:
+        raise ValueError("INVALID_OR_INCOMPLETE_NURBS_SHEET")
 
-    # Normalized coordinates inside cells
-    du = (local_pts[:, 0] - u_grid[u_idx]) / np.maximum(
-        1e-6, u_grid[u_idx + 1] - u_grid[u_idx]
-    )
-    dv = (local_pts[:, 1] - v_grid[v_idx]) / np.maximum(
-        1e-6, v_grid[v_idx + 1] - v_grid[v_idx]
-    )
-    du = np.clip(du, 0.0, 1.0)
-    dv = np.clip(dv, 0.0, 1.0)
-
-    z00 = grid_z[u_idx, v_idx]
-    z10 = grid_z[u_idx + 1, v_idx]
-    z01 = grid_z[u_idx, v_idx + 1]
-    z11 = grid_z[u_idx + 1, v_idx + 1]
-
-    z_interp = (
-        (1 - du) * (1 - dv) * z00
-        + du * (1 - dv) * z10
-        + (1 - du) * dv * z01
-        + du * dv * z11
-    )
-
-    residuals = np.abs(local_pts[:, 2] - z_interp)
+    # Evaluate actual exported geometry, not an intermediate height grid.
+    # Bounded deterministic sample for large scans; not independent metrology.
+    sample_count = min(len(pts), 2048)
+    sample_indices = np.linspace(0, len(pts) - 1, sample_count, dtype=np.int64)
+    residuals = np.asarray([
+        shell.distance(cq.Vertex.makeVertex(*(float(v) for v in pts[index])))
+        for index in sample_indices
+    ], dtype=np.float64)
+    if not np.isfinite(residuals).all():
+        raise ValueError("NURBS_RESIDUAL_EVALUATION_FAILED")
     rms_mm = float(np.sqrt(np.mean(residuals**2)))
     p95_mm = float(np.percentile(residuals, 95))
 
@@ -165,6 +158,11 @@ def fit_nurbs_surface_patches(
         "status": "FITTED",
         "shell": shell,
         "face_count": len(faces),
+        "representation": "OPEN_SHEET",
+        "extrapolated_grid_fraction": float(np.mean(nan_mask)),
+        "residual_method": "POINT_TO_BREP_SURFACE",
+        "residual_sample_count": sample_count,
+        "independent_validation": False,
         "surface_area_mm2": round(total_area, 4),
         "rms_residual_mm": round(rms_mm, 5),
         "p95_residual_mm": round(p95_mm, 5),

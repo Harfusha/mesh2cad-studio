@@ -367,17 +367,23 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
     assert len(open_surface_preflights) == (2 if open_draft else 1)
 
 
-def test_app_restart_recovers_queued_job_and_interrupts_running_job(fixture_client, monkeypatch):
-    client, root = fixture_client
-    pid = client.post('/api/v1/projects',json={'name':'Restart recovery'}).json()['id']
-    queued_project, queued_asset = project_and_import(client)
+def test_app_restart_recovers_queued_job_and_interrupts_running_job(tmp_path, monkeypatch):
+    root = tmp_path / 'workspace'
+    token = 'restart-test-' + ('R' * 40)
+    with TestClient(
+        api.create_app(root, token),
+        base_url='http://127.0.0.1',
+        headers={'Authorization': 'Bearer ' + token},
+    ) as client:
+        pid = client.post('/api/v1/projects',json={'name':'Restart recovery'}).json()['id']
+        queued_project, queued_asset = project_and_import(client)
+        calibrated = client.post(f'/api/v1/projects/{queued_project}/calibrate', json={
+            'expected_revision': 1, 'asset_id': queued_asset,
+            'scale_mm_per_source_unit': 1.0, 'reference_id': 'independent-measurement',
+            'user_confirmed': True,
+        })
+        assert calibrated.status_code == 200, calibrated.text
     queued_job = 'wf-restart-queued'
-    calibrated = client.post(f'/api/v1/projects/{queued_project}/calibrate', json={
-        'expected_revision': 1, 'asset_id': queued_asset,
-        'scale_mm_per_source_unit': 1.0, 'reference_id': 'independent-measurement',
-        'user_confirmed': True,
-    })
-    assert calibrated.status_code == 200, calibrated.text
     queued_request = {'expected_revision': 2, 'asset_id': queued_asset, 'user_confirmed': True}
     queued_payload = {
         'asset_id': queued_asset,
@@ -406,7 +412,6 @@ def test_app_restart_recovers_queued_job_and_interrupts_running_job(fixture_clie
     monkeypatch.setattr(api, 'SMART_RECONSTRUCTION_AVAILABLE', True)
     monkeypatch.setattr(api, '_new_smart_gpu_engine', RestartedEngine)
 
-    token = 'restart-test-' + ('R' * 40)
     app = api.create_app(root, token)
     with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+token}) as reopened:
         status = reopened.get(

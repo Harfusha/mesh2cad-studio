@@ -162,6 +162,34 @@ def test_pipeline_checkpoint_restores_observations_candidates_and_decisions():
     assert restored_state["ranker"]["action_failure_counts"] == {"failed-action": 1}
 
 
+def test_evidence_map_and_checkpoint_preserve_float64_scan_precision():
+    points = np.array(
+        [[10_000.0, 0.0, 0.0], [10_000.0002, 0.2, 0.0]], dtype=np.float64
+    )
+    evidence = EvidenceMap(voxel_size_mm=10.0)
+    observation = Observation(
+        id="precision", asset_hash="d" * 64, source_kind="FERRET_SCAN",
+        samples=points, evidence_kind=EvidenceKind.RAW_MEASURED,
+        normals=np.array([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0]], dtype=np.float64),
+    )
+    evidence.add_observation(observation, carve_free_space=False)
+
+    np.testing.assert_array_equal(observation.samples, points)
+    assert observation.samples.dtype == np.float64
+    surface = evidence.get_surface_cloud()
+    assert surface.dtype == np.float64
+    assert surface[0, 0] == pytest.approx(10_000.0001, abs=1e-10)
+
+    arrays, state = serialize_pipeline_state(
+        evidence, [], step=1, action_trace=[], ranker=ActionRanker(),
+    )
+    restored, _, _ = restore_pipeline_state(arrays, state)
+    assert restored.observations["precision"].samples.dtype == np.float64
+    assert restored.observations["precision"].normals.dtype == np.float64
+    assert restored.get_surface_cloud().dtype == np.float64
+    np.testing.assert_array_equal(restored.get_surface_cloud(), surface)
+
+
 def test_reference_photo_checkpoint_bytes_live_in_binary_arrays():
     image_bytes = np.random.default_rng(4).bytes(2_000_000)
     evidence = EvidenceMap()

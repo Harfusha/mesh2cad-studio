@@ -62,3 +62,14 @@ def test_point_cloud_device_falls_back_to_cpu_when_no_cuda_device_is_visible(mon
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 0)
 
     assert get_torch_device().type == "cpu"
+
+
+def test_cuda_probe_respects_nested_cpu_scope(monkeypatch):
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
+    monkeypatch.delenv("SCAN2CAD_FORCE_CPU", raising=False)
+    probe = _probe(available=True, device_count=1)
+    assert cuda_is_usable(probe)
+    with GPUScheduler.cpu_scope():
+        assert not cuda_is_usable(probe)
+        assert not GPUScheduler.is_gpu_available()
+    assert cuda_is_usable(probe)

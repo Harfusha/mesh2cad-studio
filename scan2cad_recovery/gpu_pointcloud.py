@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import numbers
 import hashlib
+import os
 import threading
 import weakref
 from typing import Tuple, Optional
@@ -16,6 +17,7 @@ MAX_PAIRWISE_DISTANCE_ELEMENTS = 8_388_608
 # Two dense kNN result arrays (distances + int64 indices) already require
 # 12–16 bytes per element. Bound output allocation before choosing an engine.
 MAX_KNN_OUTPUT_ELEMENTS = 8_388_608
+MAX_KDTREE_WORKERS = 32
 
 
 def get_torch_device() -> torch.device:
@@ -189,6 +191,12 @@ def gpu_knn(
     if use_kdtree:
         from scipy.spatial import cKDTree
 
+        try:
+            requested_workers = int(os.environ.get("OMP_NUM_THREADS", "1"))
+        except ValueError:
+            requested_workers = 1
+        workers = min(MAX_KDTREE_WORKERS, max(1, requested_workers))
+
         if is_cuda:
             device_to_host_bytes += points.element_size() * points.numel()
             pts_np = points.detach().cpu().numpy()
@@ -301,7 +309,9 @@ def gpu_knn(
         for query_start in range(0, count, query_chunk):
             query_stop = min(query_start + query_chunk, count)
             queries_np = pts_np[query_start:query_stop]
-            chunk_dists, chunk_idxs = tree.query(queries_np, k=query_k)
+            chunk_dists, chunk_idxs = tree.query(
+                queries_np, k=query_k, workers=workers
+            )
             if query_k == 1:
                 chunk_dists = chunk_dists[:, None]
                 chunk_idxs = chunk_idxs[:, None]
@@ -322,7 +332,9 @@ def gpu_knn(
                     radius = np.nextafter(chunk_dists[row, k - 1], np.inf)
                     # shortcut: dense ties use O(reference_count) per row; stream if production hits memory pressure.
                     candidate_indices = np.asarray(
-                        tree.query_ball_point(queries_np[row], radius),
+                        tree.query_ball_point(
+                            queries_np[row], radius, workers=workers
+                        ),
                         dtype=np.int64,
                     )
                     candidate_indices = np.union1d(

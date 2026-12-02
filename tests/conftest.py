@@ -13,6 +13,16 @@ def allow_test_input_roots(monkeypatch,tmp_path):
     roots=(ROOT/'fixtures',tmp_path)
     monkeypatch.setenv('SCAN2CAD_ALLOWED_FILE_ROOTS',os.pathsep.join(map(str,roots)))
 
+
+@pytest.fixture
+def adaptive_reconstruction_ram(monkeypatch):
+    # These workflow tests require the backends to run while the host load varies.
+    monkeypatch.setattr(
+        'scan2cad_recovery.adaptive.backends.registry._available_ram_mb',
+        lambda: 2048.0,
+    )
+
+
 def _find_system_chrome():
     for name in ('chromium', 'google-chrome', 'chrome', 'msedge'):
         p = shutil.which(name)

@@ -69,19 +69,20 @@ class ClassASurfacingAnalyzer:
         else:
             max_crease_deg = 0.0
             mean_crease_deg = 0.0
-            g1_ratio = 1.0
-            is_g1 = True
+            g1_ratio = 0.0
+            is_g1 = False
 
         # 3. G2: Curvature continuity approximation via discrete mean curvature
         try:
             curvatures = trimesh.curvature.discrete_gaussian_curvature_measure(
                 mesh, mesh.vertices, 1.0
             )  # type: ignore[no-untyped-call]
-            curv_std = float(np.std(curvatures))
-            is_g2 = is_g1 and (curv_std < self.g2_curvature_tolerance)
+            measured_curvature_std = float(np.std(curvatures))
+            curv_std: float | None = (
+                measured_curvature_std if math.isfinite(measured_curvature_std) else None
+            )
         except Exception:
-            curv_std = 0.0
-            is_g2 = is_g1
+            curv_std = None
 
         # 4. Zebra Reflection Line Simulation
         zebra_res = self.simulate_zebra_reflection(mesh.vertices, mesh.vertex_normals)
@@ -90,11 +91,13 @@ class ClassASurfacingAnalyzer:
             "status": "CONTINUITY_EVALUATED",
             "is_g0_watertight": is_g0,
             "is_g1_tangent": is_g1,
-            "is_g2_curvature": is_g2,
+            "is_g2_curvature": None,
+            "g2_status": "NOT_EVALUATED_PARAMETRIC_SEAMS_REQUIRED",
+            "assessment_scope": "DISCRETE_MESH_DIAGNOSTIC",
             "g1_edge_compliance_pct": round(g1_ratio * 100.0, 2),
             "max_crease_angle_deg": round(max_crease_deg, 3),
             "mean_crease_angle_deg": round(mean_crease_deg, 3),
-            "curvature_std": round(curv_std, 6),
+            "curvature_std": round(curv_std, 6) if curv_std is not None else None,
             "zebra_stripes": zebra_res,
         }
 
@@ -110,9 +113,14 @@ class ClassASurfacingAnalyzer:
         surface waviness, tangent discontinuities, or curvature jumps.
         """
         v = np.asarray(view_direction, dtype=np.float64)
-        v = v / np.linalg.norm(v)
+        norm = float(np.linalg.norm(v))
+        if v.shape != (3,) or not np.isfinite(v).all() or norm <= 1e-12:
+            raise ValueError("INVALID_ZEBRA_VIEW_DIRECTION")
+        v = v / norm
 
         norms = np.asarray(normals, dtype=np.float64)
+        if norms.shape != (len(vertices), 3) or not len(vertices) or not np.isfinite(norms).all():
+            raise ValueError("INVALID_ZEBRA_NORMALS")
         # Specular reflection vector: R = 2(N · V)N - V
         dot_nv = np.einsum("ij,j->i", norms, v)[:, None]
         reflections = 2.0 * dot_nv * norms - v

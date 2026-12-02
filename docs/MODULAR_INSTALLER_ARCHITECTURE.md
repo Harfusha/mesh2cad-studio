@@ -30,15 +30,16 @@ Run [scripts/build_windows_dist.ps1](../scripts/build_windows_dist.ps1) from a
 Windows x64 MSVC build environment. It requires Python 3.11, `uv` 0.11.30, Rust,
 Cargo and a compatible Tauri 1.x CLI. Its steps are:
 
-1. Build the Rust geometry crate with `cargo build --locked --release` and copy
-   the resulting DLL into the Python package.
+1. Build the Rust geometry crate with `cargo build --locked --release`.
 2. Create a separate locked Python release environment with the `release` and
    `gpu` extras; verify that the installed PyTorch runtime reports CUDA `13.0`.
-3. Generate build metadata, build the wheel and freeze the sidecar using the
-   versioned PyInstaller recipe.
-4. Copy the sidecar into Tauri's target-specific `binaries` path and generate its
+3. Generate source metadata from the built DLL before staging it into the tracked
+   Python package path. Verify metadata hash and staged DLL bytes match; genuine
+   dirty source remains marked dirty.
+4. Build the wheel and freeze the sidecar using the versioned PyInstaller recipe.
+5. Copy the sidecar into Tauri's target-specific `binaries` path and generate its
    size/SHA-256 manifest.
-5. Build the NSIS installer, reject a stale installer artifact, and write an
+6. Build the NSIS installer, reject a stale installer artifact, and write an
    installer manifest and SBOM tied to the current sidecar and lockfile.
 
 The wheel and standalone sidecar are written to `dist/windows` by default. The
