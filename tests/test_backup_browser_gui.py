@@ -1,10 +1,6 @@
-"""Actual Chromium click to download workspace ZIP through real Uvicorn HTTP bridge."""
+"""Chromium uploads a scan and downloads a workspace ZIP over Uvicorn HTTP."""
 from __future__ import annotations
-import base64
-import json
 import os
-from pathlib import Path
-import shutil
 import socket
 import subprocess
 import sys
@@ -36,30 +32,11 @@ def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
                 except httpx.TransportError:pass
                 time.sleep(.15)
             else:raise AssertionError('Server not listening')
-            client.get('/studio/')
-            def bridge(req):
-                body=base64.b64decode(req['data']) if req.get('data') else None
-                headers=dict(req.get('headers') or {})
-                if req.get('method','GET').upper() not in ('GET','HEAD','OPTIONS'):
-                    headers.setdefault('Origin',address)
-                response=client.request(req.get('method','GET'),req['url'],
-                    headers=headers,content=body)
-                headers={'content-type':response.headers.get('content-type','application/json')}
-                if 'content-disposition' in response.headers:
-                    headers['content-disposition']=response.headers['content-disposition']
-                return {'status':response.status_code,'headers':headers,'data':base64.b64encode(response.content).decode()}
-            shim='''window.fetch=async function(url,opts={}){
-                let raw='';if(opts.body){const buf=opts.body instanceof ArrayBuffer ? new Uint8Array(opts.body) : new TextEncoder().encode(typeof opts.body==='string'?opts.body:String(opts.body));
-                for(let i=0;i<buf.length;i+=10000)raw+=String.fromCharCode(...buf.subarray(i,i+10000));}
-                const r=await window.pythonFetch({url,method:opts.method||'GET',headers:opts.headers||{},data:raw?btoa(raw):''});
-                return new Response(Uint8Array.from(atob(r.data),c=>c.charCodeAt(0)),{status:r.status,headers:r.headers});
-            };'''
             with pw.sync_playwright() as play:
                 browser=play.chromium.launch(executable_path=chrome,headless=True,
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 context=browser.new_context(accept_downloads=True)
-                page=context.new_page();page.expose_function('pythonFetch',bridge)
-                page.add_init_script(shim)
+                page=context.new_page()
                 page.goto(address+'/studio/')
                 page.locator('#studio-language').select_option('cs')
                 create_project_in_browser(page)
