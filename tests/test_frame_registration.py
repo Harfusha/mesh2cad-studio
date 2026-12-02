@@ -232,12 +232,15 @@ def test_frame_registration_symlink_parent_is_refused(fixture_client,tmp_path):
 
 def test_concurrent_frame_confirmation_one_revision_wins(fixture_client):
     from concurrent.futures import ThreadPoolExecutor
+    import threading
+
     c,root,p,b,a,raw,valid=setup(fixture_client)
-    # Each request uses an independent client; SQLite BEGIN IMMEDIATE enforces
-    # only one user decision at the expected project revision.
+    # One API server handles both concurrent clients; SQLite BEGIN IMMEDIATE
+    # allows only one user decision at the expected project revision.
+    barrier = threading.Barrier(2)
     def post(_):
-        with TestClient(create_app(root,token='S'*48),base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'S'*48}) as conn:
-            return conn.post(b+'/frame/register',json=valid).status_code
+        barrier.wait(timeout=5)
+        return c.post(b+'/frame/register',json=valid).status_code
     with ThreadPoolExecutor(max_workers=2) as exe:
         statuses=sorted(exe.map(post,range(2)))
     assert statuses==[201,409],statuses

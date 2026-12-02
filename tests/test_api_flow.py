@@ -792,9 +792,14 @@ def test_approximate_reference_cannot_be_saved_as_calibration(fixture_client):
     assert accepted.status_code == 200
 
 
-def test_reopen_persistent_project(fixture_client):
-    c, root = fixture_client
-    pid, aid = project_and_import(c)
+def test_reopen_persistent_project(tmp_path):
+    root = tmp_path / "workspace"
+    with TestClient(
+        create_app(root, token="M" * 48),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": "Bearer " + "M" * 48},
+    ) as client:
+        pid, _ = project_and_import(client)
     app = create_app(root, token="N" * 48)
     with TestClient(
         app,
@@ -1013,8 +1018,8 @@ def test_tessellated_open_surface_candidate_can_be_reopened(fixture_client):
     )
 
 
-def test_studio_uses_http_only_browser_session(fixture_client):
-    _, root = fixture_client
+def test_studio_uses_http_only_browser_session(tmp_path):
+    root = tmp_path / "workspace"
     token = "B" * 48
     app = create_app(root, token=token)
     with TestClient(app, base_url="http://127.0.0.1:8765") as browser:
