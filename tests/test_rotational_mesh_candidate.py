@@ -204,8 +204,18 @@ def test_rotational_review_and_step_in_browser(tmp_path, monkeypatch, fixture):
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
             page.locator('#clean-history-refresh').click()
             wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
-            page.locator('#clean-history').select_option(proposal['workflow_id']);page.locator('#clean-history-load').click()
-            page.locator('#clean-comparison').wait_for(state='visible',timeout=20000)
+            page.locator('#clean-history').select_option(proposal['workflow_id'])
+            preview_url=f'{base}/api/v1/projects/{project}/assets/{scan["asset_id"]}/preview'
+            with page.expect_response(
+                lambda response: response.url.startswith(f'{preview_url}?') and 'scan_frame=true' in response.url,
+                timeout=60000,
+            ) as preview_response_info:
+                page.locator('#clean-history-load').click()
+            preview_response=preview_response_info.value
+            assert preview_response.status==200,preview_response.text()
+            preview_doc=preview_response.json()
+            assert preview_doc['status']=='PREVIEW_ONLY' and preview_doc['display_point_count']>0
+            page.locator('#clean-comparison').wait_for(state='visible',timeout=5000)
             assert page.locator('#clean-axis-gizmo').input_value()=='line'
             assert 'Bod osy' in page.locator('#clean-axis-center').inner_text()
             assert 'odhad' in page.locator('#clean-review').inner_text()

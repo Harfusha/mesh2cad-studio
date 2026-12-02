@@ -24,8 +24,8 @@ def _synthetic_pose_ties():
     ], dtype=np.float64)
     camera_points = points + [0.0, 0.0, 1200.0]
     image_points = np.column_stack((
-        (850.0 * camera_points[:, 0] / camera_points[:, 2] + 640.0) / width,
-        (830.0 * camera_points[:, 1] / camera_points[:, 2] + 480.0) / height,
+        (1200.0 * camera_points[:, 0] / camera_points[:, 2] + 640.0) / width,
+        (1200.0 * camera_points[:, 1] / camera_points[:, 2] + 480.0) / height,
     ))
     return [
         {"image_point": image_point.tolist(), "scan_point_mm": point.tolist()}
@@ -244,8 +244,8 @@ def test_reference_comparison_in_browser(tmp_path):
             ], dtype=np.float64)
             camera_points = extra_points + [0.0, 0.0, 1200.0]
             extra_image_points = np.column_stack((
-                (850.0 * camera_points[:, 0] / camera_points[:, 2] + 640.0) / 1280,
-                (830.0 * camera_points[:, 1] / camera_points[:, 2] + 480.0) / 960,
+                (1200.0 * camera_points[:, 0] / camera_points[:, 2] + 640.0) / 1280,
+                (1200.0 * camera_points[:, 1] / camera_points[:, 2] + 480.0) / 960,
             ))
             second_pose_ties = [
                 {"image_point": image_point.tolist(),
@@ -353,6 +353,8 @@ def test_reference_comparison_in_browser(tmp_path):
             ) as pose_estimate:
                 page.locator('#photo-camera-pose-estimate').click()
             assert pose_estimate.value.status == 200, pose_estimate.value.text()
+            pose_estimate_result = pose_estimate.value.json()
+            assert pose_estimate_result['status'] == 'READY_FOR_REVIEW', pose_estimate_result
             wait_for_browser_condition(
                 page, "document.querySelector('#photo-camera-pose-result').textContent.includes('Poloha kamery je připravena ke kontrole.')"
             )
