@@ -50,7 +50,8 @@ def test_supported_installer_manifest_matches_built_artifacts():
     installer = bundle / manifest["installer"]["file"]
     assert installer.is_file()
     assert installer.stat().st_size == manifest["installer"]["size_bytes"]
-    assert hashlib.sha256(installer.read_bytes()).hexdigest() == manifest["installer"]["sha256"]
+    with installer.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == manifest["installer"]["sha256"]
     sbom = bundle / manifest["sbom"]["file"]
     assert sbom.is_file()
     assert hashlib.sha256(sbom.read_bytes()).hexdigest() == manifest["sbom"]["sha256"]
@@ -60,4 +61,5 @@ def test_supported_installer_manifest_matches_built_artifacts():
     sidecar = next((root / "src-tauri" / "binaries").glob("scan2cad-server-*.exe"))
     assert manifest["sidecar"] == sidecar_record, "Installer manifest must match the packaged sidecar"
     assert sidecar.stat().st_size == sidecar_record["size_bytes"]
-    assert hashlib.sha256(sidecar.read_bytes()).hexdigest() == sidecar_record["sha256"]
+    with sidecar.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == sidecar_record["sha256"]
