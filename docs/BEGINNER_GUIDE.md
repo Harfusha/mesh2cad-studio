@@ -52,6 +52,8 @@ kalibraci.
 
 V úzkém okně se nejprve zobrazí aktuální krok. Tlačítka **Show 3D view** a
 **Back to current step** přepnou mezi náhledem a úlohou bez změny zdrojů.
+Pokud se výměna skenu nezdaří, zůstane vybraný původní sken a rozpracované
+měřítko. Po chybě můžete vybrat soubor znovu.
 
 V doplňkových zdrojích lze připojit referenční fotografie a další skeny.
 Fotografie v tomto průvodci slouží jako vizuální reference; samy neurčují měřítko

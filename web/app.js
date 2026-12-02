@@ -306,7 +306,6 @@ for(const action of ['pause','resume','cancel']){
 }
 async function run(action,shouldReport=()=>true){try{await action()}catch(e){
  if(!shouldReport())return;
- if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=true;
  report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(e)||t('workflow.failure'),'error')
 }}
 function projectChoiceName(project){
@@ -1188,8 +1187,21 @@ function enterProjectWorkspace(){
  document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
  if(currentWizardStep===1&&!$('wizard-resume')?.hidden)$('wizard-resume-title')?.focus({preventScroll:true});
 }
+function showScanUploadProgress(generation){
+ const progress=$('wizard-upload-progress');
+ if(!progress)return;
+ progress.dataset.uploadGeneration=String(generation);
+ progress.hidden=false;
+}
+function clearScanUploadProgress(generation){
+ const progress=$('wizard-upload-progress');
+ if(!progress||progress.dataset.uploadGeneration!==String(generation))return;
+ progress.hidden=true;delete progress.dataset.uploadGeneration;
+}
 function applyProjectSnapshot(snapshot){
  const {project,assets,candidates,photos,workflows,questions,reconstruction,job}=snapshot;
+ const uploadGeneration=$('wizard-upload-progress')?.dataset.uploadGeneration;
+ if(uploadGeneration!==undefined)clearScanUploadProgress(uploadGeneration);
  invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();
  projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;savedItemsRefreshGeneration++;
  savedResumeSnapshot=null;savedItemsStatus=null;state.project=project;state.multiscan=null;
@@ -2394,20 +2406,10 @@ async function uploadScanFile(file) {
  const stillSelected=()=>generation===savedProjectGeneration&&
   projectSelectionGeneration===projectGeneration&&
   (projectId?state.project?.id===projectId:!state.project?.id);
- document.querySelectorAll('.scale-preset-btn').forEach(btn => {
-  btn.classList.remove('is-selected');
-  btn.setAttribute('aria-pressed', 'false');
- });
- if ($('wizard-scale-input')) $('wizard-scale-input').value = '';
- if ($('wizard-scale-reference')) $('wizard-scale-reference').value = '';
- if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
- if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
- if ($('wizard-custom-scale-panel')) $('wizard-custom-scale-panel').hidden = true;
- resetScaleCalculator();
  run(async () => {
   report(()=>t("app.uploadScanFile.starting.upload.of",{p1:file.name}));
   if ($('wizard-upload-progress')) {
-   $('wizard-upload-progress').hidden = false;
+   showScanUploadProgress(generation);
    bindText($('wizard-upload-filename'),()=>t("app.uploadScanFile.uploading.kb",{p1:file.name,p2:(file.size / 1024).toFixed(1)}));
    $('wizard-upload-bar').removeAttribute('value');
    bindText($('wizard-upload-percent'),()=>t("app.uploadScanFile.transferring"));
@@ -2425,12 +2427,10 @@ async function uploadScanFile(file) {
    bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:expectedRevision}));
   }
 
-  const data = await file.arrayBuffer();
-  if(!stillSelected())return;
   const assetDoc = await api(
    `/projects/${projectId}/upload?expected_revision=${expectedRevision}&filename=${encodeURIComponent(file.name)}`,
    'POST',
-   data,
+   file.slice(),
    true,
   );
   if(!stillSelected())return;
@@ -2473,17 +2473,14 @@ async function uploadScanFile(file) {
    bindText($('wizard-stat-details'),()=>t("copy.approximate.size",{p1:extentsStr(),p2:unitEvidence()}));
   }
 
-  setTimeout(() => {
-   if(!stillSelected()||state.asset?.asset_id!==assetDoc.asset_id)return;
-   if ($('wizard-upload-progress')) $('wizard-upload-progress').hidden = true;
-   setWizardStep(2);
-   if (metadataScaleDetected) {
-    report(()=>t('workflow.scaleSaved'));
-    updateWizardRunAvailability();
-    setWizardStep(3);
-   }else report(()=>t(previewBounds?'workflow.scanReady':'workflow.previewUnavailable'));
-  }, 400);
- },stillSelected);
+  if(!stillSelected()||state.asset?.asset_id!==assetDoc.asset_id)return;
+  setWizardStep(2);
+  if (metadataScaleDetected) {
+   report(()=>t('workflow.scaleSaved'));
+   updateWizardRunAvailability();
+   setWizardStep(3);
+  }else report(()=>t(previewBounds?'workflow.scanReady':'workflow.previewUnavailable'));
+ },stillSelected).finally(()=>clearScanUploadProgress(generation));
 }
 
 function renderMultiscanAdjustmentControls(proposal) {
@@ -2521,7 +2518,6 @@ function renderMultiscanReview(proposal) {
  if(!proposal.preview||proposal.preview.status!=='PREVIEW_ONLY'||!Number.isInteger(proposal.revision))
   throw localizedError(()=>(t("app.renderMultiscanReview.the.review.preview.could.not.be.restored.safely")));
  setWizardStep(1);
- if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=true;
  const workflowId=proposal.workflow_id||proposal.id;
  if(!workflowId)throw localizedError(()=>(t("app.renderMultiscanReview.the.alignment.proposal.identifier.is.missing")));
  const previous=state.multiscan;
@@ -2713,12 +2709,12 @@ async function showCandidateResult(recDoc, reportMessage) {
 }
 
 async function uploadMultipleScans(files) {
- savedProjectGeneration++;
+ const generation=++savedProjectGeneration;
  const projectGeneration=projectSelectionGeneration;
  let projectId=state.project?.id||null;
  let uploadRevision=revision();
  const confirmedShareScale=$('wizard-multiscan-scale-confirm')?.checked===true;
- const stillSelected=()=>projectSelectionGeneration===projectGeneration&&
+ const stillSelected=()=>generation===savedProjectGeneration&&projectSelectionGeneration===projectGeneration&&
   (!projectId||state.project?.id===projectId);
  const review=$('wizard-multiscan-review');
  if(review)review.hidden=true;
@@ -2726,17 +2722,17 @@ async function uploadMultipleScans(files) {
   if(!files.length)return;
   let serverVersion;
   try{serverVersion=await api('/version')}catch(error){
-   if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=true;
+   if(!stillSelected())return;
    report(()=>error?.status===404?t("app.uploadMultipleScans.the.running.server.does.not.support.multiple.scan")
     :t("app.uploadMultipleScans.the.server.version.could.not.be.verified.no"));
    return;
   }
+  if(!stillSelected())return;
   if(serverVersion.capabilities?.multiscan_registration!==true){
-   if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=true;
    report(()=>t("app.uploadMultipleScans.this.scan2cad.server.cannot.align.multiple.scans.no"));
    return;
   }
-  if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=false;
+  showScanUploadProgress(generation);
   if(!state.project){
    const name=t("copy.project")+files[0].name.replace(/\.[^/.]+$/,'');
    const created=await api('/projects','POST',{name});
@@ -2769,7 +2765,7 @@ async function uploadMultipleScans(files) {
    if(stillSelected()&&$('wizard-upload-percent'))bindText($('wizard-upload-percent'),()=>t("app.uploadMultipleScans.scan.of.complete",{p1:i,p2:files.length}));
    if(stillSelected()&&$('wizard-upload-bar'))$('wizard-upload-bar').removeAttribute('value');
    const doc=await api(`/projects/${projectId}/upload?expected_revision=${uploadRevision}&filename=${encodeURIComponent(file.name)}`,
-                      'POST',await file.arrayBuffer(),true);
+                      'POST',file.slice(),true);
    uploadRevision=doc.revision;
    if(stillSelected()&&$('wizard-upload-bar'))$('wizard-upload-bar').value=Math.round((i+1)/files.length*100);
    if(stillSelected()&&$('wizard-upload-percent'))bindText($('wizard-upload-percent'),()=>t("app.uploadMultipleScans.scan.of.complete",{p1:i+1,p2:files.length}));
@@ -2822,15 +2818,13 @@ async function uploadMultipleScans(files) {
    if(!stillSelected())return;
    window.scan2cadViewer?.setPreview(preview);
    setWizardStep(2);updateWizardRunAvailability();
-   if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=true;
    const intake=uploadedAssets.map((doc,index)=>`${index+1}. ${describeIntake(doc)}`).join('\n');
    report(()=>t("app.uploadMultipleScans.uploaded.scans.choose.their.units.then.review.overlap",{p1:files.length,p2:intake,p3:sharedScaleMessage()}));
    return;
   }
   setWizardStep(2);updateWizardRunAvailability();
-  if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=true;
   report(()=>t("app.uploadMultipleScans.added.scans.existing.calibrations.remain.saved",{p1:files.length,p2:sharedScaleMessage()||t("app.uploadMultipleScans.calibrate.each.new.scan.separately")}));
- },stillSelected);
+ },stillSelected).finally(()=>clearScanUploadProgress(generation));
 }
 
 if($('wizard-multiscan-confirm'))$('wizard-multiscan-confirm').onclick=()=>{

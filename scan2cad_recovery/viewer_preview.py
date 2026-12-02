@@ -214,12 +214,9 @@ def sample_point_cloud_feature_aware(
     # Remaining budget filled from bulk surface (uniform strided selection)
     remaining_budget = target_count - len(selected_indices)
     if remaining_budget > 0:
-        if n < 200_000:
-            bulk_candidates = sorted(list(set(range(n)) - selected_indices))
-        else:
-            available = np.ones(n, dtype=bool)
-            available[np.fromiter(selected_indices, dtype=np.intp)] = False
-            bulk_candidates = np.flatnonzero(available)
+        available = np.ones(n, dtype=bool)
+        available[np.fromiter(selected_indices, dtype=np.intp)] = False
+        bulk_candidates = np.flatnonzero(available)
         if len(bulk_candidates):
             if len(bulk_candidates) > remaining_budget:
                 step = len(bulk_candidates) / remaining_budget

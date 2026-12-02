@@ -22,19 +22,27 @@
     return width / height;
   }
 
-  function transformWorldToView(point, camera) {
+  function cameraBasis(camera) {
+    return { sy: Math.sin(camera.yaw), cy: Math.cos(camera.yaw),
+      sp: Math.sin(camera.pitch), cp: Math.cos(camera.pitch) };
+  }
+
+  function transformWorldToViewWithBasis(point, camera, { sy, cy, sp, cp }, view = {}) {
     const a = (point[0] - camera.center[0]) * 2 / camera.extent;
     const b = (point[1] - camera.center[1]) * 2 / camera.extent;
     const c = (point[2] - camera.center[2]) * 2 / camera.extent;
-    const sy = Math.sin(camera.yaw), cy = Math.cos(camera.yaw);
-    const sp = Math.sin(camera.pitch), cp = Math.cos(camera.pitch);
     const x = cy * a + sy * c;
     const z = -sy * a + cy * c;
     const y = cp * b - sp * z;
     const zz = sp * b + cp * z;
     const distance = 3.4 / camera.zoom;
     const denom = distance - zz;
-    return { x, y, z: zz, distance, denom };
+    view.x = x; view.y = y; view.z = zz; view.distance = distance; view.denom = denom;
+    return view;
+  }
+
+  function transformWorldToView(point, camera) {
+    return transformWorldToViewWithBasis(point, camera, cameraBasis(camera));
   }
 
   function projectPointToScreen(point, camera, width, height) {
@@ -48,6 +56,19 @@
     const screenX = (view.x / (view.denom * aspect) + 0.5) * width;
     const screenY = (0.5 - view.y / view.denom) * height;
     return [screenX, screenY, view.denom];
+  }
+
+  function createProjector(camera, width, height) {
+    const aspect = getViewportAspect(width, height);
+    const basis = cameraBasis(camera), view = {};
+    const near = Number.isFinite(camera.nearClip) ? camera.nearClip : 0.1;
+    const far = Number.isFinite(camera.farClip) ? camera.farClip : 100.0;
+    return point => {
+      const projected = transformWorldToViewWithBasis(point, camera, basis, view);
+      if (projected.denom < near || projected.denom > far) return [NaN, NaN, -1];
+      return [(projected.x / (projected.denom * aspect) + 0.5) * width,
+        (0.5 - projected.y / projected.denom) * height, projected.denom];
+    };
   }
 
   function unprojectScreenRay(screenX, screenY, camera, width, height) {
@@ -103,6 +124,7 @@
     getViewportAspect,
     transformWorldToView,
     projectPointToScreen,
+    createProjector,
     unprojectScreenRay,
     circleScreenAspectRatio,
   };

@@ -191,6 +191,22 @@ Unity import/compilation, a Windows player build, Meta Link/camera transport and
 physical headset acceptance are additional checks. Record them separately in the
 [acceptance matrix](QUEST_PCVR_ACCEPTANCE.md).
 
+## Large scan profiling
+
+Run the local upload and first-preview benchmark from the repository root with
+the locked test environment. Repeat it on the revisions being compared.
+
+```powershell
+uv run --locked python scripts/benchmark_large_scan_http.py --points 100000 500000 --runs 5
+```
+
+The JSON receipt contains timings for upload, a health request during intake
+and the first preview, plus hashes of the synthetic input and the displayed
+points. The benchmark uses ASGI TestClient and the production preview subprocess.
+Parent peak RSS includes interpreter and application startup and excludes the
+preview subprocess. Camera, reconstruction, hardware and physical acceptance
+have separate measurements.
+
 ## Documentation and generated metadata
 
 Update the relevant current guide with the code. The documentation contract test

@@ -141,6 +141,15 @@ Další opravy obnovují název vstupního skenu v detailu kandidáta a souhrn o
 - Binární PLY zapisuje hlavičku a souřadnice odděleně a uvádí konečnou mez přesnosti i pro krajní konečnou hodnotu daného formátu. Párové měření `write_binary_ply` proti `51c8d1f` na Windows x64, Python 3.11.9 a NumPy 2.4.6 použilo 1,5 milionu syntetických bodů a pět střídavých opakování. Pro souvislé `float64` klesl medián ze 113,6 na 98,6 ms a špička alokací měřených přes `tracemalloc` z 68,7 na 34,3 MiB. Pro výstup `float32` z obráceného pohledu klesl medián ze 70,2 na 60,2 ms při stejné špičce 34,4 MiB. SHA-256 výstupů byl v obou případech shodný s výchozí verzí. Jde o měření dílčího exportéru.
 - Na čisté revizi `dd915e8716e6d58ef404c215657825a4c8dc611f` ve Windows x64 s Pythonem 3.11.9, uv 0.11.30, uzamčeným prostředím a čerstvě sestavenou Rust DLL prošlo `uv run --locked --no-sync python -m pytest -vv --no-testmon -m 'not browser and not distribution'` s 3 418 průchody, 57 přeskočeními, čtyřmi očekávanými selháními a 47 úspěšnými subtesty. Samostatný běh se stejnou konfigurací, `-m browser` a povinným Chromium prošel všemi 121 případy. Prošly také TypeScript, 168 Node testů, kontrola syntaxe 32 skriptů, Ruff, výběr 33 souborů Mypy, audit zamčených závislostí, Rust fmt/Clippy, 61 Rust testů a 170 .NET kontrol Quest guidance. Veškeré uvedené kontroly proběhly lokálně. Přejímka UI v instalovaném desktopu, headset a fyzické měření mají vlastní podmínky.
 
+### Velké skeny a další lokální opravy po PR #6
+
+- Studio odesílá při importu soubor jako `Blob`. Chyba při výměně skenu zachová původní výběr a rozpracované měřítko. Každý import vlastní svůj indikátor průběhu, takže opožděná odpověď nepřekryje stav novějšího importu. Vyhledávač nástrojů má živé oznámení počtu výsledků v angličtině i češtině.
+- Import zpracovává náročnou část v jednom workeru pro celý server. Streamování do dočasného souboru a kontrola revize při publikaci zůstávají součástí API. Regrese ověřuje, že kontrola stavu odpoví i během zpracování skenu.
+- [`benchmark_large_scan_http.py`](../scripts/benchmark_large_scan_http.py) porovnal `f11924a` a lokální kandidát na Windows, Pythonu 3.11.9 a NumPy 2.4.6. Pět měřených opakování po zahřátí použilo syntetické binární PLY se 100 000 a 500 000 body. Hash vstupu a zobrazených bodů náhledu byl shodný. Medián odezvy kontroly stavu během importu 500 000 bodů klesl z 909,3 na 2,9 ms. Medián importu byl 912,2 a 864,5 ms, medián prvního náhledu 1 273,6 a 975,6 ms. Při 100 000 bodech byla kontrola stavu 268,9 a 2,9 ms, import 270,3 a 286,2 ms, náhled 1 133,8 a 1 026,8 ms. Jde o lokální měření přes ASGI TestClient a skutečný proces náhledu.
+- Binární import PLY kopíruje souřadnice přímo do výstupního pole `float64` a kontroluje normály po sloupcích. Na syntetickém vzorku 480 000 bodů odpadly dvě mezilehlé matice po 5,76 MB. Medián izolovaného čtení v deseti měřeních byl 9,92 ms před změnou a 7,35 ms po ní. Náhled nyní používá booleovskou masku i pod hranicí 200 000 bodů. Výsledek porovnání 199 999 bodů byl přesně shodný a medián vzorkování klesl ze 152,49 na 123,17 ms.
+- 3D náhled předpočítává vrcholy prstenců chráněných oblastí a opakovaně používá základ kamery. V izolovaném Chromium 158/WebGL2 SwiftShader scénáři s 5 000 body, 32 chráněnými a 32 neznámými oblastmi trvalo 100 pohybů kamery 550,2 ms před změnou a 448,5 ms po ní. Ověření kontroluje shodu SVG projekce. U samodotazů k-NN nad privátním polem `float64` odpadá druhá kopie pro strom. Měření s PyTorch CUDA na RTX 5070 Ti neprokázalo rychlejší k-NN. Produkční Rust ICP zůstává deaktivován a pokus o sdílení referenčního stromu mezi hypotézami nevykázal zrychlení.
+- Unity Editor 6000.5.4f1 dokončil dávkový import a kompilaci C# na čistém archivu `pcvr/` z `f11924a` (`Unity.exe -batchmode -nographics -quit`). Kompilátor ohlásil 0 chyb a 16 varování. Při ukončení editor hlásil varování XR. Play Mode, sestavená aplikace Windows a fyzický Quest vyžadují vlastní ověření.
+
 ## Další práce v pořadí
 
 1. Uzavřít sémantické trasování S2C a nezávislou multiscan recovery proti konkrétním akceptačním scénářům.
@@ -149,6 +158,6 @@ Další opravy obnovují název vstupního skenu v detailu kandidáta a souhrn o
 4. Zaznamenat jeden připnutý integrační receipt celého toku v cílové aplikaci/MCP/browseru/desktopu; odděleně ověřit Quest/headset a skutečné GPU dispatch.
 5. Teprve podle těchto důkazů měnit release stav. Tato dokumentační konsolidace sama žádnou akceptační bránu nezavírá.
 
-## Ověření této konsolidace
+## Ověření původní konsolidace
 
-Toto je dokumentační změna. Nebyly spuštěny pytest, buildy, Unity, benchmarky ani fyzické ověřování. Před commitem ověřit Markdown odkazy a příslušné dokumentační kontraktové testy; neuvádět výsledek starších receiptů jako nově provedený.
+Původní konsolidace byla dokumentační. Pozdější testy, buildy a benchmarky uvádějí vlastní zdrojové revize a rozsah v příslušných oddílech výše.

@@ -51,12 +51,9 @@ def test_feature_sampling_bulk_mask_matches_previous_selection(count, roi, fract
     import scan2cad_recovery.viewer_preview as module
 
     source = inspect.getsource(module.sample_point_cloud_feature_aware)
-    current = ("if n < 200_000:\n"
-               "            bulk_candidates = sorted(list(set(range(n)) - selected_indices))\n"
-               "        else:\n"
-               "            available = np.ones(n, dtype=bool)\n"
-               "            available[np.fromiter(selected_indices, dtype=np.intp)] = False\n"
-               "            bulk_candidates = np.flatnonzero(available)\n"
+    current = ("available = np.ones(n, dtype=bool)\n"
+               "        available[np.fromiter(selected_indices, dtype=np.intp)] = False\n"
+               "        bulk_candidates = np.flatnonzero(available)\n"
                "        if len(bulk_candidates):")
     previous = ("bulk_candidates = sorted(list(set(range(n)) - selected_indices))\n"
                 "        if bulk_candidates:")

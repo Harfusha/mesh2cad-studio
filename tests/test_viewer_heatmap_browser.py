@@ -21,6 +21,7 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
         try:
             page = browser.new_page()
             page.set_content('''<canvas id="scan-viewport"></canvas><div id="scan-viewport-status"></div>
+                <svg id="scan-protected-regions"></svg>
                 <select id="viewer-heatmap-mode"><option value="scan">scan</option>
                 <option value="deviation">deviation</option><option value="symmetry">symmetry</option></select>''')
             page.evaluate('''() => {
@@ -187,5 +188,30 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
                 "plainWheel": {"prevented": True, "cancelled": 1},
                 "plainKey": {"prevented": True, "cancelled": 1},
             }
+            protected_overlay = page.evaluate('''() => {
+              const viewer=window.scan2cadViewer,canvas=document.getElementById('scan-viewport');
+              viewer.setPreview({status:'PREVIEW_ONLY',display_points:Array.from({length:5000},(_,i)=>[i%100,(i%71)-35,(i%43)-21]),
+                units:'mm',bounds:{min:[-100,-100,-100],max:[100,100,100],extents:[200,200,200]}});
+              const regions=Array.from({length:32},(_,i)=>({center:[i-16,0,0],radius:10}));
+              viewer.setProtectedRegions(regions);
+              const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
+              const camera=window.Scan2CADCameraProjection.createCamera({center:[0,0,0],extent:200,yaw:.65,pitch:.38,zoom:1});
+              const expected=Array.from({length:49},(_,i)=>{
+                const angle=i*2*Math.PI/48,point=[-16,0,0];
+                point[0]+=10*Math.cos(angle);point[1]+=10*Math.sin(angle);
+                return window.Scan2CADCameraProjection.projectPointToScreen(point,camera,width,height).join(',');
+              }).join(' ');
+              const parity=document.querySelector('#scan-protected-regions polyline')?.getAttribute('points')===expected;
+              let sinCalls=0,cosCalls=0;
+              const sin=Math.sin,cos=Math.cos;
+              Math.sin=value=>{sinCalls++;return sin(value)};
+              Math.cos=value=>{cosCalls++;return cos(value)};
+              canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:10,clientY:10}));
+              canvas.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:11,clientY:10}));
+              canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:1}));
+              Math.sin=sin;Math.cos=cos;
+              return {parity,paths:document.querySelectorAll('#scan-protected-regions polyline').length,sinCalls,cosCalls};
+            }''')
+            assert protected_overlay == {"parity": True, "paths": 96, "sinCalls": 2, "cosCalls": 2}
         finally:
             browser.close()

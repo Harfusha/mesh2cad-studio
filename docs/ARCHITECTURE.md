@@ -43,6 +43,8 @@ One HTTP server holds an OS lock on `.scan2cad-api.lock` during startup recovery
 
 Public project import accepts PLY, OBJ and STL. [`upload_guard.py`](../scan2cad_recovery/upload_guard.py) checks file type/signature, compressed input and bounded counts before expensive parsing. [`importers.py`](../scan2cad_recovery/importers.py) implements the parsers and deterministic sampling.
 
+The upload endpoint streams the request to a temporary file. Validation, parsing, octree construction and publication run in a worker limited to one intake per server. The project revision check takes place inside the publication transaction.
+
 The binary PLY exporter writes the header and contiguous little-endian coordinates separately. Its precision metadata uses the spacing between finite coordinates at the selected format's upper limit.
 
 At the reviewed source revision the input file ceiling is **128 MiB**, the PLY/OBJ vertex/point ceiling is **500,000**, and the triangle ceiling is **2,000,000**. These are intake limits, not a claim that the UI draws every element or that every backend can process the maximum input within a fixed time. Preview and backend budgets are separate. Low-level parser helpers are not automatically supported public import formats.

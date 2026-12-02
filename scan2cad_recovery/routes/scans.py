@@ -6,6 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ..calibration import ReferenceConflict, multi_reference_scale
@@ -38,6 +39,8 @@ from .context import ApiContext
 def create_scan_router(context: ApiContext) -> APIRouter:
     router = APIRouter()
     store = context.store
+    # Keep resident cloud and octree allocations bounded to one intake per server.
+    upload_limiter = CapacityLimiter(1)
 
     @router.post(
         "/api/v1/projects/{pid}/frame/register",
@@ -494,6 +497,126 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                 raise Corrupt("CALIBRATION_SCALE_MISMATCH")
             return report
 
+    def finish_upload(
+        pid: str, expected_revision: int, filename: str, kind: str, tmp_path: Path
+    ):
+        try:
+            validate_scan_signature(tmp_path, kind, max_bytes=MAX_BYTES)
+        except UploadRejected as exc:
+            raise HTTPException(422, detail={"code": str(exc)}) from exc
+
+        points = load_scan(tmp_path, kind)
+        unit_metadata = detect_declared_units_file(tmp_path, kind)
+        intake_metadata = scan_intake_metadata(
+            tmp_path,
+            kind,
+            point_count=len(points),
+            unit_metadata=unit_metadata,
+        )
+        oct_staging = tmp_path.parent / "octree"
+        oct_meta = None
+        if len(points) > 0:
+            try:
+                from ..pointcloud_octree import PointCloudOctreeBuilder
+
+                builder = PointCloudOctreeBuilder(oct_staging)
+                oct_meta = builder.build(points)
+            except Exception:
+                oct_meta = None
+        asset_id = ident("asset")
+        relative = f"raw/{asset_id}.{kind}"
+        with store.transaction() as connection:
+            store.check(connection, pid, expected_revision)
+            digest = store.publish(pid, relative, tmp_path)
+            oct_target = store.root / "project_files" / pid / "octree"
+            try:
+                if oct_staging.exists() and (oct_staging / "octree.json").is_file():
+                    if oct_target.exists():
+                        shutil.rmtree(oct_target, ignore_errors=True)
+                    oct_target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(oct_staging, oct_target)
+                connection.execute(
+                    "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (asset_id, pid, kind, relative, digest, filename, utc()),
+                )
+                if unit_metadata:
+                    reference = (
+                        f"{unit_metadata['source']}: {unit_metadata['declaration']}"
+                    )
+                    evidence = {
+                        "status": "FILE_METADATA",
+                        "method": "EXPLICIT_HEADER_UNITS",
+                        "scale_mm_per_source_unit": unit_metadata[
+                            "scale_mm_per_source_unit"
+                        ],
+                        "source_coordinate_unit": unit_metadata["unit"],
+                        "calibration_reference": reference,
+                        "metadata_source": unit_metadata["source"],
+                        "uncertainty": {"status": "UNKNOWN"},
+                        "warnings": [
+                            "FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED"
+                        ],
+                    }
+                    connection.execute(
+                        "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
+                        (
+                            asset_id,
+                            pid,
+                            unit_metadata["scale_mm_per_source_unit"],
+                            reference,
+                            utc(),
+                            json.dumps(evidence, sort_keys=True, allow_nan=False),
+                        ),
+                    )
+                revision = store.bump(connection, pid, expected_revision)
+                store.event(
+                    connection,
+                    pid,
+                    "SCAN_IMPORTED",
+                    {
+                        "asset_id": asset_id,
+                        "sha256": digest,
+                        "point_count": len(points),
+                        "intake_metadata": intake_metadata,
+                    },
+                )
+                if oct_meta:
+                    store.event(
+                        connection,
+                        pid,
+                        "OCTREE_BUILT",
+                        {
+                            "asset_id": asset_id,
+                            "total_points": oct_meta["total_points"],
+                            "total_nodes": oct_meta["total_nodes"],
+                        },
+                    )
+                if unit_metadata:
+                    store.event(
+                        connection,
+                        pid,
+                        "SCALE_FROM_FILE_METADATA",
+                        {"asset_id": asset_id, "unit": unit_metadata["unit"]},
+                    )
+            except BaseException:
+                store.path(pid, relative).unlink(missing_ok=True)
+                if oct_staging.exists() and oct_target.exists():
+                    shutil.rmtree(oct_target, ignore_errors=True)
+                raise
+        return {
+            "asset_id": asset_id,
+            "original_name": filename,
+            "sha256": digest,
+            "point_count": len(points),
+            "revision": revision,
+            "unit_metadata": unit_metadata,
+            "intake_metadata": intake_metadata,
+            "calibrated": bool(unit_metadata),
+            "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"]
+            if unit_metadata
+            else None,
+        }
+
     @router.post(
         "/api/v1/projects/{pid}/upload",
         status_code=201,
@@ -543,121 +666,9 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                     output.write(chunk)
             if not size:
                 raise HTTPException(422, detail={"code": "EMPTY_SCAN"})
-            try:
-                validate_scan_signature(tmp_path, kind, max_bytes=MAX_BYTES)
-            except UploadRejected as exc:
-                raise HTTPException(422, detail={"code": str(exc)}) from exc
-
-            points = load_scan(tmp_path, kind)
-            unit_metadata = detect_declared_units_file(tmp_path, kind)
-            intake_metadata = scan_intake_metadata(
-                tmp_path,
-                kind,
-                point_count=len(points),
-                unit_metadata=unit_metadata,
+            return await to_thread.run_sync(
+                finish_upload, pid, expected_revision, filename, kind, tmp_path,
+                limiter=upload_limiter,
             )
-            oct_staging = Path(tmp) / "octree"
-            oct_meta = None
-            if len(points) > 0:
-                try:
-                    from ..pointcloud_octree import PointCloudOctreeBuilder
-
-                    builder = PointCloudOctreeBuilder(oct_staging)
-                    oct_meta = builder.build(points)
-                except Exception:
-                    oct_meta = None
-            asset_id = ident("asset")
-            relative = f"raw/{asset_id}.{kind}"
-            with store.transaction() as connection:
-                store.check(connection, pid, expected_revision)
-                digest = store.publish(pid, relative, tmp_path)
-                oct_target = store.root / "project_files" / pid / "octree"
-                try:
-                    if oct_staging.exists() and (oct_staging / "octree.json").is_file():
-                        if oct_target.exists():
-                            shutil.rmtree(oct_target, ignore_errors=True)
-                        oct_target.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copytree(oct_staging, oct_target)
-                    connection.execute(
-                        "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
-                        (asset_id, pid, kind, relative, digest, filename, utc()),
-                    )
-                    if unit_metadata:
-                        reference = (
-                            f"{unit_metadata['source']}: {unit_metadata['declaration']}"
-                        )
-                        evidence = {
-                            "status": "FILE_METADATA",
-                            "method": "EXPLICIT_HEADER_UNITS",
-                            "scale_mm_per_source_unit": unit_metadata[
-                                "scale_mm_per_source_unit"
-                            ],
-                            "source_coordinate_unit": unit_metadata["unit"],
-                            "calibration_reference": reference,
-                            "metadata_source": unit_metadata["source"],
-                            "uncertainty": {"status": "UNKNOWN"},
-                            "warnings": [
-                                "FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED"
-                            ],
-                        }
-                        connection.execute(
-                            "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
-                            (
-                                asset_id,
-                                pid,
-                                unit_metadata["scale_mm_per_source_unit"],
-                                reference,
-                                utc(),
-                                json.dumps(evidence, sort_keys=True, allow_nan=False),
-                            ),
-                        )
-                    revision = store.bump(connection, pid, expected_revision)
-                    store.event(
-                        connection,
-                        pid,
-                        "SCAN_IMPORTED",
-                        {
-                            "asset_id": asset_id,
-                            "sha256": digest,
-                            "point_count": len(points),
-                            "intake_metadata": intake_metadata,
-                        },
-                    )
-                    if oct_meta:
-                        store.event(
-                            connection,
-                            pid,
-                            "OCTREE_BUILT",
-                            {
-                                "asset_id": asset_id,
-                                "total_points": oct_meta["total_points"],
-                                "total_nodes": oct_meta["total_nodes"],
-                            },
-                        )
-                    if unit_metadata:
-                        store.event(
-                            connection,
-                            pid,
-                            "SCALE_FROM_FILE_METADATA",
-                            {"asset_id": asset_id, "unit": unit_metadata["unit"]},
-                        )
-                except BaseException:
-                    store.path(pid, relative).unlink(missing_ok=True)
-                    if oct_staging.exists() and oct_target.exists():
-                        shutil.rmtree(oct_target, ignore_errors=True)
-                    raise
-        return {
-            "asset_id": asset_id,
-            "original_name": filename,
-            "sha256": digest,
-            "point_count": len(points),
-            "revision": revision,
-            "unit_metadata": unit_metadata,
-            "intake_metadata": intake_metadata,
-            "calibrated": bool(unit_metadata),
-            "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"]
-            if unit_metadata
-            else None,
-        }
 
     return router

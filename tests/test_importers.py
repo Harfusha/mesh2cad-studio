@@ -763,6 +763,23 @@ def test_binary_ply_rejects_truncated_vertex_records(tmp_path):
         load_scan(source, "ply")
 
 
+def test_binary_ply_vertex_columns_keep_property_order_and_normal_validation(tmp_path):
+    source = tmp_path / "ordered-vertices.ply"
+    header = (
+        b"ply\nformat binary_little_endian 1.0\nelement vertex 3\n"
+        b"property float z\nproperty float nx\nproperty float x\n"
+        b"property float ny\nproperty float y\nproperty float nz\nend_header\n"
+    )
+    rows = (2, 0, 10, 0, 20, 1, 3, 0, 11, 0, 21, 1, 4, 0, 12, 0, 22, 1)
+    source.write_bytes(header + struct.pack("<18f", *rows))
+
+    points = load_scan(source, "ply")
+    np.testing.assert_array_equal(points, [[10, 20, 2], [11, 21, 3], [12, 22, 4]])
+    source.write_bytes(header + struct.pack("<18f", *rows[:1], float("nan"), *rows[2:]))
+    with pytest.raises(ScanError, match="INVALID_NORMALS"):
+        load_scan(source, "ply")
+
+
 def test_ascii_ply_rejects_truncated_face_index_list(tmp_path):
     source = tmp_path / "truncated-face.ply"
     source.write_text(

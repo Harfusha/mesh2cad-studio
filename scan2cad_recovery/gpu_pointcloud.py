@@ -278,7 +278,10 @@ def gpu_knn(
             if source_snapshot is not None:
                 tree = cKDTree(source_snapshot, copy_data=False)
             else:
-                tree = cKDTree(np.ascontiguousarray(ref_np), copy_data=True)
+                tree = cKDTree(
+                    np.ascontiguousarray(ref_np),
+                    copy_data=reference_points is not points,
+                )
             if cache_enabled:
                 # The cache map is shared by concurrent reconstruction threads.
                 # Construction happens outside the lock; only container

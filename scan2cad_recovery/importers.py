@@ -544,17 +544,15 @@ def read_ply_with_metadata(
                 if len(raw) != payload_size:
                     raise ScanError("INVALID_VERTEX")
                 values = np.frombuffer(raw, dtype=dtype, count=element["count"])
-                points[:] = np.column_stack([values[name] for name in ("x", "y", "z")])
+                for axis, name in enumerate(("x", "y", "z")):
+                    points[:, axis] = values[name]
                 if not np.isfinite(points).all():
                     raise ScanError("INVALID_VERTEX")
-                if any(n in values.dtype.names for n in ("nx", "ny", "nz")):
-                    norm_cols = [
-                        values[n] for n in ("nx", "ny", "nz") if n in values.dtype.names
-                    ]
-                    if len(norm_cols) == 3:
-                        norms = np.column_stack(norm_cols)
-                        if not np.isfinite(norms).all():
-                            raise ScanError("INVALID_NORMALS")
+                normals = ("nx", "ny", "nz")
+                if all(n in values.dtype.names for n in normals) and any(
+                    not np.isfinite(values[n]).all() for n in normals
+                ):
+                    raise ScanError("INVALID_NORMALS")
                 continue
 
             for _ in range(element["count"]):

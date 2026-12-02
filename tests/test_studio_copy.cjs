@@ -241,6 +241,47 @@ test('scan upload control is a native keyboard-accessible button', () => {
   assert.match(studio, /<input type="file" id="wizard-file-input"/);
 });
 
+test('single and multiple scan uploads pass a sliced file without copying it into an ArrayBuffer', async () => {
+  const singleStart = app.indexOf('async function uploadScanFile(file) {');
+  const multiStart = app.indexOf('async function uploadMultipleScans(files) {');
+  assert.notEqual(singleStart, -1);
+  assert.notEqual(multiStart, -1);
+  const single = app.slice(singleStart, app.indexOf('\nfunction renderMultiscanAdjustmentControls', singleStart));
+  const multiple = app.slice(multiStart, app.indexOf('\nfunction ', multiStart + 10));
+  assert.match(single, /'POST',\s*file\.slice\(\),\s*true/);
+  assert.match(multiple, /'POST',\s*file\.slice\(\),\s*true/);
+  assert.doesNotMatch(single, /file\.arrayBuffer\(\)/);
+  assert.doesNotMatch(multiple, /file\.arrayBuffer\(\)/);
+
+  const apiStart = app.indexOf('async function api(');
+  const apiEnd = app.indexOf('\nconst reconstructionStageLabels=', apiStart);
+  const payload = new Blob(['large scan']);
+  let request;
+  const sandbox = { payload, fetch: async (_url, options) => {
+    request = options;
+    return { ok: true, json: async () => ({ asset_id: 'scan' }) };
+  } };
+  vm.runInNewContext(`${app.slice(apiStart, apiEnd)}; result=api('/projects/test/upload','POST',payload,true)`, sandbox);
+  await sandbox.result;
+  assert.equal(request.body, payload);
+  assert.equal(request.headers['Content-Type'], undefined);
+});
+
+test('stale scan uploads cannot hide a newer upload indicator', () => {
+  const start = app.indexOf('function clearScanUploadProgress(generation){');
+  const end = app.indexOf('\nfunction applyProjectSnapshot', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const progress = { hidden: false, dataset: { uploadGeneration: '8' } };
+  const sandbox = { $: id => id === 'wizard-upload-progress' ? progress : null };
+  vm.runInNewContext(`${app.slice(start, end)}; clearScanUploadProgress(7)`, sandbox);
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.dataset.uploadGeneration, '8');
+  vm.runInNewContext(`${app.slice(start, end)}; clearScanUploadProgress(8)`, sandbox);
+  assert.equal(progress.hidden, true);
+  assert.equal(progress.dataset.uploadGeneration, undefined);
+});
+
 test('main scan flow does not expose an internal asset hash', () => {
   assert.doesNotMatch(app, /· SHA:/);
 });

@@ -141,17 +141,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    protectedOverlay.replaceChildren();
    if(!layerVisibility.protected||!protectedRegions.length||!points.length){protectedOverlay.classList.remove('is-visible');return}
    const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
+   const project=window.Scan2CADCameraProjection?.createProjector?.(currentCamera(),width,height);
    protectedOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
    protectedOverlay.classList.add('is-visible');
    for(const region of protectedRegions){
-     for(const [a,b] of [[0,1],[0,2],[1,2]]){
+     for(const ring of region.rings){
        const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');
        const projected=[];
-       for(let i=0;i<=48;i++){
-         const angle=i*2*Math.PI/48,point=[...region.center];
-         point[a]+=region.radius*Math.cos(angle);point[b]+=region.radius*Math.sin(angle);
-         projected.push(projectToCanvas(point,width,height).join(','));
-       }
+       for(const point of ring)projected.push((project?project(point):projectToCanvas(point,width,height)).join(','));
        line.setAttribute('points',projected.join(' '));protectedOverlay.appendChild(line);
      }
    }
@@ -1205,7 +1202,11 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    startAreaSelection,cancelAreaSelection,
  setProtectedRegions(regions){
    if(!Array.isArray(regions)||regions.length>32||regions.some(r=>!Array.isArray(r.center)||r.center.length!==3||!r.center.every(Number.isFinite)||!Number.isFinite(r.radius)||r.radius<=0))throw localizedError(()=>(t("viewer.setProtectedRegions.invalid.protected.regions")));
-   protectedRegions=regions.map(r=>({center:[...r.center],radius:r.radius}));draw();
+   protectedRegions=regions.map(r=>({rings:[[0,1],[0,2],[1,2]].map(([a,b])=>Array.from({length:49},(_,i)=>{
+     const angle=i*2*Math.PI/48,point=[...r.center];
+     point[a]+=r.radius*Math.cos(angle);point[b]+=r.radius*Math.sin(angle);
+     return point;
+   }))}));draw();
  },
    setGeometryEvidence(record){
    if(record===null||record===undefined){geometryEvidence=null;draw();return}

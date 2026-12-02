@@ -47,11 +47,16 @@ export function setupToolFinder(document, window, { getContext, navigateStage })
   hint.className = 'field-help';
   const results = document.createElement('div');
   results.id = 'studio-tool-results';
+  const resultStatus = document.createElement('p');
+  resultStatus.id = 'studio-tool-result-status';
+  resultStatus.className = 'visually-hidden';
+  resultStatus.setAttribute('role', 'status');
+  resultStatus.setAttribute('aria-live', 'polite');
+  resultStatus.setAttribute('aria-atomic', 'true');
   const empty = document.createElement('p');
   empty.id = 'studio-tool-empty';
-  empty.setAttribute('role', 'status');
   header.append(title, close);
-  dialog.append(header, query, hint, results, empty);
+  dialog.append(header, query, hint, resultStatus, results, empty);
   document.body.append(dialog);
   let previousFocus = null;
   let navigating = false;
@@ -67,6 +72,7 @@ export function setupToolFinder(document, window, { getContext, navigateStage })
     const context = getContext();
     const other = getLocale() === 'en' ? 'cs' : 'en';
     const matches = searchTools(query.value, context, t, key => messages[other][key] || key);
+    resultStatus.textContent = t('toolSearch.resultCount').replace('{count}', matches.length);
     results.replaceChildren();
     empty.hidden = matches.length > 0;
     for (const { tool, reason } of matches) {

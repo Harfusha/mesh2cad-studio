@@ -230,6 +230,35 @@ def test_prepare_confirms_real_scale_without_starting_a_build(guided_page):
     assert not errors
 
 
+def test_failed_scan_replacement_preserves_unsaved_scale_measurement(guided_page):
+    page, _client, errors = guided_page
+    create_project(page)
+    upload_scan(page)
+    page.locator("#wizard-custom-scale-toggle").click()
+    page.locator("#wizard-custom-scale-input").fill("1.234")
+    page.locator("#wizard-custom-scale-reference").fill("Measured hole diameter: 8 mm")
+    original_asset = page.locator("#asset").inner_text()
+
+    page.route("**/api/v1/projects/*/upload?*", lambda route: route.fulfill(
+        status=500, content_type="application/json",
+        body=json.dumps({"detail": {"code": "TEST_UPLOAD_FAILURE"}}),
+    ))
+    with page.expect_response(lambda response: response.request.method == "POST" and "/upload?" in response.url) as upload:
+        page.locator("#wizard-file-input").set_input_files({
+            "name": "replacement.ply", "mimeType": "", "buffer": PLY.read_bytes(),
+        })
+
+    assert upload.value.status == 500
+    page.locator("#wizard-upload-progress").wait_for(state="hidden")
+    assert page.locator("#asset").inner_text() == original_asset
+    assert page.locator("#wizard-custom-scale-panel").is_visible()
+    assert page.locator("#wizard-custom-scale-input").input_value() == "1.234"
+    assert page.locator("#wizard-custom-scale-reference").input_value() == "Measured hole diameter: 8 mm"
+    assert page.locator("#wizard-scale-input").input_value() == "1.234"
+    assert page.locator("#wizard-scale-reference").input_value() == "Measured hole diameter: 8 mm"
+    assert not errors
+
+
 def test_failed_build_is_visible_and_retryable_without_duplicate_submission(guided_page):
     page, _client, errors = guided_page
     create_project(page)
@@ -286,6 +315,43 @@ def test_waiting_build_has_a_state_heading_and_action(guided_page, status, title
     page.locator(f"#wizard-reconstruction-{action}").wait_for(state="visible")
     assert page.locator("#workflow-stage-title").inner_text() == title
     assert page.locator("#wizard-reconstruction-progress").get_attribute("value") == str(completed)
+    assert not errors
+
+
+def test_batch_upload_retains_progress_on_late_single_upload_failure(guided_page, tmp_path):
+    page, _client, errors = guided_page
+    create_project(page)
+    held_uploads = {}
+
+    def hold_upload(route):
+        filename = route.request.url.split("filename=", 1)[1]
+        held_uploads[filename] = route
+
+    page.route("**/upload?*", hold_upload)
+    files = [tmp_path / name for name in ("single.ply", "batch-a.ply", "batch-b.ply")]
+    data = PLY.read_bytes()
+    for path in files:
+        path.write_bytes(data)
+
+    upload = page.locator("#wizard-file-input")
+    progress = page.locator("#wizard-upload-progress")
+    with page.expect_request(lambda request: request.url.endswith("filename=single.ply")):
+        upload.set_input_files(str(files[0]))
+    progress.wait_for(state="visible")
+    single_generation = progress.get_attribute("data-upload-generation")
+
+    with page.expect_request(lambda request: request.url.endswith("filename=batch-a.ply")):
+        upload.set_input_files([str(path) for path in files[1:]])
+    batch_generation = progress.get_attribute("data-upload-generation")
+    assert batch_generation is not None and batch_generation != single_generation
+
+    with page.expect_response(lambda response: response.url.endswith("filename=single.ply")):
+        held_uploads["single.ply"].fulfill(status=500, json={"detail": {"code": "TEST_UPLOAD_FAILED"}})
+    assert progress.is_visible()
+    assert progress.get_attribute("data-upload-generation") == batch_generation
+
+    held_uploads["batch-a.ply"].fulfill(status=500, json={"detail": {"code": "TEST_UPLOAD_FAILED"}})
+    progress.wait_for(state="hidden")
     assert not errors
 
 

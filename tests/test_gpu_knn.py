@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 import torch
 
@@ -42,6 +43,28 @@ def test_cpu_kdtree_uses_bounded_worker_thread_limit(
     gpu_knn(points, 3, algorithm="kdtree", use_tree_cache=False)
 
     assert observed_workers == [expected_workers]
+
+
+def test_knn_tree_reuses_private_self_query_snapshot(monkeypatch):
+    from scipy import spatial
+
+    real_tree = spatial.cKDTree
+    copy_options = []
+    tree_dtypes = []
+
+    def recording_tree(data, **kwargs):
+        tree = real_tree(data, **kwargs)
+        copy_options.append(kwargs.get("copy_data"))
+        tree_dtypes.append(tree.data.dtype)
+        return tree
+
+    monkeypatch.setattr(spatial, "cKDTree", recording_tree)
+    points = torch.randn((64, 3))
+    gpu_knn(points, 4, algorithm="kdtree", use_tree_cache=False)
+    gpu_knn(points[:8].clone(), 4, reference_points=points, algorithm="kdtree")
+
+    assert copy_options == [False, True]
+    assert tree_dtypes == [np.float64, np.float64]
 
 
 def test_auto_knn_uses_measured_fast_kdtree_default_on_cpu_and_cuda():
