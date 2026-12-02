@@ -2624,3 +2624,29 @@ def test_multiscan_point_limit_uses_cuda_voxels_when_available():
     assert np.isfinite(points).all()
     assert float(points[:, 0].min() - origin[0]) < 1.0
     assert float(points[:, 0].max() - origin[0]) > 249.0
+
+
+def test_registration_graph_resolves_earlier_view_through_later_bridge(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+    store, project, ids = _chain_project(tmp_path)
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
+    calls = []
+
+    def align(_reference, _moving):
+        calls.append(True)
+        if len(calls) == 1:
+            return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0,
+                    "rms_source_units_estimate": float("inf"), "matrix": None}
+        matrix = np.eye(4)
+        matrix[0, 3] = 4.0 if len(calls) == 2 else 1.0
+        return {"status": "ALIGNED", "matrix": matrix.tolist(), "confidence": 0.9}
+
+    monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", align)
+    result = propose_multiscan(store, project, 2, ids)
+    assert len(calls) == 3
+    assert result["alignment_state"] == "ALIGNED"
+    assert result["candidate_created"] is False
+    saved = multiscan_status(store, project, result["workflow_id"])
+    np.testing.assert_allclose(np.asarray(saved["transforms"][1])[:3, 3], [3.0, 0.0, 0.0])
+    np.testing.assert_allclose(np.asarray(saved["transforms"][2])[:3, 3], [4.0, 0.0, 0.0])
+    assert result["pairwise"][0]["rms_source_units_estimate"] is None

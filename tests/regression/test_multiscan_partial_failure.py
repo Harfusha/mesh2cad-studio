@@ -105,7 +105,10 @@ def test_partial_alignment_survives_reopen_and_keeps_all_later_views_unresolved(
 
     def align(reference, moving):
         moving_index = int(round(float(moving[0, 0])))
-        if moving_index == failed_index:
+        reference_index = int(round(float(reference[0, 0])))
+        # Disconnect the suffix from the anchored component, rather than
+        # assuming that a failed earlier view blocks unrelated later views.
+        if (reference_index < failed_index) != (moving_index < failed_index):
             return {"status": "UNRESOLVED", "reason": "LOW_OVERLAP", "matrix": None,
                     "confidence": 0.1}
         return {"status": "ALIGNED", "reason": None, "matrix": np.eye(4).tolist(),

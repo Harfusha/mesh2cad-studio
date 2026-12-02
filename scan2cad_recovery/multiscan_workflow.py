@@ -939,7 +939,7 @@ def _save_input_required(
     confidence_values = [
         item["confidence"]
         for item in pairwise
-        if isinstance(item.get("confidence"), (int, float))
+        if isinstance(item.get("confidence"), (int, float)) and math.isfinite(float(item["confidence"]))
     ]
     confidence = float(np.mean(confidence_values)) if confidence_values else None
     workflow_id = ident("workflow")
@@ -1030,22 +1030,26 @@ def propose_multiscan(
     rows, blocked = _assets(store, project_id, asset_ids)
     if blocked:
         return {**blocked, "project_id": project_id}
-    matrices = [np.eye(4)]
-    pairwise = []
+    # Search all pairwise overlaps before deciding which views are connected.
+    # A bridge may occur after the view it connects in the user's import order.
+    matrices: list[np.ndarray | None] = [np.eye(4)] + [None] * (len(rows) - 1)
+    pairwise: list[dict] = []
+    accepted: list[tuple[int, int, np.ndarray, float, dict]] = []
+    suggestions: list[tuple[int, int, np.ndarray, float, dict]] = []
     relative_edges = []
-    unresolved_asset_ids = []
     diagonal = max(float(np.linalg.norm(np.ptp(row["points"], axis=0))) for row in rows)
+    translation_tolerance = max(diagonal * 0.01, 1e-4)
     for moving_index, row in enumerate(rows[1:], start=1):
-        candidates = []
-        suggestions = []
-        failures = []
         for reference_index in range(moving_index):
             reference = rows[reference_index]
             result = propose_pairwise_alignment(reference["points"], row["points"])
             detail = {
                 "reference_asset_id": reference["asset_id"],
                 "moving_asset_id": row["asset_id"],
-                **{k: v for k, v in result.items() if k != "matrix"},
+                **{
+                    k: (None if isinstance(v, (float, np.floating)) and not math.isfinite(float(v)) else v)
+                    for k, v in result.items() if k != "matrix"
+                },
                 "method": "PCA_INITIALIZED_MUTUAL_NEAREST_NEIGHBOR_ICP",
                 "limits": {
                     "minimum_points_per_scan": MIN_REGISTRATION_POINTS,
@@ -1056,112 +1060,122 @@ def propose_multiscan(
                     "maximum_rms_fraction_of_pair_diagonal": MAX_ACCEPTED_RMS_FRACTION,
                 },
             }
-            if (
-                reference["scale"] is not None
-                and result.get("rms_source_units_estimate") is not None
-            ):
-                detail["rms_mm_estimate"] = result["rms_source_units_estimate"]
+            if reference["scale"] is not None and detail.get("rms_source_units_estimate") is not None:
+                detail["rms_mm_estimate"] = detail["rms_source_units_estimate"]
             pairwise.append(detail)
-            suggested = _rigid_matrix(result.get("matrix"))
-            if suggested is not None:
-                composed = matrices[reference_index] @ suggested
+            matrix = _rigid_matrix(result.get("matrix"))
+            raw_confidence = detail.get("confidence")
+            confidence = float(raw_confidence) if isinstance(raw_confidence, (int, float)) else 0.0
+            if matrix is None:
                 if result.get("status") == "ALIGNED":
-                    candidates.append((composed, result, detail))
-                    confidence = result.get("confidence", 1.0)
-                    confidence = (
-                        float(confidence)
-                        if isinstance(confidence, (int, float))
-                        else 1.0
-                    )
-                    relative_edges.append(
-                        {
-                            "from_idx": reference_index,
-                            "to_idx": moving_index,
-                            "relative_matrix": suggested.tolist(),
-                            "weight": confidence if math.isfinite(confidence) else 1.0,
-                        }
-                    )
-                else:
-                    suggestions.append((composed, result))
-                    failures.append(result.get("reason", "ALIGNMENT_UNCERTAIN"))
-                    detail["suggested_transform"] = composed.tolist()
+                    detail.update(status="NEEDS_REVIEW", reason="INVALID_PAIRWISE_TRANSFORM")
+                continue
+            edge = (reference_index, moving_index, matrix, confidence, detail)
+            if result.get("status") == "ALIGNED" and 0.0 < confidence <= 1.0:
+                accepted.append(edge)
+                relative_edges.append({
+                    "from_idx": reference_index, "to_idx": moving_index,
+                    "relative_matrix": matrix.tolist(), "weight": confidence,
+                })
             else:
-                failures.append(result.get("reason", "ALIGNMENT_UNCERTAIN"))
-        if not candidates:
-            reason = next(
-                (
-                    item
-                    for item in (
-                        "SCALE_CONFLICT",
-                        "AMBIGUOUS_ALIGNMENT",
-                        "LOW_CONFIDENCE",
-                    )
-                    if item in failures
-                ),
-                failures[-1] if failures else "LOW_OVERLAP",
-            )
-            matrices.append(None)
-            unresolved_asset_ids.extend(
-                item["asset_id"] for item in rows[moving_index:]
-            )
-            return _save_input_required(
-                store,
-                project_id,
-                expected_revision,
-                rows,
-                matrices,
-                pairwise,
-                reason,
-                unresolved_asset_ids,
-            )
-        reference_pose, _, best_detail = max(
-            candidates, key=lambda item: item[1].get("confidence", 0.0)
-        )
-        residuals = [
-            _pose_residual(reference_pose, candidate) for candidate, _, _ in candidates
+                if result.get("status") == "ALIGNED":
+                    detail.update(status="NEEDS_REVIEW", reason="INVALID_PAIRWISE_CONFIDENCE")
+                suggestions.append(edge)
+
+    # Maximum-confidence spanning tree anchored at the first scan.
+    selected_details: dict[int, dict] = {}
+    while True:
+        frontier = [
+            edge for edge in accepted
+            if (matrices[edge[0]] is None) != (matrices[edge[1]] is None)
         ]
-        rotation_error = max((item[0] for item in residuals), default=0.0)
-        translation_error = max((item[1] for item in residuals), default=0.0)
-        translation_tolerance = max(diagonal * 0.01, 1e-4)
-        cycle_status = (
-            "NOT_APPLICABLE"
-            if len(candidates) < 2
-            else (
-                "CONSISTENT"
-                if rotation_error <= 3.0 and translation_error <= translation_tolerance
-                else "CONFLICT"
-            )
+        if not frontier:
+            break
+        source, target, matrix, _, detail = max(
+            frontier, key=lambda e: (e[3], -e[0], -e[1])
         )
-        cycle_evidence = {
-            "status": cycle_status,
-            "compared_pose_count": len(candidates),
-            "reference_asset_id": best_detail["reference_asset_id"],
+        if matrices[source] is not None:
+            parent, child, relative = source, target, matrix
+        else:
+            parent, child, relative = target, source, np.linalg.inv(matrix)
+        parent_pose = matrices[parent]
+        assert parent_pose is not None
+        matrices[child] = parent_pose @ relative
+        detail["selected_for_asset_id"] = rows[child]["asset_id"]
+        detail["registration_parent_asset_id"] = rows[parent]["asset_id"]
+        selected_details[child] = detail
+
+    # Compare every usable measured edge against the anchored solution.
+    conflicts = False
+    for target in range(1, len(rows)):
+        incoming = [edge for edge in accepted if edge[1] == target]
+        errors = []
+        for source, _, matrix, _, detail in incoming:
+            source_pose, target_pose = matrices[source], matrices[target]
+            if source_pose is not None and target_pose is not None:
+                errors.append(_pose_residual(source_pose @ matrix, target_pose))
+        if not incoming:
+            continue
+        rotation_error = max((value[0] for value in errors), default=0.0)
+        translation_error = max((value[1] for value in errors), default=0.0)
+        conflict = rotation_error > 3.0 or translation_error > translation_tolerance
+        conflicts = conflicts or conflict
+        status = "CONFLICT" if conflict else (
+            "CONSISTENT" if len(errors) >= 2 else "NOT_APPLICABLE"
+        )
+        selected = selected_details.get(target, incoming[0][4])
+        evidence = {
+            "status": status, "compared_pose_count": len(errors),
+            "reference_asset_id": selected.get("registration_parent_asset_id", selected["reference_asset_id"]),
             "worst_rotation_error_degrees": rotation_error,
             "rotation_tolerance_degrees": 3.0,
             "worst_translation_error_coordinate_units": translation_error,
             "translation_tolerance_coordinate_units": translation_tolerance,
-            "coordinate_unit": rows[moving_index].get("canonical_coordinate_unit")
-            or "UNKNOWN",
+            "coordinate_unit": rows[target].get("canonical_coordinate_unit") or "UNKNOWN",
         }
-        for _, _, detail in candidates:
-            detail["cycle_consistency"] = dict(cycle_evidence)
-        if cycle_status == "CONFLICT":
-            matrices.append(None)
-            unresolved_asset_ids.extend(
-                item["asset_id"] for item in rows[moving_index:]
-            )
-            return _save_input_required(
-                store,
-                project_id,
-                expected_revision,
-                rows,
-                matrices,
-                pairwise,
-                "AMBIGUOUS_ALIGNMENT",
-                unresolved_asset_ids,
-            )
-        matrices.append(reference_pose)
+        for _, _, _, _, detail in incoming:
+            detail["cycle_consistency"] = dict(evidence)
 
+    unresolved = [index for index, matrix in enumerate(matrices) if matrix is None]
+    if conflicts:
+        # A conflicting cycle cannot identify its bad edge without more evidence.
+        for index in range(1, len(rows)):
+            detail = selected_details.get(index)
+            if detail is not None and matrices[index] is not None:
+                detail["suggested_transform"] = matrices[index].tolist()
+                detail["suggested_for_asset_id"] = rows[index]["asset_id"]
+        matrices = [matrices[0]] + [None] * (len(rows) - 1)
+        return _save_input_required(
+            store, project_id, expected_revision, rows, matrices, pairwise,
+            "AMBIGUOUS_ALIGNMENT", [row["asset_id"] for row in rows[1:]],
+        )
+    if unresolved:
+        # An uncertain edge is only a suggestion when its other endpoint is anchored.
+        for index in unresolved:
+            options = []
+            for source, target, matrix, confidence, detail in suggestions:
+                if target == index and matrices[source] is not None:
+                    options.append((confidence, matrices[source] @ matrix, detail))
+                elif source == index and matrices[target] is not None:
+                    options.append((confidence, matrices[target] @ np.linalg.inv(matrix), detail))
+            if options:
+                _, proposed, detail = max(options, key=lambda item: item[0])
+                detail["suggested_transform"] = proposed.tolist()
+                detail["suggested_for_asset_id"] = rows[index]["asset_id"]
+        unresolved_ids = [rows[index]["asset_id"] for index in unresolved]
+        failures = [
+            detail.get("reason") for detail in pairwise
+            if detail.get("reference_asset_id") in unresolved_ids or detail.get("moving_asset_id") in unresolved_ids
+        ]
+        reason = next(
+            (kind for kind in ("SCALE_CONFLICT", "AMBIGUOUS_ALIGNMENT", "LOW_CONFIDENCE", "ALIGNMENT_RESIDUAL_HIGH") if kind in failures),
+            next((kind for kind in failures if kind), "LOW_OVERLAP"),
+        )
+        return _save_input_required(
+            store, project_id, expected_revision, rows, matrices, pairwise,
+            reason, unresolved_ids,
+        )
+    matrices = [matrix for matrix in matrices if matrix is not None]
     pose_graph = optimize_pose_graph(matrices, relative_edges)
     pose_graph_summary = {
         "status": pose_graph["status"],
@@ -1225,7 +1239,7 @@ def propose_multiscan(
     workflow_id = ident("workflow")
     sources = [_source_record(row) for row in rows]
     matrix_docs = [matrix.tolist() for matrix in matrices]
-    mean_confidence = float(np.mean([item["confidence"] for item in pairwise]))
+    mean_confidence = float(np.mean([edge[3] for edge in accepted]))
     alignment_views = alignment_view_records(asset_ids, matrix_docs, pairwise)
     payload = {
         "sources": sources,

@@ -35,9 +35,18 @@ def alignment_view_records(
         zip(source_ids, transforms, strict=True)
     ):
         related = [
-            item for item in pairwise if item.get("moving_asset_id") == source_id
-        ]
-        latest = related[-1] if related else {}
+            item for item in pairwise
+            if source_id in (item.get("moving_asset_id"), item.get("reference_asset_id"))
+        ] if index else []
+        selected = next(
+            (item for item in related if item.get("selected_for_asset_id") == source_id),
+            None,
+        )
+        suggestion = next(
+            (item for item in related if item.get("suggested_for_asset_id") == source_id),
+            None,
+        )
+        latest = selected or suggestion or (related[-1] if related else {})
         state = AlignmentViewState(
             source_id=source_id,
             status="UNRESOLVED" if transform is None else "ALIGNED",
@@ -49,6 +58,10 @@ def alignment_view_records(
             if latest.get("confidence") is not None
             else "UNKNOWN",
         ).to_document()
-        state["suggested_transform_4x4"] = latest.get("suggested_transform")
+        state["suggested_transform_4x4"] = (
+            suggestion.get("suggested_transform") if suggestion is not None
+            else latest.get("suggested_transform") if latest.get("moving_asset_id") == source_id
+            and not latest.get("suggested_for_asset_id") else None
+        )
         records.append(state)
     return records
