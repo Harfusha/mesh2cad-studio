@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 
+pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "build_pcvr_windows.ps1"
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")

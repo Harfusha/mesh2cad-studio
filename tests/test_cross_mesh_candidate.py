@@ -162,31 +162,52 @@ def test_cross_moving_planes_requires_fresh_preview(tmp_path,monkeypatch):
 def test_cross_candidate_over_real_mcp_stdio(tmp_path):
     import anyio
     import sys
+    from datetime import timedelta
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     _,project,_,_,_=_project_with_scans(tmp_path)
     v,f=mesh();path=tmp_path/'cross.stl';trimesh.Trimesh(vertices=v,faces=f,process=False).export(path)
     async def run():
         params=StdioServerParameters(command=sys.executable,args=['-m','scan2cad_recovery.mcp_server','--data-dir',str(tmp_path)])
-        async with stdio_client(params) as (reader,writer):
-            async with ClientSession(reader,writer) as session:
-                await session.initialize()
-                async def call(name,args):
-                    result=await session.call_tool(name,args)
-                    assert not result.isError
-                    return json.loads(result.content[0].text)
-                scan=await call('project_add_scan',{'project_id':project,'input_path':str(path),'expected_revision':3})
-                cal=await call('scan_set_scale',{'project_id':project,'asset_id':scan['asset_id'],
-                    'expected_revision':scan['revision'],'scale_mm_per_source_unit':1.,'reference_id':'test scanner units'})
-                preview=await call('symmetry_repair_propose',{'project_id':project,'asset_id':scan['asset_id'],
-                    'expected_revision':cal['revision'],'mode':'MIRROR_CROSS','cross_origin':[0,0,0],
-                    'normal_u':[1,0,0],'normal_v':[0,1,0]})
-                args={'project_id':project,'workflow_id':preview['workflow_id'],'expected_revision':preview['revision'],
-                      'mesh_mask_sha256':preview['mesh_review']['mask_sha256'],
-                      'proposal_sha256':preview['proposal_sha256']}
-                refused=await call('scan_cleaning_confirm',{**args,'confirmed':False})
-                assert refused['status']=='NEEDS_CONFIRMATION'
-                result=await call('scan_cleaning_confirm',{**args,'confirmed':True})
-                assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'
-                assert result['step_path'] and result['unknown_regions']
+        step='stdio startup'
+        with (tmp_path/'mcp-stderr.log').open('w+',encoding='utf-8',errors='replace') as server_stderr:
+            try:
+                async with stdio_client(params,errlog=server_stderr) as (reader,writer):
+                    # Focused end-to-end pass was 11.81s; allow host-load headroom, bound stalled RPCs.
+                    async with ClientSession(reader,writer,read_timeout_seconds=timedelta(seconds=30)) as session:
+                        step='initialize'
+                        await session.initialize()
+                        async def call(name,args,label=None):
+                            nonlocal step
+                            label=label or name
+                            step=label
+                            result=await session.call_tool(name,args)
+                            payload=[getattr(item,'text',repr(item)) for item in result.content]
+                            assert not result.isError, f'{label}: {name} returned MCP error payload {payload!r}'
+                            assert payload, f'{label}: {name} returned no content'
+                            try:
+                                return json.loads(payload[0])
+                            except (TypeError,json.JSONDecodeError) as exc:
+                                raise AssertionError(f'{label}: {name} returned invalid JSON payload {payload!r}') from exc
+                        scan=await call('project_add_scan',{'project_id':project,'input_path':str(path),'expected_revision':3})
+                        cal=await call('scan_set_scale',{'project_id':project,'asset_id':scan['asset_id'],
+                            'expected_revision':scan['revision'],'scale_mm_per_source_unit':1.,'reference_id':'test scanner units'})
+                        preview=await call('symmetry_repair_propose',{'project_id':project,'asset_id':scan['asset_id'],
+                            'expected_revision':cal['revision'],'mode':'MIRROR_CROSS','cross_origin':[0,0,0],
+                            'normal_u':[1,0,0],'normal_v':[0,1,0]})
+                        args={'project_id':project,'workflow_id':preview['workflow_id'],'expected_revision':preview['revision'],
+                              'mesh_mask_sha256':preview['mesh_review']['mask_sha256'],
+                              'proposal_sha256':preview['proposal_sha256']}
+                        refused=await call('scan_cleaning_confirm',{**args,'confirmed':False},label='scan_cleaning_confirm confirmed=false')
+                        step='assert confirmed=false response'
+                        assert refused.get('status')=='NEEDS_CONFIRMATION', f'confirmation refusal payload: {refused!r}'
+                        result=await call('scan_cleaning_confirm',{**args,'confirmed':True},label='scan_cleaning_confirm confirmed=true')
+                        step='assert confirmed=true response'
+                        assert (result.get('candidate_created') and result.get('validation',{}).get('status')=='OPEN_SURFACE'
+                                and result.get('step_path') and result.get('unknown_regions')), f'candidate confirmation payload: {result!r}'
+            except Exception as exc:
+                server_stderr.flush()
+                server_stderr.seek(0)
+                stderr=server_stderr.read()[-4000:].strip() or '<empty>'
+                raise AssertionError(f'MCP step {step} failed: {type(exc).__name__}: {exc}\nserver stderr (last 4 KB):\n{stderr}') from exc
     anyio.run(run)

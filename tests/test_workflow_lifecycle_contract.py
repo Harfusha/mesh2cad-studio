@@ -5,6 +5,9 @@ import json
 import pytest
 
 
+pytestmark = pytest.mark.integration
+
+
 def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path):
     from scan2cad_recovery.api import create_app
 
