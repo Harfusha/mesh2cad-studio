@@ -775,7 +775,7 @@ class PointCloudCompletionBackend:
                 failure_code="NO_POINTS",
             )
 
-        pts = np.vstack(all_pts).astype(np.float32)
+        pts = np.vstack(all_pts).astype(np.float64, copy=False)
         if len(pts) < 10:
             return BackendResult(
                 backend_id="point_cloud_completion",
@@ -790,13 +790,13 @@ class PointCloudCompletionBackend:
         ext_diag = max(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0))), 1.0)
 
         # Evaluate reflection residuals across all 3 principal axes; keep mirror only if asymmetry residual low (F-044)
-        best_sym_inferred = np.zeros((0, 3), dtype=np.float32)
+        best_sym_inferred = np.zeros((0, 3), dtype=np.float64)
         best_sym_rms = float("inf")
         sym_verified = False
         diff = pts - centroid
         for ax in range(3):
             n_ax = eigvecs[:, ax]
-            refl = (pts - 2.0 * np.dot(diff, n_ax)[:, None] * n_ax).astype(np.float32)
+            refl = pts - 2.0 * np.dot(diff, n_ax)[:, None] * n_ax
             d_r, _ = kdtree.query(refl)
             # Mirror overlap score on points that DO have counterparts (< 15% diag) vs far missing side
             near_mask = d_r <= ext_diag * 0.15
@@ -837,13 +837,13 @@ class PointCloudCompletionBackend:
                     dist_c = float(np.linalg.norm(inward_vec))
                     if 2.0 < dist_c < 40.0:
                         step_pt = bp + (inward_vec / dist_c) * min(3.0, dist_c * 0.5)
-                        hole_inferred_pts.append(step_pt.astype(np.float32))
+                        hole_inferred_pts.append(step_pt)
 
         pool: list[np.ndarray] = []
         if sym_verified and len(best_sym_inferred) > 0:
             pool.append(best_sym_inferred)
         if hole_inferred_pts:
-            h_pts = np.array(hole_inferred_pts, dtype=np.float32)
+            h_pts = np.array(hole_inferred_pts, dtype=np.float64)
             h_dists, _ = kdtree.query(h_pts)
             valid_h = h_pts[h_dists > 2.0]
             if len(valid_h) > 0:
@@ -851,9 +851,9 @@ class PointCloudCompletionBackend:
 
         # F-009 / F-044: Hypothesis observation contains ONLY inferred points, NEVER mutating or re-emitting raw points!
         inferred_only = (
-            np.vstack(pool).astype(np.float32)
+            np.vstack(pool).astype(np.float64, copy=False)
             if pool
-            else np.zeros((0, 3), dtype=np.float32)
+            else np.zeros((0, 3), dtype=np.float64)
         )
         obs_hash = sha256_of_array(inferred_only)
         prior_conf = 0.55 if sym_verified else 0.30

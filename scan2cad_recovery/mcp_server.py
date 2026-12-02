@@ -9674,7 +9674,7 @@ def s2c_classify_scan_geometry(
     approved = _approved_local_path(file_path)
     path = approved if approved is not None else Path(file_path)
     kind = path.suffix.lstrip(".").lower() or "ply"
-    pts = np.asarray(load_scan(path, kind), dtype=np.float32)
+    pts = load_scan(path, kind)
     res = classify_scan_geometry(pts, min_confidence=confidence_threshold)
     return {
         "file_path": str(path),
@@ -9692,7 +9692,7 @@ def s2c_suggest_pmi(
     parameters_json: str,
     model_id: str = "qwen2.5-coder:3b",
 ) -> dict[str, Any]:
-    """Suggest ISO 286 / ISO 1101 semantic GD&T PMI annotations via local LLM or rule engine."""
+    """Suggest unverified PMI for review using a local model or static examples."""
     from scan2cad_recovery.step_pmi_exporter import suggest_pmi_from_geometry
 
     try:

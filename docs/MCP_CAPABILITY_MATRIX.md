@@ -58,7 +58,7 @@ All tool names below are current registrations. A registration can intentionally
 | Cleaning and symmetry review | `symmetry_repair_propose`, `scan_cleaning_outliers_preview`, `scan_cleaning_status`, `scan_cleaning_resume`, `scan_cleaning_confirm` | Review bounded previews and exact proposal hashes. Unsupported or ambiguous repairs remain preview-only or require clarification. |
 | General workflow records | `workflow_create`, `workflow_get_status`, `workflow_pause`, `workflow_resume`, `workflow_cancel` | Project-bound workflow records. The generic pause/resume/cancel tools change persisted statuses; see the execution distinction below. |
 | Adaptive reconstruction | `adaptive_workflow_start`, `adaptive_workflow_status`, `adaptive_workflow_resolve`, `adaptive_workflow_resume` | Project-bound adaptive execution, structured status/questions and checkpoint-aware continuation. |
-| Local AI / classifier | `s2c_local_ai_status`, `s2c_classify_scan_geometry`, `s2c_suggest_pmi` | Runtime readiness, deterministic geometric classification and PMI proposals. Classifier confidence is a heuristic score; installed model availability must be checked. |
+| Local AI / classifier | `s2c_local_ai_status`, `s2c_classify_scan_geometry`, `s2c_suggest_pmi` | Runtime readiness, deterministic geometric classification and review-only PMI proposals. Classifier confidence is a heuristic score. Proposed tolerance values and fit classes require independent engineering review and explicit face binding before export. |
 
 ## Revision-bound review flows
 

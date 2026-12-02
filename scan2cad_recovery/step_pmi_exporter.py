@@ -18,10 +18,10 @@ def suggest_pmi_from_geometry(
     model_id: str = "qwen2.5-coder:3b",
     timeout: float = 15.0,
 ) -> list[dict[str, Any]]:
-    """Suggest unverified PMI annotations for a reconstructed mechanical part.
+    """Suggest unverified, review-only PMI annotations for a reconstructed part.
 
-    Queries local LLM if available; otherwise returns deterministic standard
-    ISO 286 / ISO 1101 / ISO 273 annotations tailored to the part family.
+    Queries the local LLM if available; otherwise returns static example values.
+    Fallback values and fit-class labels are not verified against standards tables.
 
     Args:
         family: Mechanical family (e.g. 'CYLINDRICAL_SHAFT', 'HOLLOW_CYLINDER').
@@ -50,7 +50,10 @@ def suggest_pmi_from_geometry(
     prompt = (
         f"Mechanical family: {family}\n"
         f"Dimensions: {json.dumps(clean_params)}\n\n"
-        "Generate semantic GD&T and ISO 286 PMI annotations in JSON list format.\n"
+        "Generate review-only PMI suggestions in JSON list format. Values and fit classes are unverified; "
+        "do not claim standard compliance, cite or invent sources, or describe values as table-validated.\n"
+        "The input has no datum definitions: never invent datum labels or references. For geometric form "
+        "tolerances, use only FLATNESS, CYLINDRICITY, or CIRCULARITY and omit 'datum'.\n"
         "Each annotation must have 'type' ('DIMENSIONAL_TOLERANCE'|'GEOMETRIC_TOLERANCE'|'SURFACE_FINISH'), "
         "'feature', and appropriate fields ('nominal', 'tolerance_class', 'lower_mm', 'upper_mm', 'characteristic', 'tolerance_value_mm', 'roughness_ra_um')."
     )
@@ -66,7 +69,7 @@ def suggest_pmi_from_geometry(
             except Exception:
                 pass
 
-    # 2. Rule-based ISO default fallback
+    # 2. Static review-only fallback; values are not table-verified.
     annotations: list[dict[str, Any]] = []
 
     if family in ("CYLINDRICAL_SHAFT", "STEPPED_ROTARY_SHAFT"):
@@ -87,7 +90,6 @@ def suggest_pmi_from_geometry(
                 "feature": "SHAFT_CYLINDER",
                 "characteristic": "CYLINDRICITY",
                 "tolerance_value_mm": 0.015,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(
@@ -125,9 +127,8 @@ def suggest_pmi_from_geometry(
             {
                 "type": "GEOMETRIC_TOLERANCE",
                 "feature": "INNER_BORE",
-                "characteristic": "CONCENTRICITY",
+                "characteristic": "CYLINDRICITY",
                 "tolerance_value_mm": 0.020,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(
@@ -145,7 +146,6 @@ def suggest_pmi_from_geometry(
                 "feature": "FLANGE_MATING_FACE",
                 "characteristic": "FLATNESS",
                 "tolerance_value_mm": 0.030,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(
@@ -164,7 +164,6 @@ def suggest_pmi_from_geometry(
                 "feature": "BASE_PLANE",
                 "characteristic": "FLATNESS",
                 "tolerance_value_mm": 0.050,
-                "datum": "DATUM_A",
             }
         )
         annotations.append(

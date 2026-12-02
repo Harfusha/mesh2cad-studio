@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 from scan2cad_recovery.mcp_server import (
     s2c_local_ai_status,
@@ -59,3 +61,50 @@ def test_s2c_classify_scan_geometry_synthetic_ply(tmp_path: Path):
     assert res["point_count"] == 32
     assert res["confidence_kind"] == "heuristic_score"
     assert res["method"] == "deterministic_geometric"
+
+
+def test_s2c_classify_scan_geometry_preserves_double_ply_at_large_offset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from scan2cad_recovery import auto_family_classifier
+
+    ply_path = tmp_path / "offset_submillimeter_double.ply"
+    points = np.array(
+        [
+            [10_000.0 + 0.00027 * math.cos(angle),
+             -20_000.0 + 0.00027 * math.sin(angle),
+             30_000.0 + layer * 0.0002]
+            for layer in range(3)
+            for angle in (2.0 * math.pi * index / 32 for index in range(32))
+        ],
+        dtype=np.float64,
+    )
+    header = (
+        "ply\nformat ascii 1.0\n"
+        f"element vertex {len(points)}\n"
+        "property double x\nproperty double y\nproperty double z\n"
+        "end_header\n"
+    )
+    ply_path.write_text(
+        header + "".join("%.17g %.17g %.17g\n" % tuple(point) for point in points),
+        encoding="ascii",
+    )
+
+    received = []
+    classify = auto_family_classifier.classify_scan_geometry
+
+    def capture_classification_input(classifier_points, **kwargs):
+        received.append(np.asarray(classifier_points).copy())
+        return classify(classifier_points, **kwargs)
+
+    monkeypatch.setattr(
+        auto_family_classifier, "classify_scan_geometry", capture_classification_input
+    )
+    result = s2c_classify_scan_geometry(str(ply_path))
+
+    assert result["point_count"] == len(points)
+    assert len(received) == 1
+    assert received[0].dtype == np.float64
+    np.testing.assert_array_equal(received[0], points)
+    assert len(np.unique(received[0], axis=0)) == len(points)
+    assert result["confidence_kind"] == "heuristic_score"

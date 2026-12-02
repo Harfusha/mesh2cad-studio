@@ -707,13 +707,16 @@ class RbfDensitySurfaceBackend:
                 failure_code="INSUFFICIENT_POINTS",
             )
 
-        pts_np = pts_np.astype(np.float32)
-        if len(pts_np) > 2000:
-            idx = np.linspace(0, len(pts_np) - 1, 2000, dtype=np.int64)
-            pts_np = pts_np[idx]
+        pts_world = np.asarray(pts_np, dtype=np.float64)
+        if len(pts_world) > 2000:
+            idx = np.linspace(0, len(pts_world) - 1, 2000, dtype=np.int64)
+            pts_world = pts_world[idx]
 
-        min_b = pts_np.min(axis=0) - 2.0
-        max_b = pts_np.max(axis=0) + 2.0
+        origin = pts_world.mean(axis=0)
+        pts_local = (pts_world - origin).astype(np.float32)
+
+        min_b = pts_local.min(axis=0) - 2.0
+        max_b = pts_local.max(axis=0) + 2.0
         res = 32
         xs = np.linspace(min_b[0], max_b[0], res, dtype=np.float32)
         ys = np.linspace(min_b[1], max_b[1], res, dtype=np.float32)
@@ -729,7 +732,7 @@ class RbfDensitySurfaceBackend:
             use_cuda = cuda_is_usable(torch) and request.vram_budget_mb >= 600.0
             device = torch.device("cuda" if use_cuda else "cpu")
             device_used = device.type
-            pts_t = torch.tensor(pts_np, dtype=torch.float32, device=device)
+            pts_t = torch.tensor(pts_local, dtype=torch.float32, device=device)
             grid_t = torch.tensor(grid_pts, dtype=torch.float32, device=device)
             potentials = []
             with torch.no_grad():
@@ -748,7 +751,7 @@ class RbfDensitySurfaceBackend:
         except ImportError:
             # Pure SciPy/NumPy CPU path when torch is omitted (F-021)
             dist_sq = scipy.spatial.distance.cdist(
-                grid_pts, pts_np, metric="sqeuclidean"
+                grid_pts, pts_local, metric="sqeuclidean"
             )
             phi = (
                 np.exp(-dist_sq / (2.0 * sigma * sigma))
@@ -774,7 +777,8 @@ class RbfDensitySurfaceBackend:
                 warnings=[f"RBF isosurface extraction failed: {exc}"],
             )
 
-        rms_mm, _, conf = _measure_surface_fit(pts_np.astype(np.float64), mesh)
+        mesh.vertices = np.asarray(mesh.vertices, dtype=np.float64) + origin
+        rms_mm, _, conf = _measure_surface_fit(pts_world, mesh)
         geom_hash = compute_geometry_hash(mesh)
         cand = Candidate(
             id=f"rbf_cand_{geom_hash[:12]}",
