@@ -6,6 +6,9 @@ from pathlib import Path
 
 import cadquery as cq
 import pytest
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.STEPControl import STEPControl_Reader
+from OCP.StepShape import StepShape_ToleranceValue
 import scan2cad_recovery.semantic_step_pmi as semantic_pmi
 
 from scan2cad_recovery.step_pmi_exporter import (
@@ -48,6 +51,13 @@ def test_step_pmi_export_and_opencascade_reimport(tmp_path, sleeve):
     assert "DIMENSIONAL_SIZE" in content
     assert "FLATNESS_TOLERANCE" in content
     assert cq.importers.importStep(str(out)).val().isValid()
+    reader = STEPControl_Reader()
+    assert reader.ReadFile(str(out)) == IFSelect_RetDone
+    model = reader.StepModel()
+    entities = (model.Value(index) for index in range(1, model.NbEntities() + 1))
+    (tolerance,) = [entity for entity in entities if isinstance(entity, StepShape_ToleranceValue)]
+    bounds = (tolerance.LowerBound(), tolerance.UpperBound())
+    assert [bound.ValueComponentMember().Name() for bound in bounds] == ["LENGTH_MEASURE", "LENGTH_MEASURE"]
 
 
 @pytest.mark.parametrize("characteristic", ["CYLINDRICITY", "CIRCULARITY"])
@@ -145,11 +155,8 @@ def test_step_pmi_readback_failure_preserves_existing_output(tmp_path, sleeve, m
                   "dimension_type": "DIAMETER", "nominal": 10.0,
                   "lower_mm": -0.01, "upper_mm": 0.015}
 
-    def fail_readback(*args):
-        raise RuntimeError("FORCED_READBACK_FAILURE")
-
-    monkeypatch.setattr(semantic_pmi, "_verify_semantic_roundtrip", fail_readback)
-    with pytest.raises(RuntimeError, match="FORCED_READBACK_FAILURE"):
+    monkeypatch.setattr(semantic_pmi, "_normalize_pmi_measures", lambda writer: None)
+    with pytest.raises(RuntimeError, match="AP242_DIMENSION_TOLERANCE_MEASURE_INVALID"):
         export_step_with_pmi(base, out, [annotation], expected_source_sha256=digest)
     assert out.read_bytes() == b"existing artifact"
 

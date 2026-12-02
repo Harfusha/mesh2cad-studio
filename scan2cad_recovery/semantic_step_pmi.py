@@ -8,11 +8,12 @@ import os
 import re
 import tempfile
 import threading
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 import cadquery as cq
-from OCP import Interface, STEPCAFControl, StepBasic, StepDimTol, TCollection, TDataStd, TDF, TDocStd
+from OCP import Interface, STEPCAFControl, StepBasic, StepDimTol, StepShape, TCollection, TDataStd, TDF, TDocStd
 from OCP import XCAFDimTolObjects as X
 from OCP import XCAFDoc as D
 from OCP.IFSelect import IFSelect_RetDone
@@ -226,7 +227,7 @@ def export_step_with_pmi(
                 writer.SetDimTolMode(True)
                 if not writer.Transfer(doc):
                     raise RuntimeError("AP242_TRANSFER_FAILED")
-                _bind_geometric_tolerance_units(writer)
+                _normalize_pmi_measures(writer)
                 if writer.Write(str(target)) != IFSelect_RetDone:
                     raise RuntimeError("AP242_WRITE_FAILED")
             finally:
@@ -243,7 +244,14 @@ def export_step_with_pmi(
             "physical_certification": False}
 
 
-def _bind_geometric_tolerance_units(writer: Any) -> None:
+def _dimensional_tolerance_bounds(entities: Iterable[Any]) -> Iterator[Any]:
+    for entity in entities:
+        if isinstance(entity, StepShape.StepShape_ToleranceValue):
+            yield entity.LowerBound()
+            yield entity.UpperBound()
+
+
+def _normalize_pmi_measures(writer: Any) -> None:
     # OCCT 7.9.3 may assign metres to standalone GDT magnitudes even when
     # the part coordinates and XCAF tolerance values are millimetres. Bind
     # the native measure entity to the existing millimetre unit in the model.
@@ -254,11 +262,20 @@ def _bind_geometric_tolerance_units(writer: Any) -> None:
                and e.Name() == StepBasic.StepBasic_sunMetre), None)
     if mm is None:
         raise RuntimeError("AP242_MM_UNIT_NOT_FOUND")
+    unit = StepBasic.StepBasic_Unit()
+    unit.SetValue(mm)
     for entity in entities:
         if isinstance(entity, StepDimTol.StepDimTol_GeometricTolerance):
-            unit = StepBasic.StepBasic_Unit()
-            unit.SetValue(mm)
             entity.Magnitude().SetUnitComponent(unit)
+
+    # OCCT 7.9.3 loses the SELECT type name when stripping POSITIVE_ from a size bound.
+    for bound in _dimensional_tolerance_bounds(entities):
+        value = StepBasic.StepBasic_MeasureValueMember()
+        if not value.SetName("LENGTH_MEASURE"):
+            raise RuntimeError("AP242_LENGTH_MEASURE_UNAVAILABLE")
+        value.SetReal(bound.ValueComponent())
+        bound.SetValueComponentMember(value)
+        bound.SetUnitComponent(unit)
 
 
 def _verify_semantic_roundtrip(path: Path, source: Any, expected: list[Any], part_number: str) -> None:
@@ -271,6 +288,12 @@ def _verify_semantic_roundtrip(path: Path, source: Any, expected: list[Any], par
     doc = _new_document()
     if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.Transfer(doc):
         raise RuntimeError("AP242_READBACK_FAILED")
+    model = reader.Reader().StepModel()
+    entities = (model.Value(i) for i in range(1, model.NbEntities() + 1))
+    for bound in _dimensional_tolerance_bounds(entities):
+        member = bound.ValueComponentMember()
+        if member is None or member.Name() != "LENGTH_MEASURE":
+            raise RuntimeError("AP242_DIMENSION_TOLERANCE_MEASURE_INVALID")
     dt = D.XCAFDoc_DocumentTool.DimTolTool_s(doc.Main())
     observed = []
     for kind, get_labels, cls in (("dimension", dt.GetDimensionLabels, D.XCAFDoc_Dimension),
