@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import threading
 import time
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -238,10 +239,14 @@ def test_failed_build_is_visible_and_retryable_without_duplicate_submission(guid
     submissions = []
 
     def failed_job(route):
-        submissions.append(route.request.method)
-        route.fulfill(status=503, content_type="application/json", body=json.dumps({"detail": {"code": "TEST_WORKER_UNAVAILABLE"}}))
+        request = route.request
+        if request.method == "POST" and urlsplit(request.url).path.endswith("/smart-gpu/reconstruction-jobs"):
+            submissions.append(request.method)
+            route.fulfill(status=503, content_type="application/json", body=json.dumps({"detail": {"code": "TEST_WORKER_UNAVAILABLE"}}))
+            return
+        route.continue_()
 
-    page.route("**/smart-gpu/reconstruction-jobs", failed_job)
+    page.route("**/smart-gpu/reconstruction-jobs**", failed_job)
     page.locator("#wizard-run-btn").click()
     page.locator('#workflow-feedback[data-kind="error"]').wait_for(state="visible")
     assert page.locator("#wizard-step-3").is_visible()
