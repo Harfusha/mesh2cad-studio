@@ -30,7 +30,7 @@ try:
     from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
 
     HAS_OCP = True
-except ImportError:
+except (ImportError, OSError):
     HAS_OCP = False
 
 import trimesh

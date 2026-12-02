@@ -98,6 +98,16 @@ test('project search matches Czech names without accents and preserves user cont
   assert.equal(projects[0].name, 'Příruba motoru');
 });
 
+test('project search keeps the same results with a Turkish browser locale', async t => {
+  const { filterProjects } = await library;
+  const localeLowerCase = String.prototype.toLocaleLowerCase;
+  t.mock.method(String.prototype, 'toLocaleLowerCase', function () {
+    return localeLowerCase.call(this, 'tr');
+  });
+  const project = { id: 'c', name: 'İpek fixture' };
+  assert.deepEqual(filterProjects([project], 'ipek'), [project]);
+});
+
 test('a failed project read keeps the old session and exposes a retry', async () => {
   const f = fixture(), original = f.context.state.project, originalModel = f.context.state.candidate;
   const operation = f.context.openProject('broken', { enterWorkspace: true });

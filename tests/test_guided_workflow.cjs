@@ -45,6 +45,10 @@ test('running and paused jobs retain a recovery path and prevent duplicate submi
   const stopped = deriveWorkflow({ ...ready(), reconstructionJob: { status: 'FAILED_TERMINAL' } });
   assert.equal(stopped.canBuild, true);
   assert.equal(nextAction(stopped, 3).key, 'workflow.retry');
+  const cancelled = deriveWorkflow({ ...ready(), reconstructionJob: { status: 'CANCELLED' } });
+  assert.equal(cancelled.failed, true);
+  assert.equal(cancelled.canBuild, true);
+  assert.equal(nextAction(cancelled, 3).key, 'workflow.retry');
 });
 
 test('completion is not inferred from stage visits or merely having a candidate', async () => {

@@ -145,5 +145,47 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
             selection = page.evaluate("({parity:window.areaParity, points:window.areaResult})")
             assert selection["parity"] is True
             assert len(selection["points"]) > 0
+            camera_input = page.evaluate('''async () => {
+              await new Promise(resolve => setTimeout(resolve, 200));
+              const cancelled=[];
+              const cancel=window.cancelAnimationFrame.bind(window);
+              window.cancelAnimationFrame=id=>{cancelled.push(id);cancel(id)};
+              window.scan2cadViewer.setView('front');
+              const event=new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true});
+              document.getElementById('scan-viewport').dispatchEvent(event);
+              await new Promise(resolve => setTimeout(resolve, 200));
+              return {cancelled:cancelled.length, prevented:event.defaultPrevented};
+            }''')
+            assert camera_input == {"cancelled": 1, "prevented": True}
+            modifier_input = page.evaluate('''async () => {
+              await new Promise(resolve => setTimeout(resolve, 200));
+              const cancelled=[];
+              const cancel=window.cancelAnimationFrame.bind(window);
+              window.cancelAnimationFrame=id=>{cancelled.push(id);cancel(id)};
+              const canvas=document.getElementById('scan-viewport');
+              const viewer=window.scan2cadViewer;
+              const check=(event)=>{
+                viewer.setView('front');
+                const before=cancelled.length;
+                canvas.dispatchEvent(event);
+                return {prevented:event.defaultPrevented,cancelled:cancelled.length-before};
+              };
+              const gestures=[
+                check(new WheelEvent('wheel',{deltaY:10,ctrlKey:true,bubbles:true,cancelable:true})),
+                check(new WheelEvent('wheel',{deltaY:10,metaKey:true,bubbles:true,cancelable:true})),
+                check(new WheelEvent('wheel',{deltaY:10,altKey:true,bubbles:true,cancelable:true})),
+                check(new KeyboardEvent('keydown',{key:'+',ctrlKey:true,bubbles:true,cancelable:true})),
+                check(new KeyboardEvent('keydown',{key:'-',metaKey:true,bubbles:true,cancelable:true})),
+                check(new KeyboardEvent('keydown',{key:'+',altKey:true,bubbles:true,cancelable:true})),
+              ];
+              const plainWheel=check(new WheelEvent('wheel',{deltaY:10,bubbles:true,cancelable:true}));
+              const plainKey=check(new KeyboardEvent('keydown',{key:'+',bubbles:true,cancelable:true}));
+              return {gestures,plainWheel,plainKey};
+            }''')
+            assert modifier_input == {
+                "gestures": [{"prevented": False, "cancelled": 0}] * 6,
+                "plainWheel": {"prevented": True, "cancelled": 1},
+                "plainKey": {"prevented": True, "cancelled": 1},
+            }
         finally:
             browser.close()

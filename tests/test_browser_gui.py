@@ -2079,6 +2079,29 @@ def test_reopening_saved_symmetry_review_uses_current_project_revision(tmp_path)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
 
 
+def set_chromium_page_zoom(context, page, zoom):
+    """Set real Chrome page zoom through a temporary extension service worker."""
+    workers = context.service_workers
+    if not workers:
+        workers = [context.wait_for_event('serviceworker', timeout=10_000)]
+    assert workers, 'Chromium zoom extension service worker did not start'
+    result = workers[0].evaluate("""async zoom => {
+        const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
+        if (!tab) throw new Error('No active tab for page zoom');
+        await chrome.tabs.setZoom(tab.id, zoom);
+        return chrome.tabs.getZoom(tab.id);
+    }""", zoom)
+    assert result == zoom
+    expected_width = page.viewport_size['width'] / zoom
+    expected_height = page.viewport_size['height'] / zoom
+    page.wait_for_function(
+        'expected => innerWidth === expected.width && innerHeight === expected.height && devicePixelRatio === expected.dpr',
+        arg={'width': expected_width, 'height': expected_height, 'dpr': zoom},
+        timeout=5_000,
+    )
+    return page.evaluate('({width: innerWidth, height: innerHeight, dpr: devicePixelRatio})')
+
+
 def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
     playwright = pytest.importorskip('playwright.sync_api')
     chrome = find_chrome()
@@ -2106,11 +2129,24 @@ def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
             else:
                 raise AssertionError('HTTP server did not start')
             with playwright.sync_playwright() as pw:
-                browser = pw.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
-                # 1. 1280x720 at device_scale_factor=2.0 (200% zoom / HiDPI)
-                ctx_200 = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=2.0)
+                extension = tmp_path / 'zoom-extension'
+                extension.mkdir()
+                (extension / 'manifest.json').write_text(
+                    '{"manifest_version":3,"name":"Test page zoom","version":"1.0",'
+                    '"permissions":["tabs"],"background":{"service_worker":"worker.js"}}',
+                    encoding='utf-8'
+                )
+                (extension / 'worker.js').write_text('', encoding='utf-8')
+                ctx_200 = pw.chromium.launch_persistent_context(
+                    str(tmp_path / 'browser-profile'), executable_path=chrome, headless=True,
+                    viewport={'width': 1280, 'height': 720},
+                    args=['--no-sandbox', '--disable-dev-shm-usage',
+                          f'--disable-extensions-except={extension}', f'--load-extension={extension}']
+                )
                 page = ctx_200.new_page()
                 page.goto(base + '/studio/')
+                zoom_metrics = set_chromium_page_zoom(ctx_200, page, 2.0)
+                assert zoom_metrics['width'] == 640 and zoom_metrics['dpr'] == 2
                 page.locator('#studio-language').select_option('cs')
 
                 nav = page.get_by_role('navigation', name='Hlavní navigace')
@@ -2140,7 +2176,8 @@ def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
                 }""")
                 assert outline['outlineStyle'] != 'none' or outline['outlineWidth'] != '0px'
 
-                # 3. 4K resolution (3840x2160)
+                # 3. 4K resolution (3840x2160) at 100% browser zoom
+                set_chromium_page_zoom(ctx_200, page, 1.0)
                 page.set_viewport_size({'width': 3840, 'height': 2160})
                 assert nav.is_visible()
                 nav.get_by_role('link', name='Projekty').click()
@@ -2156,8 +2193,10 @@ def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
                 assert cols_4k == 3
                 assert page.locator('#editor-sidebar').is_hidden()
 
-                # 4. Return to 1280x720 at 200% zoom and perform Basic upload and scale
+                # 4. Return to 1280x720 at actual 200% page zoom and perform Basic upload and scale
                 page.set_viewport_size({'width': 1280, 'height': 720})
+                zoom_metrics = set_chromium_page_zoom(ctx_200, page, 2.0)
+                assert zoom_metrics['width'] == 640 and zoom_metrics['dpr'] == 2, zoom_metrics
                 nav.get_by_role('link', name='Pracovní prostor').click()
                 assert page.locator('#pipeline-wizard').is_visible()
                 upload_files_in_browser(page, str(PLY))
@@ -2170,9 +2209,11 @@ def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
                 assert run_btn.is_enabled()
                 btn_box = run_btn.bounding_box()
                 assert btn_box and btn_box['width'] > 80 and btn_box['height'] > 30
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+                run_btn.click()
+                page.locator('#wizard-step-3').wait_for(state='visible')
 
                 ctx_200.close()
-                browser.close()
     finally:
         server.terminate()
         try:
