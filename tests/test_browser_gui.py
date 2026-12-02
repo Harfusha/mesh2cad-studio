@@ -733,9 +733,18 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes(name)", arg='revize 0')
                 page.locator('#wizard-file-input').set_input_files([str(PLY),str(PLY),str(PLY)])
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes(name)", arg='revize 3')
+                assert len(uploads)==3
+                for upload in uploads:
+                    playwright.expect(page.locator(f'#asset-list option[value="{upload["asset_id"]}"]')).to_have_count(1)
                 for index in range(3):
+                    # Revision updates before the next uncalibrated scan is selected.
+                    asset_id=uploads[index]['asset_id']
+                    playwright.expect(page.locator('#asset-list')).to_have_value(asset_id)
+                    playwright.expect(page.locator('#wizard-build-progress')).to_be_hidden()
                     page.locator('.scale-preset-btn[data-unit="mm"]').click()
-                    page.locator('#wizard-prepare-btn').click()
+                    with page.expect_response(lambda response: response.request.method=='POST' and response.url.endswith('/calibrate')) as calibration:
+                        page.locator('#wizard-prepare-btn').click()
+                    assert calibration.value.status==200
                     expected_revision = 4 + index + (1 if index == 2 else 0)
                     wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes(name)", arg=f'revize {expected_revision}')
                 page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=30_000)
