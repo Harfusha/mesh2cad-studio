@@ -89,38 +89,53 @@ def test_workspace_lock_is_shared_across_different_temp_roots(tmp_path, monkeypa
 
 
 def test_workspace_lock_is_released_when_owner_process_dies(tmp_path):
-    from scan2cad_recovery.api import _WorkspaceApiLock
+    from scan2cad_recovery.workspace_api_lock import WorkspaceApiLock
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     ready = tmp_path / "lock-ready"
-    code = (
-        "import pathlib, sys, time; "
-        "from scan2cad_recovery.api import _WorkspaceApiLock; "
-        "lock = _WorkspaceApiLock(pathlib.Path(sys.argv[1])); "
-        "pathlib.Path(sys.argv[2]).write_text('ready'); time.sleep(60)"
-    )
+    code = """
+import pathlib, sys, time
+from scan2cad_recovery.workspace_api_lock import WorkspaceApiLock
+lock = WorkspaceApiLock(pathlib.Path(sys.argv[1]))
+pathlib.Path(sys.argv[2]).write_text("ready")
+time.sleep(60)
+"""
     process = subprocess.Popen(
         [sys.executable, "-c", code, str(workspace), str(ready)],
         cwd=Path(__file__).resolve().parents[1],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
     try:
-        deadline = time.monotonic() + 10
-        while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+        startup_deadline = time.monotonic() + 10
+        while (
+            not ready.exists()
+            and process.poll() is None
+            and time.monotonic() < startup_deadline
+        ):
             time.sleep(0.02)
-        assert ready.exists(), f"lock owner exited with {process.poll()}"
+        ready_before_cleanup = ready.exists()
+        alive_at_deadline = process.poll() is None
     finally:
         if process.poll() is None:
             process.kill()
-        process.wait(timeout=5)
+        stdout, stderr = process.communicate(timeout=5)
+    assert ready_before_cleanup, (
+        f"lock child not ready within 10s; alive_at_deadline={alive_at_deadline}, "
+        f"exit={process.returncode}, stdout={stdout!r}, stderr={stderr!r}"
+    )
 
-    deadline = time.monotonic() + 10
+    release_deadline = time.monotonic() + 10
     while True:
         try:
-            lock = _WorkspaceApiLock(workspace)
+            lock = WorkspaceApiLock(workspace)
             break
-        except RuntimeError as error:
-            if time.monotonic() >= deadline:
-                raise AssertionError("OS lock remained held after owner process exit") from error
+        except RuntimeError as lock_error:
+            if time.monotonic() >= release_deadline:
+                raise AssertionError(
+                    "OS lock remained held 10s after owner process exit"
+                ) from lock_error
             time.sleep(0.05)
     lock.close()
