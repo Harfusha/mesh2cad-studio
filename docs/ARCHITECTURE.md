@@ -43,7 +43,7 @@ One HTTP server holds an OS lock on `.scan2cad-api.lock` during startup recovery
 
 Public project import accepts PLY, OBJ and STL. [`upload_guard.py`](../scan2cad_recovery/upload_guard.py) checks file type/signature, compressed input and bounded counts before expensive parsing. [`importers.py`](../scan2cad_recovery/importers.py) implements the parsers and deterministic sampling.
 
-The upload endpoint streams the request to a temporary file. Validation, parsing, octree construction and publication run in a worker limited to one intake per server. The project revision check takes place inside the publication transaction.
+The upload endpoint streams the request to a temporary workspace file. Validation, parsing, octree construction and publication run in a worker limited to one intake per server. An early revision check avoids processing a queued stale upload. The publication transaction checks the revision again. An interrupted request body is discarded. When storage is exhausted, upload returns `INSUFFICIENT_STORAGE` (HTTP 507). If publication fails, the new raw file is removed and the previous octree is restored.
 
 The binary PLY exporter writes the header and contiguous little-endian coordinates separately. Its precision metadata uses the spacing between finite coordinates at the selected format's upper limit.
 

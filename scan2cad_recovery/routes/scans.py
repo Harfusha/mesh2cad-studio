@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import errno
 import json
 import re
-import shutil
+import sqlite3
 import tempfile
 from pathlib import Path
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from starlette.requests import ClientDisconnect
 
 from ..calibration import ReferenceConflict, multi_reference_scale
 from ..contracts import Calibrate, ConfirmFrame, MultiCalibrate, SharedScaleCalibration
@@ -505,6 +507,9 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         except UploadRejected as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
+        # A queued upload can become stale before it gets its intake worker.
+        with store.connect() as connection:
+            store.check(connection, pid, expected_revision)
         points = load_scan(tmp_path, kind)
         unit_metadata = detect_declared_units_file(tmp_path, kind)
         intake_metadata = scan_intake_metadata(
@@ -525,16 +530,14 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                 oct_meta = None
         asset_id = ident("asset")
         relative = f"raw/{asset_id}.{kind}"
-        with store.transaction() as connection:
-            store.check(connection, pid, expected_revision)
-            digest = store.publish(pid, relative, tmp_path)
-            oct_target = store.root / "project_files" / pid / "octree"
-            try:
-                if oct_staging.exists() and (oct_staging / "octree.json").is_file():
-                    if oct_target.exists():
-                        shutil.rmtree(oct_target, ignore_errors=True)
-                    oct_target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copytree(oct_staging, oct_target)
+        oct_target = store.root / "project_files" / pid / "octree"
+        oct_backup = tmp_path.parent / "previous-octree"
+        oct_published = False
+        digest = None
+        try:
+            with store.transaction() as connection:
+                store.check(connection, pid, expected_revision)
+                digest = store.publish(pid, relative, tmp_path)
                 connection.execute(
                     "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
                     (asset_id, pid, kind, relative, digest, filename, utc()),
@@ -581,6 +584,11 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                     },
                 )
                 if oct_meta:
+                    # Preserve the last usable index until the new transaction commits.
+                    if oct_target.exists():
+                        oct_target.rename(oct_backup)
+                    oct_staging.rename(oct_target)
+                    oct_published = True
                     store.event(
                         connection,
                         pid,
@@ -598,11 +606,14 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                         "SCALE_FROM_FILE_METADATA",
                         {"asset_id": asset_id, "unit": unit_metadata["unit"]},
                     )
-            except BaseException:
+        except BaseException:
+            if digest is not None:
                 store.path(pid, relative).unlink(missing_ok=True)
-                if oct_staging.exists() and oct_target.exists():
-                    shutil.rmtree(oct_target, ignore_errors=True)
-                raise
+            if oct_published:
+                oct_target.rename(oct_staging)
+            if oct_backup.exists():
+                oct_backup.rename(oct_target)
+            raise
         return {
             "asset_id": asset_id,
             "original_name": filename,
@@ -655,20 +666,31 @@ def create_scan_router(context: ApiContext) -> APIRouter:
             if declared_length > MAX_BYTES:
                 raise HTTPException(413, detail={"code": "FILE_SIZE_LIMIT"})
 
-        with tempfile.TemporaryDirectory(prefix="scan2cad-import-") as tmp:
-            tmp_path = Path(tmp) / ("input." + kind)
-            size = 0
-            with tmp_path.open("wb") as output:
-                async for chunk in request.stream():
-                    size += len(chunk)
-                    if size > MAX_BYTES:
-                        raise HTTPException(413, detail={"code": "FILE_SIZE_LIMIT"})
-                    output.write(chunk)
-            if not size:
-                raise HTTPException(422, detail={"code": "EMPTY_SCAN"})
-            return await to_thread.run_sync(
-                finish_upload, pid, expected_revision, filename, kind, tmp_path,
-                limiter=upload_limiter,
-            )
+        try:
+            with tempfile.TemporaryDirectory(prefix="scan2cad-import-", dir=store.root) as tmp:
+                tmp_path = Path(tmp) / ("input." + kind)
+                size = 0
+                with tmp_path.open("wb") as output:
+                    async for chunk in request.stream():
+                        size += len(chunk)
+                        if size > MAX_BYTES:
+                            raise HTTPException(413, detail={"code": "FILE_SIZE_LIMIT"})
+                        output.write(chunk)
+                if not size:
+                    raise HTTPException(422, detail={"code": "EMPTY_SCAN"})
+                return await to_thread.run_sync(
+                    finish_upload, pid, expected_revision, filename, kind, tmp_path,
+                    limiter=upload_limiter,
+                )
+        except ClientDisconnect as exc:
+            raise HTTPException(400, detail={"code": "UPLOAD_INTERRUPTED"}) from exc
+        except OSError as exc:
+            if exc.errno != errno.ENOSPC:
+                raise
+            raise HTTPException(507, detail={"code": "INSUFFICIENT_STORAGE"}) from exc
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_FULL:
+                raise
+            raise HTTPException(507, detail={"code": "INSUFFICIENT_STORAGE"}) from exc
 
     return router
