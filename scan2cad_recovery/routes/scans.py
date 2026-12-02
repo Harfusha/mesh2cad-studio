@@ -526,7 +526,9 @@ def create_scan_router(context: ApiContext) -> APIRouter:
 
                 builder = PointCloudOctreeBuilder(oct_staging)
                 oct_meta = builder.build(points)
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+                    raise
                 oct_meta = None
         relative = f"raw/{asset_id}.{kind}"
         with store.transaction() as connection:

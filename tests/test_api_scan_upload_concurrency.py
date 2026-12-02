@@ -142,7 +142,7 @@ def test_interrupted_upload_does_not_publish_and_retry_works_after_restart(tmp_p
         assert result.json()["sha256"] == hashlib.sha256(payload).hexdigest()
 
 
-@pytest.mark.parametrize("failure_stage", ["raw-fsync", "sqlite-commit"])
+@pytest.mark.parametrize("failure_stage", ["octree-write", "raw-fsync", "sqlite-commit"])
 def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_client, monkeypatch, failure_stage):
     client, workspace = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Disk full during scan publication"})
@@ -171,7 +171,15 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
             raise error
 
     with monkeypatch.context() as patch:
-        if failure_stage == "raw-fsync":
+        if failure_stage == "octree-write":
+            from scan2cad_recovery.pointcloud_octree import PointCloudOctreeBuilder
+
+            def partial_octree(builder, _points):
+                (builder.output_dir / "partial.bin").write_bytes(b"partial cache")
+                full_disk(None)
+
+            patch.setattr(PointCloudOctreeBuilder, "build", partial_octree)
+        elif failure_stage == "raw-fsync":
             patch.setattr(os, "fsync", full_disk)
         else:
             patch.setattr(Store, "transaction", full_disk_at_commit)
@@ -184,6 +192,7 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
     assert [path.name for path in raw.iterdir()] == [f"{original_asset}.ply"]
     assert (raw / f"{original_asset}.ply").read_bytes() == PLY.read_bytes()
     assert client.get(f"{route}/octree/meta").json()["total_points"] == original.json()["point_count"]
+    assert not list((workspace / ".scan2cad-upload-staging").iterdir())
 
     retry = client.post(f"{route}/upload?expected_revision=1&filename=after.ply",
                         headers=headers, content=payload)
