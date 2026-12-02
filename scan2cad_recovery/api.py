@@ -27,6 +27,7 @@ from .routes.context import ApiContext
 from .routes.projects import create_project_router
 from .routes.photos import create_photo_router
 from .routes.scans import create_scan_router
+from .upload_staging import recover_scan_uploads
 from .routes.system import create_system_router
 from .routes.ai import create_ai_router
 from .routes.events import create_events_router
@@ -113,6 +114,7 @@ async def _api_lifespan(app):
     store = app.state.project_store
     workspace_lock = WorkspaceApiLock(store.root)
     try:
+        recover_scan_uploads(store)
         with store.transaction() as c:
             rows = c.execute(
                 "SELECT id,project_id,payload FROM workflows WHERE type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"

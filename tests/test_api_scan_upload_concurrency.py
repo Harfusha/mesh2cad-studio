@@ -189,3 +189,54 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
                         headers=headers, content=payload)
     assert retry.status_code == 201, retry.text
     assert retry.json()["revision"] == 2
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_restart_recovers_interrupted_upload_publication(tmp_path, committed):
+    workspace = tmp_path / "workspace"
+    token = "scan-upload-recovery-test-" + "x" * 32
+    headers = {"Authorization": f"Bearer {token}"}
+    upload_headers = {"Content-Type": "application/octet-stream"}
+    payload = build_payload(100_000)
+    with TestClient(create_app(workspace, token), base_url="http://127.0.0.1", headers=headers) as client:
+        project = client.post("/api/v1/projects", json={"name": "Interrupted publication"}).json()
+        pid = project["id"]
+        route = f"/api/v1/projects/{pid}"
+        first = client.post(f"{route}/upload?expected_revision=0&filename=first.ply",
+                            headers=upload_headers, content=PLY.read_bytes()).json()
+        project_dir = workspace / "project_files" / pid
+        octree = project_dir / "octree"
+        before = (octree / "octree.json").read_bytes()
+        if committed:
+            latest = client.post(f"{route}/upload?expected_revision=1&filename=second.ply",
+                                 headers=upload_headers, content=payload).json()
+            pending_id = latest["asset_id"]
+            expected_metadata = (octree / "octree.json").read_bytes()
+        else:
+            pending_id = "asset-" + "a" * 24
+            expected_metadata = before
+
+    staging = workspace / ".scan2cad-upload-staging" / f"{pid}--{pending_id}.ply"
+    staging.mkdir(parents=True, exist_ok=True)
+    (staging / "input.ply").write_bytes(payload)
+    (staging / "publish-octree").touch()
+    raw = project_dir / "raw" / f"{pending_id}.ply"
+    if committed:
+        previous = staging / "previous-octree"
+        previous.mkdir()
+        (previous / "octree.json").write_bytes(before)
+    else:
+        # Match a process exit after both final paths became visible but before SQLite committed.
+        os.link(staging / "input.ply", raw)
+        octree.rename(staging / "previous-octree")
+        octree.mkdir()
+        (octree / "octree.json").write_text('{"total_points":100000}', encoding="utf-8")
+
+    with TestClient(create_app(workspace, token), base_url="http://127.0.0.1", headers=headers) as restarted:
+        assert restarted.get(route).json()["revision"] == (2 if committed else 1)
+        assert (octree / "octree.json").read_bytes() == expected_metadata
+        assert raw.is_file() == committed
+        if committed:
+            assert hashlib.sha256(raw.read_bytes()).hexdigest() == hashlib.sha256(payload).hexdigest()
+        assert not staging.exists()
+        assert (project_dir / "raw" / f"{first['asset_id']}.ply").read_bytes() == PLY.read_bytes()

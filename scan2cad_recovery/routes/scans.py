@@ -4,7 +4,6 @@ import errno
 import json
 import re
 import sqlite3
-import tempfile
 from pathlib import Path
 
 from anyio import CapacityLimiter, to_thread
@@ -30,6 +29,7 @@ from ..multiscan_workflow import (
 from ..scale_metadata import detect_declared_units_file, reference_is_estimated
 from ..scale_transfer import SCAN_KINDS, confirmed_scan_scale_source
 from ..store import Conflict, Corrupt, ident, utc
+from ..upload_staging import publish_scan_octree, stage_scan_upload
 from ..upload_guard import (
     UploadRejected,
     validate_scan_media_type,
@@ -500,7 +500,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
             return report
 
     def finish_upload(
-        pid: str, expected_revision: int, filename: str, kind: str, tmp_path: Path
+        pid: str, expected_revision: int, filename: str, kind: str, asset_id: str, tmp_path: Path
     ):
         try:
             validate_scan_signature(tmp_path, kind, max_bytes=MAX_BYTES)
@@ -528,92 +528,74 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                 oct_meta = builder.build(points)
             except Exception:
                 oct_meta = None
-        asset_id = ident("asset")
         relative = f"raw/{asset_id}.{kind}"
-        oct_target = store.root / "project_files" / pid / "octree"
-        oct_backup = tmp_path.parent / "previous-octree"
-        oct_published = False
-        digest = None
-        try:
-            with store.transaction() as connection:
-                store.check(connection, pid, expected_revision)
-                digest = store.publish(pid, relative, tmp_path)
-                connection.execute(
-                    "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (asset_id, pid, kind, relative, digest, filename, utc()),
+        with store.transaction() as connection:
+            store.check(connection, pid, expected_revision)
+            digest = store.publish(pid, relative, tmp_path, link_staged=True)
+            connection.execute(
+                "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+                (asset_id, pid, kind, relative, digest, filename, utc()),
+            )
+            if unit_metadata:
+                reference = (
+                    f"{unit_metadata['source']}: {unit_metadata['declaration']}"
                 )
-                if unit_metadata:
-                    reference = (
-                        f"{unit_metadata['source']}: {unit_metadata['declaration']}"
-                    )
-                    evidence = {
-                        "status": "FILE_METADATA",
-                        "method": "EXPLICIT_HEADER_UNITS",
-                        "scale_mm_per_source_unit": unit_metadata[
-                            "scale_mm_per_source_unit"
-                        ],
-                        "source_coordinate_unit": unit_metadata["unit"],
-                        "calibration_reference": reference,
-                        "metadata_source": unit_metadata["source"],
-                        "uncertainty": {"status": "UNKNOWN"},
-                        "warnings": [
-                            "FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED"
-                        ],
-                    }
-                    connection.execute(
-                        "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
-                        (
-                            asset_id,
-                            pid,
-                            unit_metadata["scale_mm_per_source_unit"],
-                            reference,
-                            utc(),
-                            json.dumps(evidence, sort_keys=True, allow_nan=False),
-                        ),
-                    )
-                revision = store.bump(connection, pid, expected_revision)
+                evidence = {
+                    "status": "FILE_METADATA",
+                    "method": "EXPLICIT_HEADER_UNITS",
+                    "scale_mm_per_source_unit": unit_metadata[
+                        "scale_mm_per_source_unit"
+                    ],
+                    "source_coordinate_unit": unit_metadata["unit"],
+                    "calibration_reference": reference,
+                    "metadata_source": unit_metadata["source"],
+                    "uncertainty": {"status": "UNKNOWN"},
+                    "warnings": [
+                        "FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED"
+                    ],
+                }
+                connection.execute(
+                    "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
+                    (
+                        asset_id,
+                        pid,
+                        unit_metadata["scale_mm_per_source_unit"],
+                        reference,
+                        utc(),
+                        json.dumps(evidence, sort_keys=True, allow_nan=False),
+                    ),
+                )
+            revision = store.bump(connection, pid, expected_revision)
+            store.event(
+                connection,
+                pid,
+                "SCAN_IMPORTED",
+                {
+                    "asset_id": asset_id,
+                    "sha256": digest,
+                    "point_count": len(points),
+                    "intake_metadata": intake_metadata,
+                },
+            )
+            if oct_meta:
+                publish_scan_octree(store.path(pid, relative), tmp_path.parent)
                 store.event(
                     connection,
                     pid,
-                    "SCAN_IMPORTED",
+                    "OCTREE_BUILT",
                     {
                         "asset_id": asset_id,
-                        "sha256": digest,
-                        "point_count": len(points),
-                        "intake_metadata": intake_metadata,
+                        "total_points": oct_meta["total_points"],
+                        "total_nodes": oct_meta["total_nodes"],
                     },
                 )
-                if oct_meta:
-                    # Preserve the last usable index until the new transaction commits.
-                    if oct_target.exists():
-                        oct_target.rename(oct_backup)
-                    oct_staging.rename(oct_target)
-                    oct_published = True
-                    store.event(
-                        connection,
-                        pid,
-                        "OCTREE_BUILT",
-                        {
-                            "asset_id": asset_id,
-                            "total_points": oct_meta["total_points"],
-                            "total_nodes": oct_meta["total_nodes"],
-                        },
-                    )
-                if unit_metadata:
-                    store.event(
-                        connection,
-                        pid,
-                        "SCALE_FROM_FILE_METADATA",
-                        {"asset_id": asset_id, "unit": unit_metadata["unit"]},
-                    )
-        except BaseException:
-            if digest is not None:
-                store.path(pid, relative).unlink(missing_ok=True)
-            if oct_published:
-                oct_target.rename(oct_staging)
-            if oct_backup.exists():
-                oct_backup.rename(oct_target)
-            raise
+            if unit_metadata:
+                store.event(
+                    connection,
+                    pid,
+                    "SCALE_FROM_FILE_METADATA",
+                    {"asset_id": asset_id, "unit": unit_metadata["unit"]},
+                )
         return {
             "asset_id": asset_id,
             "original_name": filename,
@@ -667,8 +649,8 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                 raise HTTPException(413, detail={"code": "FILE_SIZE_LIMIT"})
 
         try:
-            with tempfile.TemporaryDirectory(prefix="scan2cad-import-", dir=store.root) as tmp:
-                tmp_path = Path(tmp) / ("input." + kind)
+            asset_id = ident("asset")
+            with stage_scan_upload(store, pid, asset_id, kind) as tmp_path:
                 size = 0
                 with tmp_path.open("wb") as output:
                     async for chunk in request.stream():
@@ -679,7 +661,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                 if not size:
                     raise HTTPException(422, detail={"code": "EMPTY_SCAN"})
                 return await to_thread.run_sync(
-                    finish_upload, pid, expected_revision, filename, kind, tmp_path,
+                    finish_upload, pid, expected_revision, filename, kind, asset_id, tmp_path,
                     limiter=upload_limiter,
                 )
         except ClientDisconnect as exc:

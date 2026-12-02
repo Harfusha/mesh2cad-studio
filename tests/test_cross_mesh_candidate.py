@@ -162,6 +162,7 @@ def test_cross_moving_planes_requires_fresh_preview(tmp_path,monkeypatch):
 def test_cross_candidate_over_real_mcp_stdio(tmp_path):
     import anyio
     import sys
+    from contextlib import asynccontextmanager
     from datetime import timedelta
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -172,39 +173,60 @@ def test_cross_candidate_over_real_mcp_stdio(tmp_path):
         step='stdio startup'
         with (tmp_path/'mcp-stderr.log').open('w+',encoding='utf-8',errors='replace') as server_stderr:
             try:
-                async with stdio_client(params,errlog=server_stderr) as (reader,writer):
-                    # Focused end-to-end pass was 11.81s; allow host-load headroom, bound stalled RPCs.
-                    async with ClientSession(reader,writer,read_timeout_seconds=timedelta(seconds=30)) as session:
-                        step='initialize'
-                        await session.initialize()
-                        async def call(name,args,label=None):
-                            nonlocal step
-                            label=label or name
-                            step=label
-                            result=await session.call_tool(name,args)
-                            payload=[getattr(item,'text',repr(item)) for item in result.content]
-                            assert not result.isError, f'{label}: {name} returned MCP error payload {payload!r}'
-                            assert payload, f'{label}: {name} returned no content'
-                            try:
-                                return json.loads(payload[0])
-                            except (TypeError,json.JSONDecodeError) as exc:
-                                raise AssertionError(f'{label}: {name} returned invalid JSON payload {payload!r}') from exc
-                        scan=await call('project_add_scan',{'project_id':project,'input_path':str(path),'expected_revision':3})
-                        cal=await call('scan_set_scale',{'project_id':project,'asset_id':scan['asset_id'],
-                            'expected_revision':scan['revision'],'scale_mm_per_source_unit':1.,'reference_id':'test scanner units'})
-                        preview=await call('symmetry_repair_propose',{'project_id':project,'asset_id':scan['asset_id'],
-                            'expected_revision':cal['revision'],'mode':'MIRROR_CROSS','cross_origin':[0,0,0],
-                            'normal_u':[1,0,0],'normal_v':[0,1,0]})
-                        args={'project_id':project,'workflow_id':preview['workflow_id'],'expected_revision':preview['revision'],
-                              'mesh_mask_sha256':preview['mesh_review']['mask_sha256'],
-                              'proposal_sha256':preview['proposal_sha256']}
-                        refused=await call('scan_cleaning_confirm',{**args,'confirmed':False},label='scan_cleaning_confirm confirmed=false')
-                        step='assert confirmed=false response'
-                        assert refused.get('status')=='NEEDS_CONFIRMATION', f'confirmation refusal payload: {refused!r}'
-                        result=await call('scan_cleaning_confirm',{**args,'confirmed':True},label='scan_cleaning_confirm confirmed=true')
-                        step='assert confirmed=true response'
-                        assert (result.get('candidate_created') and result.get('validation',{}).get('status')=='OPEN_SURFACE'
-                                and result.get('step_path') and result.get('unknown_regions')), f'candidate confirmation payload: {result!r}'
+                @asynccontextmanager
+                async def connected(phase):
+                    nonlocal step
+                    step=f'{phase}: stdio startup'
+                    async with stdio_client(params,errlog=server_stderr) as (reader,writer):
+                        async with ClientSession(reader,writer,read_timeout_seconds=timedelta(seconds=30)) as session:
+                            step=f'{phase}: initialize'
+                            await session.initialize()
+                            yield session
+                async def call(session,name,args,label=None):
+                    nonlocal step
+                    label=label or name
+                    step=label
+                    result=await session.call_tool(name,args)
+                    payload=[getattr(item,'text',repr(item)) for item in result.content]
+                    assert not result.isError, f'{label}: {name} returned MCP error payload {payload!r}'
+                    assert payload, f'{label}: {name} returned no content'
+                    try:
+                        return json.loads(payload[0])
+                    except (TypeError,json.JSONDecodeError) as exc:
+                        raise AssertionError(f'{label}: {name} returned invalid JSON payload {payload!r}') from exc
+
+                # Persist the proposal, then lose the stdio session before confirmation.
+                async with connected('initial') as session:
+                    scan=await call(session,'project_add_scan',{'project_id':project,'input_path':str(path),'expected_revision':3})
+                    cal=await call(session,'scan_set_scale',{'project_id':project,'asset_id':scan['asset_id'],
+                        'expected_revision':scan['revision'],'scale_mm_per_source_unit':1.,'reference_id':'test scanner units'})
+                    preview=await call(session,'symmetry_repair_propose',{'project_id':project,'asset_id':scan['asset_id'],
+                        'expected_revision':cal['revision'],'mode':'MIRROR_CROSS','cross_origin':[0,0,0],
+                        'normal_u':[1,0,0],'normal_v':[0,1,0]})
+                    args={'project_id':project,'workflow_id':preview['workflow_id'],'expected_revision':preview['revision'],
+                          'mesh_mask_sha256':preview['mesh_review']['mask_sha256'],
+                          'proposal_sha256':preview['proposal_sha256']}
+
+                # A fresh server process must recover the same proposal before confirmation.
+                async with connected('restarted') as session:
+                    recovered=await call(session,'scan_cleaning_status',{'project_id':project,'workflow_id':args['workflow_id']})
+                    assert recovered.get('status')=='REVIEW_REQUIRED', f'proposal after restart: {recovered!r}'
+                    assert recovered.get('proposal',{}).get('proposal_sha256')==args['proposal_sha256'], recovered
+                    assert recovered.get('proposal',{}).get('candidate_id') is None, recovered
+                    refused=await call(session,'scan_cleaning_confirm',{**args,'confirmed':False},label='confirm false after restart')
+                    assert refused.get('status')=='NEEDS_CONFIRMATION', f'confirmation refusal payload: {refused!r}'
+                    result=await call(session,'scan_cleaning_confirm',{**args,'confirmed':True},label='confirm true after restart')
+                    assert (result.get('candidate_created') and result.get('candidate_id')
+                            and result.get('validation',{}).get('status')=='OPEN_SURFACE'
+                            and result.get('step_path') and result.get('unknown_regions')), f'candidate confirmation payload: {result!r}'
+                    built=await call(session,'scan_cleaning_status',{'project_id':project,'workflow_id':args['workflow_id']})
+                    retry_args={**args,'expected_revision':result['revision'],'confirmed':True}
+                    retry=await call(session,'scan_cleaning_confirm',retry_args,label='duplicate confirm after restart')
+                    after_retry=await call(session,'scan_cleaning_status',{'project_id':project,'workflow_id':args['workflow_id']})
+                    assert retry.get('status')=='ALREADY_BUILT' and retry.get('candidate_created') is False, retry
+                    assert after_retry['proposal']['candidate_id']==built['proposal']['candidate_id']==result['candidate_id']
+                    assert built['artifacts'], 'first confirmation did not record candidate artifacts'
+                    assert after_retry['artifacts']==built['artifacts'], 'retry changed persisted candidate artifacts'
             except Exception as exc:
                 server_stderr.flush()
                 server_stderr.seek(0)

@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import queue
+import socket
+import subprocess
+import sys
+from threading import Thread
+import time
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+from scripts.benchmark_large_scan_http import build_payload
+
+pytestmark = pytest.mark.integration
+
+TOKEN = "U" * 48
+CHUNK_SIZE = 256 * 1024
+STARTUP_TIMEOUT = 20
+STAGING_TIMEOUT = 15
+
+
+def _start_server(workspace: Path):
+    root = Path(__file__).resolve().parents[1]
+    process = subprocess.Popen(
+        [sys.executable, "-m", "scan2cad_recovery.server", "--data-dir", str(workspace), "--port", "0"],
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(root), "SCAN2CAD_SESSION_TOKEN": TOKEN},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    ready = queue.Queue()
+    Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
+    try:
+        handshake = json.loads(ready.get(timeout=STARTUP_TIMEOUT))
+        assert handshake["status"] == "LISTEN_SOCKET_BOUND"
+        return process, handshake["port"]
+    except Exception as exc:
+        stderr = _stop_server(process)
+        raise AssertionError(f"API child failed to start: {stderr}") from exc
+
+
+def _stop_server(process: subprocess.Popen):
+    if process.poll() is None:
+        process.kill()
+    return process.communicate(timeout=5)[1]
+
+
+def _api(
+    port: int,
+    path: str,
+    *,
+    method: str = "GET",
+    body: bytes | None = None,
+    content_type: str = "application/json",
+):
+    request = Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=body,
+        method=method,
+        headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": content_type},
+    )
+    try:
+        with urlopen(request, timeout=30) as response:
+            return response.status, response.read()
+    except HTTPError as exc:
+        raise AssertionError(f"{method} {path}: HTTP {exc.code}: {exc.read()!r}") from exc
+
+
+def _staged_inputs(workspace: Path):
+    old = list(workspace.glob("scan2cad-import-*/input.ply"))
+    private = list(workspace.glob(".scan2cad-upload-staging/project-*/*.ply"))
+    return old + private
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process-loss regression")
+def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path):
+    scratch = tmp_path
+    workspace = scratch / "workspace"
+    workspace.mkdir()
+    source = build_payload(100_000)
+    source_digest = hashlib.sha256(source).hexdigest()
+    first, port = _start_server(workspace)
+    request = None
+    staged = []
+    try:
+        _, project_data = _api(
+            port,
+            "/api/v1/projects",
+            method="POST",
+            body=b'{"name":"Crash recovery"}',
+        )
+        project_id = json.loads(project_data)["id"]
+        partial = source[:CHUNK_SIZE]
+        request = socket.create_connection(("127.0.0.1", port), timeout=10)
+        request.settimeout(10)
+        request.sendall(
+            (
+                f"POST /api/v1/projects/{project_id}/upload?expected_revision=0&filename=scan.ply HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {TOKEN}\r\n"
+                "Content-Type: application/octet-stream\r\n"
+                f"Content-Length: {len(source)}\r\nConnection: close\r\n\r\n"
+            ).encode("ascii")
+            + partial
+        )
+        deadline = time.monotonic() + STAGING_TIMEOUT
+        while time.monotonic() < deadline and first.poll() is None:
+            staged = [path for path in _staged_inputs(workspace) if path.stat().st_size > 0]
+            if staged:
+                break
+            time.sleep(0.02)
+        assert staged, "server never durably staged partial request body"
+    finally:
+        _stop_server(first)
+        if request is not None:
+            request.close()
+
+    assert first.returncode != 0
+    assert staged[0].is_file() and staged[0].stat().st_size > 0
+    restarted, port = _start_server(workspace)
+    try:
+        _, project_data = _api(port, f"/api/v1/projects/{project_id}")
+        project = json.loads(project_data)
+        _, assets_data = _api(port, f"/api/v1/projects/{project_id}/assets")
+        assert project["revision"] == 0
+        assert json.loads(assets_data) == []
+        assert _staged_inputs(workspace) == []
+
+        status, upload_data = _api(
+            port,
+            f"/api/v1/projects/{project_id}/upload?expected_revision=0&filename=scan.ply",
+            method="POST",
+            body=source,
+            content_type="application/octet-stream",
+        )
+        result = json.loads(upload_data)
+        assert status == 201
+        assert result["revision"] == 1
+        _, assets_data = _api(port, f"/api/v1/projects/{project_id}/assets")
+        assets = json.loads(assets_data)
+        assert len(assets) == 1
+        assert assets[0]["sha256"] == source_digest
+    finally:
+        _stop_server(restarted)

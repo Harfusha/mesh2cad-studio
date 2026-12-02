@@ -183,7 +183,7 @@ class Store:
             raise Corrupt("REFERENCED_FILE_HASH_MISMATCH")
         return total
 
-    def publish(self, project_id, relative, raw):
+    def publish(self, project_id, relative, raw, *, link_staged: bool = False):
         # Write a private same-filesystem temporary file first, fsync, then
         # link it into the final *unique* name (no accidental overwrite).
         # A crash before publication cannot expose a partial final artifact.
@@ -198,6 +198,19 @@ class Store:
                 raise Corrupt("ARTIFACT_SIZE_LIMIT")
         elif len(raw) > ceiling:
             raise Corrupt("ARTIFACT_SIZE_LIMIT")
+        if link_staged:
+            # An upload already owns a private file on the target filesystem.
+            if source is None or not source.resolve().is_relative_to(self.root):
+                raise Corrupt("UNSAFE_ARTIFACT_STAGING_PATH")
+            fd = open_confined(source, self.root, os.O_RDWR | getattr(os, "O_BINARY", 0))
+            with os.fdopen(fd, "r+b") as f:
+                if os.fstat(f.fileno()).st_size > ceiling:
+                    raise Corrupt("ARTIFACT_SIZE_LIMIT")
+                digest = hashlib.file_digest(f, "sha256")
+                os.fsync(f.fileno())
+                os.link(source, path)
+            return digest.hexdigest()
+
         fd, staged = tempfile.mkstemp(prefix=".s2c-pending-", dir=path.parent)
         digest = hashlib.sha256()
         try:
