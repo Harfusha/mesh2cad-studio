@@ -708,7 +708,9 @@ def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
     assert "PlayerSettings.productName = ProductName;" in build
     assert "PlayerSettings.bundleVersion = version;" in build
     assert "SCAN2CAD_PCVR_VERSION" in build
-    assert "dist\\pcvr" in script and "Scan2CAD_VR.exe" in script
+    assert "SCAN2CAD_PCVR_BUILD_ID" in build and "Guid.TryParseExact" in build
+    assert "SCAN2CAD_PCVR_BUILD_ID" in script
+    assert "Join-Path $distRoot 'pcvr'" in script and "Scan2CAD_VR.exe" in script
     assert "Scan2CAD_VR_Data" in script
     assert "FileVersionInfo" in script
     assert "company_name" in script and "product_name" in script

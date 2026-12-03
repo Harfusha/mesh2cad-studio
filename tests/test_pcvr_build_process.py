@@ -135,6 +135,131 @@ def test_windows_pcvr_build_kills_owned_tree_without_deleting_prior_outputs():
     )
 
 
+def _pcvr_artifacts(directory, value=None):
+    paths = [
+        directory / "Scan2CAD_VR.exe",
+        directory / "Scan2CAD_VR_Data" / "payload.dat",
+        directory / "Scan2CAD_VR.build-manifest.json",
+    ]
+    if value is not None:
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(value)
+    return [path.read_bytes() for path in paths]
+
+
+def _run_pcvr_harness(tmp_path, script):
+    runner = tmp_path / "pcvr harness.ps1"
+    runner.write_text("$ErrorActionPreference = 'Stop'\n" + script, encoding="utf-8")
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "PCVR_HARNESS_ROOT": str(tmp_path)},
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    return output
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_failed_unity_build_is_confined_to_stage(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Assert-UnityLogMarker {")
+    end = source.index("\nfunction Invoke-UnityMethod", start)
+    wrapper = tmp_path / "wrapper body.ps1"
+    wrapper.write_text(source[source.index("\n$distRoot =") + 1 :], encoding="utf-8")
+    published = tmp_path / "dist" / "pcvr"
+    retained = _pcvr_artifacts(published, b"published")
+
+    output = _run_pcvr_harness(tmp_path, source[start:end] + r'''
+$root = $env:PCVR_HARNESS_ROOT
+$project = Join-Path $root 'pcvr'
+$logs = Join-Path $project 'BuildLogs'
+New-Item -ItemType Directory -Path $logs -Force | Out-Null
+$sceneAsset = 'Assets/Scenes/Scan2CADQuestPCVR.unity'
+$fakeScene = Join-Path $project $sceneAsset
+New-Item -ItemType Directory -Path (Split-Path -Parent $fakeScene) -Force | Out-Null
+Set-Content -LiteralPath $fakeScene -Value 'test scene'
+$stamp = 'test'
+$buildId = '1234567890abcdef1234567890abcdef'
+$packageVersion = '0.6.0'
+$env:SCAN2CAD_PCVR_VERSION = 'retained-version'
+$env:SCAN2CAD_PCVR_BUILD_ID = 'retained-id'
+function Invoke-UnityMethod {
+    param($Method, $Name)
+    if ($Name -eq 'scene') {
+        $log = Join-Path $logs 'scene.log'
+        Set-Content -LiteralPath $log -Value "Scan2CAD PCVR scene generated for Windows build: $sceneAsset"
+        return $log
+    }
+    $outputDir = Join-Path $root "dist/.pcvr-build-$($env:SCAN2CAD_PCVR_BUILD_ID)"
+    [void][IO.Directory]::CreateDirectory($outputDir)
+    [IO.File]::WriteAllBytes((Join-Path $outputDir 'Scan2CAD_VR.exe'), [byte[]]@(1, 2, 3))
+    throw 'partial fake build failed'
+}
+try { & (Join-Path $root 'wrapper body.ps1') }
+catch {
+    if ($_.Exception.Message -notlike '*partial fake build failed*') { throw }
+    'FAILED_WITH_PARTIAL_STAGE'
+}
+"RESTORED=$($env:SCAN2CAD_PCVR_VERSION),$($env:SCAN2CAD_PCVR_BUILD_ID)"
+''')
+    assert "FAILED_WITH_PARTIAL_STAGE" in output
+    assert "RESTORED=retained-version,retained-id" in output
+    assert _pcvr_artifacts(published) == retained
+    stage_exe, = (tmp_path / "dist").glob(".pcvr-build-*/Scan2CAD_VR.exe")
+    assert stage_exe.read_bytes() == bytes([1, 2, 3])
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+@pytest.mark.parametrize("archive_conflict", [False, True])
+def test_pcvr_publication_keeps_complete_output_on_success_or_rollback(tmp_path, archive_conflict):
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Publish-PCVRBuild {")
+    end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
+    dist = tmp_path / "dist"
+    published = dist / "pcvr"
+    build_id = "1234567890abcdef1234567890abcdef"
+    stage = dist / f".pcvr-build-{build_id}"
+    previous = dist / f".pcvr-previous-{build_id}"
+    old_artifacts = _pcvr_artifacts(published, b"old publication")
+    new_artifacts = _pcvr_artifacts(stage, b"new publication")
+    final_receipt = tmp_path / "build-manifest.json"
+    pending_receipt = tmp_path / "build-manifest.json.pending"
+    pending_receipt.write_bytes(b"new archive receipt")
+    if archive_conflict:
+        final_receipt.mkdir()
+        (final_receipt / "existing.txt").write_bytes(b"existing receipt")
+
+    output = _run_pcvr_harness(tmp_path, source[start:end] + r'''
+$root = $env:PCVR_HARNESS_ROOT
+$distRoot = Join-Path $root 'dist'
+$id = '1234567890abcdef1234567890abcdef'
+try {
+    Publish-PCVRBuild -StageDir (Join-Path $distRoot ".pcvr-build-$id") `
+        -DistDir (Join-Path $distRoot 'pcvr') -PreviousDir (Join-Path $distRoot ".pcvr-previous-$id") `
+        -PendingManifest (Join-Path $root 'build-manifest.json.pending') `
+        -ManifestFile (Join-Path $root 'build-manifest.json')
+    'PUBLISH_SUCCEEDED'
+} catch { "PUBLISH_FAILED=$($_.Exception.Message)" }
+''')
+    assert not previous.exists(), output
+    if archive_conflict:
+        assert "PUBLISH_FAILED=" in output and "Previous distribution restored." in output
+        assert _pcvr_artifacts(published) == old_artifacts
+        assert _pcvr_artifacts(stage) == new_artifacts
+        assert (final_receipt / "existing.txt").read_bytes() == b"existing receipt"
+        assert pending_receipt.read_bytes() == b"new archive receipt"
+    else:
+        assert "PUBLISH_SUCCEEDED" in output
+        assert _pcvr_artifacts(published) == new_artifacts
+        assert final_receipt.read_bytes() == b"new archive receipt"
+        assert not stage.exists() and not pending_receipt.exists()
+
+
 @pytest.mark.skipif(os.name != "nt" or POWERSHELL is None, reason="Windows PowerShell is unavailable")
 def test_unity_process_tree_helper_terminates_only_test_owned_processes(tmp_path):
     source = SCRIPT.read_text(encoding="utf-8")

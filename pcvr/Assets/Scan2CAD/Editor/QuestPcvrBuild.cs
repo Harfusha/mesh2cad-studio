@@ -146,6 +146,12 @@ namespace Scan2CAD.EditorTools
         {
             if (EditorApplication.isPlaying)
                 throw new InvalidOperationException("Stop Play mode before building PCVR.");
+            string buildId = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_BUILD_ID");
+            Guid parsedBuildId = Guid.Empty;
+            if (buildId != null &&
+                (buildId.Length != 32 || !Guid.TryParseExact(buildId, "N", out parsedBuildId)))
+                throw new InvalidOperationException(
+                    "SCAN2CAD_PCVR_BUILD_ID must be a 32-character hexadecimal GUID in N format.");
             EnsureWindowsOpenXR();
             Validate();
 
@@ -159,9 +165,15 @@ namespace Scan2CAD.EditorTools
 
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
             string repositoryRoot = Directory.GetParent(projectRoot).FullName;
+            string distributionRelativePath = DistributionRelativePath;
+            if (buildId != null)
+            {
+                distributionRelativePath = "dist/.pcvr-build-" +
+                    parsedBuildId.ToString("N") + "/Scan2CAD_VR.exe";
+            }
             string outputPath = Path.GetFullPath(Path.Combine(
                 repositoryRoot,
-                DistributionRelativePath.Replace('/', Path.DirectorySeparatorChar)));
+                distributionRelativePath.Replace('/', Path.DirectorySeparatorChar)));
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
             var options = new BuildPlayerOptions
             {

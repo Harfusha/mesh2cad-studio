@@ -123,6 +123,95 @@ function Invoke-UnityMethod {
     return $log
 }
 
+function Publish-PCVRBuild {
+    param(
+        [Parameter(Mandatory)][string]$StageDir,
+        [Parameter(Mandatory)][string]$DistDir,
+        [Parameter(Mandatory)][string]$PreviousDir,
+        [Parameter(Mandatory)][string]$PendingManifest,
+        [Parameter(Mandatory)][string]$ManifestFile
+    )
+    $distFull = [System.IO.Path]::GetFullPath($DistDir)
+    $stageFull = [System.IO.Path]::GetFullPath($StageDir)
+    $previousFull = [System.IO.Path]::GetFullPath($PreviousDir)
+    $distParent = [System.IO.Path]::GetDirectoryName($distFull)
+    $stageLeaf = [System.IO.Path]::GetFileName($stageFull)
+    if ([System.IO.Path]::GetFileName($distFull) -cne 'pcvr' -or
+        $stageLeaf -notmatch '^\.pcvr-build-(?<buildId>[0-9a-f]{32})$') {
+        throw "PCVR publication paths are not canonical owned siblings: stage='$stageFull', final='$distFull'."
+    }
+    $buildId = $Matches.buildId
+    $expectedPrevious = Join-Path $distParent ".pcvr-previous-$buildId"
+    if (-not [System.String]::Equals($stageFull, (Join-Path $distParent $stageLeaf), [System.StringComparison]::OrdinalIgnoreCase) -or
+        -not [System.String]::Equals($previousFull, [System.IO.Path]::GetFullPath($expectedPrevious), [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "PCVR publication paths are not same-parent owned siblings: stage='$stageFull', previous='$previousFull'."
+    }
+    if (-not [System.IO.Directory]::Exists($stageFull)) {
+        throw "PCVR staging directory is missing: $stageFull"
+    }
+    if ([System.IO.Directory]::Exists($previousFull)) {
+        throw "PCVR previous-output path already exists: $previousFull"
+    }
+    if (-not [System.IO.File]::Exists($PendingManifest) -or [System.IO.File]::Exists($ManifestFile)) {
+        throw "PCVR pending/final manifest state is invalid: pending='$PendingManifest', final='$ManifestFile'."
+    }
+
+    $previousMoved = $false
+    $stageMoved = $false
+    try {
+        if ([System.IO.Directory]::Exists($distFull)) {
+            [System.IO.Directory]::Move($distFull, $previousFull)
+            $previousMoved = $true
+        }
+        [System.IO.Directory]::Move($stageFull, $distFull)
+        $stageMoved = $true
+        [System.IO.File]::Move($PendingManifest, $ManifestFile)
+    } catch {
+        $publicationError = $_.Exception.Message
+        $rollbackErrors = @()
+        if ($stageMoved) {
+            try {
+                [System.IO.Directory]::Move($distFull, $stageFull)
+            } catch {
+                $rollbackErrors += "staged distribution rollback failed: $($_.Exception.Message)"
+            }
+        }
+        if ($previousMoved) {
+            try {
+                [System.IO.Directory]::Move($previousFull, $distFull)
+            } catch {
+                $rollbackErrors += "previous distribution restore failed: $($_.Exception.Message)"
+            }
+        }
+        $rollbackDetail = if ($rollbackErrors.Count) {
+            "Rollback incomplete: $($rollbackErrors -join ' ')"
+        } else {
+            'Previous distribution restored.'
+        }
+        throw "PCVR publication failed: $publicationError. $rollbackDetail Stage: $stageFull. Previous: $previousFull. Pending manifest: $PendingManifest. Final manifest: $ManifestFile"
+    }
+
+    if ($previousMoved) {
+        $previousLeaf = [System.IO.Path]::GetFileName($previousFull)
+        $expectedPreviousFull = [System.IO.Path]::GetFullPath((Join-Path $distParent ".pcvr-previous-$buildId"))
+        if ([System.String]::Equals($previousFull, $expectedPreviousFull, [System.StringComparison]::OrdinalIgnoreCase) -and
+            $previousLeaf -ceq ".pcvr-previous-$buildId") {
+            try {
+                $previousItem = Get-Item -LiteralPath $previousFull -Force
+                if (($previousItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    Write-Warning "PCVR build published; previous distribution retained because its backup root is a reparse point: $previousFull"
+                } else {
+                    [System.IO.Directory]::Delete($previousFull, $true)
+                }
+            } catch {
+                Write-Warning "PCVR build published; previous distribution retained at '$previousFull' because cleanup failed: $($_.Exception.Message)"
+            }
+        } else {
+            Write-Warning "PCVR build published; previous distribution retained because cleanup path was not the expected owned sibling: $previousFull"
+        }
+    }
+}
+
 function Set-WindowsExecutableMetadata {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -218,72 +307,102 @@ public static class Scan2CadPeVersionResource {
     [Scan2CadPeVersionResource]::Update($Path, $Version)
 }
 
-$distDir = Join-Path $root 'dist\pcvr'
-$exe = Join-Path $distDir 'Scan2CAD_VR.exe'
-$data = Join-Path $distDir 'Scan2CAD_VR_Data'
-$distributionManifest = Join-Path $distDir 'Scan2CAD_VR.build-manifest.json'
-$sceneLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrSceneBuilder.Generate' 'scene'
-$sceneAsset = 'Assets/Scenes/Scan2CADQuestPCVR.unity'
-Assert-UnityLogMarker -LogPath $sceneLog -Marker "Scan2CAD PCVR scene generated for Windows build: $sceneAsset"
-$scene = Join-Path $project $sceneAsset
-if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
-    throw 'Scene generator succeeded without creating the PCVR scene.'
-}
-$previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION
-try {
-    $env:SCAN2CAD_PCVR_VERSION = $packageVersion
-    $buildLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindows' 'build'
-} finally {
-    if ($null -eq $previousPackageVersion) {
-        Remove-Item Env:\SCAN2CAD_PCVR_VERSION -ErrorAction SilentlyContinue
-    } else {
-        $env:SCAN2CAD_PCVR_VERSION = $previousPackageVersion
-    }
-}
-Assert-UnityLogMarker -LogPath $buildLog -Marker "Scan2CAD PCVR build finished at $exe."
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    throw 'Unity builder returned success but no PCVR executable exists.'
-}
-if (-not (Test-Path -LiteralPath $data -PathType Container)) {
-    throw "Unity builder returned success but the companion data directory is missing: $data"
-}
-$versionParts = @($packageVersion -split '\.')
-while ($versionParts.Count -lt 4) { $versionParts += '0' }
-$versionResource = $versionParts -join '.'
-Set-WindowsExecutableMetadata -Path $exe -Version $versionResource
-$versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($versionInfo.CompanyName -ne 'Scan2CAD Studio' -or
-    $versionInfo.ProductName -ne 'Scan2CAD VR' -or
-    [string]::IsNullOrWhiteSpace($versionInfo.ProductVersion) -or
-    $versionInfo.ProductVersion -ne $versionResource -or
-    $versionInfo.FileDescription -ne 'Scan2CAD VR' -or
-    $versionInfo.OriginalFilename -ne 'Scan2CAD_VR.exe') {
-    throw "Executable metadata mismatch: company='$($versionInfo.CompanyName)', product='$($versionInfo.ProductName)', version='$($versionInfo.ProductVersion)'"
-}
-$hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-$dataFileCount = @(Get-ChildItem -LiteralPath $data -File -Recurse).Count
-$manifest = [ordered]@{
-    schema = 'scan2cad.pcvr.windows-build.v1'
-    unity_project_version = $version
-    unity_editor_version = $editorVersion
-    company_name = $versionInfo.CompanyName
-    product_name = $versionInfo.ProductName
-    product_version = $versionInfo.ProductVersion
-    data_file_count = $dataFileCount
-    timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
-    executable = $exe
-    executable_sha256 = $hash
-    scene_log = $sceneLog
-    build_log = $buildLog
-    actual_quest_device_tested = $false
-    camera_calibration_verified = $false
-    geometric_accuracy_certified = $false
-}
+$distRoot = Join-Path $root 'dist'
+$distDir = Join-Path $distRoot 'pcvr'
+$buildId = [Guid]::NewGuid().ToString('N')
+$stageDir = Join-Path $distRoot ".pcvr-build-$buildId"
+$previousDir = Join-Path $distRoot ".pcvr-previous-$buildId"
+$exe = Join-Path $stageDir 'Scan2CAD_VR.exe'
+$canonicalExe = Join-Path $distDir 'Scan2CAD_VR.exe'
+$data = Join-Path $stageDir 'Scan2CAD_VR_Data'
+$distributionManifest = Join-Path $stageDir 'Scan2CAD_VR.build-manifest.json'
 $manifestFile = Join-Path $logs "$stamp-build-manifest.json"
-$manifestJson = $manifest | ConvertTo-Json -Depth 4
-$manifestJson | Set-Content -LiteralPath $manifestFile -Encoding UTF8
-$manifestJson | Set-Content -LiteralPath $distributionManifest -Encoding UTF8
-Write-Host "Windows PCVR executable: $exe"
+$pendingManifest = "$manifestFile.pending"
+
+try {
+    if ((Test-Path -LiteralPath $stageDir) -or (Test-Path -LiteralPath $previousDir)) {
+        throw "Generated PCVR staging path already exists: $stageDir or $previousDir"
+    }
+    $sceneLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrSceneBuilder.Generate' 'scene'
+    $sceneAsset = 'Assets/Scenes/Scan2CADQuestPCVR.unity'
+    Assert-UnityLogMarker -LogPath $sceneLog -Marker "Scan2CAD PCVR scene generated for Windows build: $sceneAsset"
+    $scene = Join-Path $project $sceneAsset
+    if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
+        throw 'Scene generator succeeded without creating the PCVR scene.'
+    }
+    $previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION
+    $previousBuildId = $env:SCAN2CAD_PCVR_BUILD_ID
+    try {
+        $env:SCAN2CAD_PCVR_VERSION = $packageVersion
+        $env:SCAN2CAD_PCVR_BUILD_ID = $buildId
+        $buildLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindows' 'build'
+    } finally {
+        if ($null -eq $previousPackageVersion) {
+            Remove-Item Env:\SCAN2CAD_PCVR_VERSION -ErrorAction SilentlyContinue
+        } else {
+            $env:SCAN2CAD_PCVR_VERSION = $previousPackageVersion
+        }
+        if ($null -eq $previousBuildId) {
+            Remove-Item Env:\SCAN2CAD_PCVR_BUILD_ID -ErrorAction SilentlyContinue
+        } else {
+            $env:SCAN2CAD_PCVR_BUILD_ID = $previousBuildId
+        }
+    }
+    Assert-UnityLogMarker -LogPath $buildLog -Marker "Scan2CAD PCVR build finished at $exe."
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        throw 'Unity builder returned success but no PCVR executable exists.'
+    }
+    if (-not (Test-Path -LiteralPath $data -PathType Container)) {
+        throw "Unity builder returned success but the companion data directory is missing: $data"
+    }
+    $versionParts = @($packageVersion -split '\.')
+    while ($versionParts.Count -lt 4) { $versionParts += '0' }
+    $versionResource = $versionParts -join '.'
+    Set-WindowsExecutableMetadata -Path $exe -Version $versionResource
+    $versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+    if ($versionInfo.CompanyName -ne 'Scan2CAD Studio' -or
+        $versionInfo.ProductName -ne 'Scan2CAD VR' -or
+        [string]::IsNullOrWhiteSpace($versionInfo.ProductVersion) -or
+        $versionInfo.ProductVersion -ne $versionResource -or
+        $versionInfo.FileDescription -ne 'Scan2CAD VR' -or
+        $versionInfo.OriginalFilename -ne 'Scan2CAD_VR.exe') {
+        throw "Executable metadata mismatch: company='$($versionInfo.CompanyName)', product='$($versionInfo.ProductName)', version='$($versionInfo.ProductVersion)'"
+    }
+    $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $dataFileCount = @(Get-ChildItem -LiteralPath $data -File -Recurse).Count
+    $manifest = [ordered]@{
+        schema = 'scan2cad.pcvr.windows-build.v1'
+        unity_project_version = $version
+        unity_editor_version = $editorVersion
+        company_name = $versionInfo.CompanyName
+        product_name = $versionInfo.ProductName
+        product_version = $versionInfo.ProductVersion
+        data_file_count = $dataFileCount
+        timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
+        executable = $canonicalExe
+        executable_sha256 = $hash
+        scene_log = $sceneLog
+        build_log = $buildLog
+        actual_quest_device_tested = $false
+        camera_calibration_verified = $false
+        geometric_accuracy_certified = $false
+    }
+    if ((Test-Path -LiteralPath $manifestFile) -or (Test-Path -LiteralPath $pendingManifest)) {
+        throw "Generated PCVR manifest path already exists: $manifestFile"
+    }
+    $manifestJson = $manifest | ConvertTo-Json -Depth 4
+    $manifestJson | Set-Content -LiteralPath $distributionManifest -Encoding UTF8
+    $manifestJson | Set-Content -LiteralPath $pendingManifest -Encoding UTF8
+    Publish-PCVRBuild -StageDir $stageDir -DistDir $distDir -PreviousDir $previousDir `
+        -PendingManifest $pendingManifest -ManifestFile $manifestFile
+} catch {
+    Write-Warning "PCVR build was not published. Staging path retained (if created): $stageDir"
+    if (Test-Path -LiteralPath $pendingManifest -PathType Leaf) {
+        Write-Warning "Pending build manifest retained: $pendingManifest"
+    }
+    throw
+}
+Write-Host "Windows PCVR executable: $canonicalExe"
 Write-Host "SHA256: $hash"
 Write-Host "Build manifest: $manifestFile"
 

@@ -88,6 +88,10 @@ version. Scene generation and player build each have a 120-minute timeout.
 Override it with `-UnityTimeoutMinutes`. On timeout, the wrapper stops the
 launched Unity process tree and reports its log path. It checks the current
 run's scene save and build success messages before writing the manifest.
+Each player build uses its own staging directory. The wrapper validates the
+executable and writes the manifest before publishing the Windows distribution.
+A player build or staging-validation failure leaves the previous distribution
+available and reports the staging path for diagnostics.
 `-SkipBackendSmoke` skips the optional live backend check.
 
 Build outputs:
