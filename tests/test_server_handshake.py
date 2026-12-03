@@ -6,6 +6,8 @@ import pytest
 from conftest import ROOT, find_chrome
 pytestmark = pytest.mark.browser
 
+STARTUP_TIMEOUT = 120  # The desktop allows this long for the sidecar's port handshake.
+
 
 def test_random_port_handshake_precedes_secret(tmp_path):
     token='token-do-not-include-in-handshake-'+'x'*36
@@ -19,7 +21,7 @@ def test_random_port_handshake_precedes_secret(tmp_path):
         t=threading.Thread(target=lambda:q.put(p.stdout.readline()),daemon=True)
         t.start()
         try:
-            handshake=q.get(timeout=20)
+            handshake=q.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:
             raise AssertionError('Timed out waiting for server handshake')
         data=json.loads(handshake)
@@ -46,7 +48,7 @@ def test_live_server_rejects_rebinding_host_foreign_origin_and_cookie_csrf(tmp_p
         ready=queue.Queue()
         reader=threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True)
         reader.start()
-        try:handshake=ready.get(timeout=20)
+        try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
         binding=json.loads(handshake)
         assert binding['status']=='LISTEN_SOCKET_BOUND'
@@ -89,7 +91,7 @@ def test_chromium_rejects_dns_rebinding_hostname_mapped_to_loopback(tmp_path):
         ready=queue.Queue()
         reader=threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True)
         reader.start()
-        try:handshake=ready.get(timeout=20)
+        try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
         binding=json.loads(handshake)
         assert binding['status']=='LISTEN_SOCKET_BOUND'
@@ -127,7 +129,7 @@ def test_chromium_cookie_csrf_from_foreign_origin_is_rejected(tmp_path):
     try:
         ready=queue.Queue()
         threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True).start()
-        try:handshake=ready.get(timeout=20)
+        try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
         binding=json.loads(handshake)
         assert binding['status']=='LISTEN_SOCKET_BOUND'
@@ -210,7 +212,7 @@ def test_live_websocket_rejects_bad_host_origin_and_auth_before_accept(tmp_path)
     try:
         ready=queue.Queue()
         threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True).start()
-        try:handshake=ready.get(timeout=20)
+        try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
         binding=json.loads(handshake)
         assert binding['status']=='LISTEN_SOCKET_BOUND'
