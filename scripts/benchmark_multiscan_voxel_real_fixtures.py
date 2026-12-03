@@ -39,7 +39,7 @@ def main() -> None:
                 )
                 started = time.perf_counter()
                 result = workflow._balanced_multiscan_points(
-                    rows, transforms, max_points=MAX_POINTS, prefer_gpu=False
+                    rows, transforms, max_points=MAX_POINTS
                 )
                 elapsed = time.perf_counter() - started
                 if run == 0:

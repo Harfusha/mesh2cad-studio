@@ -576,7 +576,7 @@ except ValueError as exc:
 else: raise RuntimeError('Installed signature accepted split edge')
 from scan2cad_recovery.multiscan_workflow import _balanced_multiscan_points
 source = np.column_stack((np.arange(20, dtype=float), np.zeros((20, 2))))
-sampled, sample_meta = _balanced_multiscan_points([{'points': source}] * 7, [np.eye(4)] * 7, max_points=10, prefer_gpu=False)
+sampled, sample_meta = _balanced_multiscan_points([{'points': source}] * 7, [np.eye(4)] * 7, max_points=10)
 if len(sampled) != 10 or sum(sample_meta['sampled_point_counts']) != 10: raise RuntimeError('Installed multiscan point limit failed')
 print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_preview.__file__, 'transition_module': geometric_evidence.__file__, 'signatures_module': mesh_components.__file__, 'signature_components': count, 'euler_batch_calls': len(batch_calls), 'euler_native_faces': euler_native_calls, 'boundary_search_calls': len(search_calls), 'boundary_native_edges': boundary_native_calls, 'full_boundary_calls': full_boundary_calls, 'large_unsigned_boundary_parity': True, 'split_edge_rejected': True, 'transition_faces': len(mesh.faces), 'transition_adjacencies': len(mesh.face_adjacency), 'transition_pair_calls': len(calls), 'transition_average_calls': len(average_calls), 'transition_native_weighted_groups': native_weighted_calls, 'transition_parity': True, 'rounded_fillets': len(new[0]), 'contact_index_calls': len(contact_calls), 'open_components': 2, 'invalid_index_rejected': True, 'cad_faces': len(faces), 'cad_binding_parity': True, 'early_face_limit': True}))
 """

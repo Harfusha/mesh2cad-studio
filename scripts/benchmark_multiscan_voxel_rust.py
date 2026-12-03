@@ -43,23 +43,22 @@ def main():
             rows = [{"points": cloud}, {"points": cloud + [50.0, 0.0, 0.0]}]
             transforms = [np.eye(4)] * 2
             timings = {"numpy": [], "rust": []}
-            outputs = {}
             for index in range(args.runs + 1):
+                outputs = {}
                 for mode in ("numpy", "rust") if index % 2 == 0 else ("rust", "numpy"):
                     workflow.voxel_downsample_rust = (
                         (lambda *_: None) if mode == "numpy" else native
                     )
                     start = time.perf_counter()
                     points, metadata = workflow._balanced_multiscan_points(
-                        rows, transforms, max_points=count, prefer_gpu=False
+                        rows, transforms, max_points=count
                     )
                     elapsed = time.perf_counter() - start
-                    if index == 0:
-                        outputs[mode] = (points, metadata)
-                    else:
+                    outputs[mode] = (points, metadata)
+                    if index:
                         timings[mode].append(elapsed)
-            np.testing.assert_array_equal(outputs["numpy"][0], outputs["rust"][0])
-            assert outputs["numpy"][1] == outputs["rust"][1]
+                np.testing.assert_array_equal(outputs["numpy"][0], outputs["rust"][0])
+                assert outputs["numpy"][1] == outputs["rust"][1]
             numpy_time, rust_time = (
                 statistics.median(timings[mode]) for mode in ("numpy", "rust")
             )

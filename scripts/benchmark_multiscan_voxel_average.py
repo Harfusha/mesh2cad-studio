@@ -33,7 +33,7 @@ def main():
         cloud = rng.normal(size=(count, 3)) * [20.0, 8.0, 2.0]
         rows = [{"points": cloud}, {"points": cloud + [50.0, 0.0, 0.0]}]
         transforms = [np.eye(4)] * 2
-        kwargs = {"max_points": count, "prefer_gpu": False}
+        kwargs = {"max_points": count}
         a, am = baseline(rows, transforms, **kwargs)
         b, bm = fast(rows, transforms, **kwargs)
         np.testing.assert_array_equal(a, b)

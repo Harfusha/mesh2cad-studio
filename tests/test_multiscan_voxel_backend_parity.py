@@ -1,45 +1,71 @@
-"""CPU simulation and device gate for balanced multiscan voxel parity."""
+"""Balanced multiscan sampling preserves world-grid voxel assignment."""
 
 from __future__ import annotations
 
+import math
+import sys
+from types import ModuleType
+
 import numpy as np
 import pytest
-import torch
 
-from scan2cad_recovery import gpu_pointcloud, multiscan_workflow
+from scan2cad_recovery import multiscan_workflow
 
-pytestmark = pytest.mark.gpu
+pytestmark = pytest.mark.unit
 
 
-def _compare_balanced_backends(offset):
+def _cloud_with_voxel_boundaries(offset):
+    origin = np.array([offset, -offset, offset / 2], dtype=np.float64)
     rng = np.random.default_rng(20261203)
-    cloud = rng.normal(size=(100_000, 3)) * [20.0, 8.0, 3.0] + [offset, -offset, offset / 2]
+    cloud = rng.uniform(-1, 1, size=(100_000, 3)) * [90.0, 18.0, 7.0] + origin
+    cloud[0] = origin + [-100.0, -20.0, -8.0]
+    cloud[1] = origin + [100.0, 20.0, 8.0]
+    diagonal = float(np.linalg.norm(np.ptp(cloud, axis=0)))
+    voxel_size = 2.0 * diagonal / math.sqrt(5000)
+    boundary_points = []
+    for axis, center in enumerate(origin):
+        first_index = math.floor(center / voxel_size)
+        for index in range(first_index - 1, first_index + 2):
+            boundary = index * voxel_size
+            for value in (
+                np.nextafter(boundary, -np.inf),
+                boundary,
+                np.nextafter(boundary, np.inf),
+            ):
+                point = origin.copy()
+                point[axis] = value
+                boundary_points.append(point)
+    return np.vstack((cloud, boundary_points))
+
+
+@pytest.mark.parametrize("offset", [0.0, 1e8], ids=["origin", "large-offset"])
+def test_gpu_available_keeps_world_grid_voxel_path(monkeypatch, offset):
+    gpu_checks = []
+    fake_gpu = ModuleType("scan2cad_recovery.gpu_pointcloud")
+
+    class UnexpectedGpuDispatch:
+        def __init__(self, *_args, **_kwargs):
+            pytest.fail("Balanced sampling must not dispatch centered float32 CUDA voxels")
+
+    fake_gpu.GPUPointCloud = UnexpectedGpuDispatch
+    monkeypatch.setitem(sys.modules, "scan2cad_recovery.gpu_pointcloud", fake_gpu)
+    monkeypatch.setattr(
+        multiscan_workflow,
+        "cuda_is_usable",
+        lambda *_: gpu_checks.append(True) or True,
+        raising=False,
+    )
+    cloud = _cloud_with_voxel_boundaries(offset)
     args = ([{"points": cloud}], [np.eye(4)])
-    cpu, cpu_meta = multiscan_workflow._balanced_multiscan_points(*args, max_points=5000, prefer_gpu=False)
-    gpu, gpu_meta = multiscan_workflow._balanced_multiscan_points(*args, max_points=5000, prefer_gpu=True)
-    assert cpu_meta["backend"] == "cpu"
-    assert gpu_meta["backend"] == "cuda", "CUDA dispatch fell back before parity was checked"
-    assert cpu.shape == gpu.shape
-    if not np.allclose(cpu, gpu, rtol=0, atol=1e-5):
-        pytest.xfail("Known centered float32 CUDA voxel grid differs from CPU world grid")
-    np.testing.assert_allclose(cpu, gpu, rtol=0, atol=1e-5)
+    native, native_meta = multiscan_workflow._balanced_multiscan_points(
+        *args, max_points=5000
+    )
+    assert native_meta["backend"] == "cpu"
+    assert gpu_checks == []
 
-
-@pytest.mark.parametrize("offset", [0.0, 1e8], ids=["origin", "large-offset"])
-def test_balanced_voxel_cpu_simulation_parity(monkeypatch, offset):
-    original = gpu_pointcloud.GPUPointCloud
-
-    class CpuSimulation(original):
-        def __init__(self, points, device=None, **kwargs):
-            super().__init__(points, device=torch.device("cpu"), **kwargs)
-
-    monkeypatch.setattr(multiscan_workflow, "cuda_is_usable", lambda *_: True)
-    monkeypatch.setattr(gpu_pointcloud, "GPUPointCloud", CpuSimulation)
-    _compare_balanced_backends(offset)
-
-
-@pytest.mark.parametrize("offset", [0.0, 1e8], ids=["origin", "large-offset"])
-def test_balanced_voxel_actual_cuda_parity(offset):
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA unavailable")
-    _compare_balanced_backends(offset)
+    monkeypatch.setattr(multiscan_workflow, "voxel_downsample_rust", lambda *_: None)
+    fallback, fallback_meta = multiscan_workflow._balanced_multiscan_points(
+        *args, max_points=5000
+    )
+    assert fallback_meta == native_meta
+    np.testing.assert_array_equal(fallback, native)

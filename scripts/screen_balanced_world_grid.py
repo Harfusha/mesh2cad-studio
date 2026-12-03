@@ -53,7 +53,7 @@ def main():
                     previous_calls = calls[name]
                     start = time.perf_counter()
                     value, meta = multiscan_workflow._balanced_multiscan_points(
-                        *args, max_points=5_000, prefer_gpu=False
+                        *args, max_points=5_000
                     )
                     assert len(value) <= 5_000 and calls[name] > previous_calls
                     times[name].append((time.perf_counter() - start) * 1000)

@@ -32,7 +32,6 @@ from .multiscan_registration import (
 )
 from .scan_units import normalize_scan_points
 from .store import Conflict, Corrupt, ident, utc
-from .gpu_runtime import cuda_is_usable
 from .rust_geometry import rust_library_loaded, voxel_downsample_rust
 
 
@@ -1551,7 +1550,6 @@ def _balanced_multiscan_points(
     transforms: list,
     *,
     max_points: int = 480_000,
-    prefer_gpu: bool = True,
 ) -> tuple[np.ndarray, dict]:
     """Transform and cap scans independently so one dense view cannot crowd out others."""
     if len(rows) != len(transforms) or not rows:
@@ -1600,17 +1598,14 @@ def _balanced_multiscan_points(
 
     sampled = []
     voxel_sizes = []
-    backends = []
     for source_index, (cloud, quota) in enumerate(zip(clouds, quotas)):
         if quota == 0:
             sampled.append(cloud[:0])
             voxel_sizes.append(0.0)
-            backends.append("none")
             continue
         if len(cloud) <= quota:
             sampled.append(cloud)
             voxel_sizes.append(0.0)
-            backends.append("none")
             continue
 
         diagonal = float(np.linalg.norm(np.ptp(cloud, axis=0)))
@@ -1626,28 +1621,10 @@ def _balanced_multiscan_points(
         )
 
         def voxel_average(size):
-            if prefer_gpu and len(cloud) >= 100_000:
-                try:
-                    import torch
-
-                    if cuda_is_usable(torch):
-                        from .gpu_pointcloud import GPUPointCloud
-
-                        origin = (cloud.min(axis=0) + cloud.max(axis=0)) * 0.5
-                        gpu_cloud = GPUPointCloud(
-                            (cloud - origin).astype(np.float32),
-                            device=torch.device("cuda"),
-                        ).voxel_downsample(size)
-                        return gpu_cloud.cpu_points().astype(
-                            np.float64
-                        ) + origin, "cuda"
-                except Exception:
-                    # Device, driver, or allocation failure uses the deterministic CPU path.
-                    pass
             # shortcut: cold Rust loading loses on tiny clouds; remeasure on other hardware.
             native = voxel_downsample_rust(cloud, size) if len(cloud) >= 256 or rust_library_loaded() else None
             if native is not None:
-                return native, "cpu"
+                return native
             voxel_coordinates = np.floor(cloud / size).astype(np.int64)
             _, inverse = np.unique(voxel_coordinates, axis=0, return_inverse=True)
             counts = np.bincount(inverse)
@@ -1655,12 +1632,12 @@ def _balanced_multiscan_points(
                 [np.bincount(inverse, weights=cloud[:, i], minlength=len(counts)) for i in range(3)]
             )
             reduced_points /= counts[:, None]
-            return reduced_points, "cpu"
+            return reduced_points
 
-        reduced, backend = voxel_average(voxel_size)
+        reduced = voxel_average(voxel_size)
         while len(reduced) < quota and voxel_size > minimum_voxel:
             voxel_size = max(voxel_size * 0.5, minimum_voxel)
-            reduced, backend = voxel_average(voxel_size)
+            reduced = voxel_average(voxel_size)
         if len(reduced) > quota:
             # Randomized, source-seeded selection removes point-order bias while
             # keeping reproducible outputs for the same scan set.
@@ -1669,20 +1646,13 @@ def _balanced_multiscan_points(
             reduced = reduced[selected]
         sampled.append(reduced)
         voxel_sizes.append(float(voxel_size))
-        backends.append(backend)
 
     result = np.concatenate(sampled, axis=0)
     if result.ndim != 2 or result.shape[1] != 3 or not np.isfinite(result).all():
         raise Corrupt("MULTISCAN_SAMPLED_POINTS_INVALID")
-    used_backends = set(backends) - {"none"}
-    backend = (
-        next(iter(used_backends))
-        if len(used_backends) == 1
-        else ("mixed" if used_backends else "none")
-    )
     return result, {
         "algorithm": "PER_SCAN_BALANCED_VOXEL_SAMPLE",
-        "backend": backend,
+        "backend": "cpu",
         "input_point_counts": input_counts,
         "sampled_point_counts": [len(cloud) for cloud in sampled],
         "voxel_sizes": voxel_sizes,

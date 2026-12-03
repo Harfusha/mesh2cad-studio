@@ -16,7 +16,7 @@ n=int(sys.argv[1]); mode=sys.argv[2]; rng=np.random.default_rng(42+n)
 cloud=rng.normal(size=(n,3))*[20,8,2]; rows=[{"points":cloud},{"points":cloud+[50,0,0]}]; transforms=[np.eye(4)]*2
 was_loaded=workflow.rust_library_loaded()
 if mode=="numpy": workflow.voxel_downsample_rust=lambda *_:None
-start=time.perf_counter(); points,meta=workflow._balanced_multiscan_points(rows,transforms,max_points=n,prefer_gpu=False); elapsed=time.perf_counter()-start
+start=time.perf_counter(); points,meta=workflow._balanced_multiscan_points(rows,transforms,max_points=n); elapsed=time.perf_counter()-start
 print(json.dumps({"seconds":elapsed,"before_loaded":was_loaded,"after_loaded":workflow.rust_library_loaded(),"digest":hashlib.sha256(points.tobytes()).hexdigest(),"metadata":meta}))
 """
 

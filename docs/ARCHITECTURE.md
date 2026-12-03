@@ -51,7 +51,7 @@ At the reviewed source revision the input file ceiling is **128 MiB**, the PLY/O
 
 Imported source coordinates are not silently treated as millimetres. The data model distinguishes `SCAN_RAW`, calibrated millimetres (`SCAN_CALIBRATED`), and a confirmed rigid part frame (`PART_LOCAL`). Scale and reference evidence are stored with the source asset. [`frame_registration.py`](../scan2cad_recovery/frame_registration.py) applies rigid transforms; registration is not a way to conceal a scale mismatch. Per-asset confirmed frame records are immutable; a different registration follows the explicit reimport path.
 
-Multi-scan registration lives in [`multiscan_registration.py`](../scan2cad_recovery/multiscan_registration.py) and [`multiscan_workflow.py`](../scan2cad_recovery/multiscan_workflow.py). A proposal exposes alignment/overlap evidence and uncertainty; confirmation creates a derived observed-points source while preserving originals. That merge is not itself a CAD candidate and does not fill unobserved surface.
+Multi-scan registration lives in [`multiscan_registration.py`](../scan2cad_recovery/multiscan_registration.py) and [`multiscan_workflow.py`](../scan2cad_recovery/multiscan_workflow.py). A proposal exposes alignment/overlap evidence and uncertainty; confirmation creates a derived observed-points source while preserving originals. Balanced sampling during confirmation uses each scan's quota and a shared float64 world-coordinate voxel grid, with Rust and a NumPy fallback. That merge is not itself a CAD candidate and does not fill unobserved surface.
 
 ### Reconstruction paths
 
