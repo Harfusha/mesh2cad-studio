@@ -1526,9 +1526,23 @@ def create_app(
                                 if stop_now == "CANCELLED":
                                     raise ReconstructionCancelRequested()
 
+                            def control_callback():
+                                with store.connect() as control_connection:
+                                    workflow = control_connection.execute(
+                                        "SELECT status FROM workflows WHERE id=? AND project_id=?",
+                                        (job_context["workflow_id"], pid),
+                                    ).fetchone()
+                                if not workflow:
+                                    raise Conflict("RECONSTRUCTION_JOB_NOT_FOUND")
+                                if workflow["status"] == "PAUSE_REQUESTED":
+                                    raise ReconstructionPauseRequested()
+                                if workflow["status"] == "CANCEL_REQUESTED":
+                                    raise ReconstructionCancelRequested()
+
                             engine_options = {
                                 "checkpoint_store": checkpoint_store,
                                 "progress_callback": report_progress,
+                                "control_callback": control_callback,
                             }
                         res = engine.process_and_reconstruct(
                             asset_path,
@@ -4008,7 +4022,7 @@ def create_app(
                 return {
                     "id": wid,
                     "status": "PAUSE_REQUESTED",
-                    "message": "Výpočet se bezpečně přeruší po právě běžící fázi.",
+                    "message": "Výpočet se bezpečně pozastavuje.",
                 }
             if r["status"] != "RUNNING":
                 raise HTTPException(
@@ -4157,7 +4171,7 @@ def create_app(
                 return {
                     "id": wid,
                     "status": "CANCEL_REQUESTED",
-                    "message": "Výpočet se zastaví po právě běžící fázi.",
+                    "message": "Výpočet se bezpečně zastavuje.",
                 }
             if r["status"] in ("COMPLETED", "FAILED_TERMINAL", "CANCELLED"):
                 raise HTTPException(

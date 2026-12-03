@@ -16,9 +16,12 @@ import trimesh
 from scan2cad_recovery import smart_cad_engine
 
 
-pytestmark = pytest.mark.skipif(
-    not smart_cad_engine.HAS_OCP, reason="OpenCASCADE required for STEP validation"
-)
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not smart_cad_engine.HAS_OCP, reason="OpenCASCADE required for STEP validation"
+    ),
+]
 
 
 def _write_box_step(path: Path) -> None:

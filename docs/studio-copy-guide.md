@@ -31,6 +31,7 @@ Internal identifiers may still use `candidate`, `asset`, `BREP` or `PART_LOCAL`.
 - A tool finder selection opens controls. It must not imply that a build, edit, export or terminal command has already run.
 - Distinguish saving scale or alignment from building a model. Confirmation in Prepare does not promise an automatic build.
 - Keep an error specific to the failure. Explain how to recover and mention saved work only when preservation is known.
+- Describe a resumed build as continuing saved progress when available; do not call it a restart from the original scans.
 - Do not call a model finished, certified or ready for production because a geometry check passed. “Approve model” records the user’s approval of that saved version; it is not measurement certification.
 - Preserve the difference between measured, sampled, estimated, unknown and unverified. An open surface remains an open surface after export. A protected or hidden region does not become measured through review.
 - Use correct action names in follow-up instructions, such as “Run CAD script”. Do not leave labels from a retired workflow in status text.

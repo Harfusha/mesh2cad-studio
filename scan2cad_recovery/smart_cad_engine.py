@@ -206,12 +206,27 @@ def _closed_solid_compound(sewed_shape, expected_count: int):
     return shape, expected_count
 
 
+def _wait_for_smart_worker(
+    process: subprocess.Popen,
+    control_callback: Callable[[], None] | None,
+) -> int:
+    if control_callback is None:
+        return process.wait()
+    while True:
+        try:
+            return process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            control_callback()
+
+
 def _run_smart_solid_worker(
     vertices: np.ndarray,
     faces: np.ndarray,
     topology: dict,
     step_path: Path,
     stl_path: Path,
+    *,
+    control_callback: Callable[[], None] | None = None,
 ) -> dict:
     """Build and export the OCP solid outside the request-serving process."""
     from .job_objects import JobObjectGuard
@@ -263,7 +278,7 @@ def _run_smart_solid_worker(
             process.stdin.write(b"GO\n")
             process.stdin.flush()
             process.stdin.close()
-            return_code = process.wait()
+            return_code = _wait_for_smart_worker(process, control_callback)
             if return_code != 0:
                 try:
                     error = json.loads(
@@ -361,10 +376,24 @@ def _run_smart_solid_worker(
             guard.close()
 
 
-def _run_isolated_step_validation(path: Path) -> bool:
+def _run_isolated_step_validation(
+    path: Path,
+    *,
+    control_callback: Callable[[], None] | None = None,
+) -> bool:
     """Freshly validate the current STEP artifact outside the API process."""
     if not HAS_OCP:
         return False
+    callback_failure = None
+
+    def invoke_control_callback() -> None:
+        nonlocal callback_failure
+        try:
+            control_callback()
+        except Exception as exc:
+            callback_failure = (exc, exc.__traceback__)
+            raise
+
     try:
         step_path = Path(path).resolve(strict=True)
         if not step_path.is_file() or step_path.stat().st_size == 0:
@@ -400,7 +429,10 @@ def _run_isolated_step_validation(path: Path) -> bool:
                 process.stdin.write(b"GO\n")
                 process.stdin.flush()
                 process.stdin.close()
-                if process.wait() != 0:
+                callback = (
+                    invoke_control_callback if control_callback is not None else None
+                )
+                if _wait_for_smart_worker(process, callback) != 0:
                     return False
                 result = json.loads(result_path.read_text(encoding="utf-8"))
                 valid = result.get("valid")
@@ -411,6 +443,9 @@ def _run_isolated_step_validation(path: Path) -> bool:
                     process.wait()
                 guard.close()
     except Exception:
+        if callback_failure is not None:
+            error, traceback = callback_failure
+            raise error.with_traceback(traceback)
         return False
 
 
@@ -495,6 +530,7 @@ class SmartGPUEngine:
         *,
         checkpoint_store: ReconstructionCheckpointStore | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
+        control_callback: Callable[[], None] | None = None,
     ) -> Dict[str, Any]:
         """Execute the full Smart GPU-accelerated Reverse Engineering Pipeline."""
         start_time = time.perf_counter()
@@ -882,7 +918,12 @@ class SmartGPUEngine:
             topology = mesh_surface_topology(clean_vertices, clean_faces)
             if HAS_OCP:
                 solid_result = _run_smart_solid_worker(
-                    clean_vertices, clean_faces, topology, step_path, stl_path
+                    clean_vertices,
+                    clean_faces,
+                    topology,
+                    step_path,
+                    stl_path,
+                    control_callback=control_callback,
                 )
                 topology = solid_result["topology"]
                 solid_status = solid_result["solid_status"]
@@ -986,7 +1027,9 @@ class SmartGPUEngine:
             json.dumps(cad_ir, indent=2), encoding="utf-8"
         )
 
-        step_roundtrip = _run_isolated_step_validation(step_path)
+        step_roundtrip = _run_isolated_step_validation(
+            step_path, control_callback=control_callback
+        )
         if not step_roundtrip and solid_status != "OPEN_SURFACE":
             solid_status = "INVALID_GEOMETRY"
         result_quality = classify_reconstruction_result(

@@ -28,4 +28,16 @@ After the validation change, the following CPU-forced run passed 98 tests. A sec
 uv run --locked --no-sync pytest -q --no-testmon tests/test_smart_step_validation_worker.py tests/test_smart_solid_worker.py tests/test_smart_solid_publish_rollback.py tests/test_run_cli_smart_worker.py tests/test_smart_gpu_engine.py tests/test_reconstruction_jobs.py tests/test_reconstruction_job_logging.py tests/test_open_surface_draft.py tests/test_multi_closed_solids.py tests/test_nonmanifold_diagnostics.py
 ```
 
+## In-stage pause and cancel
+
+On source based on `195b62f184f330f2ecb8d0a1e8f932d1e1f4c7f8` plus the in-stage interruption changes, live loopback Fandisk tests used CPU and a 3 GiB process-tree limit. Pause during the observed solid worker reached `PAUSED` in 0.453 seconds, retained the `mesh_prepared` checkpoint, stopped the worker, and resumed to a completed job with a valid STEP roundtrip and a candidate requiring review. Cancel during the observed STEP validation worker reached `CANCELLED` in 0.594 seconds, retained the `solid_exported` checkpoint, stopped the worker and published no result. Each test recorded exactly one corresponding terminal event and an unchanged source hash. Receipts: `D:\CodexScratch\scan2cad-live-pause-711a1f459bba\receipt.json` and `D:\CodexScratch\scan2cad-live-cancel-validation-e18f1839c79f\receipt.json`. These are software timing observations, not physical measurements; other processing stages still stop at their safe boundaries.
+
+A separate live REST cancellation on the synthetic 500,000-point, 1,000,000-triangle torus reached `CANCELLED` in 0.453 seconds during the observed solid worker, retained `mesh_prepared`, stopped that worker, published no result and preserved the input hash. Receipt: `D:\CodexScratch\scan2cad-large-live-cancel-f2a29949ca0e\receipt.json`. It did not complete reconstruction of this large synthetic model.
+
+On the same source with CPU forced, OMP and OpenBLAS limited to two threads, the following focused run passed 115 tests with one Starlette/httpx deprecation warning. The three Studio copy/catalog files also passed 44 Node tests via `node --test --test-reporter=dot tests/test_reconstruction_resume_copy.cjs tests/test_studio_copy.cjs tests/test_i18n.cjs`; `node --check web/app/locales/messages.js` passed.
+
+```text
+uv run --locked --no-sync pytest -q --no-testmon tests/test_smart_step_validation_worker.py tests/test_smart_step_validation_parity.py tests/test_smart_solid_worker.py tests/test_smart_solid_publish_rollback.py tests/test_smart_worker_interrupt.py tests/test_smart_interrupt_job_api.py tests/test_run_cli_smart_worker.py tests/test_smart_gpu_engine.py tests/test_reconstruction_jobs.py tests/test_reconstruction_job_logging.py tests/test_open_surface_draft.py tests/test_multi_closed_solids.py tests/test_nonmanifold_diagnostics.py tests/test_docs_and_product_polish.py
+```
+
 Headset use, physical measurements, and independent metrology acceptance remain outside these software checks.
