@@ -33,10 +33,10 @@ test('a custom CAD model explains its supported edit path in both languages', ()
   } finally { i18n.setLocale('cs'); }
 });
 
-test('explains when scan detail remains too coarse at the safe limit', () => {
+test('explains an unsafe simplification and offers a source change', () => {
   const text = friendlyErrorMessage({data:{detail:'SIMPLIFICATION_DEVIATION_TOO_HIGH'}});
-  assert.match(text, /maximálním bezpečném detailu/);
-  assert.match(text, /překrývající se sken/);
+  assert.match(text, /bezpečný limit zjednodušení/);
+  assert.match(text, /jednodušší síť se zachovanými důležitými detaily/);
   assert.doesNotMatch(text, /SIMPLIFICATION_DEVIATION_TOO_HIGH/);
 });
 

@@ -119,6 +119,11 @@ uklidí pracovní složku a výstupní adresář nevytvoří. Již publikovaný 
 může uživatel převzít jako celek. Pro trvalou obnovu a řízení úloh použijte
 rozhraní odpovídající typu workflow podle [matice MCP a REST](MCP_CAPABILITY_MATRIX.md).
 
+Při odmítnutí zjednodušení `--smart-gpu` vypíše na stderr JSON s `status=REFUSED`,
+důvodem `SIMPLIFICATION_DEVIATION_TOO_HIGH`, otázkou a limitem počtu ploch. Příkaz
+vrátí kód 2 bez publikace výsledku. REST vrátí stejný důvod v odpovědi HTTP 422
+nebo v uloženém výsledku asynchronní úlohy. MCP jej vrací jako `REVIEW_REQUIRED`.
+
 ## Revize, migrace a rozšiřování
 
 Při zápisech dodržujte `expected_revision`, transakce a hashové vazby na

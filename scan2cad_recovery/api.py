@@ -2035,6 +2035,7 @@ def create_app(
                 "INVALID_GEOMETRY",
                 "SURFACE_TOPOLOGY_REQUIRED",
                 "PARTIAL_OPEN_SURFACE",
+                "REVIEW_REQUIRED",
             }:
                 with store.connect() as c:
                     store.check(c, pid, body.expected_revision)
@@ -2048,6 +2049,8 @@ def create_app(
                     "code": res["status"],
                     "scale_mm_per_source_unit": scale,
                 }
+                if res["status"] == "REVIEW_REQUIRED":
+                    detail["code"] = res.get("reason_code") or res["status"]
                 surface_topology = report.get("surface_topology") or res.get(
                     "surface_topology"
                 )
@@ -2061,6 +2064,7 @@ def create_app(
                     "next_step",
                     "clarifying_question",
                     "question",
+                    "maximum_faces",
                 ):
                     if res.get(key):
                         detail[key] = res[key]

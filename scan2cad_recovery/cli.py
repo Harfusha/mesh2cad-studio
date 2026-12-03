@@ -248,6 +248,19 @@ def main(argv=None):
             res = SmartGPUEngine().process_and_reconstruct(
                 args.input, stage, scale_mm=args.scale_mm_per_source_unit
             )
+            if res.get("status") == "REVIEW_REQUIRED":
+                print(
+                    json.dumps(
+                        {
+                            "status": "REFUSED",
+                            "code": res.get("reason_code") or "REVIEW_REQUIRED",
+                            "question": res.get("question"),
+                            "maximum_faces": res.get("maximum_faces"),
+                        }
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
             receipt = json.dumps({
                 "status": res["status"],
                 "output": str(args.output),

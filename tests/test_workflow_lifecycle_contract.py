@@ -70,6 +70,49 @@ def test_smart_cli_failure_does_not_publish_partial_output(tmp_path, monkeypatch
     assert not list(tmp_path.glob(".scan2cad-cli-smart-*"))
 
 
+def test_smart_cli_refuses_review_required_without_publishing_artifacts(
+    tmp_path, monkeypatch, capsys
+):
+    from scan2cad_recovery.cli import main
+    from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+
+    source = tmp_path / "scan.ply"
+    source.write_bytes(b"test input")
+    output = tmp_path / "result"
+    question = "Můžete dodat ověřenou síť s menším počtem ploch?"
+
+    def process(_engine, _input, output_dir, **_kwargs):
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "partial-preview.ply").write_bytes(b"not a candidate")
+        return {
+            "status": "REVIEW_REQUIRED",
+            "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+            "message": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+            "question": question,
+            "maximum_faces": 80_000,
+        }
+
+    monkeypatch.setattr(SmartGPUEngine, "__init__", lambda _engine: None)
+    monkeypatch.setattr(SmartGPUEngine, "process_and_reconstruct", process)
+    result = main([
+        str(source), "--output", str(output), "--smart-gpu",
+        "--scale-mm-per-source-unit", "1.0", "--reference-id", "test-scale",
+        "--confirm-scale", "--confirm-cad",
+    ])
+
+    captured = capsys.readouterr()
+    assert result == 2
+    assert captured.out == ""
+    assert json.loads(captured.err) == {
+        "status": "REFUSED",
+        "code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+        "question": question,
+        "maximum_faces": 80_000,
+    }
+    assert not output.exists()
+    assert not list(tmp_path.glob(".scan2cad-cli-smart-*"))
+
+
 def _seed_lifecycle_workflows(data_dir):
     from scan2cad_recovery.store import Store, ident, utc
 

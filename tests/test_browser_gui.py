@@ -1184,7 +1184,8 @@ def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_pat
 
 
 
-def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
+@pytest.mark.parametrize("failure", ["engine-unavailable", "simplification-refused"])
+def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path, failure):
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -1209,12 +1210,20 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
                 page=browser.new_page(viewport={'width':1280,'height':960})
                 page.route('**/api/v1/version',lambda route:route.fulfill(status=200,content_type='application/json',
                 body='{"engine_version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}'))
-                def unavailable_reconstruction(route):
+                def reconstruction_failure(route):
                     request=route.request
-                    if request.method=='POST' and urlsplit(request.url).path.endswith('/smart-gpu/reconstruction-jobs'):
-                        return route.fulfill(status=503,content_type='application/json',body='{"detail":"ENGINE_UNAVAILABLE"}')
+                    path=urlsplit(request.url).path
+                    if request.method=='POST' and path.endswith('/smart-gpu/reconstruction-jobs'):
+                        if failure == 'engine-unavailable':
+                            return route.fulfill(status=503,json={'detail':'ENGINE_UNAVAILABLE'})
+                        return route.fulfill(status=202,json={'id':'wf-review-test','status':'RUNNING'})
+                    if failure == 'simplification-refused' and path.endswith('/wf-review-test'):
+                        return route.fulfill(status=200,json={
+                            'id':'wf-review-test','status':'FAILED_TERMINAL',
+                            'error':{'code':'SIMPLIFICATION_DEVIATION_TOO_HIGH'},
+                        })
                     return route.continue_()
-                page.route('**/smart-gpu/reconstruction-jobs**',unavailable_reconstruction)
+                page.route('**/smart-gpu/reconstruction-jobs**',reconstruction_failure)
                 page.goto(base+'/studio/')
                 page.locator('#studio-language').select_option('cs')
                 open_model_workflow_in_browser(page)
@@ -1225,11 +1234,16 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
                     response.request.method=='POST'
                     and urlsplit(response.url).path.endswith('/smart-gpu/reconstruction-jobs')) as response:
                     build_model_in_browser(page)
-                assert response.value.status==503
+                assert response.value.status==(503 if failure == 'engine-unavailable' else 202)
                 page.locator('#wizard-step-3').wait_for(state='visible')
                 page.locator('#wizard-reconstruction-retry').wait_for(state='visible')
                 assert page.locator('#wizard-reconstruction-retry').is_enabled()
                 assert page.locator('#workflow-feedback').is_visible()
+                if failure == 'simplification-refused':
+                    status = page.locator('#wizard-reconstruction-status')
+                    playwright.expect(status).to_contain_text('Odhadovaná odchylka překračuje bezpečný limit zjednodušení.')
+                    page.locator('#studio-language').select_option('en')
+                    playwright.expect(status).to_contain_text('The estimated deviation exceeds the safe simplification limit.')
                 browser.close()
     finally:
         server.terminate()

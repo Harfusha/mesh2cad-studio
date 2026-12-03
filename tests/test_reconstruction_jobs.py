@@ -16,6 +16,64 @@ from scan2cad_recovery.store import Store, utc
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.parametrize("queued", [False, True])
+def test_smart_face_budget_refusal_preserves_source_without_candidate(
+    fixture_client, monkeypatch, queued,
+):
+    client, workspace = fixture_client
+    pid, aid = project_and_import(client)
+    project = f"/api/v1/projects/{pid}"
+    calibrated = client.post(f"{project}/calibrate", json={
+        "expected_revision": 1, "asset_id": aid, "scale_mm_per_source_unit": 1.0,
+        "reference_id": "test scale", "user_confirmed": True,
+    })
+    assert calibrated.status_code == 200, calibrated.text
+
+    question = "Můžete dodat podrobnější sken?"
+
+    class RefusedEngine:
+        def process_and_reconstruct(self, *_args, **_kwargs):
+            return {
+                "status": "REVIEW_REQUIRED",
+                "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "message": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "question": question,
+                "maximum_faces": 80_000,
+            }
+
+    monkeypatch.setattr(api, "SMART_RECONSTRUCTION_AVAILABLE", True)
+    monkeypatch.setattr(api, "_new_smart_gpu_engine", RefusedEngine)
+    endpoint = f"{project}/smart-gpu/{'reconstruction-jobs' if queued else 'reconstruct'}"
+    requested = client.post(endpoint, json={
+        "expected_revision": 2, "asset_id": aid, "user_confirmed": True,
+    })
+    if queued:
+        assert requested.status_code == 202, requested.text
+        wid = requested.json()["id"]
+        deadline = time.monotonic() + 10
+        while True:
+            state = client.get(f"{endpoint}/{wid}").json()
+            if state["status"] == "FAILED_TERMINAL":
+                break
+            assert time.monotonic() < deadline, state
+            time.sleep(0.02)
+        assert state["result"] is None
+        detail = state["error"]
+    else:
+        assert requested.status_code == 422, requested.text
+        detail = requested.json()["detail"]
+
+    assert detail["code"] == "SIMPLIFICATION_DEVIATION_TOO_HIGH"
+    assert detail["question"] == question
+    assert detail["maximum_faces"] == 80_000
+    store = Store(workspace)
+    with store.connect() as connection:
+        assert store.project(connection, pid)["revision"] == 2
+        scan = store.row(connection, "assets", aid, pid)
+        assert store.read_checked(pid, scan["relative_path"], scan["sha256"]) == PLY.read_bytes()
+        assert not connection.execute("SELECT 1 FROM artifacts WHERE project_id=?", (pid,)).fetchone()
+
+
 def test_reconstruction_jobs_queue_projects_in_order(fixture_client, monkeypatch):
     client, _ = fixture_client
     jobs = {}

@@ -212,7 +212,7 @@ function renderReconstructionProgress(job){
   else if(job.status==='PAUSE_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.pause",{p1:currentLabel()}));
   else if(job.status==='CANCEL_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.stop",{p1:currentLabel()}));
   else if(job.status==='PAUSED'||job.status==='INTERRUPTED')bindText(status,()=>t("app.renderReconstructionProgress.the.job.is.interrupted.last.saved.stage",{p1:last()}));
-  else if(job.status==='FAILED_TERMINAL')bindText(status,()=>t("app.renderReconstructionProgress.the.job.could.not.finish",{p1:job.error?.code||t("copy.error.e960d4")}));
+  else if(job.status==='FAILED_TERMINAL')bindText(status,()=>projectErrorMessage({code:job.error?.code,message:t('workflow.failure')}));
   else if(job.status==='CANCELLED')bindText(status,()=>t("app.renderReconstructionProgress.the.job.was.cancelled"));
   else if(job.status==='COMPLETED')bindText(status,()=>t("app.renderReconstructionProgress.reconstruction.complete.loading.the.candidate.for.review"));
  }

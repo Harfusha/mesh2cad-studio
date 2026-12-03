@@ -602,7 +602,8 @@ class SmartGPUEngine:
             except FaceBudgetExhausted as exc:
                 return {
                     "status": "REVIEW_REQUIRED",
-                    "question": "Sken obsahuje více detailů, než lze bezpečně zachovat v aktuálním rozpočtu. Dodejte podrobnější sken, nebo výslovně změňte limit odchylky.",
+                    "reason_code": exc.code,
+                    "question": "Můžete dodat ověřenou síť s menším počtem ploch a zachovanými důležitými detaily?",
                     "message": str(exc),
                     "maximum_faces": exc.maximum_faces,
                 }
