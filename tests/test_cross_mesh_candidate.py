@@ -16,6 +16,7 @@ pytestmark = pytest.mark.unit
 def test_cross_preview_confirmation_creates_verified_new_candidate(tmp_path,monkeypatch):
     store,project,_,_,_=_project_with_scans(tmp_path)
     monkeypatch.setattr(mcp_server,'_data_dir',tmp_path);monkeypatch.setattr(mcp_server,'_store_instance',None)
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
     from scan2cad_recovery.store import ident,utc
     previous=ident('cad');previous_path=f'cad/{previous}/model.step';previous_data=b'previous immutable candidate'
     previous_hash=store.publish(project,previous_path,previous_data)
@@ -42,6 +43,11 @@ def test_cross_preview_confirmation_creates_verified_new_candidate(tmp_path,monk
     with pytest.raises(Conflict):
         mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision']-1,True,
             mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
+
+    def unexpected_gpu_admission(*args, **kwargs):
+        pytest.fail('A small reviewed mesh must not wait for the shared GPU scheduler')
+
+    monkeypatch.setattr(GPUScheduler, 'lease_vram', unexpected_gpu_admission)
     result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True,
         mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'

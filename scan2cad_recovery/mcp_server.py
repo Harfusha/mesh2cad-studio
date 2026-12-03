@@ -7917,6 +7917,7 @@ def _build_reviewed_mesh_candidate(
 ):
     import trimesh
     from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
 
     if derived["nonmanifold_edge_count"]:
         return {
@@ -7925,7 +7926,8 @@ def _build_reviewed_mesh_candidate(
             "question": "Síť má nejednoznačné spoje. Můžete dodat opravený sken těchto míst?",
             "candidate_created": False,
         }
-    if len(derived["faces"]) > 25_000 and not derived.get(
+    ordinary_face_limit = 25_000
+    if len(derived["faces"]) > ordinary_face_limit and not derived.get(
         "remaining_geometry_preserved"
     ):
         return {
@@ -7980,18 +7982,25 @@ def _build_reviewed_mesh_candidate(
                 "candidate_created": False,
             }
         stage = Path(tmp) / "out"
-        max_faces_reconstruct = max(25_000, min(len(derived["faces"]), 320_000))
-        result = _with_gpu_admission(
-            reconstruct_arbitrary_scan,
-            source,
-            stage,
-            scale_mm=1.0,
-            sewing_tolerance=1e-6,
-            max_faces=max_faces_reconstruct,
-            planar_patch_tolerance_mm=0.0
-            if derived.get("remaining_geometry_preserved")
-            else None,
+        face_count = len(reloaded.faces)
+        max_faces_reconstruct = max(ordinary_face_limit, min(face_count, 320_000))
+        # Ordinary reviewed meshes fall below the reconstruction GPU thresholds.
+        admission = (
+            GPUScheduler.cpu_scope()
+            if face_count <= ordinary_face_limit
+            else GPUScheduler.lease_vram(required_vram_mb=2048)
         )
+        with admission:
+            result = reconstruct_arbitrary_scan(
+                source,
+                stage,
+                scale_mm=1.0,
+                sewing_tolerance=1e-6,
+                max_faces=max_faces_reconstruct,
+                planar_patch_tolerance_mm=0.0
+                if derived.get("remaining_geometry_preserved")
+                else None,
+            )
         if result.get("status") != "SUCCESS" or result.get("candidate_kind") not in (
             "SOLID",
             "OPEN_SURFACE",
