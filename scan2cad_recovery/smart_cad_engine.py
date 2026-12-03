@@ -3,6 +3,10 @@
 from __future__ import annotations
 import json
 import math
+import os
+import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Any, Tuple
@@ -177,8 +181,7 @@ def _closed_solid_compound(sewed_shape, expected_count: int):
     explorer = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
     solids = []
     while explorer.More():
-        shell = TopoDS.Shell_s(explorer.Current())
-        maker = BRepBuilderAPI_MakeSolid(shell)
+        maker = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(explorer.Current()))
         if not maker.IsDone():
             return None
         candidate = maker.Solid()
@@ -201,6 +204,160 @@ def _closed_solid_compound(sewed_shape, expected_count: int):
     if not shape.isValid() or len(shape.Solids()) != expected_count:
         return None
     return shape, expected_count
+
+
+def _run_smart_solid_worker(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    topology: dict,
+    step_path: Path,
+    stl_path: Path,
+) -> dict:
+    """Build and export the OCP solid outside the request-serving process."""
+    from .job_objects import JobObjectGuard
+
+    step_path = Path(step_path).resolve()
+    stl_path = Path(stl_path).resolve()
+    step_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=".smart-solid-", dir=step_path.parent
+    ) as temporary:
+        staging = Path(temporary)
+        input_path = staging / "mesh.npz"
+        request_path = staging / "request.json"
+        result_path = staging / "result.json"
+        np.savez(
+            input_path,
+            vertices=np.asarray(vertices, dtype=np.float64),
+            faces=np.asarray(faces, dtype=np.int64),
+        )
+        request_path.write_text(json.dumps({"topology": topology}), encoding="utf-8")
+        command = [sys.executable]
+        if getattr(sys, "frozen", False):
+            command.append("--internal-smart-solid-worker")
+        else:
+            command.append(str(Path(__file__).with_name("smart_solid_worker.py")))
+        command.extend([
+            "--input",
+            str(input_path),
+            "--request",
+            str(request_path),
+            "--output",
+            str(staging),
+        ])
+        guard = JobObjectGuard(memory_budget_mb=0)
+        process = None
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=step_path.parent,
+            )
+            if not guard.assign_process(process):
+                process.kill()
+                process.wait()
+                raise RuntimeError("SMART_SOLID_WORKER_PROCESS_GUARD_FAILED")
+            process.stdin.write(b"GO\n")
+            process.stdin.flush()
+            process.stdin.close()
+            return_code = process.wait()
+            if return_code != 0:
+                try:
+                    error = json.loads(
+                        (staging / "error.json").read_text(encoding="utf-8")
+                    )
+                except (OSError, json.JSONDecodeError):
+                    error = {}
+                raise RuntimeError(
+                    f"SMART_SOLID_WORKER_FAILED:{return_code}:{error.get('error', '')}"
+                )
+            metadata = json.loads(result_path.read_text(encoding="utf-8"))
+            status = metadata.get("solid_status")
+            count = metadata.get("solid_count")
+            volume = metadata.get("volume_mm3")
+            if (
+                status not in ("SOLID_WATERTIGHT", "OPEN_SURFACE", "INVALID_GEOMETRY")
+                or type(count) is not int
+                or count < 0
+                or type(volume) not in (int, float)
+                or not math.isfinite(volume)
+                or not (staging / "model.step").is_file()
+                or (staging / "model.step").stat().st_size == 0
+                or not (staging / "model.stl").is_file()
+                or (staging / "model.stl").stat().st_size == 0
+            ):
+                raise RuntimeError("SMART_SOLID_WORKER_RESULT_INVALID")
+            targets = (
+                (staging / "model.step", step_path),
+                (staging / "model.stl", stl_path),
+            )
+            backups = {}
+            published = []
+            try:
+                for _, target in targets:
+                    if target.exists():
+                        descriptor, backup_name = tempfile.mkstemp(
+                            prefix=f".{target.name}.rollback-", dir=target.parent
+                        )
+                        backup = Path(backup_name)
+                        try:
+                            os.close(descriptor)
+                            os.replace(target, backup)
+                        except OSError:
+                            backup.unlink(missing_ok=True)
+                            raise
+                        backups[target] = backup
+                for source, target in targets:
+                    os.replace(source, target)
+                    published.append(target)
+            except OSError as publish_error:
+                cleanup_errors = []
+                for target in published:
+                    try:
+                        target.unlink(missing_ok=True)
+                    except OSError:
+                        cleanup_errors.append(str(target))
+                unrecovered = []
+                for target, backup in backups.items():
+                    try:
+                        os.replace(backup, target)
+                    except OSError:
+                        unrecovered.append(str(backup))
+                if unrecovered:
+                    raise RuntimeError(
+                        "SMART_SOLID_PUBLISH_ROLLBACK_FAILED:"
+                        + ",".join(unrecovered + cleanup_errors)
+                    ) from publish_error
+                if cleanup_errors:
+                    raise RuntimeError(
+                        "SMART_SOLID_PUBLISH_ROLLBACK_FAILED:"
+                        + ",".join(cleanup_errors)
+                    ) from publish_error
+                raise
+            backup_cleanup_failures = []
+            for backup in backups.values():
+                try:
+                    backup.unlink(missing_ok=True)
+                except OSError:
+                    backup_cleanup_failures.append(str(backup))
+            if backup_cleanup_failures:
+                raise RuntimeError(
+                    "SMART_SOLID_BACKUP_CLEANUP_FAILED:"
+                    + ",".join(backup_cleanup_failures)
+                )
+            return {
+                "topology": topology,
+                "solid_status": status,
+                "solid_count": count,
+                "volume_mm3": float(volume),
+            }
+        finally:
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait()
+            guard.close()
 
 
 def _validated_volume_mm3(
@@ -670,63 +827,13 @@ class SmartGPUEngine:
             report("solid_exported", "STARTED")
             topology = mesh_surface_topology(clean_vertices, clean_faces)
             if HAS_OCP:
-                # OpenCASCADE sewing into TopoDS_Solid.
-                from OCP.gp import gp_Pnt
-
-                sewing = BRepBuilderAPI_Sewing(1e-2)
-                for tri in clean_faces:
-                    p1 = gp_Pnt(
-                        float(clean_vertices[tri[0], 0]),
-                        float(clean_vertices[tri[0], 1]),
-                        float(clean_vertices[tri[0], 2]),
-                    )
-                    p2 = gp_Pnt(
-                        float(clean_vertices[tri[1], 0]),
-                        float(clean_vertices[tri[1], 1]),
-                        float(clean_vertices[tri[1], 2]),
-                    )
-                    p3 = gp_Pnt(
-                        float(clean_vertices[tri[2], 0]),
-                        float(clean_vertices[tri[2], 1]),
-                        float(clean_vertices[tri[2], 2]),
-                    )
-                    poly = BRepBuilderAPI_MakePolygon(p1, p2, p3, True)
-                    if poly.IsDone():
-                        face_maker = BRepBuilderAPI_MakeFace(poly.Wire())
-                        if face_maker.IsDone():
-                            sewing.Add(face_maker.Face())
-
-                sewing.Perform()
-                sewed_shape = sewing.SewedShape()
-
-                solid_result = None
-                if topology["all_components_watertight"]:
-                    solid_result = _closed_solid_compound(
-                        sewed_shape, expected_count=topology["closed_component_count"]
-                    )
-
-                if solid_result is not None:
-                    solid, solid_count = solid_result
-                    solid_status = "SOLID_WATERTIGHT"
-                else:
-                    solid = cq.Shape(sewed_shape)
-                    if topology["nonmanifold_edges"] > 0:
-                        solid_status = "INVALID_GEOMETRY"
-                    elif topology["boundary_edges"] > 0:
-                        solid_status = "OPEN_SURFACE"
-                    else:
-                        solid_status = "INVALID_GEOMETRY"
-
-                from OCP.GProp import GProp_GProps
-                from OCP.BRepGProp import BRepGProp
-
-                props = GProp_GProps()
-                BRepGProp.VolumeProperties_s(solid.wrapped, props)
-                volume_mm3 = float(props.Mass())
-
-                # Export STEP & STL via CadQuery Shape exporters.
-                solid.exportStep(str(step_path))
-                solid.exportStl(str(stl_path))
+                solid_result = _run_smart_solid_worker(
+                    clean_vertices, clean_faces, topology, step_path, stl_path
+                )
+                topology = solid_result["topology"]
+                solid_status = solid_result["solid_status"]
+                solid_count = solid_result["solid_count"]
+                volume_mm3 = solid_result["volume_mm3"]
             save_checkpoint(
                 "solid_exported",
                 {},
