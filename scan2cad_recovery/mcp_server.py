@@ -5248,6 +5248,89 @@ def scan_to_cad(
                         "current_revision": current_revision,
                     }
                 if result["status"] == "REVIEW_REQUIRED":
+                    if workflow_id:
+                        failure = {
+                            key: result[key]
+                            for key in (
+                                "reason_code",
+                                "validation_reason",
+                                "message",
+                                "question",
+                                "maximum_faces",
+                            )
+                            if key in result
+                        }
+                        failure["next_action"] = "CREATE_NEW_WORKFLOW"
+                        with store.transaction() as c:
+                            project_row = c.execute(
+                                "SELECT revision FROM projects WHERE id=?", (project_id,)
+                            ).fetchone()
+                            current_revision = (
+                                int(project_row["revision"]) if project_row else None
+                            )
+                            if current_revision != expected_revision:
+                                return {
+                                    "status": "STALE_REVISION",
+                                    "project_id": project_id,
+                                    "expected_revision": expected_revision,
+                                    "current_revision": current_revision,
+                                }
+                            workflow_row = c.execute(
+                                "SELECT payload FROM workflows WHERE id=? AND project_id=? "
+                                "AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
+                                (workflow_id, project_id),
+                            ).fetchone()
+                            if not workflow_row:
+                                return {
+                                    "status": "WORKFLOW_STATE_CHANGED",
+                                    "project_id": project_id,
+                                    "workflow_id": workflow_id,
+                                }
+                            try:
+                                workflow_payload = json.loads(workflow_row["payload"])
+                            except (TypeError, ValueError, json.JSONDecodeError):
+                                return {
+                                    "status": "WORKFLOW_CONTEXT_INVALID",
+                                    "project_id": project_id,
+                                    "workflow_id": workflow_id,
+                                }
+                            workflow_payload["failure"] = failure
+                            workflow_payload["next_action"] = "CREATE_NEW_WORKFLOW"
+                            updated = c.execute(
+                                "UPDATE workflows SET status='FAILED_TERMINAL',current_step='FAILED_TERMINAL',payload=?,updated_at=? "
+                                "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
+                                (
+                                    json.dumps(workflow_payload, sort_keys=True),
+                                    utc(),
+                                    workflow_id,
+                                    project_id,
+                                ),
+                            )
+                            if updated.rowcount != 1:
+                                return {
+                                    "status": "WORKFLOW_STATE_CHANGED",
+                                    "project_id": project_id,
+                                    "workflow_id": workflow_id,
+                                }
+                            store.event(
+                                c,
+                                project_id,
+                                "WORKFLOW_FAILED",
+                                {
+                                    "workflow_id": workflow_id,
+                                    "error": result.get("reason_code", "REVIEW_REQUIRED"),
+                                    "next_action": "CREATE_NEW_WORKFLOW",
+                                },
+                            )
+                        return {
+                            **result,
+                            "project_id": project_id,
+                            "asset_id": asset_id,
+                            "revision": expected_revision,
+                            "workflow_id": workflow_id,
+                            "workflow_status": "FAILED_TERMINAL",
+                            "next_action": "CREATE_NEW_WORKFLOW",
+                        }
                     return {
                         **result,
                         "project_id": project_id,

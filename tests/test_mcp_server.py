@@ -120,6 +120,61 @@ def test_scan_to_cad_point_cloud_stops_without_fabricating_solid(tmp_path, monke
     assert ms.project_get_context(result['project_id'])['artifacts'] == []
 
 
+def test_scan_to_cad_face_budget_review_fails_workflow_terminally(mcp_env, monkeypatch):
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-face-budget-review"
+    question_id = "q-face-budget-review"
+    with store.connect() as c:
+        asset = dict(c.execute("SELECT * FROM assets WHERE id=?", (aid,)).fetchone())
+    payload = {
+        "resume_question_id": question_id,
+        "resolved_questions": {
+            question_id: {"intent": "KNOWN_DIMENSION", "feature": "THICKNESS", "value_mm": 2.0}
+        },
+        "resume_scan_asset": {"asset_id": aid, "asset_sha256": asset["sha256"]},
+    }
+    with store.transaction() as c:
+        c.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (workflow_id, pid, "REVERSE_ENGINEERING", "RUNNING", "RESUME_SCAN_TO_CAD",
+             json.dumps(payload), "now", "now"),
+        )
+
+    class FaceBudgetEngine:
+        def process_and_reconstruct(self, *_args, **_kwargs):
+            return {
+                "status": "REVIEW_REQUIRED",
+                "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "validation_reason": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "question": "Dodejte ověřenou síť s menším počtem ploch.",
+                "maximum_faces": 320_000,
+            }
+
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", FaceBudgetEngine)
+    result = ms.scan_to_cad(
+        project_id=pid, asset_id=aid, expected_revision=1, workflow_id=workflow_id
+    )
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["workflow_id"] == workflow_id
+    assert result["workflow_status"] == "FAILED_TERMINAL"
+    assert result["next_action"] == "CREATE_NEW_WORKFLOW"
+    state = ms.workflow_get_status(pid)
+    workflow = next(item for item in state["workflows"] if item["id"] == workflow_id)
+    assert workflow["status"] == "FAILED_TERMINAL"
+    assert workflow["current_step"] == "FAILED_TERMINAL"
+    assert workflow["payload"]["next_action"] == "CREATE_NEW_WORKFLOW"
+    assert workflow["payload"]["failure"]["reason_code"] == "SIMPLIFICATION_DEVIATION_TOO_HIGH"
+    assert ms.question_get_pending(pid, aid)["pending_questions"] == []
+    assert ms.workflow_resume(pid)["status"] == "NO_MATCHING_WORKFLOW"
+    assert ms.workflow_cancel(pid)["status"] == "NO_MATCHING_WORKFLOW"
+    retry = ms.workflow_create(pid, "REVERSE_ENGINEERING", {})
+    assert retry["status"] == "CREATED"
+    assert retry["workflow_id"] != workflow_id
+
+
 def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path, monkeypatch):
     import trimesh
 

@@ -90,6 +90,76 @@ def test_smart_tries_quadric_once_for_voxel_topology_failure(voxel_rejection, qu
     assert attempts == expected
 
 
+def test_smart_reviewed_mesh_uses_validated_cpu_quadric_after_voxel_failure(monkeypatch):
+    import trimesh
+    from scan2cad_recovery import mesh_acceleration
+    from scan2cad_recovery.scan_cleaning import prepare_reviewed_mesh
+
+    source = trimesh.creation.box(extents=[10, 10, 10])
+    for _ in range(7):
+        source = source.subdivide()
+    assert len(source.faces) > 80_000
+    voxel_attempts = []
+    prepare_attempts = []
+    validation_failures = []
+
+    def invalid_boundary_candidate(vertices, faces, *, max_faces, **_kwargs):
+        voxel_attempts.append(max_faces)
+        return {
+            "vertices": vertices,
+            "faces": faces[: max_faces - 1],
+            "_source_boundary_edges": np.empty((0, 2), dtype=np.int64),
+            "backend": "synthetic",
+        }
+
+    def prepare(vertices, faces, *, max_faces, prefer_gpu_cluster=True):
+        assert vertices is source.vertices and faces is source.faces
+        prepare_attempts.append((max_faces, prefer_gpu_cluster))
+        try:
+            return prepare_reviewed_mesh(
+                vertices,
+                faces,
+                max_faces=max_faces,
+                prefer_gpu_cluster=prefer_gpu_cluster,
+            )
+        except ValueError as error:
+            if prefer_gpu_cluster:
+                validation_failures.append(
+                    (max_faces, getattr(error, "rejection_reason", str(error)))
+                )
+            raise
+
+    monkeypatch.setattr(mesh_acceleration, "GPU_MESH_CLUSTER_MIN_FACES", 1)
+    monkeypatch.setattr(
+        mesh_acceleration, "voxel_cluster_mesh_candidate", invalid_boundary_candidate
+    )
+
+    result = _prepare_with_adaptive_detail(
+        source.vertices,
+        source.faces,
+        prepare=prepare,
+    )
+
+    assert voxel_attempts == [25_000, 50_000, 80_000]
+    assert validation_failures == [
+        (25_000, "BOUNDARY_GEOMETRY_CHANGED"),
+        (50_000, "BOUNDARY_GEOMETRY_CHANGED"),
+        (80_000, "BOUNDARY_GEOMETRY_CHANGED"),
+    ]
+    assert prepare_attempts == [
+        (25_000, True),
+        (50_000, True),
+        (80_000, True),
+        (25_000, False),
+    ]
+    assert result["reduction_backend"] == "cpu_quadric"
+    assert len(result["faces"]) <= 25_000
+    assert mesh_surface_topology(result["vertices"], result["faces"])["can_form_solid"]
+    assert result["deviation"]["kind"] == "SAMPLED_ESTIMATE"
+    assert result["deviation"]["within_limit"] is True
+    assert result["deviation"]["certified"] is False
+
+
 @pytest.mark.parametrize("stop_status", ["PAUSED", "CANCELLED"])
 def test_smart_stop_before_quadric_fallback_does_not_run_cpu_prepare(stop_status):
     vertices = np.arange(18, dtype=np.float64).reshape(6, 3)
