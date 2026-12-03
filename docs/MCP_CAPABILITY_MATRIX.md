@@ -84,7 +84,9 @@ Cleaning results carry a `proposal_sha256` and proposal/revision context. `scan_
 
 `workflow_get_status(project_id)` reads all persisted workflows for a project. `workflow_pause`, `workflow_resume` and `workflow_cancel` update guided `REVERSE_ENGINEERING`, `DESIGN_AROUND` and `BATCH_REBUILD` records with eligible states and return the changed IDs. For adaptive workflows, use `adaptive_workflow_resume(project_id, workflow_id)` to continue from a checkpoint or `adaptive_workflow_resolve(question_id, answer_json, expected_revision)` to answer and continue. Adaptive resume rejects IDs from other workflow types. MCP adaptive start and resume run synchronously in the tool call. REST can dispatch adaptive execution in a background thread.
 
-For `SMART_GPU_RECONSTRUCTION` use the REST controls at `/api/v1/workflows/{wid}/pause`, `/api/v1/workflows/{wid}/resume` and `/api/v1/workflows/{wid}/cancel`. The CLI `scan2cad-recovery reconstruct --adaptive` runs synchronously in a temporary workspace and exposes no durable job controls.
+For adaptive resume, the synchronous result and the stored workflow status report the selected `resume_mode`. `REUSED_CANDIDATE` means verification confirmed the previous candidate and its artifacts against the same inputs. `RESUME_FROM_CHECKPOINT` means the pipeline restored a compatible checkpoint. `RESTART_FROM_SOURCE` means execution restarted from the source. A REST request accepted for background execution initially reports `PENDING`. Workflow status has a null mode when execution stops before it can select a strategy, for example when it needs an input scan.
+
+For `SMART_GPU_RECONSTRUCTION` use the REST controls at `/api/v1/workflows/{wid}/pause`, `/api/v1/workflows/{wid}/resume` and `/api/v1/workflows/{wid}/cancel`. The Python CLI `scan2cad-reconstruct --adaptive` runs synchronously in a temporary workspace and exposes no durable job controls.
 
 The generic `workflow_create` records the next orchestration action for ordinary workflows; it executes adaptive reconstruction only for its adaptive mode/type. Do not equate a stored `RUNNING` status with observed work or a complete model.
 

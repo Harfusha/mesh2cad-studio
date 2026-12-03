@@ -292,8 +292,19 @@ def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(
         assert any(ckpt_dir.rglob("*.s2ccp")) or any(ckpt_dir.rglob("*.jsonl"))
 
 
-def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path, adaptive_reconstruction_ram):
-    """F-067: Lifespan restart transitions stuck RUNNING adaptive job -> INTERRUPTED; resume preserves candidate without dupes."""
+@pytest.mark.parametrize(
+    ("resume_via", "expected_mode"),
+    [
+        ("rest", "REUSED_CANDIDATE"),
+        ("mcp", "REUSED_CANDIDATE"),
+        ("mcp_checkpoint", "RESUME_FROM_CHECKPOINT"),
+        ("mcp_no_checkpoint", "RESTART_FROM_SOURCE"),
+    ],
+)
+def test_f067_restart_recovery_and_no_duplicate_candidates(
+    tmp_path: Path, adaptive_reconstruction_ram, monkeypatch, resume_via: str, expected_mode: str,
+):
+    """F-067: REST/MCP report candidate reuse, checkpoint resume, and source restart accurately."""
     data_dir = tmp_path / "data_restart"
     app1 = create_app(data_dir, token=_TOKEN)
     with TestClient(app1, base_url="http://127.0.0.1:8000") as client1:
@@ -321,6 +332,13 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path, adapt
             headers=_AUTH_HEADERS,
         )
         assert cal.status_code == 200
+        interrupted_before_publish = resume_via in ("mcp_checkpoint", "mcp_no_checkpoint")
+        original_export = workflow_service._export_candidate_to_files
+        if interrupted_before_publish:
+            def fail_candidate_export(*_args, **_kwargs):
+                raise RuntimeError("simulated interruption before candidate publication")
+
+            monkeypatch.setattr(workflow_service, "_export_candidate_to_files", fail_candidate_export)
         wf = client1.post(
             f"/api/v1/projects/{pid}/workflows",
             json={"workflow_type": "ADAPTIVE_RECONSTRUCTION", "parameters": {"max_steps": 3}},
@@ -328,31 +346,115 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path, adapt
         ).json()
         wid = wf["id"]
         first_res = _wait_workflow_settled(client1, pid, wid, timeout_s=30.0)
-        assert first_res["candidate_id"]
+        if interrupted_before_publish:
+            assert first_res["status"] == "FAILED_TERMINAL"
+            monkeypatch.setattr(workflow_service, "_export_candidate_to_files", original_export)
+        else:
+            assert first_res["candidate_id"]
+
+    ckpt_dir = data_dir / "adaptive-jobs" / pid / wid
+    assert any(ckpt_dir.rglob("*.s2ccp")) or any(ckpt_dir.rglob("*.jsonl"))
 
     # Inject simulated mid-run RUNNING status before creating restarted FastAPI app
     store = Store(data_dir)
     with store.transaction() as c:
-        c.execute("UPDATE workflows SET status='RUNNING' WHERE id=?", (wid,))
+        row = c.execute("SELECT payload FROM workflows WHERE id=?", (wid,)).fetchone()
+        payload = json.loads(row["payload"])
+        payload["resume_mode"] = "PENDING"
+        c.execute(
+            "UPDATE workflows SET status='RUNNING', payload=? WHERE id=?",
+            (json.dumps(payload, sort_keys=True), wid),
+        )
 
     app2 = create_app(data_dir, token=_TOKEN)
     with TestClient(app2, base_url="http://127.0.0.1:8000") as client2:
         st_after_restart = get_adaptive_workflow_status(store, pid, wid)
         assert st_after_restart["status"] == "INTERRUPTED"
+        assert st_after_restart["resume_mode"] is None
 
         before_cids = {
             r["candidate_id"] for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json()
         }
-        res_btn = client2.post(f"/api/v1/projects/{pid}/workflows/{wid}/resume", headers=_AUTH_HEADERS)
-        assert res_btn.status_code == 200
-        assert res_btn.json()["resume_mode"] == "RESUME_FROM_CHECKPOINT"
-        resumed = _wait_workflow_settled(client2, pid, wid, timeout_s=30.0)
+        if resume_via == "rest":
+            res_btn = client2.post(f"/api/v1/projects/{pid}/workflows/{wid}/resume", headers=_AUTH_HEADERS)
+            assert res_btn.status_code == 200
+            resume_result = res_btn.json()
+            assert resume_result["resume_mode"] == "PENDING"
+            resumed = _wait_workflow_settled(client2, pid, wid, timeout_s=30.0)
+        else:
+            if resume_via == "mcp_no_checkpoint":
+                for checkpoint in ckpt_dir.rglob("*"):
+                    if checkpoint.is_file():
+                        checkpoint.unlink()
+            old_data_dir, old_store_inst = mcp_server._data_dir, mcp_server._store_instance
+            try:
+                mcp_server._data_dir = data_dir
+                mcp_server._store_instance = store
+                resume_result = mcp_server.adaptive_workflow_resume(pid, wid)
+                resumed = mcp_server.adaptive_workflow_status(pid, wid)
+            finally:
+                mcp_server._data_dir = old_data_dir
+                mcp_server._store_instance = old_store_inst
         after_cids = {
             r["candidate_id"] for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json()
         }
-        # Same geometry hash -> identical candidate preserved without duplication!
-        assert resumed["candidate_id"] == first_res["candidate_id"]
-        assert before_cids == after_cids
+        if interrupted_before_publish:
+            assert resumed["candidate_id"] in after_cids
+            assert len(after_cids - before_cids) == 1
+        else:
+            assert resumed["candidate_id"] == first_res["candidate_id"]
+            assert before_cids == after_cids
+        assert resumed["resume_mode"] == expected_mode
+        if resume_via != "rest":
+            assert resume_result["resume_mode"] == expected_mode
+
+
+@pytest.mark.parametrize("run_async", [False, True])
+def test_adaptive_resume_failure_clears_pending_mode_and_fails_workflow(
+    tmp_path: Path, monkeypatch, run_async: bool,
+):
+    now = utc()
+    store = Store(tmp_path / "resume_failure")
+    with store.transaction() as c:
+        c.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            ("project-resume-failure", "Resume failure", 1, now),
+        )
+        c.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (
+                "workflow-resume-failure", "project-resume-failure", "ADAPTIVE_RECONSTRUCTION",
+                "INTERRUPTED", "INTERRUPTED", "{}", now, now,
+            ),
+        )
+
+    def fail_worker(*_args):
+        raise RuntimeError("simulated resume failure")
+
+    monkeypatch.setattr(workflow_service, "run_adaptive_workflow_worker", fail_worker)
+    if run_async:
+        result = workflow_service.resume_adaptive_workflow(
+            store, "project-resume-failure", "workflow-resume-failure", run_async=True,
+            reconstruction_threads={},
+        )
+        assert result["resume_mode"] == "PENDING"
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            status = get_adaptive_workflow_status(store, "project-resume-failure", "workflow-resume-failure")
+            if status["status"] == "FAILED_TERMINAL":
+                break
+            time.sleep(0.01)
+    else:
+        with pytest.raises(RuntimeError, match="simulated resume failure"):
+            workflow_service.resume_adaptive_workflow(
+                store, "project-resume-failure", "workflow-resume-failure", run_async=False,
+            )
+        status = get_adaptive_workflow_status(store, "project-resume-failure", "workflow-resume-failure")
+
+    assert status["status"] == "FAILED_TERMINAL"
+    assert status["current_step"] == "FAILED_TERMINAL"
+    assert status["resume_mode"] is None
 
 
 def test_adaptive_workflow_does_not_publish_after_project_revision_changes(

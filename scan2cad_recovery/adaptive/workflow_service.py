@@ -564,6 +564,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             )
             payload["pending_question_id"] = qid
             payload["next_action"] = "REQUEST_SCAN"
+            payload.pop("resume_mode", None)
             c.execute(
                 "UPDATE workflows SET status='WAITING_FOR_INPUT', current_step='REQUEST_SCAN', payload=?, updated_at=? WHERE id=? AND project_id=?",
                 (json.dumps(payload, sort_keys=True), utc(), wid, pid),
@@ -832,8 +833,18 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             )
             with store.transaction() as _c:
                 _c.execute(
-                    "UPDATE workflows SET status=?, current_step='RESUMED_IDEMPOTENT', updated_at=? WHERE id=? AND project_id=?",
-                    (_settled, utc(), wid, pid),
+                    "UPDATE workflows SET status=?, current_step='RESUMED_IDEMPOTENT', payload=?, updated_at=? WHERE id=? AND project_id=?",
+                    (
+                        _settled,
+                        json.dumps(
+                            {
+                                **payload,
+                                **({"resume_mode": "REUSED_CANDIDATE"} if resume_requested else {}),
+                            },
+                            sort_keys=True,
+                        ),
+                        utc(), wid, pid,
+                    ),
                 )
                 store.event(
                     _c,
@@ -856,6 +867,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 "quality_metrics": payload.get("quality_metrics", {}),
                 "action_trace": payload.get("action_trace", []),
                 "diagnostics": {"idempotent_resume": True},
+                **({"resume_mode": "REUSED_CANDIDATE"} if resume_requested else {}),
             }
 
     job_dir = _job_checkpoint_dir(store, pid, wid) / input_fingerprint
@@ -914,7 +926,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         "RESUME_FROM_CHECKPOINT"
         if res.diagnostics.get("checkpoint_resumed")
         else "RESTART_FROM_SOURCE"
-    )
+    ) if resume_requested else None
 
     # Persist best surface/solid candidate artifact if not already saved identically (F-067!)
     published_cid: str | None = None
@@ -1068,6 +1080,8 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
 
         payload["primary_asset_id"] = primary_row["id"]
         payload["primary_asset_sha256"] = primary_row["sha256"]
+        if resume_requested:
+            payload["resume_mode"] = resume_mode
         payload["input_fingerprint"] = input_fingerprint
         payload["action_trace"] = res.action_trace
         payload["quality_metrics"] = res.quality_metrics
@@ -1117,7 +1131,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         "quality_metrics": res.quality_metrics,
         "action_trace": res.action_trace,
         "diagnostics": res.diagnostics,
-        "resume_mode": resume_mode,
+        **({"resume_mode": resume_mode} if resume_requested else {}),
     }
 
 
@@ -1488,6 +1502,11 @@ def get_adaptive_workflow_status(store: Store, pid: str, wid: str) -> dict[str, 
         "current_step": wf["current_step"],
         "candidate_id": payload.get("latest_candidate_id"),
         "candidate_sha256": payload.get("latest_candidate_sha256"),
+        "resume_mode": (
+            None
+            if wf["status"] != "RUNNING" and payload.get("resume_mode") == "PENDING"
+            else payload.get("resume_mode")
+        ),
         "action_trace": payload.get("action_trace", []),
         "quality_metrics": payload.get("quality_metrics", {}),
         "pending_questions": [
@@ -1536,13 +1555,14 @@ def resume_adaptive_workflow(
             and reconstruction_threads[wid].is_alive()
         ):
             raise Conflict("WORKFLOW_ALREADY_RUNNING")
+        wf_payload["resume_mode"] = "PENDING"
         c.execute(
-            "UPDATE workflows SET status='RUNNING', current_step='RESUME_FROM_CHECKPOINT', updated_at=? WHERE id=? AND project_id=?",
-            (utc(), wid, pid),
+            "UPDATE workflows SET status='RUNNING', current_step='RESUME_PENDING', payload=?, updated_at=? WHERE id=? AND project_id=?",
+            (json.dumps(wf_payload, sort_keys=True), utc(), wid, pid),
         )
         store.event(c, pid, "WORKFLOW_RESUMED", {
             "workflow_id": wid,
-            "resume_mode": "RESUME_FROM_CHECKPOINT",
+            "resume_mode": "PENDING",
         })
 
     if run_async:
@@ -1550,6 +1570,9 @@ def resume_adaptive_workflow(
         def _bg() -> None:
             try:
                 run_adaptive_workflow_worker(store, pid, wid)
+            except Exception as exc:
+                logger.exception("Adaptive resume failed for %s", wid)
+                _record_adaptive_resume_failure(store, pid, wid, exc)
             finally:
                 if reconstruction_threads is not None:
                     reconstruction_threads.pop(wid, None)
@@ -1564,9 +1587,30 @@ def resume_adaptive_workflow(
             "workflow_id": wid,
             "project_id": pid,
             "status": "RUNNING",
-            "current_step": "RESUME_FROM_CHECKPOINT",
-            "resume_mode": "RESUME_FROM_CHECKPOINT",
+            "current_step": "RESUME_PENDING",
+            "resume_mode": "PENDING",
         }
 
-    result = run_adaptive_workflow_worker(store, pid, wid)
-    return {**result, "resume_mode": result.get("resume_mode", "RESTART_FROM_SOURCE")}
+    try:
+        return run_adaptive_workflow_worker(store, pid, wid)
+    except Exception as exc:
+        _record_adaptive_resume_failure(store, pid, wid, exc)
+        raise
+
+
+def _record_adaptive_resume_failure(store: Store, pid: str, wid: str, exc: Exception) -> None:
+    with store.transaction() as c:
+        wf = c.execute(
+            "SELECT status,payload FROM workflows WHERE id=? AND project_id=?", (wid, pid)
+        ).fetchone()
+        if not wf or wf["status"] != "RUNNING":
+            return
+        payload = json.loads(wf["payload"]) if wf["payload"] else {}
+        payload.pop("resume_mode", None)
+        c.execute(
+            "UPDATE workflows SET status='FAILED_TERMINAL', current_step='FAILED_TERMINAL', payload=?, updated_at=? WHERE id=? AND project_id=?",
+            (json.dumps(payload, sort_keys=True), utc(), wid, pid),
+        )
+        store.event(
+            c, pid, "WORKFLOW_FAILED", {"workflow_id": wid, "error": type(exc).__name__}
+        )

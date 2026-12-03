@@ -99,7 +99,7 @@ HTTP reconstruction and adaptive jobs can run in background threads, with persis
 
 [`worker_environment.py`](../scan2cad_recovery/worker_environment.py), [`process_isolation.py`](../scan2cad_recovery/process_isolation.py) and [`job_objects.py`](../scan2cad_recovery/job_objects.py) provide worker environment/process support where called. Windows Job Objects and Tauri's sidecar lifecycle are platform-specific; the existence of those helpers does not establish clean shutdown on every runtime path.
 
-[`reconstruction_checkpoints.py`](../scan2cad_recovery/reconstruction_checkpoints.py) and the adaptive workflow service bind resumable state to inputs and pipeline identity. Candidate reuse also checks input/geometry identities; a stale checkpoint is not equivalent to a completed run. HTTP adaptive dispatch can run asynchronously; the corresponding MCP adaptive calls use synchronous execution. Generic MCP `workflow_resume` changes persisted status, while `adaptive_workflow_resume` actually resumes adaptive computation.
+[`reconstruction_checkpoints.py`](../scan2cad_recovery/reconstruction_checkpoints.py) and the adaptive workflow service bind resumable state to inputs and pipeline identity. Candidate reuse also verifies input and geometry identities and the published artifacts. HTTP adaptive dispatch can run asynchronously; the corresponding MCP adaptive calls use synchronous execution. Both expose the stored resume result after the worker determines whether it reused a verified candidate, restored a compatible checkpoint, or restarted from the source. Generic MCP `workflow_resume` changes the state of supported guided records. `adaptive_workflow_resume` invokes the adaptive worker.
 
 The acceleration layers are separate:
 
