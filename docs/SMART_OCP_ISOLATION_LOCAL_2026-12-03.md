@@ -62,6 +62,20 @@ On source revision `9787b56eeaa441110a75f38b185e3e8bd6c2b3f1`, Windows x64, Pyth
 
 The earlier adaptive workflow timeout occurred twice in grouped runs. Three isolated reruns and a diagnostic rerun of the same file order passed; no worker stack was captured, so the cause remains unknown. The successful sharded run does not explain the earlier timeouts.
 
+After the sharded run, interrupted STEP/STL publication was found to leave backups without an automatic recovery path when the parent died between file renames. A small journal and rename-only recovery were added. On Windows/Python 3.11 with CPU forced, focused worker, pause/cancel and rollback tests passed; the crash suite also terminates a separate process with `os._exit(73)` after the first publication rename and verifies restoration in a new process. No power-loss durability claim follows from this process-crash test. The complete sharded result above predates this source change.
+
+Direct `smart_gpu_reconstruct_scan` MCP calls now fence the entire operation by approved output directory, including across processes; a second writer receives `OUTPUT_BUSY`. On Windows/Python 3.11, with OMP and OpenBLAS limited to two threads, the following focused run passed 125 tests with one Starlette/httpx deprecation warning. The crash-recovery, concurrent-output and checkpoint changes are later than the previously tested frozen binary and the complete sharded selection.
+
+```text
+uv run --locked --no-sync pytest -q --no-testmon tests/test_smart_gpu_output_lock.py tests/test_smart_solid_publish_crash_recovery.py tests/test_smart_solid_publish_rollback.py tests/test_smart_solid_worker.py tests/test_smart_worker_interrupt.py tests/test_smart_step_validation_worker.py tests/test_smart_interrupt_job_api.py tests/test_mcp_server.py tests/test_workflow_lifecycle_contract.py
+```
+
+After hardening confined directory creation and the shared workflow lock, the following focused Windows/Python 3.11 run passed 138 cases; three POSIX-only race tests were skipped. A separate WSL Ubuntu/Python 3.14 run, `python3 -m pytest -q -rs --noconftest tests/test_path_policy.py tests/test_path_policy_confined_directory.py tests/test_path_policy_windows_cleanup.py tests/test_workflow_attempt_lock_confined.py tests/test_workflow_attempt_lock_cleanup.py`, passed 21 cases and skipped nine Windows-specific cases. This WSL check is not a supported Linux distribution build. POSIX directory descriptors prevent traversal of swapped symlinks at open time but do not prevent an attacker from renaming an already-open directory after the last containment check; the engine's subsequent path-based operations do not eliminate that race.
+
+```text
+uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_workflow_attempt_lock_confined.py tests/test_workflow_attempt_lock_cleanup.py tests/test_path_policy_confined_directory.py tests/test_path_policy_windows_cleanup.py tests/test_smart_gpu_output_lock.py tests/test_path_policy.py tests/test_mcp_server.py tests/test_workflow_lifecycle_contract.py tests/test_smart_solid_publish_crash_recovery.py tests/test_smart_solid_publish_rollback.py
+```
+
 On the documentation-only successor `c4b135f`, the following focused Chromium multiscan run passed all five selected cases, with one Starlette/httpx deprecation warning. The command ran locally on Windows x64/Python 3.11.9 with OMP and OpenBLAS limited to two threads; it is not the complete browser suite.
 
 ```text

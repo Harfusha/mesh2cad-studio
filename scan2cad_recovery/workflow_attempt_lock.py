@@ -8,7 +8,10 @@ import os
 import stat
 import threading
 import weakref
+from contextlib import ExitStack
 from pathlib import Path
+
+from scan2cad_recovery import path_policy
 
 
 class WorkflowAttemptBusy(RuntimeError):
@@ -24,40 +27,45 @@ _thread_locks: weakref.WeakValueDictionary[str, threading.Lock] = (
 class WorkflowAttemptLock:
     """Hold an OS lock for one workflow attempt; process exit releases it."""
 
-    def __init__(self, handle, thread_lock):
+    def __init__(self, handle, thread_lock, directory_guard):
         self._handle = handle
         self._thread_lock = thread_lock
+        self._directory_guard = directory_guard
         self._released = False
 
     @classmethod
     def acquire(cls, workspace: Path | str, workflow_id: str) -> WorkflowAttemptLock:
         if not isinstance(workflow_id, str) or not workflow_id:
             raise ValueError("WORKFLOW_ID_INVALID")
+        digest = hashlib.sha256(workflow_id.encode("utf-8")).hexdigest()
         root = Path(workspace).resolve()
         lock_dir = root / ".scan2cad-workflow-locks"
-        lock_dir.mkdir(exist_ok=True)
-        dir_info = lock_dir.lstat()
-        if (
-            not stat.S_ISDIR(dir_info.st_mode)
-            or stat.S_ISLNK(dir_info.st_mode)
-            or getattr(dir_info, "st_file_attributes", 0) & 0x400
-        ):
-            raise OSError("WORKFLOW_LOCK_DIRECTORY_INVALID")
-
-        digest = hashlib.sha256(workflow_id.encode("utf-8")).hexdigest()
         lock_path = lock_dir / f"{digest}.lock"
         thread_key = str(lock_path)
-        with _thread_lock_guard:
-            thread_lock = _thread_locks.get(thread_key)
-            if thread_lock is None:
-                thread_lock = threading.Lock()
-                _thread_locks[thread_key] = thread_lock
-        if not thread_lock.acquire(blocking=False):
-            raise WorkflowAttemptBusy("WORKFLOW_BUSY")
-
+        directory_guard = ExitStack()
         handle = None
         fd = None
+        thread_lock = None
+        thread_lock_acquired = False
         try:
+            try:
+                directory_guard.enter_context(
+                    path_policy.create_directory_confined(lock_dir, [root])
+                )
+            except ValueError as exc:
+                if str(exc) == "UNAPPROVED_LOCAL_PATH":
+                    raise OSError("WORKFLOW_LOCK_DIRECTORY_INVALID") from exc
+                raise
+
+            with _thread_lock_guard:
+                thread_lock = _thread_locks.get(thread_key)
+                if thread_lock is None:
+                    thread_lock = threading.Lock()
+                    _thread_locks[thread_key] = thread_lock
+
+            if not thread_lock.acquire(blocking=False):
+                raise WorkflowAttemptBusy("WORKFLOW_BUSY")
+            thread_lock_acquired = True
             try:
                 path_info = lock_path.lstat()
             except FileNotFoundError:
@@ -73,7 +81,7 @@ class WorkflowAttemptLock:
                 | getattr(os, "O_BINARY", 0)
                 | getattr(os, "O_NOFOLLOW", 0)
             )
-            fd = os.open(lock_path, flags, 0o600)
+            fd = path_policy.open_confined(lock_path, root, flags, 0o600)
             opened_info = os.fstat(fd)
             path_info = lock_path.lstat()
             if (
@@ -98,14 +106,20 @@ class WorkflowAttemptLock:
                 import fcntl
 
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return cls(handle, thread_lock)
-        except OSError as exc:
-            if handle is not None:
-                handle.close()
-            elif fd is not None:
-                os.close(fd)
-            thread_lock.release()
-            if exc.errno in (errno.EACCES, errno.EAGAIN):
+            return cls(handle, thread_lock, directory_guard)
+        except BaseException as exc:
+            try:
+                if handle is not None:
+                    handle.close()
+                elif fd is not None:
+                    os.close(fd)
+            finally:
+                try:
+                    if thread_lock_acquired:
+                        thread_lock.release()
+                finally:
+                    directory_guard.close()
+            if isinstance(exc, OSError) and exc.errno in (errno.EACCES, errno.EAGAIN):
                 raise WorkflowAttemptBusy("WORKFLOW_BUSY") from exc
             raise
 
@@ -127,4 +141,7 @@ class WorkflowAttemptLock:
             try:
                 self._handle.close()
             finally:
-                self._thread_lock.release()
+                try:
+                    self._thread_lock.release()
+                finally:
+                    self._directory_guard.close()

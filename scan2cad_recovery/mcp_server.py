@@ -6,6 +6,7 @@ to inspect scans, fit primitives, parameterize CAD, and run validated rebuilds.
 
 from __future__ import annotations
 import argparse, hashlib, json, math, os, secrets, sys
+import logging
 from typing import Any
 import tempfile, subprocess
 from pathlib import Path
@@ -32,7 +33,11 @@ from scan2cad_recovery.importers import (
     load_scan,
     scan_intake_metadata,
 )
-from scan2cad_recovery.path_policy import open_confined, resolve_approved_path
+from scan2cad_recovery.path_policy import (
+    create_directory_confined,
+    open_confined,
+    resolve_approved_path,
+)
 from scan2cad_recovery.upload_guard import UploadRejected, validate_scan_signature
 from scan2cad_recovery.reference_photos import (
     ReferencePhotoError,
@@ -108,6 +113,8 @@ mcp = FastMCP(
         "Validate with cad_validate before returning exact STEP artifact paths. Call cad_confirm only after the user explicitly approves the freshly validated B-Rep hash; this does not certify manufacturing suitability. Label estimates as estimates; never claim certification."
     ),
 )
+
+_logger = logging.getLogger(__name__)
 
 _SERVER_IDENTITY = runtime_identity(Path(__file__))
 
@@ -4433,7 +4440,11 @@ def smart_gpu_reconstruct_scan(
     scale_mm: float | None = None,
     enable_design_intent: bool = True,
 ) -> dict:
-    """Run smart scan reconstruction only with a user-confirmed scale in mm per source unit."""
+    """Run reconstruction at a confirmed scale; serialize writers to its output directory.
+
+    A `.scan2cad-workflow-locks` directory remains inside the approved
+    output directory to fence concurrent MCP calls across processes.
+    """
     if scale_mm is None:
         return {
             "status": "NEEDS_SCALE",
@@ -4445,18 +4456,61 @@ def smart_gpu_reconstruct_scan(
     destination = _approved_local_path(output_dir, must_exist=False)
     if source is None or destination is None:
         return {"status": "REFUSED", "error": "UNAPPROVED_LOCAL_PATH"}
+    attempt_lock = None
+    result = {"status": "ERROR", "error": "OUTPUT_LOCK_FAILED"}
     try:
-        res = _with_gpu_admission(
-            lambda: _new_smart_gpu_engine().process_and_reconstruct(
-                source,
-                destination,
-                scale_mm=scale_mm,
-                enable_design_intent=enable_design_intent,
+        roots = [_data_dir]
+        roots.extend(
+            Path(item)
+            for item in os.environ.get("SCAN2CAD_ALLOWED_FILE_ROOTS", "").split(
+                os.pathsep
             )
+            if item.strip()
         )
-        return {"status": "SUCCESS", **res}
+        with create_directory_confined(destination, roots) as destination:
+            destination = _approved_local_path(destination, must_exist=True)
+            if destination is None or not destination.is_dir():
+                result = {"status": "REFUSED", "error": "UNAPPROVED_LOCAL_PATH"}
+            else:
+                output_key = "smart-gpu-output:" + os.path.normcase(
+                    os.path.normpath(str(destination))
+                )
+                attempt_lock = WorkflowAttemptLock.acquire(destination, output_key)
+                res = _with_gpu_admission(
+                    lambda: _new_smart_gpu_engine().process_and_reconstruct(
+                        source,
+                        destination,
+                        scale_mm=scale_mm,
+                        enable_design_intent=enable_design_intent,
+                    )
+                )
+                result = {"status": "SUCCESS", **res}
+    except WorkflowAttemptBusy:
+        result = {"status": "ERROR", "error": "OUTPUT_BUSY"}
+    except ValueError as e:
+        result = (
+            {"status": "REFUSED", "error": "UNAPPROVED_LOCAL_PATH"}
+            if str(e) == "UNAPPROVED_LOCAL_PATH"
+            else {"status": "ERROR", "error": str(e)}
+        )
     except Exception as e:
-        return {"status": "ERROR", "error": str(e)}
+        result = {"status": "ERROR", "error": str(e)}
+    finally:
+        if attempt_lock is not None:
+            try:
+                attempt_lock.release()
+            except Exception as e:
+                _logger.error(
+                    "Could not release SMART output lock for %s: %s",
+                    output_dir,
+                    e,
+                    exc_info=(type(e), e, e.__traceback__),
+                )
+                result = {
+                    "status": "ERROR",
+                    "error": f"OUTPUT_LOCK_RELEASE_FAILED:{e}",
+                }
+    return result
 
 
 def _persist_surface_topology_question(

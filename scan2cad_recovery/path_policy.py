@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 import os
 import stat
@@ -57,6 +58,28 @@ def _windows_handle_path(fd: int) -> Path:
     import msvcrt
 
     return _windows_handle_path_from_handle(msvcrt.get_osfhandle(fd))
+
+
+def _windows_close_handle(handle: int) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    close = ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    if not close(handle):
+        raise OSError(ctypes.get_last_error(), "CloseHandle failed")
+
+
+def _windows_close_handles(handles: list[int]) -> None:
+    failure = None
+    for handle in reversed(handles):
+        try:
+            _windows_close_handle(handle)
+        except OSError as exc:
+            failure = failure or exc
+    if failure is not None:
+        raise failure
 
 
 def _windows_open_directory(path: Path) -> int:
@@ -237,11 +260,25 @@ def _windows_open_confined(
                     if created:
                         _windows_set_delete_on_close(file_handle)
                 finally:
-                    kernel32.CloseHandle(file_handle)
+                    _windows_close_handle(file_handle)
             raise
     finally:
-        for handle in reversed(directory_handles):
-            kernel32.CloseHandle(handle)
+        try:
+            _windows_close_handles(directory_handles)
+        except BaseException as close_error:
+            if fd is not None:
+                try:
+                    if created:
+                        _windows_set_delete_on_close(msvcrt.get_osfhandle(fd))
+                except BaseException as cleanup_error:
+                    close_error.add_note(
+                        f"Exact-handle delete cleanup failed: {cleanup_error}"
+                    )
+                try:
+                    os.close(fd)
+                except BaseException as cleanup_error:
+                    close_error.add_note(f"CRT descriptor close failed: {cleanup_error}")
+            raise
 
 
 def open_confined(
@@ -262,17 +299,23 @@ def open_confined(
     created = False
     if os.name == "nt":
         fd, created = _windows_open_confined(approved_target, root, flags, mode)
-    elif os.open in getattr(os, "supports_dir_fd", ()):
+    elif os.open in getattr(os, "supports_dir_fd", ()) and getattr(os, "O_NOFOLLOW", 0):
         relative = approved_target.relative_to(root)
         directory_flags = (
             os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
         )
-        current_fd = os.open(root, directory_flags)
+        descriptors = _open_posix_directory_chain(root)
         try:
+            current_fd = descriptors[-1]
+            current_path = root
             for component in relative.parts[:-1]:
+                _verify_posix_directory_fd(current_fd, current_path, root)
                 next_fd = os.open(component, directory_flags, dir_fd=current_fd)
-                os.close(current_fd)
+                descriptors.append(next_fd)
+                current_path /= component
+                _verify_posix_directory_fd(next_fd, current_path, root)
                 current_fd = next_fd
+            _verify_posix_directory_fd(current_fd, current_path, root)
             fd = os.open(
                 relative.parts[-1],
                 flags | getattr(os, "O_NOFOLLOW", 0),
@@ -280,9 +323,10 @@ def open_confined(
                 dir_fd=current_fd,
             )
         finally:
-            os.close(current_fd)
+            for descriptor in reversed(descriptors):
+                os.close(descriptor)
     else:
-        fd = os.open(approved_target, flags, mode)
+        raise OSError("CONFINED_FILE_OPEN_UNSUPPORTED")
     try:
         _verify_open_handle(fd, root)
         if os.name == "nt" and flags & os.O_TRUNC:
@@ -334,3 +378,128 @@ def resolve_approved_path(
         if resolved == resolved_root or resolved.is_relative_to(resolved_root):
             return resolved
     return None
+
+
+def _verify_posix_directory_fd(
+    fd: int, expected: Path, allowed_root: Path | None
+) -> None:
+    details = os.fstat(fd)
+    if not stat.S_ISDIR(details.st_mode):
+        raise OSError("approved path component is not a plain directory")
+    if os.path.exists("/proc/self/fd"):
+        actual = Path(os.path.realpath(f"/proc/self/fd/{fd}"))
+        if actual != expected or (
+            allowed_root is not None and not actual.is_relative_to(allowed_root)
+        ):
+            raise OSError("directory escaped its approved root")
+
+
+def _open_posix_directory_chain(path: Path) -> list[int]:
+    """Walk an absolute directory path from `/` without following components."""
+    if not path.is_absolute() or not getattr(os, "O_NOFOLLOW", 0):
+        raise OSError("CONFINED_DIRECTORY_CREATE_UNSUPPORTED")
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW
+    descriptors: list[int] = []
+    try:
+        current_fd = os.open(path.anchor, flags)
+        descriptors.append(current_fd)
+        current_path = Path(path.anchor)
+        for component in path.parts[1:]:
+            current_path /= component
+            child_fd = os.open(component, flags, dir_fd=current_fd)
+            try:
+                _verify_posix_directory_fd(child_fd, current_path, None)
+            except Exception:
+                os.close(child_fd)
+                raise
+            descriptors.append(child_fd)
+            current_fd = child_fd
+        return descriptors
+    except Exception:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+        raise
+
+
+@contextlib.contextmanager
+def create_directory_confined(
+    path: str | Path, allowed_roots: list[str | Path]
+):
+    """Create missing directories beneath an approved root and hold verified handles.
+
+    Windows keeps every parent handle open without FILE_SHARE_DELETE. POSIX creates
+    each component relative to a held directory descriptor and rejects symlinks.
+    """
+    target = resolve_approved_path(path, allowed_roots, must_exist=False)
+    if target is None:
+        raise ValueError("UNAPPROVED_LOCAL_PATH")
+
+    root = None
+    for raw_root in allowed_roots:
+        approved = resolve_approved_path(target, [raw_root], must_exist=False)
+        if approved is not None:
+            root = Path(raw_root).expanduser().resolve(strict=True)
+            target = approved
+            break
+    if root is None:
+        raise ValueError("UNAPPROVED_LOCAL_PATH")
+
+    relative = target.relative_to(root)
+    if os.name == "nt":
+        handles = []
+        try:
+            current = root
+            root_handle = _windows_open_directory(root)
+            handles.append(root_handle)
+            _verify_windows_directory(root_handle, root, root)
+            for component in relative.parts:
+                current = current / component
+                try:
+                    os.mkdir(current)
+                except FileExistsError:
+                    pass
+                handle = _windows_open_directory(current)
+                try:
+                    _verify_windows_directory(handle, current, root)
+                except Exception:
+                    _windows_close_handle(handle)
+                    raise
+                handles.append(handle)
+            yield target
+        finally:
+            _windows_close_handles(handles)
+        return
+
+    if os.open not in getattr(os, "supports_dir_fd", ()):
+        raise OSError("CONFINED_DIRECTORY_CREATE_UNSUPPORTED")
+    directory_flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    if not getattr(os, "O_NOFOLLOW", 0):
+        raise OSError("CONFINED_DIRECTORY_CREATE_UNSUPPORTED")
+    descriptors = []
+    try:
+        descriptors = _open_posix_directory_chain(root)
+        current_fd = descriptors[-1]
+        current_path = root
+        for component in relative.parts:
+            _verify_posix_directory_fd(current_fd, current_path, root)
+            try:
+                os.mkdir(component, dir_fd=current_fd)
+            except FileExistsError:
+                pass
+            child_fd = os.open(component, directory_flags, dir_fd=current_fd)
+            try:
+                current_path /= component
+                _verify_posix_directory_fd(child_fd, current_path, root)
+            except Exception:
+                os.close(child_fd)
+                raise
+            descriptors.append(child_fd)
+            current_fd = child_fd
+        yield target
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)

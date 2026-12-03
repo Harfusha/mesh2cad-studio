@@ -23,6 +23,8 @@ flowchart TD
 
 The diagram shows logical dependencies, not a promise that every computation runs in a separate process. HTTP background jobs, bounded subprocess workers and synchronous MCP calls coexist.
 
+SMART reconstruction constructs and exports the OpenCASCADE solid and reopens the STEP file for validation in separate child processes. In-flight HTTP job pause/cancel can stop those children; other stages retain safe-boundary handling. STEP/STL publication uses a small recovery journal before replacing output files. The direct MCP SMART file tool fences simultaneous writes to the same output directory across processes; this is separate from project-workflow locks.
+
 | Boundary | Current implementation | Responsibility |
 |---|---|---|
 | HTTP server | [`server.py`](../scan2cad_recovery/server.py), [`api.py`](../scan2cad_recovery/api.py) | Opens a retained socket on `127.0.0.1`; port `0` selects an available port. Serves Studio and project APIs. |
