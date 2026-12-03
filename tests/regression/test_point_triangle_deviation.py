@@ -1,12 +1,20 @@
 import numpy as np
 import pytest
 
+from scan2cad_recovery.gpu_scheduler import GPUScheduler
 from scan2cad_recovery.triangle_distance import (
     _bounded_candidate_faces,
     point_triangle_distance,
 )
 
 pytestmark = pytest.mark.unit
+
+
+def _require_cuda():
+    torch = pytest.importorskip("torch")
+    if GPUScheduler.is_cpu_forced() or not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable or CPU execution is forced")
+    return torch
 
 
 def test_point_triangle_distance_handles_face_edges_vertices_and_degeneracy():
@@ -178,9 +186,7 @@ def test_deviation_checks_candidate_count_before_materializing_face_list(monkeyp
 
 @pytest.mark.gpu
 def test_cuda_deviation_uses_exact_gpu_triangle_path_when_available():
-    torch = pytest.importorskip("torch")
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is unavailable")
+    torch = _require_cuda()
     from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 
     vertices = np.array([
@@ -205,9 +211,7 @@ def test_cuda_deviation_uses_exact_gpu_triangle_path_when_available():
 
 @pytest.mark.gpu
 def test_cuda_and_cpu_deviation_match_after_rotation_translation_and_face_reorder():
-    torch = pytest.importorskip("torch")
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is unavailable")
+    torch = _require_cuda()
     from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 
     vertices = []
@@ -240,9 +244,7 @@ def test_cuda_and_cpu_deviation_match_after_rotation_translation_and_face_reorde
 
 @pytest.mark.gpu
 def test_cuda_out_of_memory_returns_resource_limit(monkeypatch):
-    torch = pytest.importorskip("torch")
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is unavailable")
+    torch = _require_cuda()
     import scan2cad_recovery.gpu_metrology as gpu_metrology
 
     def raise_oom(*_args, **_kwargs):
@@ -259,9 +261,7 @@ def test_cuda_out_of_memory_returns_resource_limit(monkeypatch):
 
 @pytest.mark.gpu
 def test_cuda_candidate_batches_bound_dense_duplicate_face_memory():
-    torch = pytest.importorskip("torch")
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is unavailable")
+    torch = _require_cuda()
     from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 
     vertices = np.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]])
