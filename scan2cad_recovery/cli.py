@@ -12,7 +12,7 @@ from .sleeve_geometry import sleeve_proposal
 from .bracket_geometry import bracket_proposal
 from .spline_fitting import fit_spline_profile, SplineFittingError
 from .shaft_geometry import shaft_proposal, ShaftGeometryError
-from .importers import load_scan, ScanError, sampling_provenance, write_binary_ply
+from .importers import file_sha256, load_scan, ScanError, sampling_provenance, write_binary_ply
 from .worker_environment import sanitized_worker_environment
 
 
@@ -92,7 +92,6 @@ def main(argv=None):
         parser.error("Invalid scale")
     if not 3 <= len(args.reference_id.strip()) <= 160:
         parser.error("Invalid reference ID")
-    source_sha = hashlib.sha256(args.input.read_bytes()).hexdigest()
     if args.adaptive:
         from .adaptive.workflow_service import start_adaptive_workflow
         from .store import Store, ident, utc
@@ -243,23 +242,24 @@ def main(argv=None):
     if args.smart_gpu:
         from .smart_cad_engine import SmartGPUEngine
 
-        engine = SmartGPUEngine()
-        res = engine.process_and_reconstruct(
-            args.input, args.output, scale_mm=args.scale_mm_per_source_unit
-        )
-        step_bytes = (args.output / "model.step").read_bytes()
-        print(
-            json.dumps(
-                {
-                    "status": res["status"],
-                    "output": str(args.output),
-                    "step_sha256": hashlib.sha256(step_bytes).hexdigest(),
-                    "solid_status": res.get("solid_status"),
-                    "volume_mm3": res.get("volume_mm3"),
-                    "metrology": res.get("metrology"),
-                }
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".scan2cad-cli-smart-", dir=args.output.parent) as temp:
+            stage = Path(temp)
+            res = SmartGPUEngine().process_and_reconstruct(
+                args.input, stage, scale_mm=args.scale_mm_per_source_unit
             )
-        )
+            receipt = json.dumps({
+                "status": res["status"],
+                "output": str(args.output),
+                "step_sha256": file_sha256(stage / "model.step").hex(),
+                "solid_status": res.get("solid_status"),
+                "volume_mm3": res.get("volume_mm3"),
+                "metrology": res.get("metrology"),
+            })
+            if args.output.exists() or args.output.is_symlink():
+                parser.error("Output directory must not exist")
+            stage.rename(args.output)
+        print(receipt)
         return 0
     if args.family == "GENERAL_ARBITRARY":
         from .general_reconstruction import (
@@ -296,6 +296,7 @@ def main(argv=None):
         finally:
             if stage is not None and stage.exists():
                 shutil.rmtree(stage)
+    source_sha = file_sha256(args.input).hex()
     try:
         scan = load_scan(args.input, args.input.suffix[1:].lower())
         pts = scan * args.scale_mm_per_source_unit

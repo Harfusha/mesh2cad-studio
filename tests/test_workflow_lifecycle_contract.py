@@ -35,6 +35,41 @@ def test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls(capsys):
         assert action not in help_text
 
 
+@pytest.mark.parametrize("conflicting_output", [False, True])
+def test_smart_cli_failure_does_not_publish_partial_output(tmp_path, monkeypatch, conflicting_output):
+    from scan2cad_recovery.cli import main
+    from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+
+    source = tmp_path / "scan.ply"
+    source.write_bytes(b"test input")
+    output = tmp_path / "result"
+
+    def process(_engine, _input, output_dir, **_kwargs):
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "model.step").write_bytes(b"draft STEP")
+        if not conflicting_output:
+            raise KeyboardInterrupt
+        output.mkdir()
+        (output / "model.step").write_bytes(b"other writer's result")
+        return {"status": "OPEN_SURFACE_DRAFT"}
+
+    monkeypatch.setattr(SmartGPUEngine, "__init__", lambda _engine: None)
+    monkeypatch.setattr(SmartGPUEngine, "process_and_reconstruct", process)
+    with pytest.raises(SystemExit if conflicting_output else KeyboardInterrupt) as error:
+        main([
+            str(source), "--output", str(output), "--smart-gpu",
+            "--scale-mm-per-source-unit", "1.0", "--reference-id", "test-scale",
+            "--confirm-scale", "--confirm-cad",
+        ])
+
+    if conflicting_output:
+        assert error.value.code == 2
+        assert (output / "model.step").read_bytes() == b"other writer's result"
+    else:
+        assert not output.exists()
+    assert not list(tmp_path.glob(".scan2cad-cli-smart-*"))
+
+
 def _seed_lifecycle_workflows(data_dir):
     from scan2cad_recovery.store import Store, ident, utc
 

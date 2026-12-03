@@ -114,6 +114,10 @@ je nemá přidávat jen proto, aby odstranil chybu parseru.
 Volba `--adaptive` spouští adaptivní workflow. Podporované rodiny, exportní
 přepínače a výsledkové kontrakty ověřte v
 [cli.py](../scan2cad_recovery/cli.py); neodvozujte je z historických ukázek.
+CLI běží jednorázově. Při běžném přerušení před publikací `--smart-gpu`
+uklidí pracovní složku a výstupní adresář nevytvoří. Již publikovaný výstup
+může uživatel převzít jako celek. Pro trvalou obnovu a řízení úloh použijte
+rozhraní odpovídající typu workflow podle [matice MCP a REST](MCP_CAPABILITY_MATRIX.md).
 
 ## Revize, migrace a rozšiřování
 
