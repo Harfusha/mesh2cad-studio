@@ -5233,6 +5233,7 @@ def scan_to_cad(
                 "OPEN_SURFACE",
                 "INVALID_GEOMETRY",
                 "SURFACE_TOPOLOGY_REQUIRED",
+                "REVIEW_REQUIRED",
             }:
                 with store.connect() as c:
                     project = c.execute(
@@ -5245,6 +5246,13 @@ def scan_to_cad(
                         "project_id": project_id,
                         "expected_revision": expected_revision,
                         "current_revision": current_revision,
+                    }
+                if result["status"] == "REVIEW_REQUIRED":
+                    return {
+                        **result,
+                        "project_id": project_id,
+                        "asset_id": asset_id,
+                        "revision": expected_revision,
                     }
                 report_path = stage / "validation.json"
                 report = (

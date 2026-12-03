@@ -45,6 +45,27 @@ def test_closed_mesh_detail_retries_from_original_until_deviation_passes():
     assert result["deviation"]["certified"] is False
 
 
+def test_smart_mesh_refusal_reports_the_guard_that_failed(tmp_path, monkeypatch):
+    import trimesh
+    from scan2cad_recovery import smart_cad_engine
+    from scan2cad_recovery.mesh_quality_budget import FaceBudgetExhausted
+
+    def reject(*_args, **_kwargs):
+        raise FaceBudgetExhausted(80_000, rejection_reason="BOUNDARY_GEOMETRY_CHANGED")
+
+    source = tmp_path / "closed.ply"
+    trimesh.creation.box(extents=[10, 10, 10]).export(source)
+    monkeypatch.setattr(smart_cad_engine, "_prepare_with_adaptive_detail", reject)
+    result = SmartGPUEngine(device=torch.device("cpu")).process_and_reconstruct(
+        source, tmp_path / "output", enable_design_intent=False
+    )
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["reason_code"] == "SIMPLIFICATION_DEVIATION_TOO_HIGH"
+    assert result["validation_reason"] == "BOUNDARY_GEOMETRY_CHANGED"
+    assert not (tmp_path / "output" / "model.step").exists()
+
+
 def test_open_mesh_is_not_eligible_for_solid():
     import trimesh
     box = trimesh.creation.box()

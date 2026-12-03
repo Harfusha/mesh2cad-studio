@@ -36,6 +36,7 @@ def test_smart_face_budget_refusal_preserves_source_without_candidate(
             return {
                 "status": "REVIEW_REQUIRED",
                 "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "validation_reason": "BOUNDARY_GEOMETRY_CHANGED",
                 "message": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
                 "question": question,
                 "maximum_faces": 80_000,
@@ -64,6 +65,7 @@ def test_smart_face_budget_refusal_preserves_source_without_candidate(
         detail = requested.json()["detail"]
 
     assert detail["code"] == "SIMPLIFICATION_DEVIATION_TOO_HIGH"
+    assert detail["validation_reason"] == "BOUNDARY_GEOMETRY_CHANGED"
     assert detail["question"] == question
     assert detail["maximum_faces"] == 80_000
     store = Store(workspace)

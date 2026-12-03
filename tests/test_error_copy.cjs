@@ -40,6 +40,18 @@ test('explains an unsafe simplification and offers a source change', () => {
   assert.doesNotMatch(text, /SIMPLIFICATION_DEVIATION_TOO_HIGH/);
 });
 
+test('describes the actual mesh guard that prevented reconstruction', () => {
+  const cases = [
+    ['BOUNDARY_GEOMETRY_CHANGED', /změnilo hranici sítě/],
+    ['MESH_TOPOLOGY_CHANGED', /změnilo strukturu sítě/],
+    ['COMPONENT_GAP_CLOSED', /uzavřelo mezeru mezi částmi sítě/],
+  ];
+  for (const [validation_reason, expected] of cases) {
+    const detail = {code:'SIMPLIFICATION_DEVIATION_TOO_HIGH',validation_reason};
+    assert.match(friendlyErrorMessage({data:{detail}}), expected);
+  }
+});
+
 test('maps key backend error codes to Czech user-facing copy', () => {
   for (const code of [
     'MISSING_SCALE', 'UNKNOWN_GEOMETRY', 'UNITS_NOT_DECLARED', 'PHOTO_REVIEW_REQUIRED',

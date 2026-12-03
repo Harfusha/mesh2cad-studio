@@ -593,6 +593,34 @@ def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env, 
     assert ms.project_get_context(pid)["artifacts"] == []
 
 
+def test_scan_to_cad_preserves_mesh_refusal_without_publishing_candidate(mcp_env, monkeypatch):
+    pid, aid, _ = mcp_env
+
+    class RefusedEngine:
+        def process_and_reconstruct(self, *_args, **_kwargs):
+            return {
+                "status": "REVIEW_REQUIRED",
+                "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "validation_reason": "BOUNDARY_GEOMETRY_CHANGED",
+                "question": "Can you provide a verified mesh with fewer faces?",
+                "maximum_faces": 80_000,
+            }
+
+    before = ms.project_get_context(pid)
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", RefusedEngine)
+    result = ms.scan_to_cad(project_id=pid, asset_id=aid, expected_revision=1)
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["reason_code"] == "SIMPLIFICATION_DEVIATION_TOO_HIGH"
+    assert result["validation_reason"] == "BOUNDARY_GEOMETRY_CHANGED"
+    assert result["maximum_faces"] == 80_000 and result["question"]
+    assert "candidate_id" not in result
+    after = ms.project_get_context(pid)
+    assert after["project"]["revision"] == before["project"]["revision"] == result["revision"] == 1
+    assert after["assets"] == before["assets"]
+    assert after["artifacts"] == []
+
+
 def test_scan_to_cad_candidate_keeps_observed_open_boundaries_in_mcp_lineage(mcp_env, tmp_path, monkeypatch):
     from scan2cad_recovery import general_reconstruction
 

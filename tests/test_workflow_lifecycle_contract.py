@@ -87,6 +87,7 @@ def test_smart_cli_refuses_review_required_without_publishing_artifacts(
         return {
             "status": "REVIEW_REQUIRED",
             "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+            "validation_reason": "BOUNDARY_GEOMETRY_CHANGED",
             "message": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
             "question": question,
             "maximum_faces": 80_000,
@@ -106,6 +107,7 @@ def test_smart_cli_refuses_review_required_without_publishing_artifacts(
     assert json.loads(captured.err) == {
         "status": "REFUSED",
         "code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+        "validation_reason": "BOUNDARY_GEOMETRY_CHANGED",
         "question": question,
         "maximum_faces": 80_000,
     }

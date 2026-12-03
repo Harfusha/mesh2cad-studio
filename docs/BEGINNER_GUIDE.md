@@ -71,6 +71,8 @@ zrušit nebo zkusit znovu.
 
 **Build queued** označuje čekání ve frontě. Při **Build failed** zkontrolujte
 důvod a pomocí **Retry build** spusťte nový pokus.
+Pokud zjednodušení změnilo hranici, strukturu sítě nebo mezeru mezi jejími
+částmi, zkuste ověřenou síť s menším počtem ploch a zachovanými detaily.
 
 **Pause after this stage** čeká na bezpečné dokončení aktuální fáze.
 **Restart from source data** spouští zpracování znovu ze zdrojových dat; není to

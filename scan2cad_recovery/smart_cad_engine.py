@@ -603,6 +603,7 @@ class SmartGPUEngine:
                 return {
                     "status": "REVIEW_REQUIRED",
                     "reason_code": exc.code,
+                    "validation_reason": exc.rejection_reason,
                     "question": "Můžete dodat ověřenou síť s menším počtem ploch a zachovanými důležitými detaily?",
                     "message": str(exc),
                     "maximum_faces": exc.maximum_faces,

@@ -212,7 +212,7 @@ function renderReconstructionProgress(job){
   else if(job.status==='PAUSE_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.pause",{p1:currentLabel()}));
   else if(job.status==='CANCEL_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.stop",{p1:currentLabel()}));
   else if(job.status==='PAUSED'||job.status==='INTERRUPTED')bindText(status,()=>t("app.renderReconstructionProgress.the.job.is.interrupted.last.saved.stage",{p1:last()}));
-  else if(job.status==='FAILED_TERMINAL')bindText(status,()=>projectErrorMessage({code:job.error?.code,message:t('workflow.failure')}));
+  else if(job.status==='FAILED_TERMINAL')bindText(status,()=>projectErrorMessage({data:{detail:job.error},message:t('workflow.failure')}));
   else if(job.status==='CANCELLED')bindText(status,()=>t("app.renderReconstructionProgress.the.job.was.cancelled"));
   else if(job.status==='COMPLETED')bindText(status,()=>t("app.renderReconstructionProgress.reconstruction.complete.loading.the.candidate.for.review"));
  }
@@ -3142,7 +3142,8 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
    },()=>t('workflow.reviewHelp'));
   }catch(error){
    if(!isCurrent())return;
-   state.reconstructionJob={status:'FAILED_TERMINAL',error:{code:error?.data?.detail?.code||'REQUEST_FAILED'}};
+   const detail=error?.data?.detail;
+   state.reconstructionJob={status:'FAILED_TERMINAL',error:detail?.code?detail:{code:'REQUEST_FAILED'}};
    renderReconstructionProgress(state.reconstructionJob);
    setWizardStep(3);
    throw error;

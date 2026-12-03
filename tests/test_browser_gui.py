@@ -1220,7 +1220,8 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path, fai
                     if failure == 'simplification-refused' and path.endswith('/wf-review-test'):
                         return route.fulfill(status=200,json={
                             'id':'wf-review-test','status':'FAILED_TERMINAL',
-                            'error':{'code':'SIMPLIFICATION_DEVIATION_TOO_HIGH'},
+                            'error':{'code':'SIMPLIFICATION_DEVIATION_TOO_HIGH',
+                                     'validation_reason':'BOUNDARY_GEOMETRY_CHANGED'},
                         })
                     return route.continue_()
                 page.route('**/smart-gpu/reconstruction-jobs**',reconstruction_failure)
@@ -1241,9 +1242,9 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path, fai
                 assert page.locator('#workflow-feedback').is_visible()
                 if failure == 'simplification-refused':
                     status = page.locator('#wizard-reconstruction-status')
-                    playwright.expect(status).to_contain_text('Odhadovaná odchylka překračuje bezpečný limit zjednodušení.')
+                    playwright.expect(status).to_contain_text('Zjednodušení změnilo hranici sítě.')
                     page.locator('#studio-language').select_option('en')
-                    playwright.expect(status).to_contain_text('The estimated deviation exceeds the safe simplification limit.')
+                    playwright.expect(status).to_contain_text('Simplification changed the mesh boundary.')
                 browser.close()
     finally:
         server.terminate()

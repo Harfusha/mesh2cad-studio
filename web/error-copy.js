@@ -38,6 +38,12 @@ const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindA
     get DOWNLOAD_CHECK_UNAVAILABLE(){return t("error.copy.module.this.browser.cannot.verify.the.file.safely.refresh")},
   };
 
+  const SIMPLIFICATION_GUARD_COPY = {
+    BOUNDARY_GEOMETRY_CHANGED: 'error.simplification.boundary',
+    MESH_TOPOLOGY_CHANGED: 'error.simplification.topology',
+    COMPONENT_GAP_CLOSED: 'error.simplification.gap',
+  };
+
   function errorCode(error) {
     const data = error && error.data;
     const candidates = [error?.code, data?.error?.code, data?.detail?.code, data?.code, data?.detail, data?.error];
@@ -50,9 +56,13 @@ const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindA
   function friendlyErrorMessage(error) {
     if (error?.name === 'TimeoutError') return t('copy.network.timeout');
     const code = errorCode(error);
+    const detail = error?.data?.detail;
+    if (code === 'SIMPLIFICATION_DEVIATION_TOO_HIGH' &&
+        Object.hasOwn(SIMPLIFICATION_GUARD_COPY, detail?.validation_reason)) {
+      return t(SIMPLIFICATION_GUARD_COPY[detail.validation_reason]);
+    }
     if (CODE_MESSAGES[code]) return CODE_MESSAGES[code];
 
-    const detail = error?.data?.detail;
     if (typeof detail === 'string' && /Smart reconstruction requires PyTorch/i.test(detail)) {
       return t("error.copy.friendlyErrorMessage.model.creation.is.unavailable.the.scan.remains.safely");
     }
