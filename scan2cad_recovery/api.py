@@ -3952,12 +3952,30 @@ def create_app(
             and row["type"].startswith("RECONSTRUCTION_")
         ]
 
+    def ensure_non_adaptive_lifecycle(r):
+        if r["type"] == "ADAPTIVE_RECONSTRUCTION":
+            adaptive = True
+        elif r["type"] != "SMART_GPU_RECONSTRUCTION":
+            try:
+                payload = json.loads(r["payload"])
+            except (TypeError, ValueError):
+                adaptive = True
+            else:
+                adaptive = not isinstance(payload, dict) or payload.get(
+                    "mode"
+                ) == "ADAPTIVE_RECONSTRUCTION"
+        else:
+            adaptive = False
+        if adaptive:
+            raise HTTPException(409, detail={"code": "WORKFLOW_LIFECYCLE_UNSUPPORTED"})
+
     @app.post("/api/v1/workflows/{wid}/pause", dependencies=[Depends(auth)])
     def pause_workflow(wid: str):
         with reconstruction_lock, store.transaction() as c:
             r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
             if not r:
                 raise HTTPException(404, detail={"code": "WORKFLOW_NOT_FOUND"})
+            ensure_non_adaptive_lifecycle(r)
             if r["type"] == "SMART_GPU_RECONSTRUCTION":
                 if r["status"] != "RUNNING":
                     raise HTTPException(
@@ -3999,9 +4017,11 @@ def create_app(
                         "current_status": r["status"],
                     },
                 )
+            payload = json.loads(r["payload"])
+            payload.pop("_scan_to_cad_claim", None)
             c.execute(
-                "UPDATE workflows SET status=?, updated_at=? WHERE id=?",
-                ("PAUSED", utc(), wid),
+                "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
+                ("PAUSED", json.dumps(payload, sort_keys=True), utc(), wid),
             )
             store.event(c, r["project_id"], "WORKFLOW_PAUSED", {"workflow_id": wid})
             return {"id": wid, "status": "PAUSED"}
@@ -4065,9 +4085,11 @@ def create_app(
                                 "current_status": r["status"],
                             },
                         )
+                    payload = json.loads(r["payload"])
+                    payload.pop("_scan_to_cad_claim", None)
                     c.execute(
-                        "UPDATE workflows SET status=?, updated_at=? WHERE id=?",
-                        ("RUNNING", utc(), wid),
+                        "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
+                        ("RUNNING", json.dumps(payload, sort_keys=True), utc(), wid),
                     )
                     store.event(
                         c, r["project_id"], "WORKFLOW_RESUMED", {"workflow_id": wid}
@@ -4083,6 +4105,7 @@ def create_app(
             r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
             if not r:
                 raise HTTPException(404, detail={"code": "WORKFLOW_NOT_FOUND"})
+            ensure_non_adaptive_lifecycle(r)
             if r["type"] == "SMART_GPU_RECONSTRUCTION":
                 if r["status"] in ("QUEUED", "PAUSED", "INTERRUPTED"):
                     payload = json.loads(r["payload"])
@@ -4143,9 +4166,11 @@ def create_app(
                         "current_status": r["status"],
                     },
                 )
+            payload = json.loads(r["payload"])
+            payload.pop("_scan_to_cad_claim", None)
             c.execute(
-                "UPDATE workflows SET status=?, updated_at=? WHERE id=?",
-                ("CANCELLED", utc(), wid),
+                "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?",
+                ("CANCELLED", json.dumps(payload, sort_keys=True), utc(), wid),
             )
             store.event(c, r["project_id"], "WORKFLOW_CANCELLED", {"workflow_id": wid})
             return {"id": wid, "status": "CANCELLED"}

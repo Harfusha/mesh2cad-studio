@@ -4263,11 +4263,15 @@ def _set_workflow_status(
                 "project_id": project_id,
                 "expected_status": list(expected_states),
             }
-        id_placeholders = ",".join("?" for _ in ids)
-        c.execute(
-            f"UPDATE workflows SET status=?,updated_at=? WHERE project_id=? AND id IN ({id_placeholders})",
-            (target, utc(), project_id, *ids),
-        )
+        for row in rows:
+            if row["id"] not in ids:
+                continue
+            payload = json.loads(row["payload"])
+            payload.pop("_scan_to_cad_claim", None)
+            c.execute(
+                "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE project_id=? AND id=?",
+                (target, json.dumps(payload, sort_keys=True), utc(), project_id, row["id"]),
+            )
         store.event(c, project_id, event, {"workflow_ids": ids})
     return {"status": target, "project_id": project_id, "workflow_ids": ids}
 

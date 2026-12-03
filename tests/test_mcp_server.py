@@ -226,6 +226,140 @@ def test_scan_to_cad_engine_exception_fails_and_releases_claim(mcp_env, monkeypa
     assert "_scan_to_cad_claim" not in payload
 
 
+def test_scan_to_cad_pause_resume_invalidates_inflight_claim(mcp_env, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-pause-resume-inflight"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+    entered = Event()
+    release = Event()
+    calls = 0
+
+    class BlockingEngine:
+        def process_and_reconstruct(self, _source, output, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                entered.set()
+                assert release.wait(timeout=10)
+                output.mkdir(parents=True)
+                (output / "model.step").write_bytes(b"synthetic STEP")
+                (output / "model.cad.json").write_text(
+                    json.dumps({"family": "GENERAL_ARBITRARY_BREP"}), encoding="utf-8"
+                )
+                (output / "validation.json").write_text(
+                    json.dumps({"step_roundtrip_valid": True, "solid_count": 1}),
+                    encoding="utf-8",
+                )
+                return {"status": "SUCCESS"}
+            raise RuntimeError("second attempt reached reconstruction")
+
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", BlockingEngine)
+    arguments = {
+        "project_id": pid,
+        "asset_id": aid,
+        "expected_revision": 1,
+        "workflow_id": workflow_id,
+    }
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(ms.scan_to_cad, **arguments)
+        assert entered.wait(timeout=10), "first attempt did not reach reconstruction"
+
+        assert ms.workflow_pause(pid)["status"] == "PAUSED"
+        with store.connect() as c:
+            paused = c.execute(
+                "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
+            ).fetchone()
+        assert paused["status"] == "PAUSED"
+        assert "_scan_to_cad_claim" not in json.loads(paused["payload"])
+
+        assert ms.workflow_resume(pid)["status"] == "RUNNING"
+        with store.connect() as c:
+            resumed = c.execute(
+                "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
+            ).fetchone()
+        assert resumed["status"] == "RUNNING"
+        assert "_scan_to_cad_claim" not in json.loads(resumed["payload"])
+
+        release.set()
+        stale = first.result(timeout=30)
+
+    assert stale["status"] == "WORKFLOW_BUSY"
+    assert calls == 1
+    with store.connect() as c:
+        row = c.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+        candidates = c.execute(
+            "SELECT COUNT(*) FROM artifacts WHERE project_id=?", (pid,)
+        ).fetchone()[0]
+        revision = c.execute(
+            "SELECT revision FROM projects WHERE id=?", (pid,)
+        ).fetchone()[0]
+    assert row["status"] == "RUNNING"
+    assert "candidate_id" not in json.loads(row["payload"])
+    assert candidates == 0
+    assert revision == 1
+    assert not (store.root / "project_files" / pid / "cad").exists()
+
+    retry = ms.scan_to_cad(**arguments)
+    assert retry["status"] == "RECONSTRUCTION_ERROR"
+    assert calls == 2
+
+
+def test_workflow_cancel_invalidates_scan_to_cad_claim(mcp_env):
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-cancel-claim"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+    with store.transaction() as c:
+        row = c.execute(
+            "SELECT payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+        payload = json.loads(row["payload"])
+        payload["_scan_to_cad_claim"] = {"token": "active-token", "claimed_at": "now"}
+        c.execute(
+            "UPDATE workflows SET payload=? WHERE id=?",
+            (json.dumps(payload, sort_keys=True), workflow_id),
+        )
+
+    assert ms.workflow_cancel(pid)["status"] == "CANCELLED"
+    with store.connect() as c:
+        row = c.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+    assert row["status"] == "CANCELLED"
+    assert "_scan_to_cad_claim" not in json.loads(row["payload"])
+
+
+def test_workflow_resume_invalidates_stale_scan_to_cad_claim(mcp_env):
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-resume-stale-claim"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+    with store.transaction() as connection:
+        row = connection.execute(
+            "SELECT payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+        payload = json.loads(row["payload"])
+        payload["_scan_to_cad_claim"] = {"token": "stale-token", "claimed_at": "old"}
+        connection.execute(
+            "UPDATE workflows SET status='PAUSED',payload=? WHERE id=?",
+            (json.dumps(payload, sort_keys=True), workflow_id),
+        )
+
+    assert ms.workflow_resume(pid)["status"] == "RUNNING"
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+    assert row["status"] == "RUNNING"
+    assert "_scan_to_cad_claim" not in json.loads(row["payload"])
+
+
 def test_scan_to_cad_mcp_stdio_concurrent_attempt_returns_busy_without_mutation(
     mcp_env, tmp_path
 ):

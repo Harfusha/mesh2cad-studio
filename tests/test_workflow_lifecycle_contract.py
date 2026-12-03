@@ -22,6 +22,309 @@ def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path):
     assert "/api/v1/projects/{pid}/workflows/{wid}/cancel" not in paths
 
 
+def test_rest_lifecycle_invalidates_scan_to_cad_claim_and_preserves_payload(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    token = "lifecycle-contract-token-0123456789abcdef"
+    retained = {
+        "scan_to_cad": {"asset_id": "asset-retained", "attempt": 2},
+        "operator_note": "keep me",
+    }
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET current_step=?,payload=? WHERE id=?",
+            (
+                "RESUME_SCAN_TO_CAD",
+                json.dumps(
+                    {
+                        **retained,
+                        "_scan_to_cad_claim": {"token": "pause-token"},
+                    }
+                ),
+                "wf-guided",
+            ),
+        )
+
+    app = create_app(data_dir, token)
+    client = TestClient(
+        app,
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert client.post("/api/v1/workflows/wf-guided/pause").json()["status"] == "PAUSED"
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", ("wf-guided",)
+        ).fetchone()
+    assert row["status"] == "PAUSED"
+    assert json.loads(row["payload"]) == retained
+
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET payload=? WHERE id=?",
+            (
+                json.dumps(
+                    {**retained, "_scan_to_cad_claim": {"token": "resume-token"}}
+                ),
+                "wf-guided",
+            ),
+        )
+    assert client.post("/api/v1/workflows/wf-guided/resume").json()["status"] == "RUNNING"
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", ("wf-guided",)
+        ).fetchone()
+    assert row["status"] == "RUNNING"
+    assert json.loads(row["payload"]) == retained
+
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET payload=? WHERE id=?",
+            (
+                json.dumps(
+                    {**retained, "_scan_to_cad_claim": {"token": "cancel-token"}}
+                ),
+                "wf-guided",
+            ),
+        )
+    assert client.post("/api/v1/workflows/wf-guided/cancel").json()["status"] == "CANCELLED"
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", ("wf-guided",)
+        ).fetchone()
+    assert row["status"] == "CANCELLED"
+    assert json.loads(row["payload"]) == retained
+
+    statuses, events = _lifecycle_state(store, project_id)
+    assert statuses["wf-guided"] == "CANCELLED"
+    assert [event for event, _ in events] == [
+        "WORKFLOW_PAUSED",
+        "WORKFLOW_RESUMED",
+        "WORKFLOW_CANCELLED",
+    ]
+
+
+@pytest.mark.parametrize(
+    "workflow_id,workflow_type,payload",
+    [
+        ("wf-adaptive", "ADAPTIVE_RECONSTRUCTION", '{"mode":"REVERSE_ENGINEERING"}'),
+        ("wf-adaptive-mode", "REVERSE_ENGINEERING", '{"mode":"ADAPTIVE_RECONSTRUCTION"}'),
+        ("wf-adaptive-mode", "DESIGN_AROUND", '{"mode":"ADAPTIVE_RECONSTRUCTION"}'),
+        ("wf-adaptive-mode", "BATCH_REBUILD", '{"mode":"ADAPTIVE_RECONSTRUCTION"}'),
+    ],
+)
+@pytest.mark.parametrize("action", ["pause", "cancel"])
+def test_rest_lifecycle_rejects_adaptive_workflows_without_mutation(
+    tmp_path, workflow_id, workflow_type, payload, action
+):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET type=?,payload=? WHERE id=?",
+            (workflow_type, payload, workflow_id),
+        )
+    token = "lifecycle-contract-token-0123456789abcdef"
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    response = client.post(f"/api/v1/workflows/{workflow_id}/{action}")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "WORKFLOW_LIFECYCLE_UNSUPPORTED"
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT type,status,payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+    assert (row["type"], row["status"], row["payload"]) == (
+        workflow_type,
+        "RUNNING",
+        payload,
+    )
+    assert _lifecycle_state(store, project_id)[1] == []
+
+
+def test_rest_resume_keeps_adaptive_workflow_supported(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, _ = _seed_lifecycle_workflows(data_dir)
+    payload = {
+        "mode": "ADAPTIVE_RECONSTRUCTION",
+        "operator_note": "keep me",
+        "_scan_to_cad_claim": {"token": "stale-token"},
+    }
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET status='PAUSED',payload=? WHERE id=?",
+            (json.dumps(payload), "wf-adaptive"),
+        )
+    token = "lifecycle-contract-token-0123456789abcdef"
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    response = client.post("/api/v1/workflows/wf-adaptive/resume")
+    assert response.status_code == 200
+    assert response.json()["status"] == "RUNNING"
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", ("wf-adaptive",)
+        ).fetchone()
+    assert row["status"] == "RUNNING"
+    assert json.loads(row["payload"]) == {
+        "mode": "ADAPTIVE_RECONSTRUCTION",
+        "operator_note": "keep me",
+    }
+
+
+def test_rest_pause_resume_fences_blocked_mcp_scan_to_cad(tmp_path, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import trimesh
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery import mcp_server
+    from scan2cad_recovery.api import create_app
+    from scan2cad_recovery.store import Store, utc
+
+    data_dir = tmp_path / "data"
+    source = tmp_path / "scan.stl"
+    trimesh.creation.box().export(source)
+    store = Store(data_dir)
+    monkeypatch.setattr(mcp_server, "_data_dir", data_dir)
+    monkeypatch.setattr(mcp_server, "_store_instance", store)
+    monkeypatch.setenv("SCAN2CAD_ALLOWED_FILE_ROOTS", str(tmp_path))
+    monkeypatch.setattr(
+        mcp_server, "_with_gpu_admission", lambda operation, *args, **kwargs: operation(*args, **kwargs)
+    )
+
+    imported = mcp_server.scan_import(str(source))
+    assert imported["status"] == "IMPORTED", imported
+    calibrated = mcp_server.scan_set_scale(
+        imported["project_id"],
+        imported["asset_id"],
+        imported["revision"],
+        1.0,
+        "synthetic measured reference",
+    )
+    assert calibrated["status"] == "CALIBRATED", calibrated
+    project_id, workflow_id, question_id = (
+        imported["project_id"],
+        "wf-rest-pause-resume-scan-to-cad",
+        "q-rest-pause-resume-scan-to-cad",
+    )
+    with store.connect() as connection:
+        asset = store.row(connection, "assets", imported["asset_id"], project_id)
+    payload = {
+        "scan_to_cad": {
+            "asset_id": imported["asset_id"],
+            "asset_sha256": asset["sha256"],
+            "project_revision": calibrated["revision"],
+        },
+        "resolved_questions": {
+            question_id: {
+                "intent": "KNOWN_DIMENSION",
+                "feature": "THICKNESS",
+                "value_mm": 1.0,
+            }
+        },
+        "resume_question_id": question_id,
+        "resume_scan_asset": {
+            "asset_id": imported["asset_id"],
+            "asset_sha256": asset["sha256"],
+        },
+        "next_action": "RESUME_SCAN_TO_CAD",
+    }
+    now = utc()
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,'RUNNING','RESUME_SCAN_TO_CAD',?,?,?)",
+            (
+                workflow_id,
+                project_id,
+                "REVERSE_ENGINEERING",
+                json.dumps(payload, sort_keys=True),
+                now,
+                now,
+            ),
+        )
+
+    engine_started = threading.Event()
+    release_engine = threading.Event()
+
+    class BlockedCandidateEngine:
+        def process_and_reconstruct(self, _source, output, **_kwargs):
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "model.step").write_text("synthetic STEP candidate", encoding="utf-8")
+            (output / "model.cad.json").write_text(
+                json.dumps({"family": "box", "parameters": {"size": 1}}),
+                encoding="utf-8",
+            )
+            (output / "validation.json").write_text(
+                json.dumps({"status": "VALID", "step_roundtrip_valid": True, "solid_count": 1}),
+                encoding="utf-8",
+            )
+            engine_started.set()
+            if not release_engine.wait(30):
+                raise TimeoutError("test did not release candidate engine")
+            return {"status": "SUCCESS", "metrology": {}}
+
+    monkeypatch.setattr(mcp_server, "_new_smart_gpu_engine", BlockedCandidateEngine)
+    token = "lifecycle-contract-token-0123456789abcdef"
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        attempt = pool.submit(
+            mcp_server.scan_to_cad,
+            project_id=project_id,
+            asset_id=imported["asset_id"],
+            expected_revision=calibrated["revision"],
+            workflow_id=workflow_id,
+        )
+        try:
+            assert engine_started.wait(30), "MCP scan_to_cad did not reach blocked engine"
+            assert client.post(f"/api/v1/workflows/{workflow_id}/pause").json()["status"] == "PAUSED"
+            assert client.post(f"/api/v1/workflows/{workflow_id}/resume").json()["status"] == "RUNNING"
+        finally:
+            release_engine.set()
+        result = attempt.result(timeout=30)
+
+    assert result["status"] == "WORKFLOW_BUSY", result
+    with store.connect() as connection:
+        project = connection.execute(
+            "SELECT revision FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
+        workflow = connection.execute(
+            "SELECT status,current_step,payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+        artifacts = connection.execute(
+            "SELECT COUNT(*) FROM artifacts WHERE project_id=?", (project_id,)
+        ).fetchone()[0]
+    assert project["revision"] == calibrated["revision"]
+    assert artifacts == 0
+    assert workflow["status"] == "RUNNING"
+    assert workflow["current_step"] == "RESUME_SCAN_TO_CAD"
+    assert "_scan_to_cad_claim" not in json.loads(workflow["payload"])
+
+
 def test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls(capsys):
     from scan2cad_recovery.cli import main
 
