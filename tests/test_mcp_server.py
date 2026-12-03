@@ -70,6 +70,248 @@ def test_photo_region_projection_is_registered_and_callable_over_mcp_stdio(tmp_p
     asyncio.run(exercise_server())
 
 
+def _seed_scan_to_cad_resume(store, project_id, asset_id, workflow_id):
+    with store.connect() as c:
+        asset = dict(c.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone())
+    payload = {
+        "resume_question_id": "q-" + workflow_id,
+        "resolved_questions": {
+            "q-" + workflow_id: {
+                "intent": "KNOWN_DIMENSION",
+                "feature": "THICKNESS",
+                "value_mm": 2.0,
+            }
+        },
+        "resume_scan_asset": {"asset_id": asset_id, "asset_sha256": asset["sha256"]},
+    }
+    with store.transaction() as c:
+        c.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (
+                workflow_id,
+                project_id,
+                "REVERSE_ENGINEERING",
+                "RUNNING",
+                "RESUME_SCAN_TO_CAD",
+                json.dumps(payload, sort_keys=True),
+                "now",
+                "now",
+            ),
+        )
+
+
+def test_workflow_attempt_lock_excludes_process_and_releases_after_crash(tmp_path):
+    import subprocess
+
+    from scan2cad_recovery.workflow_attempt_lock import (
+        WorkflowAttemptBusy,
+        WorkflowAttemptLock,
+    )
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    script = """import sys
+from scan2cad_recovery.workflow_attempt_lock import WorkflowAttemptLock, WorkflowAttemptBusy
+try:
+    lock = WorkflowAttemptLock.acquire(sys.argv[1], sys.argv[2])
+except WorkflowAttemptBusy:
+    print("BUSY")
+else:
+    print("ACQUIRED")
+    lock.release()
+"""
+    owner = WorkflowAttemptLock.acquire(root, "wf-lock-test")
+    try:
+        contender = subprocess.run(
+            [sys.executable, "-c", script, str(root), "wf-lock-test"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert contender.returncode == 0, contender.stderr
+        assert contender.stdout.strip() == "BUSY"
+    finally:
+        owner.release()
+
+    crash_script = (
+        "import os,sys; from scan2cad_recovery.workflow_attempt_lock import "
+        "WorkflowAttemptLock; WorkflowAttemptLock.acquire(sys.argv[1],sys.argv[2]); os._exit(0)"
+    )
+    crashed = subprocess.run(
+        [sys.executable, "-c", crash_script, str(root), "wf-lock-test"],
+        cwd=ROOT,
+        timeout=15,
+    )
+    assert crashed.returncode == 0
+    recovered = WorkflowAttemptLock.acquire(root, "wf-lock-test")
+    recovered.release()
+    traversal = WorkflowAttemptLock.acquire(root, "../../outside-workspace")
+    traversal.release()
+    assert len(list((root / ".scan2cad-workflow-locks").glob("*.lock"))) == 2
+    with pytest.raises(ValueError, match="WORKFLOW_ID_INVALID"):
+        WorkflowAttemptLock.acquire(root, None)
+
+
+def test_scan_to_cad_reclaims_orphaned_payload_claim_and_releases_stale_return(mcp_env):
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-orphaned-claim"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+    with store.transaction() as c:
+        row = c.execute("SELECT payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()
+        payload = json.loads(row["payload"])
+        payload["_scan_to_cad_claim"] = {"token": "dead-process-token", "claimed_at": "old"}
+        c.execute("UPDATE workflows SET payload=? WHERE id=?", (json.dumps(payload), workflow_id))
+
+    result = ms.scan_to_cad(
+        project_id=pid, asset_id=aid, expected_revision=0, workflow_id=workflow_id
+    )
+
+    assert result["status"] == "STALE_REVISION"
+    with store.connect() as c:
+        row = c.execute("SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()
+    assert row["status"] == "RUNNING"
+    assert "_scan_to_cad_claim" not in json.loads(row["payload"])
+
+
+def test_scan_to_cad_refusal_revision_conflict_fails_only_claimed_attempt(mcp_env, monkeypatch):
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-claimed-revision-conflict"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+
+    class ConflictingEngine:
+        def process_and_reconstruct(self, *_args, **_kwargs):
+            with store.transaction() as c:
+                store.bump(c, pid, 1)
+            return {"status": "REVIEW_REQUIRED", "reason_code": "TEST_DECLINE"}
+
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", ConflictingEngine)
+    result = ms.scan_to_cad(
+        project_id=pid, asset_id=aid, expected_revision=1, workflow_id=workflow_id
+    )
+
+    assert result["status"] == "STALE_REVISION"
+    with store.connect() as c:
+        row = c.execute("SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()
+    payload = json.loads(row["payload"])
+    assert row["status"] == "FAILED_TERMINAL"
+    assert payload["failure"]["reason_code"] == "PROJECT_REVISION_CONFLICT"
+    assert "_scan_to_cad_claim" not in payload
+
+
+def test_scan_to_cad_engine_exception_fails_and_releases_claim(mcp_env, monkeypatch):
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-claimed-engine-error"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+
+    class RaisingEngine:
+        def process_and_reconstruct(self, *_args, **_kwargs):
+            raise RuntimeError("reconstruction exploded")
+
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", RaisingEngine)
+    result = ms.scan_to_cad(
+        project_id=pid, asset_id=aid, expected_revision=1, workflow_id=workflow_id
+    )
+
+    assert result["status"] == "RECONSTRUCTION_ERROR"
+    with store.connect() as c:
+        row = c.execute("SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()
+    payload = json.loads(row["payload"])
+    assert row["status"] == "FAILED_TERMINAL"
+    assert payload["failure"]["message"] == "reconstruction exploded"
+    assert "_scan_to_cad_claim" not in payload
+
+
+def test_scan_to_cad_mcp_stdio_concurrent_attempt_returns_busy_without_mutation(
+    mcp_env, tmp_path
+):
+    import asyncio
+    from mcp import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+
+    pid, aid, data_dir = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-mcp-concurrent-claim"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+    started = tmp_path / "engine-started"
+    release = tmp_path / "engine-release"
+    server_script = f'''import time
+from pathlib import Path
+import scan2cad_recovery.mcp_server as server
+class BlockingEngine:
+    def process_and_reconstruct(self, *_args, **_kwargs):
+        Path({str(started)!r}).write_text("started")
+        while not Path({str(release)!r}).exists():
+            time.sleep(0.01)
+        return {{"status": "REVIEW_REQUIRED", "reason_code": "TEST_REVIEW"}}
+server._new_smart_gpu_engine = BlockingEngine
+server.main()
+'''
+
+    async def exercise_server():
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-c", server_script, "--data-dir", str(data_dir)],
+            cwd=ROOT,
+        )
+        async with stdio_client(params) as (read_stream, write_stream):
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                arguments = {
+                    "project_id": pid,
+                    "asset_id": aid,
+                    "expected_revision": 1,
+                    "workflow_id": workflow_id,
+                }
+                first_call = asyncio.create_task(
+                    session.call_tool("scan_to_cad", arguments)
+                )
+                for _ in range(500):
+                    if started.exists():
+                        break
+                    if first_call.done():
+                        raise AssertionError(f"first MCP call ended early: {first_call.result()}")
+                    await asyncio.sleep(0.01)
+                assert started.exists(), "first MCP call did not reach reconstruction"
+
+                with store.connect() as c:
+                    before = dict(
+                        c.execute("SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()
+                    )
+                async with stdio_client(params) as (other_read, other_write):
+                    async with ClientSession(other_read, other_write) as other_session:
+                        await other_session.initialize()
+                        busy = await other_session.call_tool("scan_to_cad", arguments)
+                        busy_json = json.loads(
+                            "".join(item.text for item in busy.content if hasattr(item, "text"))
+                        )
+                        assert busy_json["status"] == "WORKFLOW_BUSY"
+                with store.connect() as c:
+                    after = dict(
+                        c.execute("SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()
+                    )
+                assert after == before
+                assert json.loads(after["payload"])["_scan_to_cad_claim"]["token"]
+
+                release.write_text("continue")
+                first = await asyncio.wait_for(first_call, timeout=30)
+                first_json = json.loads(
+                    "".join(item.text for item in first.content if hasattr(item, "text"))
+                )
+                assert first_json["workflow_status"] == "FAILED_TERMINAL"
+                with store.connect() as c:
+                    final = json.loads(
+                        c.execute("SELECT payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()[0]
+                    )
+                assert "_scan_to_cad_claim" not in final
+
+    asyncio.run(exercise_server())
+
+
 def test_mcp_server_primes_trimesh_on_startup_thread(monkeypatch):
     import builtins
     import threading

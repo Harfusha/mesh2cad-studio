@@ -261,6 +261,165 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
     ]
 
 
+def test_resumed_scan_to_cad_refusal_is_terminal_after_mcp_restart(tmp_path):
+    import asyncio
+    import os
+    import sys
+
+    import numpy as np
+    import trimesh
+    from datetime import timedelta
+
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    from conftest import ROOT
+    from scan2cad_recovery.store import Store, utc
+
+    source = tmp_path / "open.stl"
+    mesh = trimesh.creation.icosphere(subdivisions=1, radius=5.0)
+    mesh.update_faces(np.arange(len(mesh.faces) - 1))
+    mesh.export(source)
+    data_dir = tmp_path / "mcp-data"
+    engine_stub = tmp_path / "engine-stub"
+    engine_stub.mkdir()
+    (engine_stub / "sitecustomize.py").write_text(
+        "from scan2cad_recovery.smart_cad_engine import SmartGPUEngine\n"
+        "SmartGPUEngine.__init__ = lambda self: None\n"
+        "SmartGPUEngine.process_and_reconstruct = lambda *args, **kwargs: {\n"
+        "    'status': 'REVIEW_REQUIRED',\n"
+        "    'reason_code': 'SIMULATED_ENGINE_REFUSAL',\n"
+        "    'validation_reason': 'TEST_REFUSAL',\n"
+        "    'message': 'simulated terminal refusal',\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    env = {
+        **os.environ,
+        "SCAN2CAD_ALLOWED_FILE_ROOTS": str(tmp_path),
+        "PYTHONPATH": os.pathsep.join((str(engine_stub), str(ROOT))),
+    }
+
+    async def call_in_process(*calls):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)],
+            cwd=ROOT,
+            env=env,
+        )
+        async with stdio_client(params) as (read_stream, write_stream):
+            async with ClientSession(
+                read_stream,
+                write_stream,
+                read_timeout_seconds=timedelta(seconds=90),
+            ) as session:
+                await session.initialize()
+                results = []
+                for name, arguments in calls:
+                    result = await session.call_tool(name, arguments)
+                    assert not result.isError and result.content, (name, result)
+                    results.append(json.loads(result.content[0].text))
+                return results
+
+    async def exercise():
+        imported, = await call_in_process(
+            ("scan_import", {"input_path": str(source)})
+        )
+        assert imported["status"] == "IMPORTED", imported
+        calibrated, = await call_in_process(
+            (
+                "scan_set_scale",
+                {
+                    "project_id": imported["project_id"],
+                    "asset_id": imported["asset_id"],
+                    "expected_revision": imported["revision"],
+                    "scale_mm_per_source_unit": 1.0,
+                    "reference_id": "test physical reference",
+                },
+            )
+        )
+        assert calibrated["status"] == "CALIBRATED", calibrated
+
+        store = Store(data_dir)
+        workflow_id = "wf-restored-scan-to-cad"
+        question_id = "question-restored-scan-to-cad"
+        with store.connect() as connection:
+            asset = store.row(connection, "assets", imported["asset_id"], imported["project_id"])
+            source_sha256 = asset["sha256"]
+        payload = {
+            "scan_to_cad": {
+                "asset_id": imported["asset_id"],
+                "asset_sha256": source_sha256,
+                "project_revision": calibrated["revision"],
+            },
+            "resolved_questions": {
+                question_id: {
+                    "intent": "KNOWN_DIMENSION",
+                    "feature": "THICKNESS",
+                    "value_mm": 1.0,
+                }
+            },
+            "resume_question_id": question_id,
+            "resume_scan_asset": {
+                "asset_id": imported["asset_id"],
+                "asset_sha256": source_sha256,
+            },
+            "next_action": "RESUME_SCAN_TO_CAD",
+        }
+        now = utc()
+        with store.transaction() as connection:
+            connection.execute(
+                "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+                "VALUES(?,?,?,'RUNNING','RESUME_SCAN_TO_CAD',?,?,?)",
+                (
+                    workflow_id,
+                    imported["project_id"],
+                    "REVERSE_ENGINEERING",
+                    json.dumps(payload, sort_keys=True),
+                    now,
+                    now,
+                ),
+            )
+
+        refusal, = await call_in_process(
+            (
+                "scan_to_cad",
+                {
+                    "project_id": imported["project_id"],
+                    "asset_id": imported["asset_id"],
+                    "expected_revision": calibrated["revision"],
+                    "workflow_id": workflow_id,
+                },
+            )
+        )
+        assert refusal["status"] == "REVIEW_REQUIRED", refusal
+        assert refusal["reason_code"] == "SIMULATED_ENGINE_REFUSAL", refusal
+        assert refusal.get("workflow_status") == "FAILED_TERMINAL", refusal
+        assert refusal["next_action"] == "CREATE_NEW_WORKFLOW", refusal
+
+        restored, = await call_in_process(
+            ("workflow_get_status", {"project_id": imported["project_id"]})
+        )
+        assert restored["status"] == "OK", restored
+        saved = next(
+            workflow for workflow in restored["workflows"] if workflow["id"] == workflow_id
+        )
+        assert saved["status"] == "FAILED_TERMINAL", saved
+        assert saved["current_step"] == "FAILED_TERMINAL", saved
+        assert saved["payload"]["next_action"] == "CREATE_NEW_WORKFLOW", saved
+        with store.connect() as connection:
+            events = [
+                row["type"]
+                for row in connection.execute(
+                    "SELECT type FROM events WHERE project_id=? ORDER BY rowid",
+                    (imported["project_id"],),
+                )
+            ]
+        assert "WORKFLOW_FAILED" in events
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=240))
+
+
 def test_adaptive_resume_rejects_non_adaptive_workflow_without_transition(
     tmp_path, monkeypatch
 ):

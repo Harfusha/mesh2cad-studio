@@ -1,0 +1,130 @@
+"""Crash-released per-workflow attempt locks."""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import os
+import stat
+import threading
+import weakref
+from pathlib import Path
+
+
+class WorkflowAttemptBusy(RuntimeError):
+    pass
+
+
+_thread_lock_guard = threading.Lock()
+_thread_locks: weakref.WeakValueDictionary[str, threading.Lock] = (
+    weakref.WeakValueDictionary()
+)
+
+
+class WorkflowAttemptLock:
+    """Hold an OS lock for one workflow attempt; process exit releases it."""
+
+    def __init__(self, handle, thread_lock):
+        self._handle = handle
+        self._thread_lock = thread_lock
+        self._released = False
+
+    @classmethod
+    def acquire(cls, workspace: Path | str, workflow_id: str) -> WorkflowAttemptLock:
+        if not isinstance(workflow_id, str) or not workflow_id:
+            raise ValueError("WORKFLOW_ID_INVALID")
+        root = Path(workspace).resolve()
+        lock_dir = root / ".scan2cad-workflow-locks"
+        lock_dir.mkdir(exist_ok=True)
+        dir_info = lock_dir.lstat()
+        if (
+            not stat.S_ISDIR(dir_info.st_mode)
+            or stat.S_ISLNK(dir_info.st_mode)
+            or getattr(dir_info, "st_file_attributes", 0) & 0x400
+        ):
+            raise OSError("WORKFLOW_LOCK_DIRECTORY_INVALID")
+
+        digest = hashlib.sha256(workflow_id.encode("utf-8")).hexdigest()
+        lock_path = lock_dir / f"{digest}.lock"
+        thread_key = str(lock_path)
+        with _thread_lock_guard:
+            thread_lock = _thread_locks.get(thread_key)
+            if thread_lock is None:
+                thread_lock = threading.Lock()
+                _thread_locks[thread_key] = thread_lock
+        if not thread_lock.acquire(blocking=False):
+            raise WorkflowAttemptBusy("WORKFLOW_BUSY")
+
+        handle = None
+        fd = None
+        try:
+            try:
+                path_info = lock_path.lstat()
+            except FileNotFoundError:
+                path_info = None
+            if path_info is not None and (
+                stat.S_ISLNK(path_info.st_mode)
+                or getattr(path_info, "st_file_attributes", 0) & 0x400
+            ):
+                raise OSError("WORKFLOW_LOCK_REPARSE_POINT")
+            flags = (
+                os.O_CREAT
+                | os.O_RDWR
+                | getattr(os, "O_BINARY", 0)
+                | getattr(os, "O_NOFOLLOW", 0)
+            )
+            fd = os.open(lock_path, flags, 0o600)
+            opened_info = os.fstat(fd)
+            path_info = lock_path.lstat()
+            if (
+                stat.S_ISLNK(path_info.st_mode)
+                or getattr(path_info, "st_file_attributes", 0) & 0x400
+                or (opened_info.st_dev, opened_info.st_ino)
+                != (path_info.st_dev, path_info.st_ino)
+            ):
+                raise OSError("WORKFLOW_LOCK_REPARSE_POINT")
+            handle = os.fdopen(fd, "r+b")
+            fd = None
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return cls(handle, thread_lock)
+        except OSError as exc:
+            if handle is not None:
+                handle.close()
+            elif fd is not None:
+                os.close(fd)
+            thread_lock.release()
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                raise WorkflowAttemptBusy("WORKFLOW_BUSY") from exc
+            raise
+
+    def release(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        try:
+            self._handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(self._handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            try:
+                self._handle.close()
+            finally:
+                self._thread_lock.release()

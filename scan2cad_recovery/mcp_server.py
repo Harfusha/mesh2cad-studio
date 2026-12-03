@@ -5,7 +5,7 @@ to inspect scans, fit primitives, parameterize CAD, and run validated rebuilds.
 """
 
 from __future__ import annotations
-import argparse, hashlib, json, math, os, sys
+import argparse, hashlib, json, math, os, secrets, sys
 from typing import Any
 import tempfile, subprocess
 from pathlib import Path
@@ -16,6 +16,10 @@ from mcp.server.fastmcp import FastMCP, Image
 from scan2cad_recovery.store import Conflict, Corrupt, Store, ident, utc
 from scan2cad_recovery.data_paths import default_data_dir, resolve_data_dir
 from scan2cad_recovery.store_schema import migrate_project_store
+from scan2cad_recovery.workflow_attempt_lock import (
+    WorkflowAttemptBusy,
+    WorkflowAttemptLock,
+)
 from scan2cad_recovery.cleaning_proposal import (
     cleaning_proposal_sha256,
     validate_cleaning_confirmation,
@@ -4755,8 +4759,113 @@ def _scan_to_cad_reuse_response(
     }
 
 
-@mcp.tool()
-def scan_to_cad(
+def _scan_to_cad_claim_matches(payload: dict, token: str | None) -> bool:
+    claim = payload.get("_scan_to_cad_claim")
+    return bool(
+        token
+        and isinstance(claim, dict)
+        and isinstance(claim.get("token"), str)
+        and secrets.compare_digest(claim["token"], token)
+    )
+
+
+def _claim_scan_to_cad_attempt(store, project_id: str, workflow_id: str) -> str | None:
+    token = secrets.token_urlsafe(24)
+    with store.transaction() as c:
+        row = c.execute(
+            "SELECT status,current_step,payload FROM workflows WHERE id=? AND project_id=?",
+            (workflow_id, project_id),
+        ).fetchone()
+        if (
+            not row
+            or row["status"] != "RUNNING"
+            or row["current_step"] != "RESUME_SCAN_TO_CAD"
+        ):
+            return None
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return None
+        payload["_scan_to_cad_claim"] = {"token": token, "claimed_at": utc()}
+        updated = c.execute(
+            "UPDATE workflows SET payload=?,updated_at=? WHERE id=? AND project_id=? "
+            "AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD' AND payload=?",
+            (json.dumps(payload, sort_keys=True), utc(), workflow_id, project_id, row["payload"]),
+        )
+        return token if updated.rowcount == 1 else None
+
+
+def _release_scan_to_cad_attempt(store, project_id: str, workflow_id: str, token: str) -> None:
+    with store.transaction() as c:
+        row = c.execute(
+            "SELECT payload FROM workflows WHERE id=? AND project_id=?",
+            (workflow_id, project_id),
+        ).fetchone()
+        if not row:
+            return
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return
+        if not _scan_to_cad_claim_matches(payload, token):
+            return
+        payload.pop("_scan_to_cad_claim", None)
+        c.execute(
+            "UPDATE workflows SET payload=?,updated_at=? WHERE id=? AND project_id=? AND payload=?",
+            (json.dumps(payload, sort_keys=True), utc(), workflow_id, project_id, row["payload"]),
+        )
+
+
+def _fail_claimed_scan_to_cad_attempt(
+    store,
+    project_id: str,
+    workflow_id: str,
+    token: str,
+    failure: dict,
+    connection=None,
+) -> bool:
+    def fail(c):
+        row = c.execute(
+            "SELECT payload FROM workflows WHERE id=? AND project_id=? "
+            "AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
+            (workflow_id, project_id),
+        ).fetchone()
+        if not row:
+            return False
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return False
+        if not _scan_to_cad_claim_matches(payload, token):
+            return False
+        payload["failure"] = {**failure, "next_action": "CREATE_NEW_WORKFLOW"}
+        payload["next_action"] = "CREATE_NEW_WORKFLOW"
+        updated = c.execute(
+            "UPDATE workflows SET status='FAILED_TERMINAL',current_step='FAILED_TERMINAL',payload=?,updated_at=? "
+            "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD' AND payload=?",
+            (json.dumps(payload, sort_keys=True), utc(), workflow_id, project_id, row["payload"]),
+        )
+        if updated.rowcount != 1:
+            return False
+        store.event(
+            c,
+            project_id,
+            "WORKFLOW_FAILED",
+            {
+                "workflow_id": workflow_id,
+                "error": failure.get("reason_code", "RECONSTRUCTION_ERROR"),
+                "next_action": "CREATE_NEW_WORKFLOW",
+            },
+        )
+        return True
+
+    if connection is not None:
+        return fail(connection)
+    with store.transaction() as c:
+        return fail(c)
+
+
+def _scan_to_cad_impl(
     input_path: str = "",
     project_id: str = "",
     asset_id: str = "",
@@ -4767,6 +4876,7 @@ def scan_to_cad(
     enable_design_intent: bool = True,
     reference_photo_paths: list[str] | None = None,
     workflow_id: str = "",
+    _attempt_token: str | None = None,
 ) -> dict:
     """Build a reviewable first CAD draft from a scan; ask only for missing physical scale or other blocking input."""
     if not confirm_reconstruction:
@@ -4856,6 +4966,13 @@ def scan_to_cad(
                         "status": "WORKFLOW_CONTEXT_INVALID",
                         "project_id": project_id,
                         "workflow_id": workflow_id,
+                    }
+                if not _scan_to_cad_claim_matches(workflow_payload, _attempt_token):
+                    return {
+                        "status": "WORKFLOW_BUSY",
+                        "project_id": project_id,
+                        "workflow_id": workflow_id,
+                        "retryable": True,
                     }
                 from scan2cad_recovery.question_contracts import (
                     validate_surface_question_answer,
@@ -5241,6 +5358,14 @@ def scan_to_cad(
                     ).fetchone()
                     current_revision = int(project["revision"]) if project else None
                 if current_revision != expected_revision:
+                    if workflow_id and _attempt_token:
+                        _fail_claimed_scan_to_cad_attempt(
+                            store,
+                            project_id,
+                            workflow_id,
+                            _attempt_token,
+                            {"reason_code": "PROJECT_REVISION_CONFLICT"},
+                        )
                     return {
                         "status": "STALE_REVISION",
                         "project_id": project_id,
@@ -5269,6 +5394,14 @@ def scan_to_cad(
                                 int(project_row["revision"]) if project_row else None
                             )
                             if current_revision != expected_revision:
+                                _fail_claimed_scan_to_cad_attempt(
+                                    store,
+                                    project_id,
+                                    workflow_id,
+                                    _attempt_token,
+                                    {"reason_code": "PROJECT_REVISION_CONFLICT"},
+                                    connection=c,
+                                )
                                 return {
                                     "status": "STALE_REVISION",
                                     "project_id": project_id,
@@ -5294,16 +5427,26 @@ def scan_to_cad(
                                     "project_id": project_id,
                                     "workflow_id": workflow_id,
                                 }
+                            if not _scan_to_cad_claim_matches(
+                                workflow_payload, _attempt_token
+                            ):
+                                return {
+                                    "status": "WORKFLOW_BUSY",
+                                    "project_id": project_id,
+                                    "workflow_id": workflow_id,
+                                    "retryable": True,
+                                }
                             workflow_payload["failure"] = failure
                             workflow_payload["next_action"] = "CREATE_NEW_WORKFLOW"
                             updated = c.execute(
                                 "UPDATE workflows SET status='FAILED_TERMINAL',current_step='FAILED_TERMINAL',payload=?,updated_at=? "
-                                "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
+                                "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD' AND payload=?",
                                 (
                                     json.dumps(workflow_payload, sort_keys=True),
                                     utc(),
                                     workflow_id,
                                     project_id,
+                                    workflow_row["payload"],
                                 ),
                             )
                             if updated.rowcount != 1:
@@ -5544,6 +5687,15 @@ def scan_to_cad(
                                 "project_id": project_id,
                                 "workflow_id": workflow_id,
                             }
+                        if not _scan_to_cad_claim_matches(
+                            workflow_payload, _attempt_token
+                        ):
+                            return {
+                                "status": "WORKFLOW_BUSY",
+                                "project_id": project_id,
+                                "workflow_id": workflow_id,
+                                "retryable": True,
+                            }
                     for name, data in blobs.items():
                         relative = f"cad/{candidate_id}/{name}"
                         digest = store.publish(project_id, relative, data)
@@ -5581,12 +5733,13 @@ def scan_to_cad(
                         )
                         updated = c.execute(
                             "UPDATE workflows SET status='REVIEW_REQUIRED',current_step='candidate_review',payload=?,updated_at=? "
-                            "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
+                            "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD' AND payload=?",
                             (
                                 json.dumps(workflow_payload, sort_keys=True),
                                 utc(),
                                 workflow_id,
                                 project_id,
+                                workflow_row["payload"],
                             ),
                         )
                         if updated.rowcount != 1:
@@ -5672,12 +5825,91 @@ def scan_to_cad(
             "message": "Kandidáta zkontrolujte a potvrďte, než jej použijete jako finální model.",
         }
     except Exception as exc:
+        if workflow_id and _attempt_token:
+            _fail_claimed_scan_to_cad_attempt(
+                store,
+                project_id,
+                workflow_id,
+                _attempt_token,
+                {
+                    "reason_code": (
+                        "PROJECT_REVISION_CONFLICT"
+                        if isinstance(exc, Conflict)
+                        else "RECONSTRUCTION_ERROR"
+                    ),
+                    "message": str(exc),
+                },
+            )
         return {
             "status": "RECONSTRUCTION_ERROR",
             "project_id": project_id,
             "asset_id": asset_id,
             "error": str(exc),
         }
+
+
+@mcp.tool()
+def scan_to_cad(
+    input_path: str = "",
+    project_id: str = "",
+    asset_id: str = "",
+    expected_revision: int | None = None,
+    scale_mm_per_source_unit: float | None = None,
+    reference_id: str = "",
+    confirm_reconstruction: bool = True,
+    enable_design_intent: bool = True,
+    reference_photo_paths: list[str] | None = None,
+    workflow_id: str = "",
+) -> dict:
+    """Build a reviewable first CAD draft from a scan; ask only for missing physical scale or other blocking input."""
+    if not workflow_id or not project_id:
+        return _scan_to_cad_impl(
+            input_path,
+            project_id,
+            asset_id,
+            expected_revision,
+            scale_mm_per_source_unit,
+            reference_id,
+            confirm_reconstruction,
+            enable_design_intent,
+            reference_photo_paths,
+            workflow_id,
+        )
+
+    lock = None
+    token = None
+    store = get_store()
+    try:
+        lock = WorkflowAttemptLock.acquire(store.root, workflow_id)
+    except WorkflowAttemptBusy:
+        return {
+            "status": "WORKFLOW_BUSY",
+            "project_id": project_id,
+            "workflow_id": workflow_id,
+            "retryable": True,
+            "message": "Another reconstruction attempt is active for this workflow.",
+        }
+    try:
+        token = _claim_scan_to_cad_attempt(store, project_id, workflow_id)
+        return _scan_to_cad_impl(
+            input_path,
+            project_id,
+            asset_id,
+            expected_revision,
+            scale_mm_per_source_unit,
+            reference_id,
+            confirm_reconstruction,
+            enable_design_intent,
+            reference_photo_paths,
+            workflow_id,
+            _attempt_token=token,
+        )
+    finally:
+        try:
+            if token:
+                _release_scan_to_cad_attempt(store, project_id, workflow_id, token)
+        finally:
+            lock.release()
 
 
 def _cleaning_asset(
