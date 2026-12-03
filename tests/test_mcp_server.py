@@ -312,6 +312,80 @@ server.main()
     asyncio.run(exercise_server())
 
 
+def test_scan_to_cad_mcp_stdio_process_crash_reclaims_same_workflow(mcp_env, tmp_path):
+    import asyncio
+    from mcp import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+
+    pid, aid, data_dir = mcp_env
+    store = ms.get_store()
+    workflow_id = "wf-mcp-crash-recovery"
+    _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
+    crashed = tmp_path / "engine-crashed"
+    recovered = tmp_path / "engine-recovered"
+    crash_script = f'''import os
+from pathlib import Path
+import scan2cad_recovery.mcp_server as server
+class CrashingEngine:
+    def process_and_reconstruct(self, *_args, **_kwargs):
+        Path({str(crashed)!r}).write_text("claimed")
+        os._exit(73)
+server._new_smart_gpu_engine = CrashingEngine
+server.main()
+'''
+    recovery_script = f'''from pathlib import Path
+import scan2cad_recovery.mcp_server as server
+class RecoveryEngine:
+    def process_and_reconstruct(self, *_args, **_kwargs):
+        Path({str(recovered)!r}).write_text("claimed")
+        return {{"status": "REVIEW_REQUIRED", "reason_code": "TEST_REVIEW"}}
+server._new_smart_gpu_engine = RecoveryEngine
+server.main()
+'''
+
+    async def call_in_process(script):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-c", script, "--data-dir", str(data_dir)],
+            cwd=ROOT,
+        )
+        async with stdio_client(params) as (read_stream, write_stream):
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                return await session.call_tool("scan_to_cad", {
+                    "project_id": pid,
+                    "asset_id": aid,
+                    "expected_revision": 1,
+                    "workflow_id": workflow_id,
+                })
+
+    async def exercise_server_restart():
+        with pytest.raises(Exception) as crash_error:
+            await asyncio.wait_for(call_in_process(crash_script), timeout=30)
+        assert not isinstance(crash_error.value, asyncio.TimeoutError)
+        assert crashed.exists(), "server did not crash inside reconstruction"
+        with store.connect() as c:
+            payload = json.loads(
+                c.execute("SELECT payload FROM workflows WHERE id=?", (workflow_id,)).fetchone()[0]
+            )
+        assert payload["_scan_to_cad_claim"]["token"]
+
+        result = await asyncio.wait_for(call_in_process(recovery_script), timeout=30)
+        result_json = json.loads(
+            "".join(item.text for item in result.content if hasattr(item, "text"))
+        )
+        assert recovered.exists(), "new server did not reclaim the workflow and enter reconstruction"
+        assert result_json["workflow_status"] == "FAILED_TERMINAL"
+        with store.connect() as c:
+            row = c.execute(
+                "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
+            ).fetchone()
+        assert row["status"] == "FAILED_TERMINAL"
+        assert "_scan_to_cad_claim" not in json.loads(row["payload"])
+
+    asyncio.run(exercise_server_restart())
+
+
 def test_mcp_server_primes_trimesh_on_startup_thread(monkeypatch):
     import builtins
     import threading
