@@ -166,9 +166,13 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
     def full_disk_at_commit(store):
         with transaction(store) as connection:
             yield connection
-            error = sqlite3.OperationalError("database or disk is full")
-            error.sqlite_errorcode = sqlite3.SQLITE_FULL
-            raise error
+            page_limit = connection.execute("PRAGMA page_count").fetchone()[0]
+            connection.execute(f"PRAGMA max_page_count = {page_limit}")
+            with pytest.raises(sqlite3.OperationalError) as failure:
+                connection.execute("CREATE TABLE capacity_probe (data BLOB)")
+                connection.execute("INSERT INTO capacity_probe VALUES (zeroblob(1048576))")
+            assert failure.value.sqlite_errorcode == sqlite3.SQLITE_FULL
+            raise failure.value
 
     with monkeypatch.context() as patch:
         if failure_stage == "octree-write":
