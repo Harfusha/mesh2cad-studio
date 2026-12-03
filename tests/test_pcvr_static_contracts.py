@@ -368,10 +368,14 @@ def test_headless_pcvr_builder_has_nonblocking_unity_and_windows_build_gates():
     script = (ROOT / "scripts" / "build_pcvr_windows.ps1").read_text(encoding="utf-8")
     build = (UNITY / "Editor" / "QuestPcvrBuild.cs").read_text(encoding="utf-8")
     assert "Application.isBatchMode" in builder
+    assert "if (!EditorSceneManager.SaveScene(scene, ScenePath))" in builder
     assert "XRGeneralSettingsPerBuildTarget" in build
     assert "OpenXR" in build
     assert "QuestPcvrSceneBuilder.Generate" in script
     assert "QuestPcvrBuild.BuildWindows" in script
+    assert script.index("Assert-UnityLogMarker -LogPath $sceneLog") < script.index(
+        "$buildLog = Invoke-UnityMethod"
+    )
     assert "Get-FileHash" in script
     assert "SCAN2CAD_SESSION_TOKEN" in script
 

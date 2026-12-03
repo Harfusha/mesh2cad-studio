@@ -58,7 +58,7 @@ if ($editorVersion -ne $version) {
 
 $logs = Join-Path $project 'BuildLogs'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
-$stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
+$stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') + '-' + [Guid]::NewGuid().ToString('N')
 
 function Stop-UnityProcessTree {
     param([System.Diagnostics.Process]$Process)
@@ -71,6 +71,17 @@ function Stop-UnityProcessTree {
         if (-not $Process.HasExited) {
             throw "taskkill failed with exit code $LASTEXITCODE for Unity process $($Process.Id)."
         }
+    }
+}
+
+function Assert-UnityLogMarker {
+    param(
+        [Parameter(Mandatory)][string]$LogPath,
+        [Parameter(Mandatory)][string]$Marker
+    )
+    $pattern = [regex]::Escape($Marker) + '(\s|$)'
+    if (-not (Select-String -LiteralPath $LogPath -Pattern $pattern -Encoding UTF8 -Quiet)) {
+        throw "Unity method exited successfully without the expected marker '$Marker'. Log: $LogPath"
     }
 }
 
@@ -212,7 +223,9 @@ $exe = Join-Path $distDir 'Scan2CAD_VR.exe'
 $data = Join-Path $distDir 'Scan2CAD_VR_Data'
 $distributionManifest = Join-Path $distDir 'Scan2CAD_VR.build-manifest.json'
 $sceneLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrSceneBuilder.Generate' 'scene'
-$scene = Join-Path $project 'Assets\Scenes\Scan2CADQuestPCVR.unity'
+$sceneAsset = 'Assets/Scenes/Scan2CADQuestPCVR.unity'
+Assert-UnityLogMarker -LogPath $sceneLog -Marker "Scan2CAD PCVR scene generated for Windows build: $sceneAsset"
+$scene = Join-Path $project $sceneAsset
 if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
     throw 'Scene generator succeeded without creating the PCVR scene.'
 }
@@ -227,6 +240,7 @@ try {
         $env:SCAN2CAD_PCVR_VERSION = $previousPackageVersion
     }
 }
+Assert-UnityLogMarker -LogPath $buildLog -Marker "Scan2CAD PCVR build finished at $exe."
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw 'Unity builder returned success but no PCVR executable exists.'
 }

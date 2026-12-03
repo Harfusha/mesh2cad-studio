@@ -86,8 +86,9 @@ OpenXR loader, validates the scene and builds the player. Use `-UnityEditorPath`
 for a nonstandard editor location. The selected editor must match the pinned
 version. Scene generation and player build each have a 120-minute timeout.
 Override it with `-UnityTimeoutMinutes`. On timeout, the wrapper stops the
-launched Unity process tree and reports its log path. `-SkipBackendSmoke` skips
-the optional live backend check.
+launched Unity process tree and reports its log path. It checks the current
+run's scene save and build success messages before writing the manifest.
+`-SkipBackendSmoke` skips the optional live backend check.
 
 Build outputs:
 

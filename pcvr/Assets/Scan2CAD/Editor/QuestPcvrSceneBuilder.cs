@@ -236,7 +236,8 @@ namespace Scan2CAD.EditorTools
                 pointBrush, modeler, heatmap);
 
             Directory.CreateDirectory("Assets/Scenes");
-            EditorSceneManager.SaveScene(scene, ScenePath);
+            if (!EditorSceneManager.SaveScene(scene, ScenePath))
+                throw new InvalidOperationException("Could not save the Scan2CAD PCVR scene: " + ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
             if (Application.isBatchMode)
