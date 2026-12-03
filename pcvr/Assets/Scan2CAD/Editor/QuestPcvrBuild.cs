@@ -69,7 +69,18 @@ namespace Scan2CAD.EditorTools
                 }
                 if (!hasRig || !hasPassthrough || !hasLeft || !hasRight ||
                     !hasWorkspace || !hasViewport || !hasHud || !hasPointer)
-                    return "Generated scene is missing Meta passthrough, both cameras or VR workspace/UI.";
+                {
+                    var missing = new System.Collections.Generic.List<string>();
+                    if (!hasRig) missing.Add("OVRManager");
+                    if (!hasPassthrough) missing.Add("OVRPassthroughLayer");
+                    if (!hasLeft) missing.Add("left PassthroughCameraAccess");
+                    if (!hasRight) missing.Add("right PassthroughCameraAccess");
+                    if (!hasWorkspace) missing.Add("QuestVrWorkspace");
+                    if (!hasViewport) missing.Add("QuestVrModelViewport");
+                    if (!hasHud) missing.Add("QuestCaptureHud");
+                    if (!hasPointer) missing.Add("QuestVrHudPointer");
+                    return "Generated scene is missing: " + string.Join(", ", missing) + ".";
+                }
             }
             finally
             {

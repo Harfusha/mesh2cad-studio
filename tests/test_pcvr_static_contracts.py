@@ -229,6 +229,20 @@ def test_unity_manifest_and_generated_scene_path_are_consistent():
     assert "PassthroughCameraAccess.CameraPositionType.Right" in builder
 
 
+def test_pcvr_preflight_names_each_missing_scene_component():
+    build = _cs_source("Editor/QuestPcvrBuild.cs")
+
+    assert 'missing.Add("OVRManager")' in build
+    assert 'missing.Add("OVRPassthroughLayer")' in build
+    assert 'missing.Add("left PassthroughCameraAccess")' in build
+    assert 'missing.Add("right PassthroughCameraAccess")' in build
+    assert 'missing.Add("QuestVrWorkspace")' in build
+    assert 'missing.Add("QuestVrModelViewport")' in build
+    assert 'missing.Add("QuestCaptureHud")' in build
+    assert 'missing.Add("QuestVrHudPointer")' in build
+    assert 'string.Join(", ", missing)' in build
+
+
 def test_two_cameras_are_snapshotted_before_jpeg_encoding():
     bridge = _cs_source("QuestCaptureBridge.cs")
     left = bridge.index("var leftSnapshot = leftPixels.ToArray();")

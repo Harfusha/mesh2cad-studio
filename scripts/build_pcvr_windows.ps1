@@ -74,6 +74,17 @@ function Stop-UnityProcessTree {
     }
 }
 
+function Write-UnityLogTail {
+    param([Parameter(Mandatory)][string]$LogPath)
+    if (-not (Test-Path -LiteralPath $LogPath -PathType Leaf)) { return }
+    Write-Host "Unity log tail (last 40 lines): $LogPath"
+    try {
+        Get-Content -LiteralPath $LogPath -Tail 40 -ErrorAction Stop | Write-Host
+    } catch {
+        Write-Warning "Could not read Unity log tail: $($_.Exception.Message)"
+    }
+}
+
 function Assert-UnityLogMarker {
     param(
         [Parameter(Mandatory)][string]$LogPath,
@@ -81,6 +92,7 @@ function Assert-UnityLogMarker {
     )
     $pattern = [regex]::Escape($Marker) + '(\s|$)'
     if (-not (Select-String -LiteralPath $LogPath -Pattern $pattern -Encoding UTF8 -Quiet)) {
+        Write-UnityLogTail -LogPath $LogPath
         throw "Unity method exited successfully without the expected marker '$Marker'. Log: $LogPath"
     }
 }
@@ -122,6 +134,7 @@ function Invoke-UnityMethod {
                 $terminationError = "Unity process $($process.Id) did not exit after termination."
             }
             $detail = if ($terminationError) { " $terminationError" } else { '' }
+            Write-UnityLogTail -LogPath $log
             throw "Unity method timed out after $UnityTimeoutMinutes minutes: $Method.$detail Log: $log"
         }
         try {

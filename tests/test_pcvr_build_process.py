@@ -29,7 +29,7 @@ POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 )
 def test_unity_method_waits_and_fails_closed(tmp_path, mode, expected, killed):
     source = SCRIPT.read_text(encoding="utf-8")
-    start = source.index("function Assert-UnityLogMarker {")
+    start = source.index("function Write-UnityLogTail {")
     end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
     function_source = source[start:end]
     harness = r'''
@@ -62,7 +62,8 @@ function Start-UnityProcess {
     $log = $ArgumentList[[Array]::IndexOf($ArgumentList, '-logFile') + 1]
     $script:FakeArguments = $ArgumentList
     $log = $log.Trim('"')
-    Set-Content -LiteralPath $log -Encoding UTF8 -Value 'fake diagnostic'
+    Set-Content -LiteralPath $log -Encoding UTF8 -Value 'LOG_HEAD_SENTINEL'
+    2..45 | ForEach-Object { Add-Content -LiteralPath $log -Value "fake diagnostic line $_" }
     if ($script:FakeMode -eq 'success') {
         Add-Content -LiteralPath $log -Value "Scan2CAD PCVR build finished at $($env:PCVR_FAKE_PLAYER)."
     } elseif ($script:FakeMode -eq 'wrong-output') {
@@ -121,6 +122,10 @@ $logArgument = $script:FakeArguments[[Array]::IndexOf($script:FakeArguments, '-l
     assert [path.read_text(encoding="utf-8") for path in retained] == [path.name for path in retained]
     if mode == "hang":
         assert "Log:" in output
+    if mode in {"stale", "wrong-output", "hang"}:
+        assert "Unity log tail (last 40 lines):" in output
+        assert "fake diagnostic line 45" in output
+        assert "LOG_HEAD_SENTINEL" not in output
 
 
 @pytest.mark.skipif(os.name != "nt" or POWERSHELL is None, reason="Windows PowerShell is unavailable")
