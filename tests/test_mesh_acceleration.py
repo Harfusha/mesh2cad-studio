@@ -1,3 +1,5 @@
+import sys
+
 import numpy as np
 import pytest
 
@@ -168,6 +170,47 @@ def test_vertex_cluster_candidate_is_bounded_and_preserves_open_boundary_geometr
     source_keys = np.unique(source_boundary, axis=0)
     candidate_keys = np.unique(candidate_boundary, axis=0)
     np.testing.assert_array_equal(candidate_keys, source_keys)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows native geometry library required")
+def test_native_vertex_cluster_matches_cpu_fallback_exactly(monkeypatch):
+    from scan2cad_recovery import mesh_acceleration
+    from scan2cad_recovery.rust_geometry import voxel_cluster_labels_rust
+
+    lo, hi = np.iinfo(np.int64).min, np.iinfo(np.int64).max
+    keys = np.array([
+        [hi, 0, 0, 0], [lo, 2, 0, 0], [-4, 0, 1, 0],
+        [-4, -1, 1, 0], [-4, 0, 1, 12], [-4, 0, 1, 0], [lo, 2, 0, 0],
+    ], dtype=np.int64)
+    groups, expected = np.unique(keys, axis=0, return_inverse=True)
+    labels, count = voxel_cluster_labels_rust(keys)
+    np.testing.assert_array_equal(labels, expected)
+    assert count == len(groups)
+    assert voxel_cluster_labels_rust(keys.astype(np.int32)) is None
+    assert voxel_cluster_labels_rust(keys[:, :3]) is None
+
+    calls = []
+
+    def observe_native(keys):
+        labels = voxel_cluster_labels_rust(keys)
+        assert labels is not None
+        calls.append(keys.shape)
+        return labels
+
+    side = 100
+    y, x = np.indices((side, side), dtype=np.float64)
+    vertices = np.column_stack((x.ravel() - 50, y.ravel(), np.zeros(side * side)))
+    faces = triangulated_grid(side)
+    kwargs = {"max_faces": 4_000, "cell_size": 2.0, "prefer_gpu": False}
+    monkeypatch.setattr(mesh_acceleration, "voxel_cluster_labels_rust", observe_native)
+    native = mesh_acceleration.voxel_cluster_mesh_candidate(vertices, faces, **kwargs)
+    assert calls and all(shape == (side * side, 4) for shape in calls)
+
+    monkeypatch.setattr(mesh_acceleration, "voxel_cluster_labels_rust", lambda _keys: None)
+    fallback = mesh_acceleration.voxel_cluster_mesh_candidate(vertices, faces, **kwargs)
+    for key in ("vertices", "faces"):
+        np.testing.assert_array_equal(native.pop(key), fallback.pop(key))
+    assert native == fallback
 
 
 def test_cuda_vertex_cluster_candidate_matches_cpu_when_available():

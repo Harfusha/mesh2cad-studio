@@ -1,4 +1,4 @@
-"""Optional GPU acceleration for large, topology-preserving mesh operations."""
+"""Optional native and GPU acceleration for topology-preserving mesh operations."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import logging
 import math
 import numpy as np
 from .gpu_runtime import cuda_is_usable
+from .rust_geometry import voxel_cluster_labels_rust
 
 logger = logging.getLogger(__name__)
 
@@ -423,10 +424,15 @@ def voxel_cluster_mesh_candidate(
             clustered_faces = mapped_faces[first].cpu().numpy()
             torch.cuda.synchronize()
         else:
-            unique_keys, inverse = np.unique(keys, axis=0, return_inverse=True)
-            sums = np.zeros((len(unique_keys), 3), dtype=np.float64)
+            grouping = voxel_cluster_labels_rust(keys)
+            if grouping is None:
+                unique_keys, inverse = np.unique(keys, axis=0, return_inverse=True)
+                group_count = len(unique_keys)
+            else:
+                inverse, group_count = grouping
+            sums = np.zeros((group_count, 3), dtype=np.float64)
             np.add.at(sums, inverse, points)
-            counts = np.bincount(inverse, minlength=len(unique_keys))
+            counts = np.bincount(inverse, minlength=group_count)
             clustered_vertices = sums / counts[:, None]
             mapped_faces = inverse[triangles]
             valid = (

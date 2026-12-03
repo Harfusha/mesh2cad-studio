@@ -457,6 +457,11 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             ]
             octree_partition.restype = c_int
 
+        voxel_cluster_labels = getattr(lib, "s2c_rust_voxel_cluster_labels", None)
+        if voxel_cluster_labels is not None:
+            voxel_cluster_labels.argtypes = [POINTER(c_int64), c_size_t, POINTER(c_int64), c_size_t]
+            voxel_cluster_labels.restype = c_int64
+
         _RUST_LIB = lib
         return _RUST_LIB
     except (OSError, AttributeError):
@@ -706,6 +711,25 @@ def octree_partition_node_rust(
         offsets.ctypes.data_as(POINTER(c_uint64)), offsets.size,
     )
     return (child_points, child_colors, offsets) if status == 0 else None
+
+
+def voxel_cluster_labels_rust(keys: np.ndarray) -> tuple[np.ndarray, int] | None:
+    """Return inverse labels in lexicographic voxel-key order when the kernel is available."""
+    if (
+        keys.dtype != np.int64 or keys.ndim != 2 or keys.shape[1] != 4
+        or not len(keys) or not keys.flags.c_contiguous or not keys.flags.aligned
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_voxel_cluster_labels", None) if lib else None
+    if native is None:
+        return None
+    inverse = np.empty(len(keys), dtype=np.int64)
+    count = native(
+        keys.ctypes.data_as(POINTER(c_int64)), keys.size,
+        inverse.ctypes.data_as(POINTER(c_int64)), inverse.size,
+    )
+    return (inverse, count) if 0 < count <= len(inverse) else None
 
 
 def plane_scores_guarded_rust(points: np.ndarray, planes: np.ndarray, threshold: float) -> np.ndarray | None:

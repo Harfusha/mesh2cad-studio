@@ -105,7 +105,7 @@ The acceleration layers are separate:
 
 - CadQuery/OpenCASCADE geometry is CPU work.
 - Selected point-cloud, registration, distance and reconstruction operations can use PyTorch/CUDA, subject to [`gpu_runtime.py`](../scan2cad_recovery/gpu_runtime.py) and [`gpu_scheduler.py`](../scan2cad_recovery/gpu_scheduler.py).
-- `rust_geometry.py` loads the Windows geometry DLL through `ctypes`; selected functions have Python/NumPy alternatives when the native capability is unavailable. There is no automatic Linux/macOS native-library loader implied by the existence of a Rust crate.
+- `rust_geometry.py` loads the Windows geometry DLL through `ctypes`; selected functions have Python/NumPy alternatives when the native capability is unavailable. CPU mesh clustering uses the optional Rust kernel to group signed voxel keys in the same lexicographic order as NumPy, including the IDs that keep protected boundary vertices separate. Centroids, face order and candidate validation use the existing calculations. There is no automatic Linux/macOS native-library loader implied by the existence of a Rust crate.
 - Backend-specific capability/resource reports decide whether an operation can use a CPU alternative or must report unavailability. GPU support is not a blanket claim that every path is accelerated or has an equivalent fallback.
 
 Local AI runs through [`model_manager.py`](../scan2cad_recovery/model_manager.py) and the adaptive decision client. Ollama/llama.cpp profiles, installed model identity and successful inference are separate states. The adaptive tabular predictor uses versioned Ridge weights or cold-start priors. See [local AI runtimes and profiles](OFFLINE_MODELS_MANIFEST.md).

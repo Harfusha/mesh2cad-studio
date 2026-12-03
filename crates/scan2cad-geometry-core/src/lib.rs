@@ -3,6 +3,7 @@ use std::os::raw::{c_char, c_double, c_int};
 use std::slice;
 
 mod evidence_voxel;
+mod voxel_cluster_labels;
 
 #[allow(clippy::too_many_arguments)]
 pub fn stereo_lr_consistency(
