@@ -15,6 +15,7 @@ Protocol details and current tracking limitations are in
 | --- | --- | --- |
 | [Guided workflow checks, 2026-11-29](evidence/finished-workflows-2026-11-29/README.md) | The recorded Python source/workspace tests and production C# helper assertions passed in that session | Unity component compilation, player rendering, controller comfort or Quest camera operation |
 | [Unity compilation, 2026-11-30](superpowers/evidence/pcvr-unity-compile-2026-11-30.json) | Project import and C# compilation completed with Unity 6000.5.4f1 and zero compile errors | Play Mode, XR simulation, IL2CPP/player execution, headset or camera calibration |
+| [Windows PCVR build, 2026-12-03](SCAN2CAD_MASTER_STATUS.md) | The wrapper published the Windows AMD64 player from `6f6879d`. Both Unity phases exited 0, and the archived and canonical manifests match the build logs, executable SHA-256, runtime version metadata, and data file count. | Player launch, live backend for this build, headset, camera calibration or physical measurement |
 | [PCVR CI definition](../.github/workflows/pcvr-geometry.yml) | Defines synthetic Python stereo/source checks and the .NET helper harness | A workflow definition is not a passing run and does not build/run Unity |
 
 The 2026-11-30 record points to a local Windows compile log; the JSON summary is

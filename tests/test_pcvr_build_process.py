@@ -48,6 +48,7 @@ class FakeProcess {
         if ($this.FirstWaitMilliseconds -eq 0) { $this.FirstWaitMilliseconds = $milliseconds }
         return $this.Mode -ne 'hang'
     }
+    [void]Dispose() { }
 }
 $logs = Join-Path $env:PCVR_FAKE_LOGS 'build logs with spaces'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
@@ -56,9 +57,8 @@ $project = Join-Path $logs 'Unity Project with spaces'
 $UnityEditorPath = 'fake-unity.exe'
 $script:FakeMode = $env:PCVR_FAKE_MODE
 $script:KilledPid = 0
-function Start-Process {
-    param($FilePath, $ArgumentList, [switch]$PassThru, [switch]$NoNewWindow, [switch]$Wait)
-    if ($Wait) { throw 'unbounded Start-Process -Wait is forbidden in this harness' }
+function Start-UnityProcess {
+    param($FilePath, $ArgumentList)
     $log = $ArgumentList[[Array]::IndexOf($ArgumentList, '-logFile') + 1]
     $script:FakeArguments = $ArgumentList
     $log = $log.Trim('"')
@@ -121,6 +121,51 @@ $logArgument = $script:FakeArguments[[Array]::IndexOf($script:FakeArguments, '-l
     assert [path.read_text(encoding="utf-8") for path in retained] == [path.name for path in retained]
     if mode == "hang":
         assert "Log:" in output
+
+
+@pytest.mark.skipif(os.name != "nt" or POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_process_start_retains_native_exit_codes_in_windows_powershell_51(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Start-UnityProcess {")
+    end = source.index("\nfunction Invoke-UnityMethod", start)
+    function_source = source[start:end]
+    harness = r'''
+if ($PSVersionTable.PSVersion.Major -ne 5) { throw "Expected Windows PowerShell 5.1, got $($PSVersionTable.PSVersion)." }
+$source = @'
+using System;
+class ExitChild {
+    static int Main(string[] args) { return Int32.Parse(args[0]); }
+}
+'@
+$compiler = New-Object Microsoft.CSharp.CSharpCodeProvider
+$parameters = New-Object System.CodeDom.Compiler.CompilerParameters
+$parameters.GenerateExecutable = $true
+$parameters.OutputAssembly = Join-Path $env:PCVR_EXIT_TEST_ROOT 'native exit child.exe'
+$parameters.ReferencedAssemblies.Add('System.dll') | Out-Null
+$compiled = $compiler.CompileAssemblyFromSource($parameters, $source)
+if ($compiled.Errors.HasErrors) { throw ($compiled.Errors | Out-String) }
+foreach ($expected in @(0, 23)) {
+    $process = Start-UnityProcess -FilePath $parameters.OutputAssembly -ArgumentList @([string]$expected)
+    try {
+        if (-not $process.WaitForExit(30000)) { throw "Native child $expected timed out." }
+        if ($process.ExitCode -ne $expected) { throw "Expected exit code $expected, got $($process.ExitCode)." }
+    } finally { $process.Dispose() }
+}
+'NATIVE_EXIT_CODES=0,23'
+'''
+    runner = tmp_path / "native exit codes.ps1"
+    runner.write_text("$ErrorActionPreference = 'Stop'\n" + function_source + "\n" + harness, encoding="utf-8")
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        capture_output=True,
+        text=True,
+        timeout=45,
+        env={**os.environ, "PCVR_EXIT_TEST_ROOT": str(tmp_path)},
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "NATIVE_EXIT_CODES=0,23" in output
 
 
 def test_windows_pcvr_build_kills_owned_tree_without_deleting_prior_outputs():

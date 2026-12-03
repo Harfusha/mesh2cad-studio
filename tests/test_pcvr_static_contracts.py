@@ -725,7 +725,7 @@ def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
         in script
     )
     assert "-AllowEditorVersionMismatch" not in script
-    assert "Start-Process -FilePath $UnityEditorPath" in script
+    assert "ProcessStartInfo" in script and "Process]::Start(" in script
     assert "$process.ExitCode" in script
     assert "GetComponentInChildren<OVRPassthroughLayer>(true)" in build
     assert "overlayType" not in build

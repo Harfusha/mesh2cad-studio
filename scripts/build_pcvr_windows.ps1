@@ -85,42 +85,66 @@ function Assert-UnityLogMarker {
     }
 }
 
+function Start-UnityProcess {
+    param([string]$FilePath, [string[]]$ArgumentList)
+    # Windows PowerShell 5.1 can lose ExitCode with Start-Process -NoNewWindow.
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    $startInfo.Arguments = $ArgumentList -join ' '
+    $startInfo.WorkingDirectory = (Get-Location).ProviderPath
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    return [System.Diagnostics.Process]::Start($startInfo)
+}
+
 function Invoke-UnityMethod {
     param([string]$Method, [string]$Name)
     $log = Join-Path $logs "$stamp-$Name.log"
     Write-Host "Unity $Method"
     try {
-        $process = Start-Process -FilePath $UnityEditorPath -ArgumentList @(
+        $process = Start-UnityProcess -FilePath $UnityEditorPath -ArgumentList @(
             '-batchmode', '-nographics', '-quit', '-projectPath', "`"$project`"",
             '-buildTarget', 'Win64', '-executeMethod', $Method, '-logFile', "`"$log`""
-        ) -PassThru -NoNewWindow
+        )
     } catch {
         throw "Unity method could not start: $Method. Log: $log. $($_.Exception.Message)"
     }
-    $timeoutMilliseconds = [int]($UnityTimeoutMinutes * 60000)
-    if (-not $process.WaitForExit($timeoutMilliseconds)) {
-        $terminationError = $null
+    try {
+        $timeoutMilliseconds = [int]($UnityTimeoutMinutes * 60000)
+        if (-not $process.WaitForExit($timeoutMilliseconds)) {
+            $terminationError = $null
+            try {
+                Stop-UnityProcessTree -Process $process
+            } catch {
+                $terminationError = $_.Exception.Message
+            }
+            if (-not $process.WaitForExit(5000) -and -not $terminationError) {
+                $terminationError = "Unity process $($process.Id) did not exit after termination."
+            }
+            $detail = if ($terminationError) { " $terminationError" } else { '' }
+            throw "Unity method timed out after $UnityTimeoutMinutes minutes: $Method.$detail Log: $log"
+        }
         try {
-            Stop-UnityProcessTree -Process $process
+            $exitCode = $process.ExitCode
         } catch {
-            $terminationError = $_.Exception.Message
+            throw "Unity method exit code unavailable: $Method. Log: $log. $($_.Exception.Message)"
         }
-        if (-not $process.WaitForExit(5000) -and -not $terminationError) {
-            $terminationError = "Unity process $($process.Id) did not exit after termination."
+        if ($exitCode -isnot [int]) {
+            throw "Unity method exit code unavailable: $Method. Log: $log"
         }
-        $detail = if ($terminationError) { " $terminationError" } else { '' }
-        throw "Unity method timed out after $UnityTimeoutMinutes minutes: $Method.$detail Log: $log"
-    }
-    if ($process.ExitCode -ne 0) {
-        if (Test-Path -LiteralPath $log) {
-            Get-Content -Path $log -Tail 100 | Write-Host
+        if ($exitCode -ne 0) {
+            if (Test-Path -LiteralPath $log) {
+                Get-Content -LiteralPath $log -Tail 100 | Write-Host
+            }
+            throw "Unity method failed ($exitCode): $Method. Log: $log"
         }
-        throw "Unity method failed ($($process.ExitCode)): $Method. Log: $log"
+        if (-not (Test-Path -LiteralPath $log)) {
+            throw "Unity method produced no diagnostic log: $Method. Log: $log"
+        }
+        return $log
+    } finally {
+        $process.Dispose()
     }
-    if (-not (Test-Path -LiteralPath $log)) {
-        throw "Unity method produced no diagnostic log: $Method"
-    }
-    return $log
 }
 
 function Publish-PCVRBuild {
