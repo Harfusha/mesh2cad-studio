@@ -35,6 +35,152 @@ def test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls(capsys):
         assert action not in help_text
 
 
+def _seed_lifecycle_workflows(data_dir):
+    from scan2cad_recovery.store import Store, ident, utc
+
+    store = Store(data_dir)
+    project_id = ident("project")
+    now = utc()
+    rows = (
+        ("wf-guided", "REVERSE_ENGINEERING", "RUNNING", "{}"),
+        (
+            "wf-adaptive",
+            "ADAPTIVE_RECONSTRUCTION",
+            "RUNNING",
+            '{"mode":"ADAPTIVE_RECONSTRUCTION"}',
+        ),
+        (
+            "wf-adaptive-mode",
+            "REVERSE_ENGINEERING",
+            "RUNNING",
+            '{"mode":"ADAPTIVE_RECONSTRUCTION"}',
+        ),
+        ("wf-smart", "SMART_GPU_RECONSTRUCTION", "RUNNING", "{}"),
+        ("wf-cleaning", "FIXTURE_REMOVAL", "REVIEW_REQUIRED", "{}"),
+    )
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            (project_id, "Lifecycle", 1, now),
+        )
+        connection.executemany(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            [
+                (workflow_id, project_id, kind, status, "step", payload, now, now)
+                for workflow_id, kind, status, payload in rows
+            ],
+        )
+    return store, project_id
+
+
+def _lifecycle_state(store, project_id):
+    with store.connect() as connection:
+        statuses = {
+            row["id"]: row["status"]
+            for row in connection.execute(
+                "SELECT id,status FROM workflows WHERE project_id=?", (project_id,)
+            )
+        }
+        events = [
+            (row["type"], json.loads(row["payload"]))
+            for row in connection.execute(
+                "SELECT type,payload FROM events WHERE project_id=? ORDER BY rowid",
+                (project_id,),
+            )
+        ]
+    return statuses, events
+
+
+def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
+    import asyncio
+    import sys
+    from datetime import timedelta
+
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    from conftest import ROOT
+
+    data_dir = tmp_path / "mcp-data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    args = {"project_id": project_id}
+    other_statuses = {
+        "wf-adaptive": "RUNNING",
+        "wf-adaptive-mode": "RUNNING",
+        "wf-smart": "RUNNING",
+        "wf-cleaning": "REVIEW_REQUIRED",
+    }
+
+    async def call_in_process(*tools):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=[
+                "-m",
+                "scan2cad_recovery.mcp_server",
+                "--data-dir",
+                str(data_dir),
+            ],
+            cwd=ROOT,
+        )
+        async with stdio_client(params) as (read_stream, write_stream):
+            async with ClientSession(
+                read_stream,
+                write_stream,
+                read_timeout_seconds=timedelta(seconds=45),
+            ) as session:
+                await session.initialize()
+                results = []
+                for tool_name in tools:
+                    result = await session.call_tool(tool_name, args)
+                    assert not result.isError and result.content, (tool_name, result)
+                    results.append(json.loads(result.content[0].text))
+                return results
+
+    async def exercise():
+        paused, = await call_in_process("workflow_pause")
+        assert paused == {
+            "status": "PAUSED",
+            "project_id": project_id,
+            "workflow_ids": ["wf-guided"],
+        }
+        first_statuses, first_events = _lifecycle_state(store, project_id)
+        assert first_statuses == {**other_statuses, "wf-guided": "PAUSED"}
+        assert first_events == [("WORKFLOW_PAUSED", {"workflow_ids": ["wf-guided"]})]
+
+        state, resumed, cancelled, retry = await call_in_process(
+            "workflow_get_status", "workflow_resume", "workflow_cancel", "workflow_cancel"
+        )
+        assert state["status"] == "OK"
+        assert {
+            workflow["id"]: workflow["status"] for workflow in state["workflows"]
+        } == first_statuses
+        assert resumed == {
+            "status": "RUNNING",
+            "project_id": project_id,
+            "workflow_ids": ["wf-guided"],
+        }
+        assert cancelled == {
+            "status": "CANCELLED",
+            "project_id": project_id,
+            "workflow_ids": ["wf-guided"],
+        }
+        assert retry == {
+            "status": "NO_MATCHING_WORKFLOW",
+            "project_id": project_id,
+            "expected_status": ["RUNNING", "PAUSED", "WAITING_FOR_INPUT"],
+        }
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=150))
+    statuses, events = _lifecycle_state(store, project_id)
+    assert statuses == {**other_statuses, "wf-guided": "CANCELLED"}
+    assert events == [
+        ("WORKFLOW_PAUSED", {"workflow_ids": ["wf-guided"]}),
+        ("WORKFLOW_RESUMED", {"workflow_ids": ["wf-guided"]}),
+        ("WORKFLOW_CANCELLED", {"workflow_ids": ["wf-guided"]}),
+    ]
+
+
 def test_adaptive_resume_rejects_non_adaptive_workflow_without_transition(
     tmp_path, monkeypatch
 ):
@@ -80,90 +226,3 @@ def test_adaptive_resume_rejects_non_adaptive_workflow_without_transition(
         ).fetchone()
     assert saved["status"] == "PAUSED"
     assert saved["payload"] == "{}"
-
-
-def test_mcp_lifecycle_tools_skip_worker_backed_and_review_workflows(
-    tmp_path, monkeypatch
-):
-    from scan2cad_recovery import mcp_server
-    from scan2cad_recovery.store import Store, ident, utc
-
-    data_dir = tmp_path / "mcp"
-    store = Store(data_dir)
-    monkeypatch.setattr(mcp_server, "_data_dir", data_dir)
-    monkeypatch.setattr(mcp_server, "_store_instance", store)
-    project_id = ident("project")
-    now = utc()
-    rows = (
-        ("wf-guided", "REVERSE_ENGINEERING", "RUNNING", "{}"),
-        (
-            "wf-adaptive",
-            "ADAPTIVE_RECONSTRUCTION",
-            "RUNNING",
-            '{"mode":"ADAPTIVE_RECONSTRUCTION"}',
-        ),
-        (
-            "wf-adaptive-mode",
-            "REVERSE_ENGINEERING",
-            "RUNNING",
-            '{"mode":"ADAPTIVE_RECONSTRUCTION"}',
-        ),
-        ("wf-smart", "SMART_GPU_RECONSTRUCTION", "RUNNING", "{}"),
-        ("wf-cleaning", "FIXTURE_REMOVAL", "REVIEW_REQUIRED", "{}"),
-    )
-    with store.transaction() as connection:
-        connection.execute(
-            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
-            (project_id, "Lifecycle", 1, now),
-        )
-        connection.executemany(
-            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?)",
-            [
-                (workflow_id, project_id, kind, status, "step", payload, now, now)
-                for workflow_id, kind, status, payload in rows
-            ],
-        )
-
-    paused = mcp_server.workflow_pause(project_id)
-    assert paused["status"] == "PAUSED"
-    assert paused["workflow_ids"] == ["wf-guided"]
-    resumed = mcp_server.workflow_resume(project_id)
-    assert resumed["status"] == "RUNNING"
-    assert resumed["workflow_ids"] == ["wf-guided"]
-    cancelled = mcp_server.workflow_cancel(project_id)
-    assert cancelled["status"] == "CANCELLED"
-    assert cancelled["workflow_ids"] == ["wf-guided"]
-    unsupported_only = mcp_server.workflow_cancel(project_id)
-    assert unsupported_only == {
-        "status": "NO_MATCHING_WORKFLOW",
-        "project_id": project_id,
-        "expected_status": ["RUNNING", "PAUSED", "WAITING_FOR_INPUT"],
-    }
-
-    with store.connect() as connection:
-        statuses = {
-            row["id"]: row["status"]
-            for row in connection.execute(
-                "SELECT id,status FROM workflows WHERE project_id=?", (project_id,)
-            )
-        }
-        events = [
-            (row["type"], json.loads(row["payload"]))
-            for row in connection.execute(
-                "SELECT type,payload FROM events WHERE project_id=? ORDER BY rowid",
-                (project_id,),
-            )
-        ]
-    assert statuses == {
-        "wf-guided": "CANCELLED",
-        "wf-adaptive": "RUNNING",
-        "wf-adaptive-mode": "RUNNING",
-        "wf-smart": "RUNNING",
-        "wf-cleaning": "REVIEW_REQUIRED",
-    }
-    assert events == [
-        ("WORKFLOW_PAUSED", {"workflow_ids": ["wf-guided"]}),
-        ("WORKFLOW_RESUMED", {"workflow_ids": ["wf-guided"]}),
-        ("WORKFLOW_CANCELLED", {"workflow_ids": ["wf-guided"]}),
-    ]

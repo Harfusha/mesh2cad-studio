@@ -196,7 +196,9 @@ def test_adaptive_pipeline_keeps_unconsumed_object_intent_in_review():
     )
 
 
-def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(tmp_path: Path):
+def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(
+    tmp_path: Path, adaptive_reconstruction_ram
+):
     """F-011, F-012, F-023, F-057: Real worker execution, DB calibration gate, CAS & non-skip enforcement."""
     data_dir = tmp_path / "data"
     app = create_app(data_dir, token=_TOKEN)
