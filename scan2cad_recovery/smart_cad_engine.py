@@ -94,17 +94,44 @@ def sample_analysis_points(
     return points[rng.choice(len(points), max_points, replace=False)]
 
 
-def _prepare_with_adaptive_detail(vertices, faces, *, prepare):
-    """Retry mesh simplification at higher detail when its sampled error is high."""
-    from .mesh_quality_budget import prepare_with_adaptive_face_budget
+def _prepare_with_adaptive_detail(vertices, faces, *, prepare, before_quadric=None):
+    """Increase detail, then try one topology-aware CPU reduction when clustering fails."""
+    from .mesh_quality_budget import FaceBudgetExhausted, prepare_with_adaptive_face_budget
+    from .reconstruction.errors import GeneralReconstructionError
 
-    return prepare_with_adaptive_face_budget(
-        prepare,
-        vertices,
-        faces,
-        initial_faces=25_000,
-        maximum_faces=80_000,
-    )
+    initial_faces = 25_000
+    topology_guards = {"BOUNDARY_GEOMETRY_CHANGED", "MESH_TOPOLOGY_CHANGED"}
+    try:
+        return prepare_with_adaptive_face_budget(
+            prepare,
+            vertices,
+            faces,
+            initial_faces=initial_faces,
+            maximum_faces=80_000,
+        )
+    except FaceBudgetExhausted as clustered:
+        if clustered.rejection_reason not in topology_guards:
+            raise
+        if before_quadric:
+            before_quadric()
+        try:
+            reduced = prepare_with_adaptive_face_budget(
+                prepare,
+                vertices,
+                faces,
+                initial_faces=initial_faces,
+                maximum_faces=initial_faces,
+                prefer_gpu_cluster=False,
+            )
+        except ValueError as exc:
+            if (
+                isinstance(exc, (FaceBudgetExhausted, GeneralReconstructionError))
+                or str(exc) in topology_guards
+            ):
+                raise clustered from exc
+            raise
+        reduced["fallback_reason"] = clustered.rejection_reason
+        return reduced
 
 
 def _count_unique_faces(shape) -> int:
@@ -597,9 +624,13 @@ class SmartGPUEngine:
             report("mesh_prepared", "STARTED")
             try:
                 prepared_mesh = _prepare_with_adaptive_detail(
-                    mesh_vertices, faces_to_sew, prepare=prepare_reviewed_mesh
+                    mesh_vertices,
+                    faces_to_sew,
+                    prepare=prepare_reviewed_mesh,
+                    before_quadric=lambda: report("mesh_prepared", "STARTED"),
                 )
             except FaceBudgetExhausted as exc:
+                report("mesh_prepared", "STARTED")
                 return {
                     "status": "REVIEW_REQUIRED",
                     "reason_code": exc.code,
@@ -613,7 +644,10 @@ class SmartGPUEngine:
             mesh_simplification = {
                 "deviation": prepared_mesh["deviation"],
                 "face_budget": prepared_mesh["face_budget"],
+                "reduction_backend": prepared_mesh["reduction_backend"],
             }
+            if "fallback_reason" in prepared_mesh:
+                mesh_simplification["fallback_reason"] = prepared_mesh["fallback_reason"]
             clean_vertices, clean_faces = repair_and_remesh_gpu(
                 mesh_vertices, faces_to_sew, fill_holes=False
             )
@@ -805,13 +839,18 @@ class SmartGPUEngine:
         )
         if result_quality["status"] != "SUCCESS":
             reported_volume_mm3 = None
+        simplification_evidence = {
+            "mesh_simplification": mesh_simplification,
+            "simplification_deviation": mesh_simplification["deviation"],
+            "simplification_face_budget": mesh_simplification["face_budget"],
+        }
         val_report = {
             "status": result_quality["validation_status"],
             "reason": result_quality["reason"],
             "solid_status": solid_status,
             "solid_count": solid_count,
             "surface_topology": topology,
-            "mesh_simplification": mesh_simplification,
+            **simplification_evidence,
             "volume_mm3": round(reported_volume_mm3, 4)
             if reported_volume_mm3 is not None
             else None,
@@ -847,7 +886,7 @@ class SmartGPUEngine:
             "volume_mm3": reported_volume_mm3,
             "primitives": refined_primitives,
             "metrology": serializable_metrology,
-            "mesh_simplification": mesh_simplification,
+            **simplification_evidence,
             "coordinate_precision": cad_ir["coordinate_precision"],
             "artifacts": {
                 "step": str(step_path),

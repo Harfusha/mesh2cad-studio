@@ -45,6 +45,51 @@ def test_closed_mesh_detail_retries_from_original_until_deviation_passes():
     assert result["deviation"]["certified"] is False
 
 
+@pytest.mark.parametrize(("voxel_rejection", "quadric_rejection"), [
+    ("BOUNDARY_GEOMETRY_CHANGED", None),
+    ("MESH_TOPOLOGY_CHANGED", "BOUNDARY_GEOMETRY_CHANGED"),
+    ("SIMPLIFICATION_DEVIATION_TOO_HIGH", None),
+])
+def test_smart_tries_quadric_once_for_voxel_topology_failure(voxel_rejection, quadric_rejection):
+    from scan2cad_recovery.mesh_quality_budget import FaceBudgetExhausted
+
+    vertices = np.arange(18, dtype=np.float64).reshape(6, 3)
+    faces = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    attempts = []
+
+    def prepare(received_vertices, received_faces, *, max_faces, prefer_gpu_cluster=True):
+        assert received_vertices is vertices and received_faces is faces
+        attempts.append((max_faces, prefer_gpu_cluster))
+        if prefer_gpu_cluster:
+            error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+            error.rejection_reason = voxel_rejection
+            raise error
+        if quadric_rejection:
+            raise ValueError(quadric_rejection)
+        return {"vertices": vertices, "faces": faces, "deviation": {"certified": False},
+                "reduction_backend": "cpu_quadric"}
+
+    def run():
+        return _prepare_with_adaptive_detail(
+            vertices, faces, prepare=prepare, before_quadric=lambda: attempts.append("quadric")
+        )
+
+    if voxel_rejection == "SIMPLIFICATION_DEVIATION_TOO_HIGH" or quadric_rejection:
+        with pytest.raises(FaceBudgetExhausted) as raised:
+            run()
+        assert raised.value.rejection_reason == voxel_rejection
+        assert raised.value.maximum_faces == 80_000
+    else:
+        result = run()
+        assert result["fallback_reason"] == voxel_rejection
+        assert result["reduction_backend"] == "cpu_quadric"
+        assert result["face_budget"] == {"initial": 25_000, "used": 25_000, "maximum": 25_000, "refinements": 0}
+    expected = [(25_000, True), (50_000, True), (80_000, True)]
+    if voxel_rejection != "SIMPLIFICATION_DEVIATION_TOO_HIGH":
+        expected += ["quadric", (25_000, False)]
+    assert attempts == expected
+
+
 def test_smart_mesh_refusal_reports_the_guard_that_failed(tmp_path, monkeypatch):
     import trimesh
     from scan2cad_recovery import smart_cad_engine
@@ -456,6 +501,11 @@ def test_smart_gpu_pipeline_fandisk(tmp_path):
     assert (out / "model.cad.json").is_file()
     assert (out / "deviation_report.json").is_file()
     assert (out / "deviation_heatmap.ply").is_file()
+
+    validation = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    assert validation["simplification_deviation"] == res["simplification_deviation"]
+    assert validation["simplification_face_budget"] == res["simplification_face_budget"]
+    assert validation["mesh_simplification"]["reduction_backend"] == res["mesh_simplification"]["reduction_backend"]
 
     dev_data = json.loads((out / "deviation_report.json").read_text(encoding="utf-8"))
     assert "rms_deviation_mm" in dev_data

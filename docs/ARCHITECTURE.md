@@ -68,6 +68,13 @@ If the optional CadQuery or OpenCASCADE native library cannot be loaded during s
 
 The CAD IR compiler includes primitives, extrusions, revolve, hole patterns, rigid `TRANSFORM` features, Boolean operations, dress-up features, spline/torus operations and surface-backed operations. Rigid transforms use a finite 4×4 homogeneous matrix with an orthonormal, right-handed rotation. Adaptive CAD hypothesis scores compare a deterministic sample of up to 2,000 measured points bidirectionally with the tessellated B-Rep surface; RMS and worst-direction p95 guide candidate order, while independent validation remains the approval gate. Do not infer support from a handwritten operation count; the actual operation set is in the compiler. Raw Python execution through `cad_compile_script` is disabled; the MCP replacement is validated `cad_compile_ir`.
 
+SMART reconstruction increases the detail of a rejected voxel reduction up to
+80,000 faces. If the boundary or topology still differs, it tries CPU quadric
+reduction once at 25,000 faces using the original vertices and faces. The
+alternate candidate must pass the same mesh checks before B-Rep construction.
+The validation report records the reduction backend and the original guard
+that prompted the alternate attempt.
+
 FreeCAD script export supports the terminal rigid transform of a supported single-body model. It validates the transform with the CAD IR compiler before emitting the rotation and translation.
 
 [`adaptive/contracts.py`](../scan2cad_recovery/adaptive/contracts.py) distinguishes measured evidence (`RAW_MEASURED`, `REGISTERED_MEASURED`, `MULTIVIEW_TRIANGULATED`) from image constraints, AI priors, analytic inference, generated hypotheses and unknowns. Candidate representations include B-Rep solids/sheets, meshes, hybrid CAD/mesh, implicit surfaces and point clouds. They must retain their identity when ranked, validated and exported.

@@ -92,6 +92,11 @@ posuzujte podle jeho skutečného obsahu. Zkontrolujte výsledky geometrické va
 i odchylky vůči skenu. Stav `VALID_BREP` sám o sobě není výrobní schválení ani
 fyzická certifikace.
 
+U SMART rekonstrukce může po změně hranice nebo topologie při shlukování voxelů
+následovat jeden pokus o kvadrickou redukci na CPU. Pokus používá původní síť a
+stejné kontroly geometrie. Když projde, `mesh_simplification` v CAD IR a validaci
+uvádí použitý backend a důvod přechodu. Výsledný STEP stále vyžaduje kontrolu.
+
 ## CPU, CUDA a lokální modely
 
 Windows GPU extra používá PyTorch/CUDA. CadQuery/OpenCASCADE pracuje na CPU;
