@@ -174,8 +174,22 @@ def test_cross_candidate_over_real_mcp_stdio(tmp_path):
     from mcp.client.stdio import stdio_client
     _,project,_,_,_=_project_with_scans(tmp_path)
     v,f=mesh();path=tmp_path/'cross.stl';trimesh.Trimesh(vertices=v,faces=f,process=False).export(path)
+    assert len(f) < 25_000
+    reservation_attempt = tmp_path / 'gpu-reservation-attempted'
+    bootstrap = f'''\
+from pathlib import Path
+from scan2cad_recovery.gpu_scheduler import GPUScheduler
+from scan2cad_recovery import mcp_server
+
+def reject_reservation(*args, **kwargs):
+    Path({str(reservation_attempt)!r}).touch()
+    raise AssertionError('small reviewed mesh attempted shared GPU reservation')
+
+GPUScheduler.lease_vram = staticmethod(reject_reservation)
+mcp_server.main()
+'''
     async def run():
-        params=StdioServerParameters(command=sys.executable,args=['-m','scan2cad_recovery.mcp_server','--data-dir',str(tmp_path)])
+        params=StdioServerParameters(command=sys.executable,args=['-c',bootstrap,'--data-dir',str(tmp_path)])
         step='stdio startup'
         with (tmp_path/'mcp-stderr.log').open('w+',encoding='utf-8',errors='replace') as server_stderr:
             try:
@@ -239,3 +253,4 @@ def test_cross_candidate_over_real_mcp_stdio(tmp_path):
                 stderr=server_stderr.read()[-4000:].strip() or '<empty>'
                 raise AssertionError(f'MCP step {step} failed: {type(exc).__name__}: {exc}\nserver stderr (last 4 KB):\n{stderr}') from exc
     anyio.run(run)
+    assert not reservation_attempt.exists(), 'small reviewed mesh attempted shared GPU reservation'

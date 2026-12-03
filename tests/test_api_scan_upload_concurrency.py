@@ -155,7 +155,8 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
     original.raise_for_status()
     original_asset = original.json()["asset_id"]
     raw = workspace / "project_files" / project_id / "raw"
-    payload = build_payload(100_000)
+    point_count = 500_000
+    payload = build_payload(point_count)
 
     def full_disk(_fd):
         raise OSError(errno.ENOSPC, "injected disk capacity failure")
@@ -201,7 +202,10 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
     retry = client.post(f"{route}/upload?expected_revision=1&filename=after.ply",
                         headers=headers, content=payload)
     assert retry.status_code == 201, retry.text
-    assert retry.json()["revision"] == 2
+    uploaded = retry.json()
+    assert uploaded["revision"] == 2
+    assert uploaded["point_count"] == point_count
+    assert uploaded["sha256"] == hashlib.sha256(payload).hexdigest()
 
 
 @pytest.mark.parametrize("committed", [False, True])

@@ -88,7 +88,8 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path):
     scratch = tmp_path
     workspace = scratch / "workspace"
     workspace.mkdir()
-    source = build_payload(100_000)
+    point_count = 500_000
+    source = build_payload(point_count)
     source_digest = hashlib.sha256(source).hexdigest()
     first, port = _start_server(workspace, "initial")
     request = None
@@ -146,6 +147,8 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path):
         result = json.loads(upload_data)
         assert status == 201
         assert result["revision"] == 1
+        assert result["point_count"] == point_count
+        assert result["sha256"] == source_digest
         _, assets_data = _api(port, f"/api/v1/projects/{project_id}/assets")
         assets = json.loads(assets_data)
         assert len(assets) == 1
