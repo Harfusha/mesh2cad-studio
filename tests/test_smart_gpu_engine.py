@@ -90,6 +90,29 @@ def test_smart_tries_quadric_once_for_voxel_topology_failure(voxel_rejection, qu
     assert attempts == expected
 
 
+@pytest.mark.parametrize("stop_status", ["PAUSED", "CANCELLED"])
+def test_smart_stop_before_quadric_fallback_does_not_run_cpu_prepare(stop_status):
+    vertices = np.arange(18, dtype=np.float64).reshape(6, 3)
+    faces = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    attempts = []
+
+    def prepare(_vertices, _faces, *, max_faces, prefer_gpu_cluster=True):
+        attempts.append((max_faces, prefer_gpu_cluster))
+        error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+        error.rejection_reason = "MESH_TOPOLOGY_CHANGED"
+        raise error
+
+    def stop_before_quadric():
+        raise RuntimeError(stop_status)
+
+    with pytest.raises(RuntimeError, match=stop_status):
+        _prepare_with_adaptive_detail(
+            vertices, faces, prepare=prepare, before_quadric=stop_before_quadric
+        )
+
+    assert attempts == [(25_000, True), (50_000, True), (80_000, True)]
+
+
 def test_smart_mesh_refusal_reports_the_guard_that_failed(tmp_path, monkeypatch):
     import trimesh
     from scan2cad_recovery import smart_cad_engine
