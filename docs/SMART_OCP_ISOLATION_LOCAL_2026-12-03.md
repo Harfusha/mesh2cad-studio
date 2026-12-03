@@ -56,4 +56,10 @@ The complete non-browser suite did not pass: a 6 GiB process-tree cap caused Ope
 
 The freshly compiled Rust DLL (`b71c94dcc02636f8e5622575b1ff33aeec59283dd72f1dfb2ca7ff05baddaa97`) was passed as `SCAN2CAD_TEST_PLY_DLL` to five PLY regression files: 41 and 23 tests passed in two runs. These focused results do not replace the complete suite.
 
+## Sharded non-browser verification
+
+On source revision `9787b56eeaa441110a75f38b185e3e8bd6c2b3f1`, Windows x64, Python 3.11.9, Node 22 and `uv` 0.11.30, the `not browser and not distribution` selection was run with `--no-testmon` in 34 sequential, file-preserving pytest processes. OMP and OpenBLAS were limited to two threads, the CPU override was absent, and ten native-test DLL variables pointed at the fresh Rust DLL named above. The first 30 parts passed; part 31 initially failed because one 206,966,373-byte Git LFS scan was only a pointer. Its locally cached object matched the manifest SHA-256 and was checked out for that single path. Parts 31–34 then passed. Across the 34 successful parts: 3,576 selected test cases, five skips due to unavailable symlink creation, and 47 additional subtest results; JUnit reports 3,623 results, zero failures and zero errors. This is a complete **sharded selection**, not a single uninterrupted pytest run or GitHub CI. Receipts: `D:\CodexScratch\scan2cad-release-2e18acc\pytest-sharded-9787b56-all-native-receipt.json` and `D:\CodexScratch\scan2cad-release-2e18acc\pytest-sharded-9787b56-continuation-receipt.json`; exact commands and per-part JUnit paths are in the receipts.
+
+The earlier adaptive workflow timeout occurred twice in grouped runs. Three isolated reruns and a diagnostic rerun of the same file order passed; no worker stack was captured, so the cause remains unknown. The successful sharded run does not explain the earlier timeouts.
+
 Headset use, physical measurements, and independent metrology acceptance remain outside these software checks.
