@@ -62,4 +62,10 @@ On source revision `9787b56eeaa441110a75f38b185e3e8bd6c2b3f1`, Windows x64, Pyth
 
 The earlier adaptive workflow timeout occurred twice in grouped runs. Three isolated reruns and a diagnostic rerun of the same file order passed; no worker stack was captured, so the cause remains unknown. The successful sharded run does not explain the earlier timeouts.
 
+On the documentation-only successor `c4b135f`, the following focused Chromium multiscan run passed all five selected cases, with one Starlette/httpx deprecation warning. The command ran locally on Windows x64/Python 3.11.9 with OMP and OpenBLAS limited to two threads; it is not the complete browser suite.
+
+```text
+uv run --locked --no-sync pytest -q --no-testmon tests/test_browser_gui.py::test_multiscan_partial_adjustment_refreshes_saved_preview tests/test_browser_gui.py::test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment tests/test_browser_gui.py::test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs tests/test_browser_gui.py::test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload
+```
+
 Headset use, physical measurements, and independent metrology acceptance remain outside these software checks.
