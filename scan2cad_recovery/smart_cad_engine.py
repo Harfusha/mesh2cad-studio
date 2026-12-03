@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import math
 import os
+import stat
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Any, Tuple
 import numpy as np
@@ -219,6 +221,156 @@ def _wait_for_smart_worker(
             control_callback()
 
 
+def _smart_solid_file_status(path: Path) -> bool:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
+        raise RuntimeError(f"SMART_SOLID_PUBLISH_RECOVERY_UNSAFE_PATH:{path}")
+    return True
+
+
+def _write_smart_solid_publish_journal(path: Path, journal: dict) -> None:
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(journal, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _read_smart_solid_publish_journal(
+    path: Path, step_path: Path, stl_path: Path
+) -> dict:
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("journal is not a regular file")
+        journal = json.loads(path.read_text(encoding="utf-8"))
+        if type(journal) is not dict or set(journal) != {
+            "version",
+            "transaction",
+            "state",
+            "targets",
+        }:
+            raise ValueError("journal fields are invalid")
+        transaction = journal["transaction"]
+        if (
+            type(transaction) is not str
+            or len(transaction) != 32
+            or uuid.UUID(hex=transaction).hex != transaction
+            or path.name != f".{step_path.name}.smart-solid-publish-{transaction}.json"
+            or type(journal.get("version")) is not int
+            or journal.get("version") != 1
+            or journal.get("state") not in ("prepared", "publishing", "recovering", "committed")
+        ):
+            raise ValueError("journal identity or state is invalid")
+        targets = journal["targets"]
+        if (
+            type(targets) is not list
+            or len(targets) != 2
+            or any(type(item) is not dict for item in targets)
+            or any(set(item) != {"name", "existed"} for item in targets)
+            or [item.get("name") for item in targets]
+            != [step_path.name, stl_path.name]
+            or any(type(item.get("existed")) is not bool for item in targets)
+        ):
+            raise ValueError("journal targets are invalid")
+        return journal
+    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"SMART_SOLID_PUBLISH_JOURNAL_INVALID:{path}") from exc
+
+
+def _recover_smart_solid_publication(
+    journal_path: Path, step_path: Path, stl_path: Path
+) -> None:
+    journal = _read_smart_solid_publish_journal(journal_path, step_path, stl_path)
+    transaction = journal["transaction"]
+    targets = (step_path, stl_path)
+    backups = tuple(
+        target.with_name(f".{target.name}.rollback-{transaction}")
+        for target in targets
+    )
+
+    if journal["state"] == "committed":
+        if not all(_smart_solid_file_status(target) for target in targets):
+            raise RuntimeError(f"SMART_SOLID_PUBLISH_RECOVERY_INCOMPLETE:{journal_path}")
+        cleanup_errors = []
+        for target, backup, entry in zip(targets, backups, journal["targets"]):
+            if not entry["existed"] and _smart_solid_file_status(backup):
+                cleanup_errors.append(str(backup))
+                continue
+            if _smart_solid_file_status(backup):
+                try:
+                    backup.unlink()
+                except OSError:
+                    cleanup_errors.append(str(backup))
+        if cleanup_errors:
+            raise RuntimeError(
+                "SMART_SOLID_BACKUP_CLEANUP_FAILED:" + ",".join(cleanup_errors)
+            )
+        journal_path.unlink()
+        return
+
+    if journal["state"] != "recovering":
+        journal["state"] = "recovering"
+        _write_smart_solid_publish_journal(journal_path, journal)
+
+    actions = []
+    for target, backup, entry in zip(targets, backups, journal["targets"]):
+        backup_exists = _smart_solid_file_status(backup)
+        target_exists = _smart_solid_file_status(target)
+        if entry["existed"]:
+            if backup_exists:
+                actions.append((backup, target))
+            elif not target_exists:
+                raise RuntimeError(
+                    f"SMART_SOLID_PUBLISH_RECOVERY_FAILED:{backup}"
+                )
+        elif backup_exists:
+            raise RuntimeError(f"SMART_SOLID_PUBLISH_RECOVERY_FAILED:{backup}")
+        elif target_exists:
+            actions.append((None, target))
+
+    recovery_errors = []
+    for backup, target in actions:
+        try:
+            if backup is None:
+                target.unlink(missing_ok=True)
+            else:
+                os.replace(backup, target)
+        except OSError:
+            recovery_errors.append(str(backup or target))
+
+    if recovery_errors:
+        raise RuntimeError(
+            "SMART_SOLID_PUBLISH_RECOVERY_FAILED:" + ",".join(recovery_errors)
+        )
+    journal_path.unlink()
+
+
+def _recover_pending_smart_solid_publications(
+    step_path: Path, stl_path: Path
+) -> None:
+    journals = sorted(
+        step_path.parent.glob(f".{step_path.name}.smart-solid-publish-*.json")
+    )
+    for journal_path in journals:
+        _recover_smart_solid_publication(journal_path, step_path, stl_path)
+    for target in (step_path, stl_path):
+        orphaned = list(target.parent.glob(f".{target.name}.rollback-*"))
+        if orphaned:
+            raise RuntimeError(
+                "SMART_SOLID_PUBLISH_ORPHAN_BACKUP:" + ",".join(map(str, orphaned))
+            )
+
+
 def _run_smart_solid_worker(
     vertices: np.ndarray,
     faces: np.ndarray,
@@ -231,9 +383,10 @@ def _run_smart_solid_worker(
     """Build and export the OCP solid outside the request-serving process."""
     from .job_objects import JobObjectGuard
 
-    step_path = Path(step_path).resolve()
-    stl_path = Path(stl_path).resolve()
+    step_path = Path(step_path).absolute()
+    stl_path = Path(stl_path).absolute()
     step_path.parent.mkdir(parents=True, exist_ok=True)
+    _recover_pending_smart_solid_publications(step_path, stl_path)
     with tempfile.TemporaryDirectory(
         prefix=".smart-solid-", dir=step_path.parent
     ) as temporary:
@@ -309,60 +462,46 @@ def _run_smart_solid_worker(
                 (staging / "model.step", step_path),
                 (staging / "model.stl", stl_path),
             )
-            backups = {}
-            published = []
+            transaction = uuid.uuid4().hex
+            journal_path = step_path.parent / f".{step_path.name}.smart-solid-publish-{transaction}.json"
+            journal = {
+                "version": 1,
+                "transaction": transaction,
+                "state": "prepared",
+                "targets": [
+                    {"name": target.name, "existed": _smart_solid_file_status(target)}
+                    for _, target in targets
+                ],
+            }
+            for target in (step_path, stl_path):
+                backup = target.with_name(f".{target.name}.rollback-{transaction}")
+                if _smart_solid_file_status(backup):
+                    raise RuntimeError(f"SMART_SOLID_PUBLISH_BACKUP_COLLISION:{backup}")
+            _write_smart_solid_publish_journal(journal_path, journal)
             try:
-                for _, target in targets:
-                    if target.exists():
-                        descriptor, backup_name = tempfile.mkstemp(
-                            prefix=f".{target.name}.rollback-", dir=target.parent
-                        )
-                        backup = Path(backup_name)
-                        try:
-                            os.close(descriptor)
-                            os.replace(target, backup)
-                        except OSError:
-                            backup.unlink(missing_ok=True)
-                            raise
-                        backups[target] = backup
+                for (_, target), entry in zip(targets, journal["targets"]):
+                    if entry["existed"]:
+                        backup = target.with_name(f".{target.name}.rollback-{transaction}")
+                        os.replace(target, backup)
+                journal["state"] = "publishing"
+                _write_smart_solid_publish_journal(journal_path, journal)
                 for source, target in targets:
                     os.replace(source, target)
-                    published.append(target)
             except OSError as publish_error:
-                cleanup_errors = []
-                for target in published:
-                    try:
-                        target.unlink(missing_ok=True)
-                    except OSError:
-                        cleanup_errors.append(str(target))
-                unrecovered = []
-                for target, backup in backups.items():
-                    try:
-                        os.replace(backup, target)
-                    except OSError:
-                        unrecovered.append(str(backup))
-                if unrecovered:
+                try:
+                    _recover_smart_solid_publication(
+                        journal_path, step_path, stl_path
+                    )
+                except (OSError, RuntimeError) as recovery_error:
+                    detail = str(recovery_error).partition(":")[2]
                     raise RuntimeError(
                         "SMART_SOLID_PUBLISH_ROLLBACK_FAILED:"
-                        + ",".join(unrecovered + cleanup_errors)
-                    ) from publish_error
-                if cleanup_errors:
-                    raise RuntimeError(
-                        "SMART_SOLID_PUBLISH_ROLLBACK_FAILED:"
-                        + ",".join(cleanup_errors)
+                        + (detail or str(recovery_error))
                     ) from publish_error
                 raise
-            backup_cleanup_failures = []
-            for backup in backups.values():
-                try:
-                    backup.unlink(missing_ok=True)
-                except OSError:
-                    backup_cleanup_failures.append(str(backup))
-            if backup_cleanup_failures:
-                raise RuntimeError(
-                    "SMART_SOLID_BACKUP_CLEANUP_FAILED:"
-                    + ",".join(backup_cleanup_failures)
-                )
+            journal["state"] = "committed"
+            _write_smart_solid_publish_journal(journal_path, journal)
+            _recover_smart_solid_publication(journal_path, step_path, stl_path)
             return {
                 "topology": topology,
                 "solid_status": status,
