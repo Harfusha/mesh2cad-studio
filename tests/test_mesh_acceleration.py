@@ -172,6 +172,37 @@ def test_vertex_cluster_candidate_is_bounded_and_preserves_open_boundary_geometr
     np.testing.assert_array_equal(candidate_keys, source_keys)
 
 
+def test_reviewed_cluster_reuses_source_edges_and_refuses_shifted_boundary(monkeypatch):
+    import trimesh
+    from scan2cad_recovery import mesh_acceleration
+    from scan2cad_recovery.scan_cleaning import prepare_reviewed_mesh
+
+    side = 100
+    y, x = np.indices((side, side), dtype=np.float64)
+    vertices = np.column_stack((x.ravel(), y.ravel(), np.full(side * side, -0.0)))
+    faces = triangulated_grid(side)[:, ::-1]
+    original_cluster = mesh_acceleration.voxel_cluster_mesh_candidate
+
+    def moved_candidate(points, triangles, **kwargs):
+        candidate = original_cluster(points, triangles, **{**kwargs, "prefer_gpu": False})
+        candidate["vertices"] = candidate["vertices"] + [0.125, 0.0, 0.0]
+        return candidate
+
+    original_edge_index = trimesh.Trimesh.edges_unique_inverse.fget
+
+    def edge_index(mesh):
+        assert len(mesh.faces) != len(faces), "Source boundary was computed again"
+        return original_edge_index(mesh)
+
+    monkeypatch.setattr(mesh_acceleration, "GPU_MESH_CLUSTER_MIN_FACES", 0)
+    monkeypatch.setattr(mesh_acceleration, "voxel_cluster_mesh_candidate", moved_candidate)
+    monkeypatch.setattr(trimesh.Trimesh, "edges_unique_inverse", property(edge_index))
+
+    with pytest.raises(ValueError, match="SIMPLIFICATION_DEVIATION_TOO_HIGH") as refusal:
+        prepare_reviewed_mesh(vertices, faces, max_faces=4_000)
+    assert refusal.value.rejection_reason == "BOUNDARY_GEOMETRY_CHANGED"
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows native geometry library required")
 def test_native_vertex_cluster_matches_cpu_fallback_exactly(monkeypatch):
     from scan2cad_recovery import mesh_acceleration
@@ -208,7 +239,7 @@ def test_native_vertex_cluster_matches_cpu_fallback_exactly(monkeypatch):
 
     monkeypatch.setattr(mesh_acceleration, "voxel_cluster_labels_rust", lambda _keys: None)
     fallback = mesh_acceleration.voxel_cluster_mesh_candidate(vertices, faces, **kwargs)
-    for key in ("vertices", "faces"):
+    for key in ("vertices", "faces", "_source_boundary_edges"):
         np.testing.assert_array_equal(native.pop(key), fallback.pop(key))
     assert native == fallback
 

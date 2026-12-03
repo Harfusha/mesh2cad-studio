@@ -1277,6 +1277,7 @@ def prepare_reviewed_mesh(
     if np.count_nonzero(protected) > max_faces:
         raise ValueError("TOO_MANY_PROTECTED_FACES")
     reduction_backend = "cpu_quadric"
+    source_boundary_edges = None
     if prefer_gpu_cluster and len(faces) >= GPU_MESH_CLUSTER_MIN_FACES:
         try:
             candidate = voxel_cluster_mesh_candidate(
@@ -1287,6 +1288,7 @@ def prepare_reviewed_mesh(
             )
             reduced_vertices = np.asarray(candidate["vertices"], dtype=np.float64)
             reduced_faces = np.asarray(candidate["faces"], dtype=np.int64)
+            source_boundary_edges = candidate["_source_boundary_edges"]
             reduction_backend = f"{candidate['backend']}_voxel_cluster"
         except (ValueError, RuntimeError, MemoryError) as exc:
             logger.warning(
@@ -1321,9 +1323,10 @@ def prepare_reviewed_mesh(
         if not np.isin(protected_keys, reduced_keys).all():
             raise ValueError("PROTECTED_FACES_CHANGED")
 
-    def boundary_keys(mesh):
-        counts = np.bincount(mesh.edges_unique_inverse)
-        edges = mesh.edges_unique[counts == 1]
+    def boundary_keys(mesh, edges=None):
+        if edges is None:
+            counts = np.bincount(mesh.edges_unique_inverse)
+            edges = mesh.edges_unique[counts == 1]
         coords = np.asarray(mesh.vertices)[edges].astype(np.float64, copy=True)
         coords[coords == 0] = 0.0
         order = np.lexsort((coords[:, :, 2], coords[:, :, 1], coords[:, :, 0]), axis=1)
@@ -1335,7 +1338,7 @@ def prepare_reviewed_mesh(
             )
         )
 
-    if not np.array_equal(boundary_keys(source), boundary_keys(reduced)):
+    if not np.array_equal(boundary_keys(source, source_boundary_edges), boundary_keys(reduced)):
         if reduction_backend.endswith("_voxel_cluster"):
             error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
             error.rejection_reason = "BOUNDARY_GEOMETRY_CHANGED"

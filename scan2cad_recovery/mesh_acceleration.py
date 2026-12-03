@@ -332,9 +332,9 @@ def voxel_cluster_mesh_candidate(
     )
     if np.any(edge_counts > 2):
         raise ValueError("NONMANIFOLD_MESH")
+    source_boundary_edges = edges[edge_counts == 1]
     boundary_vertices = np.zeros(len(points), dtype=bool)
-    if np.any(edge_counts == 1):
-        boundary_vertices[np.unique(edges[edge_counts == 1])] = True
+    boundary_vertices[np.unique(source_boundary_edges)] = True
     protected_vertices = boundary_vertices.copy()
     # Preserve a two-face band around every source boundary. Collapsing faces
     # immediately inside an open edge can create new sliver boundaries even
@@ -483,6 +483,7 @@ def voxel_cluster_mesh_candidate(
     return {
         "vertices": candidate_vertices,
         "faces": candidate_faces,
+        "_source_boundary_edges": source_boundary_edges,
         "backend": "cuda" if use_cuda else "cpu",
         "cell_size": selected_cell_size,
         "source_face_count": int(len(triangles)),
