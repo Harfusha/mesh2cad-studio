@@ -20,11 +20,11 @@ pytestmark = pytest.mark.integration
 
 TOKEN = "U" * 48
 CHUNK_SIZE = 256 * 1024
-STARTUP_TIMEOUT = 20
+STARTUP_TIMEOUT = 120  # The desktop allows this long for the sidecar's port handshake.
 STAGING_TIMEOUT = 15
 
 
-def _start_server(workspace: Path):
+def _start_server(workspace: Path, phase: str):
     root = Path(__file__).resolve().parents[1]
     process = subprocess.Popen(
         [sys.executable, "-m", "scan2cad_recovery.server", "--data-dir", str(workspace), "--port", "0"],
@@ -36,13 +36,18 @@ def _start_server(workspace: Path):
     )
     ready = queue.Queue()
     Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
+    line = ""
     try:
-        handshake = json.loads(ready.get(timeout=STARTUP_TIMEOUT))
+        line = ready.get(timeout=STARTUP_TIMEOUT)
+        handshake = json.loads(line)
         assert handshake["status"] == "LISTEN_SOCKET_BOUND"
         return process, handshake["port"]
     except Exception as exc:
         stderr = _stop_server(process)
-        raise AssertionError(f"API child failed to start: {stderr}") from exc
+        raise AssertionError(
+            f"{phase} API child {process.pid} failed to bind within {STARTUP_TIMEOUT}s "
+            f"(exit {process.returncode}, stdout={line!r}, stderr={stderr!r})"
+        ) from exc
 
 
 def _stop_server(process: subprocess.Popen):
@@ -85,7 +90,7 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path):
     workspace.mkdir()
     source = build_payload(100_000)
     source_digest = hashlib.sha256(source).hexdigest()
-    first, port = _start_server(workspace)
+    first, port = _start_server(workspace, "initial")
     request = None
     staged = []
     try:
@@ -122,7 +127,7 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path):
 
     assert first.returncode != 0
     assert staged[0].is_file() and staged[0].stat().st_size > 0
-    restarted, port = _start_server(workspace)
+    restarted, port = _start_server(workspace, "restarted")
     try:
         _, project_data = _api(port, f"/api/v1/projects/{project_id}")
         project = json.loads(project_data)
