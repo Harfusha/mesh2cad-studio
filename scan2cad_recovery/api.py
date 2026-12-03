@@ -3675,6 +3675,7 @@ def create_app(
                             },
                         )
             except Exception as exc:
+                logger.exception("SMART reconstruction job failed for workflow %s", wid)
                 with store.transaction() as c:
                     row = c.execute(
                         "SELECT payload,status FROM workflows WHERE id=?", (wid,)

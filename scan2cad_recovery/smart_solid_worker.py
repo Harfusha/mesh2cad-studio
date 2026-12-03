@@ -118,18 +118,67 @@ def build_and_export(input_path: Path, request_path: Path, output_dir: Path) -> 
     return result
 
 
+def _count_unique_faces(shape) -> int:
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp
+    from OCP.TopTools import TopTools_IndexedMapOfShape
+
+    faces = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(shape.wrapped, TopAbs_FACE, faces)
+    return faces.Extent()
+
+
+def validate_step(path: Path) -> bool:
+    """Apply the SMART pipeline's STEP roundtrip checks in this child process."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    try:
+        import cadquery as cq
+
+        shape = cq.importers.importStep(str(path)).val()
+        solids = shape.Solids()
+        if not shape.isValid() or not solids:
+            return False
+        volumes = [float(solid.Volume()) for solid in solids]
+        represented_faces = sum(_count_unique_faces(solid) for solid in solids)
+        return bool(
+            all(solid.isValid() for solid in solids)
+            and _count_unique_faces(shape) == represented_faces
+            and all(math.isfinite(volume) and volume > 0 for volume in volumes)
+        )
+    except Exception:
+        return False
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", type=Path, required=True)
-    parser.add_argument("--request", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--build-solid", action="store_true")
+    mode.add_argument("--validate-step", type=Path)
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--request", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--result", type=Path)
     args = parser.parse_args(argv)
+    if args.build_solid and not all((args.input, args.request, args.output)):
+        parser.error("--build-solid requires --input, --request and --output")
+    if args.validate_step and not args.result:
+        parser.error("--validate-step requires --result")
     if sys.stdin.buffer.readline() != b"GO\n":
         return 73
     try:
-        build_and_export(args.input, args.request, args.output)
+        if args.build_solid:
+            build_and_export(args.input, args.request, args.output)
+        else:
+            args.result.parent.mkdir(parents=True, exist_ok=True)
+            args.result.write_text(
+                json.dumps({"valid": validate_step(args.validate_step)}),
+                encoding="utf-8",
+            )
     except Exception as exc:
-        (args.output / "error.json").write_text(
+        error_dir = args.output if args.build_solid else args.result.parent
+        error_dir.mkdir(parents=True, exist_ok=True)
+        (error_dir / "error.json").write_text(
             json.dumps(
                 {"error": f"{type(exc).__name__}: {exc}"[:1000]},
             ),

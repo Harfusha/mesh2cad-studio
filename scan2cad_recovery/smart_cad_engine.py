@@ -238,6 +238,7 @@ def _run_smart_solid_worker(
         else:
             command.append(str(Path(__file__).with_name("smart_solid_worker.py")))
         command.extend([
+            "--build-solid",
             "--input",
             str(input_path),
             "--request",
@@ -358,6 +359,59 @@ def _run_smart_solid_worker(
                 process.kill()
                 process.wait()
             guard.close()
+
+
+def _run_isolated_step_validation(path: Path) -> bool:
+    """Freshly validate the current STEP artifact outside the API process."""
+    if not HAS_OCP:
+        return False
+    try:
+        step_path = Path(path).resolve(strict=True)
+        if not step_path.is_file() or step_path.stat().st_size == 0:
+            return False
+        from .job_objects import JobObjectGuard
+
+        with tempfile.TemporaryDirectory(
+            prefix=".smart-step-validation-", dir=step_path.parent
+        ) as temporary:
+            result_path = Path(temporary) / "result.json"
+            command = [sys.executable]
+            if getattr(sys, "frozen", False):
+                command.append("--internal-smart-solid-worker")
+            else:
+                command.append(str(Path(__file__).with_name("smart_solid_worker.py")))
+            command.extend(
+                ["--validate-step", str(step_path), "--result", str(result_path)]
+            )
+            guard = JobObjectGuard(memory_budget_mb=0)
+            process = None
+            try:
+                process = subprocess.Popen(
+                    command,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    cwd=step_path.parent,
+                )
+                if not guard.assign_process(process):
+                    process.kill()
+                    process.wait()
+                    return False
+                process.stdin.write(b"GO\n")
+                process.stdin.flush()
+                process.stdin.close()
+                if process.wait() != 0:
+                    return False
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+                valid = result.get("valid")
+                return valid if type(valid) is bool else False
+            finally:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait()
+                guard.close()
+    except Exception:
+        return False
 
 
 def _validated_volume_mm3(
@@ -932,7 +986,7 @@ class SmartGPUEngine:
             json.dumps(cad_ir, indent=2), encoding="utf-8"
         )
 
-        step_roundtrip = validate_step_roundtrip(step_path)
+        step_roundtrip = _run_isolated_step_validation(step_path)
         if not step_roundtrip and solid_status != "OPEN_SURFACE":
             solid_status = "INVALID_GEOMETRY"
         result_quality = classify_reconstruction_result(

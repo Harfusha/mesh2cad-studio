@@ -12,6 +12,20 @@ The focused suite `python -m pytest -q --no-testmon tests/test_run_cli_smart_wor
 
 The focused lifecycle and geometry run `python -m pytest -q --no-testmon tests/test_reconstruction_jobs.py tests/test_open_surface_draft.py tests/test_multi_closed_solids.py tests/test_nonmanifold_diagnostics.py` passed 56 tests after rollback hardening, with one Starlette/httpx deprecation warning. The whole-checkout `python -m ruff check . --output-format concise` also passed.
 
-STEP roundtrip validation still executes in the serving process; its responsiveness on a large exported file has not been measured.
+## Frozen-sidecar follow-up on `2e18acc`
+
+A Windows one-file sidecar was built from this candidate and the project PyInstaller recipe in a dedicated `uv.lock` environment. Only the source and freshly compiled Rust DLL paths were overridden in the copied recipe. The standard PyInstaller header rewrite failed with `MemoryError` under a 2 GiB job limit while processing the 1.75 GiB EXE. An experimental build wrapper replaced the full-file PE timestamp and checksum rewrites with bounded header writes; it produced a byte-identical result to the standard functions on a small Windows EXE, and the cached build then completed under the same limit. This is an experimental wrapper, not a successful unmodified release build. Receipts: `D:\CodexScratch\scan2cad-release-2e18acc\pyinstaller-receipt.json` and `D:\CodexScratch\scan2cad-release-2e18acc\pyinstaller-bounded-receipt.json`.
+
+The resulting real frozen EXE (SHA-256 `9dde6ebe5cc465aff06375ecf68561029cac7b41e84c58a453c8c153e372e65f`) ran its internal worker on a synthetic 2 × 4 × 6 box. STEP reopened as one valid solid with volume 48 mm³, and STL was produced. Receipt: `D:\CodexScratch\scan2cad-release-2e18acc\frozen-worker-receipt.json`.
+
+An HTTP run through the frozen server completed Fandisk reconstruction and returned a STEP-roundtrip-valid candidate that still requires review. However, `/health` and job requests timed out during the subsequent metrology/validation stage. An independently instrumented source run reproduced the timeout and repeatedly captured the serving process inside `validate_step_roundtrip`, specifically CadQuery STEP import and volume evaluation. Receipts: `D:\CodexScratch\scan2cad-frozen-fandisk-b9376516162f\receipt.json` and `D:\CodexScratch\scan2cad-source-fandisk-stacks-c09ef6f66bfa\receipt.json`. A separate frozen 500,000-point torus run remained responsive but ended `FAILED_TERMINAL` in `solid_exported` under a 3 GiB test job limit; its worker exit reason was not captured, so the limit cannot be asserted as the cause. Receipt: `D:\CodexScratch\scan2cad-frozen-http-81bbe6a5ce03\receipt.json`.
+
+After moving fresh STEP validation into the worker, the instrumented source Fandisk run completed with a valid STEP roundtrip and a candidate requiring review. All 59 post-start `/health` samples succeeded (maximum 63 ms), as did all 45 status samples (maximum 32 ms). It used CPU and a 3 GiB test process-tree limit. Receipt: `D:\CodexScratch\scan2cad-source-fandisk-validation-fix-c8867b396597\receipt.json`. This result predates a new frozen build of the validation change.
+
+After the validation change, the following CPU-forced run passed 98 tests. A second run with the same options and `tests/test_smart_step_validation_parity.py` passed both legacy-versus-isolated multi-solid and loose-face cases. Each run reported one Starlette/httpx deprecation warning.
+
+```text
+uv run --locked --no-sync pytest -q --no-testmon tests/test_smart_step_validation_worker.py tests/test_smart_solid_worker.py tests/test_smart_solid_publish_rollback.py tests/test_run_cli_smart_worker.py tests/test_smart_gpu_engine.py tests/test_reconstruction_jobs.py tests/test_reconstruction_job_logging.py tests/test_open_surface_draft.py tests/test_multi_closed_solids.py tests/test_nonmanifold_diagnostics.py
+```
 
 Headset use, physical measurements, and independent metrology acceptance remain outside these software checks.
