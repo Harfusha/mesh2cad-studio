@@ -167,3 +167,12 @@ uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\
 These are focused software checks, not a complete suite, physical disk exhaustion, a headset test or physical measurement. The last actual Windows PCVR build remains the `6f6879d` build documented above. `QuestPcvrBuild.cs` and `scripts/build_pcvr_windows.ps1` changed since then, so that build does not verify the current wrapper or editor code. A new build and manifest verification require a stable candidate, the coordinated Unity slot and sufficient memory.
 
 On `9dbb13cfa0b4cacc41436f90d8ae873957d94727`, Windows x64/Python 3.11.9, with OMP and OpenBLAS limited to one thread, `uv run --locked --no-sync python -m scripts.benchmark_large_scan_http --points 500000 --runs 3` completed after one warm-up. For the synthetic 500,000-point PLY, median upload, concurrent health and preview times were 224.77 ms, 2.38 ms and 791.06 ms respectively; input and preview hashes were stable. The benchmark uses ASGI TestClient and a real preview subprocess, not a network transfer or physical scan. A direct `python scripts/benchmark_large_scan_http.py` invocation failed to import `scripts.benchmark_performance` in this environment; the development guide now uses the module entry point.
+
+On integrated `1da099607c11d89fc8096c35906feb4980ed7b5a`, Windows x64/Python 3.11 with OMP and OpenBLAS limited to one thread, the following focused checks passed with one Starlette/httpx warning:
+
+```powershell
+uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\scan2cad-intake-1da0996 tests/test_api_scan_upload_concurrency.py tests/test_api_upload_process_recovery.py
+# 9 passed.
+```
+
+They cover concurrent 500,000-point synthetic uploads, simulated client disconnection and disk-full errors, and termination and restart of a real localhost server during upload. They verify recovery and the retried upload's hash; they do not simulate power loss or physical disk exhaustion. On the preceding `9dbb13c`, `tests/test_multiscan_sampling_limit.py` passed eight tests, including repeatable balanced sampling of seven synthetic 70,000-point scans, and `tests/test_cross_symmetry_mcp.py` passed five tests including real stdio and HTTP. These results do not replace a complete suite or real-scan measurement.
