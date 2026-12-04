@@ -44,7 +44,7 @@ import { uploadScanFile as uploadScanFileData } from './dist/app/scan-file-uploa
 import { createReferencePhotoUploader } from './dist/app/reference-photo-uploader.mjs';
 import { renderPhotoAnnotationList as renderPhotoAnnotationListModule } from './dist/app/photo-annotation-list.mjs';
 import { renderReferencePhotoGallery } from './dist/app/reference-photo-gallery.mjs';
-import { setupPcvrControls } from './dist/app/pcvr-controls.js';
+import { setupPcvrControls } from './dist/app/pcvr-controls.mjs';
 import { setupTerminalController } from './dist/app/terminal-controller.mjs';
 import { createArtifactDownloader } from './dist/app/artifact-downloader.mjs';
 import { renderAssetSelectors } from './dist/app/asset-selectors.mjs';
