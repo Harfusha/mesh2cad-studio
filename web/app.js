@@ -3353,12 +3353,6 @@ function renderCleaningReview(result){
  $('clean-mask-controls').hidden=true;
  $('clean-confirm-wrap').hidden=['MIRROR_CROSS','ROTATIONAL_AXIS'].includes(result.kind)&&!(result.mesh_review?.status==='REVIEW_REQUIRED'&&result.mesh_review?.mask_sha256&&result.mesh_review?.after_preview);$('clean-accept').disabled=true;
 }
-function rotateCleanVector(vector,angles){
- const [x,y,z]=angles.map(v=>Number(v)*Math.PI/180),[vx,vy,vz]=vector;
- const ax=[vx,Math.cos(x)*vy-Math.sin(x)*vz,Math.sin(x)*vy+Math.cos(x)*vz];
- const by=[Math.cos(y)*ax[0]+Math.sin(y)*ax[2],ax[1],-Math.sin(y)*ax[0]+Math.cos(y)*ax[2]];
- return [Math.cos(z)*by[0]-Math.sin(z)*by[1],Math.sin(z)*by[0]+Math.cos(z)*by[1],by[2]];
-}
 function updateManualCutGizmo(){
  if($('cleaning-kind')?.value!=='manual')return;
  const fields=['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim());
@@ -3380,8 +3374,8 @@ function updateAxisGizmoPreview(){
  const translation=['tx','ty','tz'].map(k=>Number($('clean-axis-'+k).value||0));
  const rotation=['x','y','z'].map(k=>Number($('clean-axis-r'+k).value||0));
  const origin=base.map((value,i)=>value+translation[i]);
- const rotated=rotateCleanVector(direction,rotation);
- const directions=mode==='MIRROR_CROSS'?cleanState.crossNormals?.map(v=>rotateCleanVector(v,rotation)):undefined;
+ const rotated=window.Scan2CADCleanMath.rotateVector(direction,rotation);
+ const directions=mode==='MIRROR_CROSS'?cleanState.crossNormals?.map(v=>window.Scan2CADCleanMath.rotateVector(v,rotation)):undefined;
  if(mode==='MIRROR_CROSS'&&!directions)return;
  window.scan2cadViewer?.setAxisGizmo({origin,direction:rotated,gizmo:mode==='MIRROR_CROSS'?'cross':$('clean-axis-gizmo').value,directions},moved=>{
   markAxisChanged();
@@ -3695,11 +3689,11 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
   const base=cleanState.axisOrigin,normals=cleanState.crossNormals;if(!base||!normals)throw localizedError(()=>(t("app.module.the.cross.proposal.is.unavailable")));
   const rotation=['x','y','z'].map(k=>$('clean-axis-r'+k).value||0);
   body.cross_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
-  body.normal_u=rotateCleanVector(normals[0],rotation);body.normal_v=rotateCleanVector(normals[1],rotation);
+  body.normal_u=window.Scan2CADCleanMath.rotateVector(normals[0],rotation);body.normal_v=window.Scan2CADCleanMath.rotateVector(normals[1],rotation);
  }else{
   const base=cleanState.axisOrigin,direction=cleanState.axisDirection;if(!base||!direction)throw localizedError(()=>(t("app.module.the.axis.proposal.is.unavailable")));
   body.axis_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
-  body.axis_direction=rotateCleanVector(direction,['x','y','z'].map(k=>$('clean-axis-r'+k).value||0));
+  body.axis_direction=window.Scan2CADCleanMath.rotateVector(direction,['x','y','z'].map(k=>$('clean-axis-r'+k).value||0));
  }
  const result=await api(`/projects/${state.project.id}/scan-cleaning/${current.workflow_id}/resume`,'POST',body);
  if(state.project?.id!==projectId)return;
