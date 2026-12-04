@@ -211,6 +211,24 @@ try
             rejectedCapture.AssetId == null, "Invalid desktop handoff must leave project selection to VR");
     }
 
+    foreach (var partialHandoff in new (string? Project, string? Asset, string? Revision)[]
+    {
+        (validProject, null, "13"),
+        (null, validAsset, "13"),
+        (validProject, validAsset, null)
+    })
+    {
+        Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", partialHandoff.Project);
+        Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", partialHandoff.Asset);
+        Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", partialHandoff.Revision);
+        var partialCapture = new QuestCaptureBridge();
+        StartSession(partialCapture);
+        Check(partialCapture.Token == "session-token" && partialCapture.ProjectId == null &&
+            partialCapture.ProjectRevision == null && partialCapture.AssetId == null &&
+            partialCapture.AssetRevision == null,
+            "Incomplete desktop handoff must not partially select a VR project or asset");
+    }
+
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", null);
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", null);
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", null);
