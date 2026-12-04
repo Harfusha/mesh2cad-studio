@@ -208,7 +208,7 @@ Run the local upload and first-preview benchmark from the repository root with
 the locked test environment. Repeat it on the revisions being compared.
 
 ```powershell
-uv run --locked python scripts/benchmark_large_scan_http.py --points 100000 500000 --runs 5
+uv run --locked python -m scripts.benchmark_large_scan_http --points 100000 500000 --runs 5
 ```
 
 The JSON receipt contains timings for upload, a health request during intake
