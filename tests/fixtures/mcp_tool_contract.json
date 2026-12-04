@@ -2120,7 +2120,7 @@
       "title": "smart_gpu_reconstruct_scanArguments",
       "type": "object"
     },
-    "description": "Run smart scan reconstruction only with a user-confirmed scale in mm per source unit."
+    "description": "Run reconstruction at a confirmed scale; serialize writers to its output directory.\n\n    A `.scan2cad-workflow-locks` directory remains inside the approved\n    output directory to fence concurrent MCP calls across processes.\n    "
   },
   {
     "name": "scan_to_cad",
