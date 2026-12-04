@@ -52,10 +52,23 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  const {clear:clearDeviationHeatmap,set:setDeviationHeatmap,setAvailable:setDeviationAvailable,
    setTolerance:setDeviationTolerance,renderLegend:renderDeviationLegend}=deviationController;
  const heatmapBuffers=[];
+ const fixtureComparisonController=window.Scan2CADViewerFixtureComparison.create({
+   getScanPoints:()=>points,getProposalPoints:()=>proposalPoints,getUncertaintyPoints:()=>uncertaintyPoints,
+   setScanPoints:value=>{points=value},setProposalPoints:value=>{proposalPoints=value},
+   setUncertaintyPoints:value=>{uncertaintyPoints=value},clearSelection:()=>{selectedPoint=null;pickCallback=null},
+   uploadBuffers:()=>{
+     if(gl&&buffer){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points.flat()),gl.STATIC_DRAW)}
+     if(gl&&proposalBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,proposalBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(proposalPoints.flat()),gl.STATIC_DRAW)}
+     if(gl&&uncertaintyBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,uncertaintyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(uncertaintyPoints.flat()),gl.STATIC_DRAW)}
+   },
+   statusElement:status,localizedError,translate:(key,values)=>t(key,values),bindText,draw
+ });
+ const {set:setFixtureComparison,show:showFixtureComparison,clear:clearFixtureComparison,
+   has:hasFixtureComparison}=fixtureComparisonController;
  let axisGizmo=null,axisGizmoMove=null,axisPointer=null;
  let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
- let pickCallback=null,selectedPoint=null,fixtureComparison=null;
+ let pickCallback=null,selectedPoint=null;
  let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
   let gl=null,software=null,contextLost=false,statusBeforeContextLoss='',program=null,buffer=null,cadBuffer=null,cadSurfaceBuffer=null,cadIndexBuffer=null,proposalBuffer=null,uncertaintyBuffer=null,selectionBuffer=null,cadFeatureSelectionBuffer=null,featureScanBuffer=null,ghostBuffer=null,ghostLines=[],u={};
   const contextLossMessage=()=>(t("viewer.module.3d.graphics.connection.lost.waiting.for.recovery"));
@@ -563,7 +576,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    clearDeviationHeatmap();
    scanSourceKind=typeof data.source_kind==='string'?data.source_kind:'SCAN_POINT_CLOUD';
    scanSamplingResolution=Number.isFinite(data.sampling_resolution_mm)?data.sampling_resolution_mm:null;
-   pickCallback=null;selectedPoint=null;fixtureComparison=null;unknownRegions=[];unknownRegionCount=0;
+   pickCallback=null;selectedPoint=null;clearFixtureComparison();unknownRegions=[];unknownRegionCount=0;
    scanUnits=data.units;
    scanFrameId=typeof data.frame_id==='string'?data.frame_id:null;featureScanPoints=[];
    axisGizmo=null;axisGizmoMove=null;
@@ -604,29 +617,6 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  function setProposalPreview(data,description){viewerEvidence.setProposalPreview(data,description)}
  function setUncertaintyPreview(data){viewerEvidence.setUncertaintyPreview(data)}
  function setBoundaryPreview(data){viewerEvidence.setBoundaryPreview(data)}
- function setFixtureComparison(data){
-   const valid=arr=>Array.isArray(arr)&&arr.length<=5000&&arr.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite));
-   if(!data||!valid(data.display_points)||!valid(data.new_boundary_preview)||!data.display_points.length||
-      (data.added_preview!==undefined&&!valid(data.added_preview)))
-     throw localizedError(()=>(t("viewer.setFixtureComparison.invalid.face.preview")));
-   fixtureComparison={before:points.map(p=>[...p]),beforeOverlay:proposalPoints.map(p=>[...p]),beforeUncertainty:uncertaintyPoints.map(p=>[...p]),
-     after:data.display_points.map(p=>[...p]),afterOverlay:(data.added_preview||data.new_boundary_preview).map(p=>[...p]),
-     isMirror:Array.isArray(data.added_preview)};
- }
- function showFixtureComparison(mode){
-   if(!fixtureComparison||!['before','after'].includes(mode))return false;
-   points=fixtureComparison[mode].map(p=>[...p]);
-   proposalPoints=fixtureComparison[mode==='before'?'beforeOverlay':'afterOverlay'].map(p=>[...p]);
-   uncertaintyPoints=mode==='before'?fixtureComparison.beforeUncertainty.map(p=>[...p]):[];
-   selectedPoint=null;pickCallback=null;
-   if(gl&&buffer){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points.flat()),gl.STATIC_DRAW);}
-   if(gl&&proposalBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,proposalBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(proposalPoints.flat()),gl.STATIC_DRAW);}
-   if(gl&&uncertaintyBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,uncertaintyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(uncertaintyPoints.flat()),gl.STATIC_DRAW);}
-   bindText(status,()=>mode==='before'?t("viewer.showFixtureComparison.before.editing.scan.in.blue.proposed.change.in",{p1:uncertaintyPoints.length?t("viewer.showFixtureComparison.the.uncertain.boundary.is.yellow"):''}):
-     (fixtureComparison.isMirror?t("viewer.showFixtureComparison.possible.result.scan.in.blue.estimated.added.faces"):
-     t("viewer.showFixtureComparison.possible.result.sampled.remaining.faces.in.blue.new")));
-   draw();return true;
- }
  function setAxisGizmo(data,onMove){
    if(!data||!Array.isArray(data.origin)||data.origin.length!==3||
       !Array.isArray(data.direction)||data.direction.length!==3||
@@ -1070,7 +1060,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    points=[];proposalPoints=[];uncertaintyPoints=[];
    resetCadPreviewData();
    unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];geometryEvidence=null;protectedRegions=[];
-   pickCallback=null;selectedPoint=null;fixtureComparison=null;axisGizmo=null;axisGizmoMove=null;
+   pickCallback=null;selectedPoint=null;clearFixtureComparison();axisGizmo=null;axisGizmoMove=null;
    layerVisibility.scan=true;layerVisibility.cad=true;
    scanPreviewCaption=null;cadPreviewCaption=null;
    updatePreviewCaption();
@@ -1127,7 +1117,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  startPointSelection(callback){if(!points.length||typeof callback!=='function')return false;setCaliperMode(false);pickCallback=callback;bindText(status,()=>t("viewer.startPointSelection.click.a.scan.point.it.is.only.a"));return true},
  startMultiPointSelection(callback){if(typeof callback!=='function')return false;return this.startPointSelection(point=>callback(point)===false?false:true)},
  cancelPointSelection(){pickCallback=null;selectedPoint=null;draw()},
-  clearAxisGizmo(){axisGizmo=null;axisGizmoMove=null;clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(fixtureComparison)showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];fixtureComparison=null;bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin],direction:[...axisGizmo.direction],gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?.map(v=>[...v])||null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
+  clearAxisGizmo(){axisGizmo=null;axisGizmoMove=null;clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(hasFixtureComparison())showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];clearFixtureComparison();bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin],direction:[...axisGizmo.direction],gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?.map(v=>[...v])||null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
  draw();
 })();
 

@@ -8,8 +8,8 @@ export interface Scan2CADViewer {
   clearAxisGizmo?(): void;
   clearProposalPreview?(): void;
   clear?(mode?: string): void;
-  setFixtureComparison(comp: any): void;
-  showFixtureComparison(visible: boolean): void;
+  setFixtureComparison(comp: unknown): void;
+  showFixtureComparison(mode: unknown): boolean;
   setSymmetryHeatmap(heatmap: unknown): void;
   clearSymmetryHeatmap(): void;
   setDeviationHeatmap(heatmap: unknown): void;
@@ -141,6 +141,28 @@ declare global {
   }
   interface Window {
     scan2cadViewer?: Scan2CADViewer;
+    Scan2CADViewerFixtureComparison: {
+      create(dependencies: {
+        getScanPoints(): [number, number, number][];
+        getProposalPoints(): [number, number, number][];
+        getUncertaintyPoints(): [number, number, number][];
+        setScanPoints(points: [number, number, number][]): void;
+        setProposalPoints(points: [number, number, number][]): void;
+        setUncertaintyPoints(points: [number, number, number][]): void;
+        clearSelection(): void;
+        uploadBuffers(): void;
+        statusElement: Element | null;
+        localizedError(message: () => string): Error;
+        translate(key: string, values?: Record<string, string | number>): string;
+        bindText(element: Element | null, render: () => string): unknown;
+        draw(): void;
+      }): {
+        set(data: unknown): void;
+        show(mode: unknown): boolean;
+        clear(): void;
+        has(): boolean;
+      };
+    };
     Scan2CADViewerSymmetryController: {
       create(dependencies: {
         modeSelect: HTMLSelectElement | null;

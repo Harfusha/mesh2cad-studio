@@ -180,6 +180,8 @@ const symmetryControllerSource = readFileSync(path.resolve('web/dist/viewer-symm
 vm.runInNewContext(symmetryControllerSource, { window: viewerWindow, globalThis: viewerWindow });
 const deviationControllerSource = readFileSync(path.resolve('web/dist/viewer-deviation-controller.js'), 'utf8');
 vm.runInNewContext(deviationControllerSource, { window: viewerWindow, globalThis: viewerWindow });
+const fixtureComparisonSource = readFileSync(path.resolve('web/dist/viewer-fixture-comparison.js'), 'utf8');
+vm.runInNewContext(fixtureComparisonSource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
   ' window.scan2cadViewer={',
