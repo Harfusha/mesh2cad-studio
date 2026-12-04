@@ -328,6 +328,12 @@ At the final resource check, 5.48 GiB RAM was free, below the 9 GiB local safety
 - `npm run test:typescript` (build plus `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`) — **404 passed**. `npm run typecheck`, `node --check web/app.js` and `git diff --check` also passed on this candidate before commit. The resulting build regenerated ignored `web/dist` files; they are not release artifacts.
 - This frontend check does not exercise Chromium, native desktop packaging, Unity PCVR, or Quest hardware. The separate Chromium multiscan reload E2E passed earlier on `fa39b1f` and `e1ee321`; no new E2E run was made here.
 
+### Workflow readiness UI follow-up — 2026-12-04 (`123fd7fad77331476df3ef1a31eda0b1adefc98a`)
+
+- Moved scale-form DOM reading and workflow-readiness derivation out of `web/app.js` into `web/app/workflow-ui.mts`; added tests for scale presets, invalid input and custom dimensions.
+- `npm run test:typescript` (build plus `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`) — **405 passed**. `npm run typecheck`, `node --check web/app.js` and `git diff --check` passed on the candidate before commit. The ignored `web/dist` build contained 384 files / 1,499,716 bytes.
+- This verifies the frontend build and unit/integration harness only; Chromium E2E, the actual Unity PCVR player, and large SMART/OCP reconstruction were not run.
+
 ## Full Software Completion Evidence — 2026-11-22
 
 1. **PCVR & Real-time Stereo Pipeline**:
