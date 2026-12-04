@@ -309,6 +309,13 @@ Source revision: clean `master`, equal to `origin/master` at the start of these 
 
 At the final resource check, 5.48 GiB RAM was free, below the 9 GiB local safety threshold used before Unity/browser/OCP stress work. Follow-up on `e1ee321` added the 500k-vertex SMART cancellation test to master. `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py --basetemp D:\CodexScratch\scan2cad-large-cancel-skip-e1ee321` — **1 skipped** at its explicit 10 GiB RAM preflight (2.71 GiB was available before invocation); Ruff and pytest collection passed. No reconstruction ran and no other process was stopped. A real large OCP cancellation run, real Unity player build/manifest, complete-disk exhaustion, and end-to-end measured scan performance therefore remain **not verified**. Separately, Quest 3/Meta Link operation and physical camera calibration require the documented external headset acceptance; software tests do not certify them.
 
+### Revalidation on master — 2026-12-04 (`7009ce503acc1f6bbc843b553de32f86d138621e`)
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_validation_threshold_precision.py --basetemp D:\CodexScratch\scan2cad-threshold-7009ce5` — **3 passed**. This confirms the current boundary-sensitive validation path on a fixture. A 2026-12-01 screen report records a Rust/Trimesh threshold witness, but it does not establish a defect in the current code; no matching current large-scan reproduction was available.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_triangle_distance_rust_sensitivity.py tests/test_validation_surface_distance_precision.py --basetemp D:\CodexScratch\scan2cad-rust-parity-final-7009ce5` — **13 passed**. This verifies current ABI/fallback precision behavior, not an end-to-end large-scan speedup.
+- `npm run typecheck` passed; `npm run test:typescript` (build plus `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`) — **403 passed**. The build regenerated ignored `web/dist` outputs; no generated output is release verification.
+- The 500k SMART cancellation test was rerun on this revision and **skipped** at its explicit 10 GiB RAM preflight (5.68 GiB available before the run). It did not start a reconstruction. Local Unity build and Chromium stress thresholds remained unmet; hosted CI was not run by request.
+
 ## Full Software Completion Evidence — 2026-11-22
 
 1. **PCVR & Real-time Stereo Pipeline**:
