@@ -70,6 +70,9 @@ def test_small_triangle_distance_matches_scalar_with_or_without_native(
 
 
 def test_incomplete_index_search_scans_all_faces_in_bounded_chunks(monkeypatch):
+    monkeypatch.setattr(
+        rust_geometry, "point_triangle_distances_with_sensitivity_rust", lambda *_: None
+    )
     monkeypatch.setattr(rust_geometry, "point_triangle_distances_rust", lambda *_: None)
     monkeypatch.setattr(
         scan_cleaning,

@@ -36,30 +36,68 @@ def test_nearest_surface_search_uses_paired_rust_distance_with_numpy_fallback(mo
     from scan2cad_recovery import rust_geometry
     from scan2cad_recovery.scan_cleaning import _closest_surface_distances
 
+    library = rust_geometry._get_rust_lib()
+    if library is None or not hasattr(library, "s2c_rust_point_triangle_distances"):
+        pytest.skip("candidate native ABI unavailable")
+
     rng = np.random.default_rng(907)
     points = rng.normal(size=(64, 3))
     triangles = rng.normal(size=(128, 3, 3))
     triangles[::17, 2] = triangles[::17, 1]
-    native = rust_geometry.point_triangle_distances_rust
+    native_legacy = rust_geometry.point_triangle_distances_rust
+    native_combined = rust_geometry.point_triangle_distances_with_sensitivity_rust
 
+    # Establish the no-native reference explicitly; the combined ABI is optional.
+    monkeypatch.setattr(
+        rust_geometry, "point_triangle_distances_with_sensitivity_rust", lambda *_: None
+    )
     monkeypatch.setattr(rust_geometry, "point_triangle_distances_rust", lambda *_: None)
     expected, expected_complete = _closest_surface_distances(
         points, triangles, initial_neighbors=8, max_neighbors=128
     )
-    calls = []
 
-    def record_native(query_points, candidate_triangles):
-        calls.append(len(query_points))
-        return native(query_points, candidate_triangles)
+    legacy_calls = []
 
-    monkeypatch.setattr(rust_geometry, "point_triangle_distances_rust", record_native)
-    actual, actual_complete = _closest_surface_distances(
+    def record_legacy(query_points, candidate_triangles):
+        legacy_calls.append(len(query_points))
+        return native_legacy(query_points, candidate_triangles)
+
+    monkeypatch.setattr(
+        rust_geometry, "point_triangle_distances_rust", record_legacy
+    )
+    legacy_actual, legacy_complete = _closest_surface_distances(
         points, triangles, initial_neighbors=8, max_neighbors=128
     )
 
-    assert calls
-    np.testing.assert_array_equal(actual_complete, expected_complete)
-    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+    assert legacy_calls
+    np.testing.assert_array_equal(legacy_complete, expected_complete)
+    np.testing.assert_allclose(legacy_actual, expected, rtol=1e-12, atol=1e-12)
+
+    if not hasattr(library, "s2c_rust_point_triangle_distances_with_sensitivity"):
+        return
+
+    combined_calls = []
+
+    def record_combined(query_points, candidate_triangles):
+        combined_calls.append(len(query_points))
+        return native_combined(query_points, candidate_triangles)
+
+    def unexpected_legacy(*_args):
+        pytest.fail("combined ABI path unexpectedly called the legacy adapter")
+
+    monkeypatch.setattr(
+        rust_geometry, "point_triangle_distances_with_sensitivity_rust", record_combined
+    )
+    monkeypatch.setattr(
+        rust_geometry, "point_triangle_distances_rust", unexpected_legacy
+    )
+    combined_actual, combined_complete = _closest_surface_distances(
+        points, triangles, initial_neighbors=8, max_neighbors=128
+    )
+
+    assert combined_calls
+    np.testing.assert_array_equal(combined_complete, expected_complete)
+    np.testing.assert_allclose(combined_actual, expected, rtol=1e-12, atol=1e-12)
 
 
 def test_reduction_preserves_watertight_topology_and_reports_only_estimate():
