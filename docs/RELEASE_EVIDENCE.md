@@ -330,6 +330,13 @@ At the final resource check, 5.48 GiB RAM was free, below the 9 GiB local safety
 - After updating this record, `uv run --locked --no-sync pytest -q --no-testmon tests/test_docs_and_product_polish.py tests/test_release_evidence_truth.py` passed **16 tests** in 4.05 s. `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py` **skipped** at its 10 GiB available-RAM preflight; no reconstruction started.
 - GitHub Actions was not run. This focused test does not validate production reconstruction throughput or hardware behavior.
 
+### Desktop and VR light pass — 2026-12-04 (`1a4c2bd6ccd342f8a40aaa087101dcc9610d628b`)
+
+- No runnable native package was available in the checkout: `dist/pcvr`, `pcvr/Build`, `pcvr/Builds`, and `src-tauri/target/release/bundle/nsis` were absent. `web/dist` contained generated modules but no `index.html`; this is not a launchable desktop package.
+- Source-level UI tests passed: `node --disable-warning=ExperimentalWarning --experimental-strip-types --test --test-reporter=spec tests/test_studio_layout.mts tests/test_workflow_ui.mts tests/test_pcvr_handoff.mts tests/regression/test_viewer_lifecycle.mts` — **17 passed**.
+- The first PCVR/locale contract run found one stale static assertion expecting non-nullable `string`; `QuestVrWorkspace.ModeChangeBlockedReason` and its guard already use `string?`. The test now matches the source contract. Rerun: `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_guided_presentation.py tests/test_pcvr_static_contracts.py tests/test_studio_locale_packaging.py` — **92 passed**, one existing Starlette/httpx warning.
+- Free RAM was 2.2 GiB, below the 9 GiB Unity build threshold and 10 GiB large-cancel test threshold. No build, Unity process or runtime/hardware verification was performed; this is source-only evidence.
+
 ### Additional focused checks — 2026-12-04 (`d9fbf1d0f4ab84921799d9b8b84d8b7300512439`)
 
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py tests/test_pcvr_static_contracts.py --basetemp D:\CodexScratch\scan2cad-pcvr-contracts-final-d9fbf1d` — **82 passed** in 7.71 s. Build timeout, failure handling and static packaging contracts only; no Unity player or manifest was built.
