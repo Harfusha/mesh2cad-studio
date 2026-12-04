@@ -172,6 +172,8 @@ const evidenceSource = readFileSync(path.resolve('web/dist/viewer-evidence.js'),
 vm.runInNewContext(evidenceSource, { globalThis: viewerWindow });
 const scanPreviewSource = readFileSync(path.resolve('web/dist/viewer-scan-preview.js'), 'utf8');
 vm.runInNewContext(scanPreviewSource, { globalThis: viewerWindow });
+const cadPreviewSource = readFileSync(path.resolve('web/dist/viewer-cad-preview.js'), 'utf8');
+vm.runInNewContext(cadPreviewSource, { globalThis: viewerWindow });
 const heatmapSource = readFileSync(path.resolve('web/dist/deviation-heatmap.js'), 'utf8');
 vm.runInNewContext(heatmapSource, { window: viewerWindow, globalThis: viewerWindow });
 const cameraSource = readFileSync(path.resolve('web/dist/camera-projection.js'), 'utf8');

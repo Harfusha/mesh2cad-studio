@@ -45,7 +45,7 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
               document.getElementById('scan-viewport').getContext = kind => kind === 'webgl2' ? gl : null;
             }''')
             for name in ("dist/app/locales/messages.js", "dist/app/i18n-core.js", "dist/symmetry-gizmo.js",
-                         "dist/viewer-picking.js", "dist/viewer-scan-preview.js", "dist/viewer-lifecycle.js", "dist/unknown-region-geometry.js",
+                         "dist/viewer-picking.js", "dist/viewer-scan-preview.js", "dist/viewer-cad-preview.js", "dist/viewer-lifecycle.js", "dist/unknown-region-geometry.js",
                          "dist/camera-projection.js", "dist/symmetry-heatmap.js", "dist/deviation-heatmap.js",
                          "dist/audio-inspection.js", "dist/viewer-layers.js", "dist/viewer-evidence.js",
                          "dist/viewer-fit.js", "dist/viewer-symmetry-controller.js",

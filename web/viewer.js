@@ -455,44 +455,19 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  function setBoundaryPreview(data){viewerEvidence.setBoundaryPreview(data)}
  function setAxisGizmo(data,onMove){axisGizmoController.set(data,onMove)}
  function setCadPreview(data){
-   const hasMesh=data&&Array.isArray(data.display_vertices)&&Array.isArray(data.display_faces);
-   if(data.status!=='PREVIEW_ONLY'||(!Array.isArray(data.display_points)&&!hasMesh))throw localizedError(()=>(t("viewer.setCadPreview.invalid.cad.preview")));
-   if(Array.isArray(data.display_points)&&data.display_points.length>5000)throw localizedError(()=>(t("viewer.setCadPreview.the.cad.preview.is.too.large")));
-   cadMeshVertices=[];cadMeshFaces=[];cadTriangles=[];cadFaceBindings=[];selectedCadFaceIndex=null;selectedCadFeatureId=null;cadFeaturePickCallback=null;featureScanPoints=[];
+   const preview=window.Scan2CADViewerCadPreview.prepare(data);
+   const hasMesh=preview.hasMesh;
+   selectedCadFaceIndex=null;selectedCadFeatureId=null;cadFeaturePickCallback=null;featureScanPoints=[];
    cachedFeatureId=null;cachedFeatureFaces=null;cachedFeatureBuffer=null;cachedFeatureCount=0;
-   if(hasMesh){
-     if(data.display_vertices.length>30000||data.display_faces.length>20000||!data.display_faces.length)
-       throw localizedError(()=>(t("viewer.setCadPreview.the.cad.surface.preview.is.too.large")));
-     cadMeshVertices=data.display_vertices.map(p=>{
-       if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw localizedError(()=>(t("viewer.setCadPreview.invalid.cad.surface.vertices")));
-       return [...p];
-     });
-     cadMeshFaces=data.display_faces.map(face=>{
-       if(!Array.isArray(face)||face.length!==3||face.some(i=>!Number.isSafeInteger(i)||i<0||i>=cadMeshVertices.length))
-         throw localizedError(()=>(t("viewer.setCadPreview.invalid.cad.surface.triangles")));
-       return [...face];
-     });
-     cadTriangles=cadMeshFaces.map(face=>face.map(index=>cadMeshVertices[index]));
-     if(Array.isArray(data.display_face_bindings)&&data.display_face_bindings.length===cadMeshFaces.length){
-       cadFaceBindings=data.display_face_bindings.map(binding=>{
-         if(binding===null)return null;
-         if(!binding||typeof binding.parameter_key!=='string'||typeof binding.feature_id!=='string')throw localizedError(()=>(t("viewer.setCadPreview.invalid.cad.face.bindings")));
-         return {parameter_key:binding.parameter_key,feature_id:binding.feature_id,label:typeof binding.label==='string'?binding.label:binding.feature_id};
-       });
-     }
-   }
-   cadUnits=data.units;
-   cadFrameId=typeof data.frame_id==='string'?data.frame_id:null;
-   cadSourceKind=typeof data.source_kind==='string'?data.source_kind:'CAD_PREVIEW';
-   cadSamplingResolution=Number.isFinite(data.sampling_resolution_mm_estimate)
-     ?data.sampling_resolution_mm_estimate:Number.isFinite(data.sampling_resolution_mm)?data.sampling_resolution_mm:null;
-   cadPoints=Array.isArray(data.display_points)?data.display_points.map(p=>{
-     if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw localizedError(()=>(t("viewer.setCadPreview.invalid.cad.preview.points")));
-     return [...p];
-   }):cadMeshVertices.map(p=>[...p]);
+   cadMeshVertices=preview.vertices;cadMeshFaces=preview.faces;cadTriangles=preview.triangles;cadFaceBindings=preview.faceBindings;
+   cadUnits=preview.units;
+   cadFrameId=preview.frameId;
+   cadSourceKind=preview.sourceKind;
+   cadSamplingResolution=preview.samplingResolution;
+   cadPoints=preview.points;
    layerVisibility.cad=true;
-   if(points.length===0&&data.bounds){
-     const lo=data.bounds.min,hi=data.bounds.max;
+   if(points.length===0&&preview.bounds){
+     const {min:lo,max:hi}=preview.bounds;
      center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
      yaw=.65;pitch=.38;zoom=fitVisibleGeometryZoom(yaw,pitch,[cadMeshVertices.length?cadMeshVertices:cadPoints]);
    }
@@ -503,7 +478,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cadIndexBuffer);
      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(cadMeshFaces.flat()),gl.STATIC_DRAW);
    }
-   const unitLabel=()=>(data.units === 'mm' ? 'mm' : t("ui.span.scan.units"));
+   const unitLabel=()=>(preview.units === 'mm' ? 'mm' : t("ui.span.scan.units"));
    const cadBadge=()=>(t("viewer.setCadPreview.cad.candidate"));
    cadPreviewCaption=()=>cadBadge()+(points.length===0
      ? t("viewer.setCadPreview.comparison.unavailable.no.scan.is.loaded")
