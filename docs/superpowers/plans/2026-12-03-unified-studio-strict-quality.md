@@ -174,6 +174,8 @@
 
 **Progress (2026-12-04, PCVR tagless anchor):** Enabled nullable context for `QuestTaglessAnchor.cs`; the serialized model reference is explicitly nullable, and lock/snap methods capture it before use. The per-file nullable source guard failed before the directive was added. `uv run --locked --no-sync pytest -q tests/test_pcvr_static_contracts.py` passes 70 tests with one existing Starlette warning, Ruff passes, and `git diff --check` passes. Ten of 33 maintained PCVR C# source files enable nullable analysis. This is source-contract validation, not Unity compilation or headset acceptance.
 
+**Validation note (2026-12-04, tagless anchor):** A strict .NET harness inclusion attempt fails with CS0414 for serialized fields `autoSnapToFloorOrTable` and `minimumAnchorDistanceMeters`, which have no source reads; repository search finds no behavioral callers beyond scene-component construction. Kept the nullable source guard, removed the incomplete harness scaffold, and left compiler-level coverage open rather than suppressing warnings or inventing serialized-field behavior.
+
 ### Task 6: Exhaustive measured optimization
 
 **Files:** continue `docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md`, its linked inventory/benchmark/evidence files and relevant production modules.
