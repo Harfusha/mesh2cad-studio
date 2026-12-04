@@ -39,6 +39,7 @@ scan2cad-audit = "scan2cad_recovery.audit:main"
 scan2cad-workspace-backup = "scan2cad_recovery.workspace_backup:main"
 scan2cad-release-gate = "scan2cad_recovery.release_gate:main"
 scan2cad-mcp = "scan2cad_recovery.mcp_server:main"
+scan2cad-workflow = "scan2cad_recovery.workflow_cli:main"
 
 [tool.uv]
 required-version = "==0.11.30"

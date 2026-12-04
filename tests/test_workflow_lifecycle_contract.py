@@ -153,13 +153,24 @@ def test_rest_lifecycle_rejects_adaptive_workflows_without_mutation(
     assert _lifecycle_state(store, project_id)[1] == []
 
 
-def test_rest_resume_keeps_adaptive_workflow_supported(tmp_path):
+@pytest.mark.parametrize(
+    "workflow_id,workflow_type",
+    [
+        ("wf-adaptive", "ADAPTIVE_RECONSTRUCTION"),
+        ("wf-adaptive-mode", "REVERSE_ENGINEERING"),
+        ("wf-adaptive-mode", "DESIGN_AROUND"),
+        ("wf-adaptive-mode", "BATCH_REBUILD"),
+    ],
+)
+def test_rest_generic_resume_rejects_adaptive_without_mutation(
+    tmp_path, workflow_id, workflow_type
+):
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
 
     data_dir = tmp_path / "data"
-    store, _ = _seed_lifecycle_workflows(data_dir)
+    store, project_id = _seed_lifecycle_workflows(data_dir)
     payload = {
         "mode": "ADAPTIVE_RECONSTRUCTION",
         "operator_note": "keep me",
@@ -167,8 +178,8 @@ def test_rest_resume_keeps_adaptive_workflow_supported(tmp_path):
     }
     with store.transaction() as connection:
         connection.execute(
-            "UPDATE workflows SET status='PAUSED',payload=? WHERE id=?",
-            (json.dumps(payload), "wf-adaptive"),
+            "UPDATE workflows SET type=?,status='PAUSED',payload=? WHERE id=?",
+            (workflow_type, json.dumps(payload), workflow_id),
         )
     token = "lifecycle-contract-token-0123456789abcdef"
     client = TestClient(
@@ -176,18 +187,16 @@ def test_rest_resume_keeps_adaptive_workflow_supported(tmp_path):
         base_url="http://127.0.0.1",
         headers={"Authorization": f"Bearer {token}"},
     )
-    response = client.post("/api/v1/workflows/wf-adaptive/resume")
-    assert response.status_code == 200
-    assert response.json()["status"] == "RUNNING"
+    response = client.post(f"/api/v1/workflows/{workflow_id}/resume")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "WORKFLOW_LIFECYCLE_UNSUPPORTED"
     with store.connect() as connection:
         row = connection.execute(
-            "SELECT status,payload FROM workflows WHERE id=?", ("wf-adaptive",)
+            "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
         ).fetchone()
-    assert row["status"] == "RUNNING"
-    assert json.loads(row["payload"]) == {
-        "mode": "ADAPTIVE_RECONSTRUCTION",
-        "operator_note": "keep me",
-    }
+    assert row["status"] == "PAUSED"
+    assert json.loads(row["payload"]) == payload
+    assert _lifecycle_state(store, project_id)[1] == []
 
 
 def test_rest_pause_resume_fences_blocked_mcp_scan_to_cad(tmp_path, monkeypatch):

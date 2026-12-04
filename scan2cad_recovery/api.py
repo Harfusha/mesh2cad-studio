@@ -4063,6 +4063,7 @@ def create_app(
                 r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
                 if not r:
                     raise HTTPException(404, detail={"code": "WORKFLOW_NOT_FOUND"})
+                ensure_non_adaptive_lifecycle(r)
                 if r["type"] == "SMART_GPU_RECONSTRUCTION":
                     if r["status"] not in ("PAUSED", "INTERRUPTED"):
                         raise HTTPException(

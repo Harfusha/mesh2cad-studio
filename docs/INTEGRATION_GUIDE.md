@@ -16,6 +16,7 @@ Před úpravou čtěte [AGENTS.md](../AGENTS.md). Pro mapu modulů použijte
 |---|---|---|
 | HTTP a Studio | `scan2cad-recovery` / `python -m scan2cad_recovery.server` | Lokální FastAPI služba a `/studio/` |
 | Rekonstrukční CLI | `scan2cad-reconstruct` / `python -m scan2cad_recovery.cli` | Dávková rekonstrukce do nového výstupního adresáře |
+| Řízení úloh CLI | `scan2cad-workflow` / `python -m scan2cad_recovery.workflow_cli` | Pause, resume a cancel existující úlohy přes běžící lokální server |
 | MCP | `scan2cad-mcp` / `python -m scan2cad_recovery.mcp_server` | Samostatný proces MCP; výchozí transport `stdio` |
 | Audit úložiště | `scan2cad-audit` | Kontrola lokálního pracovního prostoru |
 | Záloha/obnova | `scan2cad-workspace-backup` | `create`, `verify`, `restore` |
@@ -108,6 +109,7 @@ výslovné schválení hashově navázaného B-Rep přes `cad_confirm`.
 
 ```powershell
 uv run --locked python -m scan2cad_recovery.cli --help
+uv run --locked python -m scan2cad_recovery.workflow_cli --help
 uv run --locked python -m scan2cad_recovery.workspace_backup --help
 ```
 
@@ -125,6 +127,26 @@ CLI běží jednorázově. Při běžném přerušení před publikací `--smart
 uklidí pracovní složku a výstupní adresář nevytvoří. Již publikovaný výstup
 může uživatel převzít jako celek. Pro trvalou obnovu a řízení úloh použijte
 rozhraní odpovídající typu workflow podle [matice MCP a REST](MCP_CAPABILITY_MATRIX.md).
+
+Existující serverovou úlohu lze ovládat také samostatným CLI. Použijte port z
+hlášení serveru `LISTEN_SOCKET_BOUND`, ID existující úlohy a token předejte v
+proměnné prostředí `SCAN2CAD_SESSION_TOKEN`; token nevkládejte do příkazového
+řádku. Po nastavení proměnných `$port` a `$workflowId` například použijte:
+
+```powershell
+scan2cad-workflow --endpoint "http://127.0.0.1:$port" pause $workflowId
+scan2cad-workflow --endpoint "http://127.0.0.1:$port" resume $workflowId
+scan2cad-workflow --endpoint "http://127.0.0.1:$port" cancel $workflowId
+# Adaptivní pokračování vyžaduje také ID projektu:
+scan2cad-workflow --endpoint "http://127.0.0.1:$port" --project $projectId resume $workflowId
+```
+
+Klient vyžaduje číselnou loopback IP adresu a nepoužívá proxy ani přesměrování.
+Předává odpověď serveru: stav `PAUSE_REQUESTED` ještě nepotvrzuje dokončené
+pozastavení. Platí také všechna omezení konkrétního typu workflow; adaptivní
+workflow nepodporují obecné pause/resume/cancel; `resume --project` používá
+specializované adaptivní pokračování. Tyto příkazy neobnovují jednorázový
+proces `scan2cad-reconstruct`.
 
 Při odmítnutí zjednodušení `--smart-gpu` vypíše na stderr JSON s `status=REFUSED`,
 důvodem `SIMPLIFICATION_DEVIATION_TOO_HIGH`, otázkou a limitem počtu ploch. Příkaz

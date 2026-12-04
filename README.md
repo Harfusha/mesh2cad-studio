@@ -41,7 +41,7 @@ Ukončete běžící Studio a MCP server. První spuštění nové verze aktuali
 
 Studio i MCP standardně používají adresář `.scan2cad-recovery` ve vašem domovském adresáři. Pokud máte projekty jinde, nastavte `SCAN2CAD_DATA_DIR` na jejich stávající složku nebo ji předejte přes `--data-dir`.
 
-Samostatný spustitelný soubor s argumenty přijímá příkazy `server` a `reconstruct`. Pro informace o běžícím serveru použijte autentizované `/api/v1/version`, `/api/v1/manifest` a `/api/v1/about`.
+Samostatný spustitelný soubor s argumenty přijímá příkazy `server`, `reconstruct` a `workflow`. Příkaz `workflow` řídí existující serverovou úlohu; port běžícího lokálního serveru a token jsou nutné. Pro informace o běžícím serveru použijte autentizované `/api/v1/version`, `/api/v1/manifest` a `/api/v1/about`.
 
 ## První model ve třech krocích
 

@@ -58,6 +58,7 @@ uv run --locked python -m scan2cad_recovery.mcp_server --transport stdio --data-
 
 # CLI argument reference
 uv run --locked python -m scan2cad_recovery.cli --help
+uv run --locked python -m scan2cad_recovery.workflow_cli --help
 uv run --locked python -m scan2cad_recovery.workspace_backup --help
 ```
 
