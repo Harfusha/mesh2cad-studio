@@ -554,6 +554,39 @@ test("project-list API parsing rejects malformed items at the trust boundary", (
   assert.throws(() => parseProjectList([{ id: "", name: "Empty ID" }]), /missing its ID or name/);
 });
 
+test("project creation rejects an empty response ID before opening it", async () => {
+  let rendered = false;
+  let applied = false;
+  const feedback: string[] = [];
+  const createProject = createProjectCreator({
+    opening: { generation: 0, pendingId: "" },
+    creating: { pending: false },
+    projects: () => [],
+    createProjectRequest: async () => ({ id: "", name: "Broken" }),
+    markProjectNameInvalid: () => {},
+    focusProjectName: () => {},
+    clearProjectNameIfMatches: () => {},
+    isProjectsView: () => true,
+    setProjectFeedback: () => {},
+    setCreateFeedback: (message) => feedback.push(typeof message === "function" ? message() : message ?? ""),
+    syncProjectActions: () => {},
+    invalidateProjectRefresh: () => {},
+    renderProjectChoices: () => { rendered = true; },
+    applyProjectSnapshot: () => { applied = true; },
+    report: () => {},
+    enterProjectWorkspace: () => {},
+    refreshProjectLibrary: async () => null,
+    translate: key => key,
+    projectErrorMessage: error => error instanceof Error ? error.message : String(error),
+    openProject: async () => false,
+  });
+
+  assert.equal(await createProject("Broken"), null);
+  assert.equal(rendered, false);
+  assert.equal(applied, false);
+  assert.ok(feedback.some(message => message.startsWith("home.savedOpenFailed")));
+});
+
 test("project overview sorts recent projects and restores focus to the same project", () => {
   const list = new OverviewElement("div");
   const status = new OverviewElement("p");

@@ -97,7 +97,7 @@ function parseCreatedProject(value: unknown): CreatedProject {
     throw new TypeError("Created project response must be an object.");
   }
   const project = value as Record<string, unknown>;
-  if (typeof project["id"] !== "string" || typeof project["name"] !== "string") {
+  if (typeof project["id"] !== "string" || project["id"].length === 0 || typeof project["name"] !== "string") {
     throw new TypeError("Created project response is missing its ID or name.");
   }
   return value as CreatedProject;
