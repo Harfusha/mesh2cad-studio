@@ -1,7 +1,7 @@
 // Localized presentation uses the same service as the desktop shell.
 (function(){
 const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } = typeof module === 'object' && module.exports
-  ? require('./app/i18n-core.js') : globalThis.Scan2CADI18n;
+  ? require('./dist/app/i18n-core.js') : globalThis.Scan2CADI18n;
 'use strict';
 // Offline native WebGL2 point-cloud and CAD surface viewer [D].
 // Read-only VISUAL preview, not independent visibility/registration/measurement evidence.
@@ -354,36 +354,15 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    const available={scan:points.length>0,cad:cadPoints.length>0||cadMeshFaces.length>0,proposal:proposalPoints.length>0,
      uncertainty:uncertaintyPoints.length>0,unknown:unknownRegionCount>0,
      protected:protectedRegions.length>0,axis:Boolean(axisGizmo)};
-   for(const control of layerControls){
-     const layer=control.dataset.viewLayer;
-     if(!Object.prototype.hasOwnProperty.call(layerVisibility,layer))continue;
-     control.checked=layerVisibility[layer];
-     control.disabled=!available[layer];
-   }
-   const scanVisible=available.scan&&layerVisibility.scan;
-   const modelVisible=available.cad&&layerVisibility.cad;
-   const canFit=available.scan||available.cad;
-   const canMeasure=Boolean(scanVisible||modelVisible);
-   if(fitViewBtn&&fitViewBtn.disabled===canFit)fitViewBtn.disabled=!canFit;
-   if(caliperBtn&&caliperBtn.disabled===canMeasure)caliperBtn.disabled=!canMeasure;
-   if(!canMeasure&&caliperMode)setCaliperMode(false);
-   for(const control of previewModeControls){
-     const mode=control.dataset.viewMode;
-     const availableForMode=mode==='scan'?available.scan:mode==='model'?available.cad:available.scan&&available.cad;
-     const selected=mode==='scan'?scanVisible&&!modelVisible:mode==='model'?modelVisible&&!scanVisible:scanVisible&&modelVisible;
-     control.disabled=!availableForMode;
-     control.setAttribute('aria-pressed',String(Boolean(selected)));
-     if(availableForMode)control.removeAttribute('title');
-     else control.setAttribute('title',t(mode==='scan'?'viewer.needScanPreview':mode==='model'?'viewer.needModelPreview':'viewer.needBothPreviews'));
-   }
+   window.Scan2CADViewerLayers?.syncLayerControls({availability:available,visibility:layerVisibility,layerControls,previewModeControls,fitViewButton:fitViewBtn,caliperButton:caliperBtn,caliperMode,disableCaliperMode:()=>setCaliperMode(false),translate:key=>t(key)});
  }
  function setPreviewMode(mode){
-   if(!['scan','model','compare'].includes(mode))return false;
-   if((mode!=='model'&&!points.length)||(mode!=='scan'&&!cadPoints.length&&!cadMeshFaces.length))return false;
+   const visibility=window.Scan2CADViewerLayers?.choosePreviewMode(mode,points.length>0,cadPoints.length>0||cadMeshFaces.length>0);
+   if(!visibility)return false;
    // These buttons only display already loaded layers. They never fetch data or
    // alter measurements, evidence overlays, the camera, or a saved model.
-   layerVisibility.scan=mode!=='model';
-   layerVisibility.cad=mode!=='scan';
+   layerVisibility.scan=visibility.scan;
+   layerVisibility.cad=visibility.cad;
    updatePreviewCaption();
    draw();
    return true;
@@ -411,17 +390,6 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      draw();
    });
  }
- function packHeatmapPoints(group){
-   const values=new Float32Array(group.length*3);
-   for(let i=0;i<group.length;i++){
-     const point=group[i];
-     if(!(i in group)||!Array.isArray(point)||point.length!==3||!(0 in point)||!(1 in point)||!(2 in point))
-       return new Float32Array(group.flat());
-     const offset=i*3;
-     values[offset]=point[0];values[offset+1]=point[1];values[offset+2]=point[2];
-   }
-   return values;
- }
  function draw(){
    syncLayerControls();
    const w=canvas.clientWidth||640,h=canvas.clientHeight||340;
@@ -446,7 +414,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
          if(!group?.length)return;
          gl.uniform3f(u.color,...[1,3,5].map(offset=>parseInt(heatmapColors[index].slice(offset,offset+2),16)/255));
          gl.bindBuffer(gl.ARRAY_BUFFER,target);
-         gl.bufferData(gl.ARRAY_BUFFER,packHeatmapPoints(group),gl.DYNAMIC_DRAW);
+         gl.bufferData(gl.ARRAY_BUFFER,window.Scan2CADDeviationHeatmap.packHeatmapPoints(group),gl.DYNAMIC_DRAW);
          gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,group.length);
        });
      }else if(layerVisibility.scan&&points.length>0&&buffer){
@@ -561,7 +529,9 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  function setPreview(data){
    if(data.status!=='PREVIEW_ONLY'||!Array.isArray(data.display_points)||data.display_points.length>5000)
      throw localizedError(()=>(t("viewer.setPreview.invalid.preview.proposal")));
-   const clean=data.display_points.map(p=>{if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw localizedError(()=>(t("viewer.setPreview.invalid.3d.points")));return p;});
+   let clean;
+   try{clean=window.Scan2CADViewerPicking.validatePointCloud(data.display_points,5000)}
+   catch{throw localizedError(()=>(t("viewer.setPreview.invalid.3d.points")))}
    points=clean;
    layerVisibility.scan=true;
    clearSymmetryHeatmap();
@@ -647,29 +617,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    window.dispatchEvent(new CustomEvent('scan2cad-heatmap-change',{detail:{mode:heatmapModeSelect.value}}));
    draw();
  });
- function setProposalPreview(data,description){
-   if(!Array.isArray(data)||data.length>5000)throw localizedError(()=>(t("viewer.setProposalPreview.invalid.proposal.preview")));
-   proposalPoints=data.map(p=>{if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw localizedError(()=>(t("viewer.setProposalPreview.invalid.proposal.points")));return p;});
-   uncertaintyPoints=[];
-   if(gl&&proposalBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,proposalBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(proposalPoints.flat()),gl.STATIC_DRAW);}
-   if(proposalPoints.length){
-     bindText(status,()=>(typeof description==='function'?description():description)||t("viewer.setProposalPreview.proposal.in.orange.displayed.points.original.scan.in",{p1:proposalPoints.length}));
-   }else if(description){
-     bindText(status,()=>typeof description==='function'?description():description);
-   }
-   draw();
- }
- function setUncertaintyPreview(data){
-   if(!Array.isArray(data)||data.length>5000||data.some(p=>!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v))))
-     throw localizedError(()=>(t("viewer.setUncertaintyPreview.invalid.uncertain.boundary.points")));
-   uncertaintyPoints=data.map(p=>[...p]);
-   if(gl&&uncertaintyBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,uncertaintyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(uncertaintyPoints.flat()),gl.STATIC_DRAW);}
-   draw();
- }
- function setBoundaryPreview(data){
-   setProposalPreview(data);
-   bindText(status,()=>data.length?t("viewer.setBoundaryPreview.orange.points.show.some.open.scan.edges.occluded"):t("viewer.setBoundaryPreview.open.edges.are.unavailable.in.the.preview"));
- }
+ const viewerEvidence=window.Scan2CADViewerEvidence.createPreviewController({
+   status,setProposalPoints:next=>{proposalPoints=next;if(gl&&proposalBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,proposalBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(next.flat()),gl.STATIC_DRAW);}},
+   setUncertaintyPoints:next=>{uncertaintyPoints=next;if(gl&&uncertaintyBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,uncertaintyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(next.flat()),gl.STATIC_DRAW);}},
+   bindText,translate:(key,values)=>t(key,values),localizedError,draw
+ });
+ function setProposalPreview(data,description){viewerEvidence.setProposalPreview(data,description)}
+ function setUncertaintyPreview(data){viewerEvidence.setUncertaintyPreview(data)}
+ function setBoundaryPreview(data){viewerEvidence.setBoundaryPreview(data)}
  function setFixtureComparison(data){
    const valid=arr=>Array.isArray(arr)&&arr.length<=5000&&arr.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite));
    if(!data||!valid(data.display_points)||!valid(data.new_boundary_preview)||!data.display_points.length||

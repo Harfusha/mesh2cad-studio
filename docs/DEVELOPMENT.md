@@ -147,15 +147,15 @@ not the Windows desktop release pipeline.
 ```powershell
 npm ci
 npm run typecheck
-node --test tests/*.cjs
-npm run build
+npm run test:typescript
 ```
 
-`typecheck` checks the TypeScript configured in `tsconfig.json`, not every plain
-JavaScript module. `build` compiles `web/ts/` into ignored `web/dist/` using
-`tsconfig.build.json`; it is not a React/Vite bundle, an HTTP dev server or a
-Tauri installer command. The served application also contains maintained
-plain JS/MJS files under `web/` and `web/app/`.
+`typecheck` checks current TypeScript modules and tests with strict indexed-access
+and optional-property checks. `test:typescript` builds ignored `web/dist/` assets
+and runs all frontend Node tests on Node 22. The build uses `tsconfig.build.json`; it is
+not a React/Vite bundle, an HTTP dev server or a Tauri installer command. The
+migration is in progress: remaining first-party JS/MJS files are still syntax
+checked and are not yet covered by TypeScript.
 
 CI syntax-checks all files matching `web/*.js`, `web/app/*.js`, `web/app/*.mjs`
 and both locale JS/MJS patterns with `node --check`. When editing UI copy, check

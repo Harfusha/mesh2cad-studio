@@ -69,7 +69,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
 
                 # Chat text is rendered as text nodes, including model replies and line breaks.
                 rendered = page.evaluate("""async () => {
-                    const { appendCopilotMessage } = await import('/studio/safe-render.js');
+                    const { appendCopilotMessage } = await import('/studio/dist/safe-render.js');
                     const cases = [
                         {label: 'Uživatel:', message: '<img src=x onerror=alert(1)>\\n<svg onload=alert(2)>'},
                         {label: 'AI:', message: '</div><script>alert(3)</script>\\n[klikni](javascript:alert(4)) **tučně**'},
@@ -98,7 +98,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 ]
 
                 resumed_question = page.evaluate("""async () => {
-                    const { mergeCleaningResumeResult } = await import('/studio/cleaning-resume.js');
+                    const { mergeCleaningResumeResult } = await import('/studio/dist/cleaning-resume.mjs');
                     const stored = {
                         asset_sha256: 'source-hash',
                         proposal_status: 'NEEDS_CLARIFICATION',
@@ -116,6 +116,8 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                         fresh: mergeCleaningResumeResult({status: 'NEEDS_CLARIFICATION', question: 'Jiná aktuální otázka.'}, stored).question,
                         review: mergeCleaningResumeResult({status: 'REVIEW_REQUIRED'}, stored).question ?? null,
                         stale: mergeCleaningResumeResult({...resumed, asset_sha256: 'different-source'}, stored).question ?? null,
+                        changedReason: mergeCleaningResumeResult({...resumed, reason: 'OTHER'}, stored).question ?? null,
+                        malformed: mergeCleaningResumeResult(null, stored),
                     };
                 }""")
                 assert resumed_question == {
@@ -123,6 +125,8 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                     "fresh": "Jiná aktuální otázka.",
                     "review": None,
                     "stale": None,
+                    "changedReason": None,
+                    "malformed": {},
                 }
 
                 # 1. Session security is handled by the app; users never enter a local token.

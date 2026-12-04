@@ -75,7 +75,8 @@ def test_tauri_configuration():
     assert "status.setAttribute('role', 'status')" in rust and "retry.focus()" in rust
     assert "diagnostic_tail" in rust and "[redacted]" in rust
     assert '.stderr(Stdio::piped())' in rust
-    assert "generate_handler![restart_backend]" in rust
+    assert "generate_handler![" in rust
+    assert "pcvr_status" in rust and "launch_pcvr" in rust
     assert "verify_sidecar_integrity" in rust
     assert "PAYLOAD_HASH_MISMATCH" in rust
     assert "SidecarManifest" in rust
@@ -84,6 +85,7 @@ def test_tauri_configuration():
     assert data["tauri"]["bundle"]["resources"].get(
         "resources/sidecar-manifest.*"
     ) == "."
+    assert data["tauri"]["bundle"]["resources"].get("resources/pcvr/") == "pcvr/"
     build_config = (ROOT / "src-tauri" / "build.rs").read_text(encoding="utf-8")
     assert "TAURI_CONFIG" not in build_config
 
@@ -126,6 +128,12 @@ def test_tauri_sidecar_paths_are_bundle_anchored_and_cwd_independent():
 
     assert bundle["externalBin"] == ["binaries/scan2cad-server"]
     assert bundle["resources"]["resources/sidecar-manifest.*"] == "."
+    assert bundle["resources"]["resources/pcvr/"] == "pcvr/"
+    build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
+    assert 'scan2cad.pcvr.windows-build.v1' in build_script
+    assert 'executable_sha256 -ne $pcvrHash' in build_script
+    assert 'data_file_count -ne $pcvrDataFileCount' in build_script
+    assert 'PCVR distribution absent; desktop installer will omit the optional companion.' in build_script
     assert main_rs.count('.resolve_resource("sidecar-manifest.json")') == 2
     assert main_rs.count('.join("scan2cad-server.exe")') >= 2
     assert 'Command::new_sidecar("scan2cad-server")' in main_rs

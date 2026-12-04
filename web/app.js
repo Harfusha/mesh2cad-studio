@@ -1,36 +1,117 @@
 'use strict';
-import { appendCopilotMessage } from './safe-render.js';
-import { mergeCleaningResumeResult } from './cleaning-resume.js';
-import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './app/layout.mjs';
-import { deriveWorkflow, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './app/workflow.mjs';
-import { setupToolFinder } from './app/tool-finder.mjs';
-import { readProjectSnapshot, filterProjects } from './app/project-library.mjs';
+import { appendCopilotMessage } from './dist/safe-render.js';
+import { loadPhotoAnnotationImage } from './dist/app/photo-annotation-image.mjs';
+import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
+import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './dist/app/layout.mjs';
+import { deriveWorkflowForScale, isEstimatedScaleReference, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
+import { createWorkflowStepNavigator, renderWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
+import { createScaleControls } from './dist/app/scale-controls.mjs';
+import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES, RECONSTRUCTION_STAGE_KEYS } from './dist/app/reconstruction-progress.mjs';
+import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
+import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
+import { createCandidateResultController } from './dist/app/candidate-result.mjs';
+import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
+import { setupToolFinder } from './dist/app/tool-finder.mjs';
+import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
+import { createProjectCreator, createProjectOpener } from './dist/app/project-controller.mjs';
+import { createProjectRevisionController } from './dist/app/project-revision.mjs';
+import { createApiClient } from './dist/app/api-client.mjs';
+import { createProjectListController } from './dist/app/project-list-controller.mjs';
+import { createProjectOverviewRenderer } from './dist/app/project-overview.mjs';
+import { createProjectChoiceLabeler } from './dist/app/project-choice.mjs';
+import { createProjectFeedbackController } from './dist/app/project-feedback.mjs';
+import { createProjectActionSynchronizer } from './dist/app/project-actions.mjs';
+import { createProjectResumeRenderer } from './dist/app/project-resume.mjs';
+import { cleaningHistoryOptions, createSavedItemsRefresher, createSavedItemsRenderer } from './dist/app/saved-items.mjs';
+import { createSavedSurfaceQuestionRenderer } from './dist/app/saved-questions.mjs';
+import { createCandidateListController } from './dist/app/candidate-list.mjs';
+import { candidateHasEditableParameters as hasEditableParameters, createParameterLabels, parameterKeys, usesStoredProposalIr } from './dist/app/cad-parameter-policy.mjs';
 import { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalScanAssetIds,
- confirmedCommonScanScale, confirmedMultiscanCandidateReadiness } from './app/multiscan-review.mjs';
-import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './app/i18n.mjs';
-import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './app/backend-copy.mjs';
+ confirmedCommonScanScale, confirmedMultiscanCandidateReadiness } from './dist/app/multiscan-review.mjs';
+import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './dist/app/i18n.mjs';
+import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './dist/app/backend-copy.mjs';
+import { derivePhotoPoseControlState } from './dist/app/photo-pose-controls.mjs';
+import { createPhotoResultsRenderer } from './dist/app/photo-results.mjs';
+import { createPhotoPoseEstimator } from './dist/app/photo-pose-estimator.mjs';
+import { createPhotoPoseConfirmer } from './dist/app/photo-pose-confirmer.mjs';
+import { createPhotoPoseRestorer } from './dist/app/photo-pose-restorer.mjs';
+import { createPhotoRegionProjector } from './dist/app/photo-region-projector.mjs';
+import { createPhotoAnnotationSaver } from './dist/app/photo-annotation-saver.mjs';
+import { drawPhotoAnnotationCanvas as renderPhotoAnnotationCanvas } from './dist/app/photo-annotation-canvas.mjs';
+import { bindPhotoAnnotationEvents } from './dist/app/photo-annotation-events.mjs';
+import { loadPhotoAnnotationData } from './dist/app/photo-annotation-data-loader.mjs';
+import { uploadScanFile as uploadScanFileData } from './dist/app/scan-file-uploader.mjs';
+import { createReferencePhotoUploader } from './dist/app/reference-photo-uploader.mjs';
+import { renderPhotoAnnotationList as renderPhotoAnnotationListModule } from './dist/app/photo-annotation-list.mjs';
+import { renderReferencePhotoGallery } from './dist/app/reference-photo-gallery.mjs';
+import { setupPcvrControls } from './dist/app/pcvr-controls.js';
+import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
+const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText,appendText,
+ translate:(key,values)=>t(key,values),photoPoseTitle,photoProjectionTitle,photoReviewHints});
+const {backendDetails,photoAnnotationTypeLabel,renderPhotoCameraPoseResult,renderPhotoRegionProjectionResult}=photoResults;
 setupEditorWorkspace(document);
 setupStudioNavigation(document,window);
 setupDiagnosticsDrawer(document,window);
+setupPcvrControls(document,window);
 const isOriginalRawCleaningAsset=asset=>window.Scan2CadCleaningSource?.isOriginalRawAsset(asset)===true;
-function isOpenSurfaceCandidate(candidate) {
- const validation=candidate?.validation||{};
- const assessment=candidate?.result_assessment||candidate?.lineage?.result_assessment||{};
- return validation.status==='OPEN_SURFACE'||
-  validation.candidate_kind==='OPEN_SURFACE'||
-  validation.surface_representation==='OPEN_SURFACE'||
-  validation.solid_count===0||
-  assessment.geometry_status==='OPEN_SURFACE';
-}
 const state={project:null,projects:[],asset:null,proposal:null,candidate:null,designProposal:null,frame:null,cleanWorkflow:null,cadReconstructionAvailable:null,smartReconstructionAvailable:null,smartGpuReconstructionAvailable:null,pendingMultiscanAssetIds:null,pendingMultiscanCalibratedIds:null,reconstructionJobId:null,reconstructionPrompt:null,reconstructionJob:null,workflowBusy:false};
+const projectChoiceLabels=createProjectChoiceLabeler({projects:()=>state.projects,intlLocale:getIntlLocale,translate:(key,values)=>t(key,values)});
+const {projectChoiceName,projectChoiceLabel}=projectChoiceLabels;
+const projectFeedbackController=createProjectFeedbackController({
+ projectFeedback:()=>$('projects-overview-feedback'),retryButton:()=>$('projects-overview-retry'),
+ createFeedback:()=>$('projects-create-feedback'),bindText
+});
+const {setProjectFeedback,setCreateFeedback}=projectFeedbackController;
+const syncProjectActions=createProjectActionSynchronizer({
+ document,projectCreatePending:()=>projectCreatePending,projectsRefreshPending:()=>projectsRefreshPending,
+ pendingProjectId:()=>pendingProjectId,currentProjectId:()=>state.project?.id,projects:()=>state.projects,
+ projectChoiceName,bindText,bindAttribute,translate:(key,values)=>t(key,values)
+});
+const renderProjectResume=createProjectResumeRenderer({
+ document,panel:()=>$('wizard-resume'),actions:()=>$('wizard-resume-actions'),
+ savedSnapshot:()=>savedResumeSnapshot,setSavedSnapshot:snapshot=>{savedResumeSnapshot=snapshot;},
+ currentProjectId:()=>state.project?.id,hasWorkspaceContent:()=>Boolean(state.asset||state.candidate||state.reconstructionJob),
+ pendingAlignments:workflows=>listPendingMultiscanReviews(workflows).length,
+ pendingEdits:workflows=>cleaningHistoryOptions(workflows,(key)=>t(key),getIntlLocale()).length,
+ bindText,translate:(key,values)=>t(key,values),
+ editorWorkspace:()=>$('editor-workspace'),sourcesToggle:()=>$('workspace-sources-toggle'),
+ savedProjects:()=>$('wizard-saved-projects'),target:id=>$(id)
+});
+const renderSavedItems=createSavedItemsRenderer({
+ select:id=>$(id),panel:id=>$(id),button:id=>$(id),statusElement:()=>$('wizard-saved-status'),
+ translate:(key,values)=>t(key,values),locale:getIntlLocale,translatedOption,bindText,
+ currentCandidateId:()=>state.candidate?.candidate_id,currentAssetId:()=>state.asset?.asset_id,
+ savedQuestionsSignature:()=>savedQuestionsSignature,setSavedQuestionsSignature:value=>{savedQuestionsSignature=value;},
+ renderSavedQuestions:(questions,assets,projectId)=>renderSavedSurfaceQuestions(questions,assets,projectId),
+ setSavedItemsStatus:render=>{savedItemsStatus=render;},renderProjectResume:snapshot=>renderProjectResume(snapshot)
+});
+const refreshCurrentSavedItems=createSavedItemsRefresher({
+ currentProject:()=>state.project,projectSelectionGeneration:()=>projectSelectionGeneration,
+ savedProjectGeneration:()=>savedProjectGeneration,api:path=>api(path),
+ projectSelector:()=>$('wizard-project-select'),
+ projectOption:project=>translatedOption(()=>projectChoiceName(project),project.id),
+ renderSavedItems
+});
+const candidateListController=createCandidateListController({
+ api:path=>api(path),currentProjectId:()=>state.project?.id,
+ projectSelectionGeneration:()=>projectSelectionGeneration,candidateSelectionGeneration:()=>candidateSelectionGeneration,
+ currentCandidate:()=>state.candidate,currentAsset:()=>state.asset,
+ candidateSelect:()=>$('candidate-list'),identity:()=>$('wizard-model-identity'),
+ translatedOption,translate:(key,values)=>t(key,values),bindText,controls
+});
+const refreshCandidates=candidateListController.refresh;
+const renderCandidates=candidateListController.render;
+const updateModelIdentity=candidateListController.updateModelIdentity;
 let currentWizardStep = 1;
-let reconstructionPollGeneration = 0;
 const reconstructionCommands = new Set();
-let feedbackMessage = null;
-let feedbackKind = 'info';
-let feedbackShown = false;
+const workflowFeedbackController=createWorkflowFeedbackController({element:id=>$(id),getLocale,bindText});
+const {render:renderWorkflowFeedback,report,clear:clearWorkflowFeedback}=workflowFeedbackController;
+const setWizardStep=createWorkflowStepNavigator({
+ currentStep:()=>currentWizardStep,setCurrentStep:step=>{currentWizardStep=step;},document,element:id=>$(id),
+ setWorkspaceStage:step=>setWorkspaceStage(document,step),renderWorkflowState,renderWorkflowFeedback
+});
 function syncWorkspaceVisibility(){
  const editor=$('editor-panel');
  if(editor){editor.dataset.hasProject=String(Boolean(state.project));editor.hidden=!state.project||editor.dataset.active!=='true'}
@@ -45,7 +126,6 @@ window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
 let savedProjectGeneration=0;
-let savedItemsRefreshGeneration=0;
 let savedQuestionsSignature='';
 let exportHubGeneration=0;
 let projectsRefreshGeneration=0;
@@ -57,46 +137,9 @@ let compilerBuildPending=false;
 let scriptBuildPending=false;
 let savedResumeSnapshot=null;
 let savedItemsStatus=null;
-let projectFeedbackGeneration=0;
-const plateKeys=['length','width','thickness','hole_diameter','pitch_x','pitch_y'];
-const sleeveKeys=['outer_radius','bore_radius','height'];
-const bracketKeys=['arm_length_x','arm_length_z','width','thickness','hole_diameter'];
-const generalKeys=['bbox_x','bbox_y','bbox_z','point_count'];
-const organicKeys=['overall_length_mm','profile_height_mm','extrusion_depth_mm','control_points_count'];
-const rotaryKeys=['total_length_mm','stage_count','max_diameter_mm','min_diameter_mm'];
-const storedProposalIrFamilies=new Set(['STEPPED_ROTARY_SHAFT','CIRCULAR_FLANGE_BOLT_CIRCLE','SWEPT_PIPE_ELBOW']);
-function usesStoredProposalIr(family){return storedProposalIrFamilies.has(family)}
-function parameterKeys(family){
- if(family==='COAXIAL_THROUGH_BORE_SLEEVE')return sleeveKeys;
- if(family==='ANGLE_BRACKET_L')return bracketKeys;
- if(family==='GENERAL_ARBITRARY')return generalKeys;
- if(family==='ORGANIC_SPLINE_PROFILE')return organicKeys;
- if(family==='STEPPED_ROTARY_SHAFT')return rotaryKeys;
- return plateKeys;
-}
-const labels={get length(){return t("app.module.length.mm")},get width(){return t("app.module.width.mm")},get thickness(){return t("app.module.thickness.mm")},get hole_diameter(){return t("app.module.hole.diameter.mm")},get pitch_x(){return t("app.module.x.spacing.mm")},get pitch_y(){return t("app.module.y.spacing.mm")},get outer_radius(){return t("app.module.outer.radius.mm")},get bore_radius(){return t("app.module.through.hole.radius.mm")},get height(){return t("app.module.sleeve.height.mm")},get arm_length_x(){return t("app.module.x.arm.length.mm")},get arm_length_z(){return t("app.module.z.arm.length.mm")},get bbox_x(){return t("app.module.x.dimension.mm")},get bbox_y(){return t("app.module.y.dimension.mm")},get bbox_z(){return t("app.module.z.dimension.mm")},get point_count(){return t("app.module.scan.point.count")},get overall_length_mm(){return t("app.module.overall.length.mm")},get profile_height_mm(){return t("app.module.profile.height.mm")},get extrusion_depth_mm(){return t("app.module.extrusion.depth.mm")},get control_points_count(){return t("app.module.control.point.count")},get total_length_mm(){return t("app.module.total.shaft.length.mm")},get stage_count(){return t("app.module.number.of.steps")},get max_diameter_mm(){return t("app.module.max.diameter.mm")},get min_diameter_mm(){return t("app.module.min.diameter.mm")}};
+const labels=createParameterLabels(t);
 function candidateHasEditableParameters(doc){
- if(window.Scan2CADErrorCopy?.isCompilerCandidate(doc))return false;
- if(!doc?.cad_ir)return false;
- const family=doc.cad_ir.family||'PLATE_FOUR_HOLES';
- if(!['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','GENERAL_ARBITRARY','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT'].includes(family))return false;
- return parameterKeys(family).every(key=>Number.isFinite(Number(doc.cad_ir?.parameters?.[key]?.value)));
-}
-function renderWorkflowFeedback(){
- if(!feedbackMessage)return;
- const message=feedbackMessage();
- if($('log'))bindText($('log'),()=>message+'\n'+new Date().toLocaleTimeString(getLocale()));
- const feedback=$('workflow-feedback');
- if(feedback){
-  bindText(feedback,()=>message);
-  feedback.hidden=!feedbackShown||!message||(feedbackKind==='info'&&message===$('workflow-stage-help')?.textContent);
-  feedback.dataset.kind=feedbackKind;feedback.setAttribute('role',feedbackKind==='error'?'alert':'status');
- }
-}
-function report(message,kind='info'){
- feedbackMessage=typeof message==='function'?message:()=>String(message??'');feedbackKind=kind;
- feedbackShown=true;
- renderWorkflowFeedback();
+ return hasEditableParameters(doc,candidate=>window.Scan2CADErrorCopy?.isCompilerCandidate(candidate)===true);
 }
 function controls(){
  const compare=$('reference-compare');
@@ -162,117 +205,141 @@ function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=nu
  for(const id of ['hub-export-step','hub-export-stl','hub-export-dxf','hub-export-script','hub-copy-script'])if($(id))$(id).disabled=true;
  for(const id of ['metric-extents','metric-volume'])if($(id))bindText($(id),()=>'—');
  controls()}
-function clearAsset(){resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=null;state.reconstructionJob=null;state.reconstructionJobId=null;state.reconstructionPrompt=null;state.workflowBusy=false;bindText($('asset'),()=>t("app.clearAsset.no.scan.selected.yet"));
+function clearAsset(){resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=null;const editor=$('editor-panel');if(editor)delete editor.dataset.pcvrAssetId;state.reconstructionJob=null;state.reconstructionJobId=null;state.reconstructionPrompt=null;state.workflowBusy=false;bindText($('asset'),()=>t("app.clearAsset.no.scan.selected.yet"));
  $('asset-list').replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),''));clearDraft()}
-function cleaningInputValue(value,digits=3){if(value===null||value===undefined||value==='')return '';const number=Number(value);return Number.isFinite(number)?number.toFixed(digits):''}
-function revision(){if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));return state.project.revision}
-function updateRevision(value){state.project.revision=value;
- bindText($('project'),()=>state.project.name+t("copy.revision")+value);
- const projects=$('project-list'),selected=projects?.selectedOptions?.[0];
- if(selected&&projects.value===state.project.id)bindText(selected,()=>projectChoiceLabel(state.project))}
-async function api(path,method='GET',body=null,binary=false,timeoutMs=0){
- const headers={};
- if(body&&!binary)headers['Content-Type']='application/json';
- const controller=timeoutMs>0?new AbortController():null;
- const timeout=controller?setTimeout(()=>controller.abort(),timeoutMs):null;
- try{
-  const r=await fetch('/api/v1'+path,{method,headers,credentials:'same-origin',body:body?(binary?body:JSON.stringify(body)):undefined,signal:controller?.signal});
-  let data;try{data=await r.json()}catch{data={}};
-  if(!r.ok){const error=Error('API request failed');error.status=r.status;error.data=data;throw error}return data;
- }catch(error){
-  if(controller?.signal.aborted){const timeoutError=Error('API request timed out');timeoutError.name='TimeoutError';throw timeoutError}
-  throw error;
- }finally{if(timeout!==null)clearTimeout(timeout)}
-}
-const reconstructionStageLabels={get scan_loaded(){return t("app.module.checking.scan.and.scale")},get cpu_general_reconstruction(){return t("copy.reconstructing.the.surface.on.cpu")},get point_cloud_analyzed(){return t("app.module.analyzing.the.surface")},get primitives_segmented(){return t("app.module.finding.observed.shapes")},get design_intent_inferred(){return t("app.module.proposing.geometric.relationships")},get mesh_prepared(){return t("app.module.preparing.the.surface.mesh")},get solid_exported(){return t("app.module.building.the.cad.source")},get metrology_complete(){return t("ui.reconstruction-step-metrology_complete.checking.deviations")}};
-const reconstructionJobTitles=new Map([
- ['QUEUED','workflow.queuedTitle'],
- ['FAILED_TERMINAL','workflow.failedTitle'],
- ['CANCELLED','workflow.cancelledTitle'],
- ['PAUSED','workflow.pausedTitle'],
- ['INTERRUPTED','workflow.interruptedTitle'],
-]);
-function renderReconstructionProgress(job){
- state.reconstructionJob=job;
- const status=$('wizard-reconstruction-status'),progress=$('wizard-reconstruction-progress');
- const skeleton=$('wizard-reconstruction-skeleton');
- const stage=job.progress?.stage||job.current_step;
- const currentLabel=()=>(reconstructionStageLabels[stage]||t("app.renderReconstructionProgress.preparing.the.job"));
- if(progress){progress.max=Number(job.progress?.total_stages)||7;progress.value=Number(job.progress?.completed_stages)||0;}
- let index=0;
- for(const key of Object.keys(reconstructionStageLabels)){
-  const item=$(`reconstruction-step-${key}`);if(!item)continue;
-  item.className=(Number(job.progress?.completed_stages||0)>index)?'done':(key===stage&&job.status==='RUNNING'?'active':'');
-  index++;
- }
- if(status){
-  const last=()=>(reconstructionStageLabels[job.last_saved_stage]||t("app.renderReconstructionProgress.no.stage"));
-  if(job.status==='QUEUED')bindText(status,()=>t('workflow.processingHelp'));
-  else if(job.status==='RUNNING')bindText(status,()=>t("app.renderReconstructionProgress.saved",{p1:currentLabel(),p2:last()}));
-  else if(job.status==='PAUSE_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.pause",{p1:currentLabel()}));
-  else if(job.status==='CANCEL_REQUESTED')bindText(status,()=>t("app.renderReconstructionProgress.finishing.then.the.job.will.stop",{p1:currentLabel()}));
-  else if(job.status==='PAUSED'||job.status==='INTERRUPTED')bindText(status,()=>t("app.renderReconstructionProgress.the.job.is.interrupted.last.saved.stage",{p1:last()}));
-  else if(job.status==='FAILED_TERMINAL')bindText(status,()=>projectErrorMessage({data:{detail:job.error},message:t('workflow.failure')}));
-  else if(job.status==='CANCELLED')bindText(status,()=>t("app.renderReconstructionProgress.the.job.was.cancelled"));
-  else if(job.status==='COMPLETED')bindText(status,()=>t("app.renderReconstructionProgress.reconstruction.complete.loading.the.candidate.for.review"));
- }
- $('wizard-reconstruction-pause').hidden=job.status!=='RUNNING';
- $('wizard-reconstruction-cancel').hidden=!['QUEUED','RUNNING','PAUSE_REQUESTED','PAUSED','INTERRUPTED'].includes(job.status);
- $('wizard-reconstruction-resume').hidden=!['PAUSED','INTERRUPTED'].includes(job.status);
- const commandPending=reconstructionCommands.has(job.id||state.reconstructionJobId);
- $('wizard-reconstruction-pause').disabled=commandPending||job.status!=='RUNNING';
- $('wizard-reconstruction-cancel').disabled=commandPending||['PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status);
- $('wizard-reconstruction-resume').disabled=commandPending||!['PAUSED','INTERRUPTED'].includes(job.status);
- if(skeleton)skeleton.hidden=!ACTIVE_JOB_STATES.includes(job.status);
- const pauseHelp=$('wizard-reconstruction-pause-help');
- if(pauseHelp)pauseHelp.hidden=!['RUNNING','PAUSE_REQUESTED'].includes(job.status);
- renderWorkflowState();
-}
-async function pollReconstructionJob(jobId,projectId,isCurrent=()=>state.project?.id===projectId){
- const pollGeneration=++reconstructionPollGeneration;
- while(isCurrent()&&pollGeneration===reconstructionPollGeneration){
-  const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${jobId}`,'GET',null,false,30000);
-  if(!isCurrent()||pollGeneration!==reconstructionPollGeneration)return null;
-  renderReconstructionProgress(job);
-  if(job.status==='COMPLETED')return job.result;
-  if(['PAUSED','INTERRUPTED','CANCELLED'].includes(job.status))return null;
-  if(!ACTIVE_JOB_STATES.includes(job.status)){
-   const error=Error(job.error?.code||t("app.pollReconstructionJob.reconstruction.ended",{p1:job.status}));error.data={detail:job.error||{code:job.status}};throw error;
-  }
-  await new Promise(resolve=>setTimeout(resolve,500));
- }
- return null;
-}
-async function startReconstructionJob(body,message){
- const projectId=state.project.id;
- const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
- const sameProject=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration;
- const isCurrent=()=>sameProject()&&candidateSelectionGeneration===candidateGeneration;
- if(state.workflowBusy||ACTIVE_JOB_STATES.includes(state.reconstructionJob?.status)||['PAUSED','INTERRUPTED'].includes(state.reconstructionJob?.status))
-  throw localizedError(()=>(t('workflow.busy')));
- state.workflowBusy=true;
- setWizardStep(3);
- try{
-  if(state.smartReconstructionAvailable===null){
-   const server=await api('/version');
-   if(!sameProject())return null;
-   state.smartReconstructionAvailable=server.capabilities?.smart_reconstruction===true;
-   state.cadReconstructionAvailable=server.capabilities?.cad_reconstruction===true;
-  }
-  if(state.smartReconstructionAvailable!==true&&state.cadReconstructionAvailable!==true){
-   throw localizedError(()=>(t('workflow.noCapability')));
-  }
-  const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs?queue_if_busy=true`,'POST',body);
-  if(!sameProject())return null;
-  state.reconstructionJobId=job.id;state.reconstructionPrompt=message;
-  renderReconstructionProgress(job);
-  const result=await pollReconstructionJob(job.id,projectId,sameProject);
-  if(result&&isCurrent())await showCandidateResult(result,message);
-  return result;
- }finally{
-  if(sameProject()){state.workflowBusy=false;renderWorkflowState();}
- }
-}
+const projectRevision=createProjectRevisionController({
+ currentProject:()=>state.project,element:id=>$(id),translate:key=>t(key),localizedError,bindText,
+ projectChoiceLabel:projectChoiceLabels.projectChoiceLabel,
+});
+const {revision,updateRevision}=projectRevision;
+const api=createApiClient();
+const uploadReferencePhotos=createReferencePhotoUploader({
+ api,current:()=>({projectId:state.project?.id||null,projectSelectionGeneration,revision:state.project?.revision??-1}),
+ isCurrent:snapshot=>state.project?.id===snapshot.projectId&&projectSelectionGeneration===snapshot.projectSelectionGeneration,
+ updateRevision,
+ refreshReferencePhotos,
+ localizedError,
+ translate:(key,params)=>t(key,params),
+ report,
+});
+const estimatePhotoCameraPose=createPhotoPoseEstimator({
+ api,current:()=>({projectId:photoAnnotationState.projectId,photoId:photoAnnotationState.photoId,
+  assetId:$('photo-correspondence-asset')?.value||'',registrationWorkflowId:$('photo-camera-pose-registration')?.value||null,
+  enabled:$('photo-camera-pose-estimate')?.disabled===false}),
+ isCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId
+  &&$('photo-correspondence-asset')?.value===snapshot.assetId
+  &&($('photo-camera-pose-registration')?.value||null)===snapshot.registrationWorkflowId,
+ setButtonDisabled:disabled=>{const button=$('photo-camera-pose-estimate');if(button)button.disabled=disabled;},
+ applyResult:result=>{photoAnnotationState.cameraPoseProposal=result;photoAnnotationState.confirmedPoseWorkflowId=null;},
+ renderResult:renderPhotoCameraPoseResult,
+ setStatus:setPhotoAnnotationStatus,
+ translate:key=>t(key),
+ updateControls:updatePhotoPoseControls,
+});
+const confirmPhotoCameraPose=createPhotoPoseConfirmer({
+ api,current:()=>({projectId:photoAnnotationState.projectId,photoId:photoAnnotationState.photoId,
+  assetId:$('photo-correspondence-asset')?.value||'',registrationWorkflowId:$('photo-camera-pose-registration')?.value||null,
+  proposal:photoAnnotationState.cameraPoseProposal,
+  enabled:$('photo-camera-pose-confirm')?.disabled===false}),
+ isPhotoCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId,
+ isCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId
+  &&photoAnnotationState.cameraPoseProposal===snapshot.proposal
+  &&$('photo-correspondence-asset')?.value===snapshot.assetId
+  &&($('photo-camera-pose-registration')?.value||null)===snapshot.registrationWorkflowId,
+ setButtonDisabled:disabled=>{const button=$('photo-camera-pose-confirm');if(button)button.disabled=disabled;},
+ applyConfirmation:(workflowId,revision)=>{photoAnnotationState.confirmedPoseWorkflowId=workflowId;updateRevision(revision);},
+ setStatus:setPhotoAnnotationStatus,
+ translate:key=>t(key),
+ updateControls:updatePhotoPoseControls,
+});
+const restoreConfirmedPhotoPose=createPhotoPoseRestorer({
+ api,current:()=>({projectId:photoAnnotationState.projectId,photoId:photoAnnotationState.photoId,
+  assetId:$('photo-correspondence-asset')?.value||'',registrationWorkflowId:$('photo-camera-pose-registration')?.value||null}),
+ isPhotoCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId,
+ isCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId
+  &&$('photo-correspondence-asset')?.value===(snapshot.assetId||'')
+  &&($('photo-camera-pose-registration')?.value||null)===snapshot.registrationWorkflowId,
+ hasAsset:assetId=>Array.from($('photo-correspondence-asset')?.options||[]).some(option=>option.value===assetId),
+ hasRegistration:workflowId=>Array.from($('photo-camera-pose-registration')?.options||[]).some(option=>option.value===workflowId),
+ applyApproval:(pose,workflowId,assetId,registrationWorkflowId)=>{
+  const assetMenu=$('photo-correspondence-asset'),registrationMenu=$('photo-camera-pose-registration');
+  if(!assetMenu.value)assetMenu.value=assetId;
+  if(!registrationMenu.value&&registrationWorkflowId)registrationMenu.value=registrationWorkflowId;
+  photoAnnotationState.cameraPoseProposal=pose;photoAnnotationState.confirmedPoseWorkflowId=workflowId;
+ },
+ renderResult:renderPhotoCameraPoseResult,setStatus:setPhotoAnnotationStatus,translate:key=>t(key),updateControls:updatePhotoPoseControls,
+});
+const projectPhotoRegions=createPhotoRegionProjector({
+ api,current:()=>({projectId:photoAnnotationState.projectId,photoId:photoAnnotationState.photoId,
+  assetId:$('photo-correspondence-asset')?.value||'',registrationWorkflowId:$('photo-camera-pose-registration')?.value||null,
+  confirmedPoseWorkflowId:photoAnnotationState.confirmedPoseWorkflowId,proposal:photoAnnotationState.cameraPoseProposal,
+  enabled:$('photo-region-project')?.disabled===false}),
+ isPhotoCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId,
+ isCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId
+  &&photoAnnotationState.cameraPoseProposal===snapshot.proposal
+  &&photoAnnotationState.confirmedPoseWorkflowId===snapshot.confirmedPoseWorkflowId
+  &&$('photo-correspondence-asset')?.value===snapshot.assetId
+  &&($('photo-camera-pose-registration')?.value||null)===snapshot.registrationWorkflowId,
+ setButtonDisabled:disabled=>{const button=$('photo-region-project');if(button)button.disabled=disabled;},
+ renderResult:renderPhotoRegionProjectionResult,setStatus:setPhotoAnnotationStatus,translate:key=>t(key),updateControls:updatePhotoPoseControls,
+});
+const savePhotoAnnotation=createPhotoAnnotationSaver({
+ api,current:()=>({projectId:photoAnnotationState.projectId,photoId:photoAnnotationState.photoId,
+  polygon:photoAnnotationState.points.map(point=>[point[0],point[1]]),
+  correspondences:photoAnnotationState.correspondences.map(item=>({image_point:[...item.image_point],scan_point_mm:[...item.scan_point_mm]})),
+  regionType:$('photo-annotation-type')?.value||'',note:$('photo-annotation-note')?.value||'',
+  assetId:$('photo-correspondence-asset')?.value||'',enabled:$('photo-annotation-save')?.disabled===false}),
+ isProjectCurrent:snapshot=>state.project?.id===snapshot.projectId,
+ isPhotoCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId,
+ isCurrent:snapshot=>photoAnnotationState.projectId===snapshot.projectId&&photoAnnotationState.photoId===snapshot.photoId
+  &&$('photo-annotation-type')?.value===snapshot.regionType&&$('photo-annotation-note')?.value===snapshot.note
+  &&($('photo-correspondence-asset')?.value||'')===snapshot.assetId
+  &&JSON.stringify(photoAnnotationState.points)===JSON.stringify(snapshot.polygon)
+  &&JSON.stringify(photoAnnotationState.correspondences)===JSON.stringify(snapshot.correspondences),
+ hasAsset:assetId=>Array.from($('photo-correspondence-asset')?.options||[]).some(option=>option.value===assetId),
+ setButtonDisabled:disabled=>{const button=$('photo-annotation-save');if(button)button.disabled=disabled;},
+ applyRevision:(projectId,revision)=>{if(state.project?.id===projectId)updateRevision(revision);},
+ clearDraft:()=>{photoAnnotationState.points=[];photoAnnotationState.correspondences=[];$('photo-annotation-note').value='';},
+ reloadEditor:async(projectId,photoId)=>loadPhotoAnnotationEditor(projectId,{photo_id:photoId,url:`/api/v1/projects/${projectId}/reference-photos/${photoId}`}),
+ setStatus:setPhotoAnnotationStatus,translate:key=>t(key),
+ updateControls:()=>{const button=$('photo-annotation-save');if(button)button.disabled=photoAnnotationState.points.length<3
+  ||(photoAnnotationState.correspondences.length>0&&photoAnnotationState.correspondences.length<6);updatePhotoPoseControls();},
+});
+const reconstructionProgress=createReconstructionProgressController({
+ state,activeJobStates:ACTIVE_JOB_STATES,reconstructionJobTitles:RECONSTRUCTION_JOB_TITLES,
+ element:id=>$(id),translate:(key,values)=>t(key,values),bindText,projectErrorMessage,
+ commandPending:id=>reconstructionCommands.has(id||state.reconstructionJobId),renderWorkflowState
+});
+const renderReconstructionProgress=reconstructionProgress.render;
+const reconstructionJobPoller=createReconstructionJobPoller({
+ fetchJob:(projectId,jobId)=>api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${jobId}`,'GET',null,false,30000),
+ currentProjectId:()=>state.project?.id,activeJobStates:ACTIVE_JOB_STATES,
+ renderProgress:renderReconstructionProgress,translate:(key,values)=>t(key,values),
+ wait:milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds))
+});
+const pollReconstructionJob=reconstructionJobPoller.poll;
+const showCandidateResult=createCandidateResultController({
+ state,currentProject:()=>state.project,projectGeneration:()=>projectSelectionGeneration,
+ candidateGeneration:()=>candidateSelectionGeneration,updateRevision,
+ clearCadPreview:()=>window.scan2cadViewer?.clearCadPreview?.(),renderCandidate,renderWizardDownloads,
+ refreshCandidates,element:id=>$(id),designIntentEnabled:()=>$('wizard-design-intent')?.checked===true,
+ loadModelPreview,showDownloads,candidateUnknownRegions:candidate=>window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(candidate)||[],
+ candidateObservedOpenBoundaries:candidate=>window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(candidate)||[],
+ setUnknownRegions:regions=>window.scan2cadViewer?.setUnknownRegions(regions),
+ setObservedOpenBoundaries:boundaries=>window.scan2cadViewer?.setObservedOpenBoundaries?.(boundaries),
+ setGeometryEvidence:evidence=>window.scan2cadViewer?.setGeometryEvidence(evidence),
+ bindText,translate:(key,values)=>t(key,values),intlLocale:getIntlLocale,
+ metrologyStatusLabel:metrology=>window.Scan2CADErrorCopy?.metrologyStatusLabel(metrology),
+ isOpenSurfaceCandidate,setWizardResultCopy,setWizardStep,
+ selectCandidate:id=>{$('candidate-list').value=id;},report
+});
+const startReconstructionJob=createReconstructionJobStarter({
+ state,projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
+ activeJobStates:ACTIVE_JOB_STATES,getServer:()=>api('/version'),
+ createJob:(projectId,body)=>api(`/projects/${projectId}/smart-gpu/reconstruction-jobs?queue_if_busy=true`,'POST',body),
+ setWizardStep,renderProgress:renderReconstructionProgress,poll:pollReconstructionJob,showCandidateResult,
+ renderWorkflowState,localizedError,translate:key=>t(key)
+});
 for(const action of ['pause','resume','cancel']){
  const button=$(`wizard-reconstruction-${action}`);if(!button)continue;
  button.onclick=()=>{
@@ -308,119 +375,23 @@ async function run(action,shouldReport=()=>true){try{await action()}catch(e){
  if(!shouldReport())return;
  report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(e)||t('workflow.failure'),'error')
 }}
-function projectChoiceName(project){
- const current=state.projects.find(item=>item.id===project.id)||project;
- const same=state.projects.filter(item=>item.name===current.name);
- let distinct='';
- if(same.length>1){
-  const createdAt=Date.parse(current.created_at);
-  const timestamp=()=>(Number.isFinite(createdAt)?new Intl.DateTimeFormat(getIntlLocale(),{dateStyle:'short',timeStyle:'medium'}).format(createdAt):t("app.projectChoiceName.unknown.date"));
-  const ordinal=same.findIndex(item=>item.id===current.id)+1;
-  distinct=t("app.projectChoiceName.created.project",{p1:timestamp(),p2:ordinal});
- }
- return `${current.name}${distinct}`
-}
-function projectChoiceLabel(project){return `${projectChoiceName(project)} · rev ${project.revision}`}
 function projectErrorMessage(error){return window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t('workflow.failure')}
-function setProjectFeedback(message=null,kind='info',retry=null){
- const generation=++projectFeedbackGeneration;
- const feedback=$('projects-overview-feedback'),button=$('projects-overview-retry');
- if(feedback){
-  bindText(feedback,message||(() => ''));feedback.hidden=!message;
-  feedback.dataset.kind=kind;feedback.setAttribute('role',kind==='error'?'alert':'status');
- }
- if(button){button.hidden=!retry;button.onclick=retry?()=>void retry():null;}
- return generation;
-}
-function setCreateFeedback(message=null,kind='info'){
- const feedback=$('projects-create-feedback');if(!feedback)return;
- bindText(feedback,message||(()=>''));feedback.hidden=!message;
- feedback.dataset.kind=kind;feedback.setAttribute('role',kind==='error'?'alert':'status');
-}
-function syncProjectActions(){
- const form=$('projects-overview-create');form?.setAttribute('aria-busy',String(projectCreatePending));
- for(const id of ['projects-overview-name','projects-overview-submit','create'])if($(id))$(id).disabled=projectCreatePending;
- for(const id of ['project-list','wizard-project-select'])if($(id))$(id).disabled=projectCreatePending;
- if($('projects-overview-submit'))bindText($('projects-overview-submit'),()=>t(projectCreatePending?'home.creating':'home.create'));
- for(const id of ['projects-overview-refresh','refresh-projects'])if($(id))$(id).disabled=projectsRefreshPending;
- $('projects-overview-list')?.setAttribute('aria-busy',String(projectsRefreshPending||Boolean(pendingProjectId)));
- for(const button of document.querySelectorAll('[data-open-project]')){
-  const id=button.dataset.openProject,opening=id===pendingProjectId;
-  button.disabled=projectCreatePending||opening;
-  button.closest('article')?.setAttribute('aria-busy',String(opening));
-  bindText(button,()=>opening?t('home.opening',{name:projectChoiceName(state.projects.find(item=>item.id===id)||{id,name:button.dataset.projectName})})
-   :t(id===state.project?.id?'home.returnToWorkspace':'app.renderProjectsOverview.open.project'));
-  bindAttribute(button,'aria-label',()=>opening?t('home.opening',{name:button.dataset.projectName})
-   :id===state.project?.id?t('home.returnToWorkspace')+' · '+button.dataset.projectName
-   :t('app.renderProjectsOverview.open.project.2797e6',{p1:button.dataset.projectName}));
- }
-}
-function renderProjectsOverview(projects){
- const list=$('projects-overview-list'),status=$('projects-overview-status');if(!list||!status)return;
- const query=$('projects-overview-search')?.value.trim()||'';
- const matching=filterProjects(projects,query).sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0));
- const focusedProject=document.activeElement?.dataset.openProject;
- list.replaceChildren();
- bindText(status,()=>projectsRefreshPending?t('home.refreshing'):query
-  ?t(matching.length?'home.matches':'home.noMatches',{count:matching.length,total:projects.length,query})
-  :projects.length?t('app.renderProjectsOverview.saved.projects',{p1:projects.length}):t('app.renderProjectsOverview.no.projects.yet.create.a.project.and.add'));
- if($('projects-overview-clear'))$('projects-overview-clear').hidden=!query;
- for(const project of matching){
-  const card=document.createElement('article');card.className='projects-overview-card';card.dataset.projectId=project.id;
-  const identity=document.createElement('div');identity.className='project-card-identity';
-  const title=document.createElement('h3');bindText(title,()=>projectChoiceName(project));identity.append(title);
-  if(project.id===state.project?.id){const badge=document.createElement('span');badge.className='project-current-badge';bindText(badge,()=>t('home.currentProject'));identity.append(badge);}
-  const created=Date.parse(project.created_at);
-  if(Number.isFinite(created)){
-   const detail=document.createElement('p'),date=document.createElement('time');date.dateTime=project.created_at;
-   bindText(date,()=>t('home.created',{date:new Intl.DateTimeFormat(getIntlLocale(),{dateStyle:'medium'}).format(created)}));
-   detail.append(date);identity.append(detail);
-  }
-  const open=document.createElement('button');open.type='button';open.dataset.openProject=project.id;open.dataset.projectName=project.name;
-  bindAttribute(open,'aria-label',()=>t('app.renderProjectsOverview.open.project.2797e6',{p1:projectChoiceName(project)}));
-  open.className='quiet-button';
-  open.onclick=()=>void openProject(project.id,{enterWorkspace:true});
-  card.append(identity,open);list.append(card);
- }
- syncProjectActions();
- if(focusedProject){const button=[...list.querySelectorAll('[data-open-project]')].find(item=>item.dataset.openProject===focusedProject);button?.focus({preventScroll:true});}
-}
-function renderProjectChoices(list){
- state.projects=list;
- const menu=$('project-list'),saved=$('wizard-project-select');
- const selected=menu.value,savedSelected=saved.value;
- menu.replaceChildren(translatedOption(()=>t('app.refreshProjects.choose.a.saved.project'),''));
- saved.replaceChildren(translatedOption(()=>t('ui.option.choose.a.project'),''));
- for(const project of list){
-  menu.add(translatedOption(()=>projectChoiceLabel(project),project.id));
-  saved.add(translatedOption(()=>projectChoiceName(project),project.id));
- }
- if(list.some(project=>project.id===selected))menu.value=selected;
- if(list.some(project=>project.id===savedSelected))saved.value=savedSelected;
- renderProjectsOverview(list);
-}
-async function refreshProjects(){
- const generation=++projectsRefreshGeneration;projectsRefreshPending=true;
- renderProjectsOverview(state.projects);
- try{
-  const list=await api('/projects','GET',null,false,20_000);
-  if(generation!==projectsRefreshGeneration)return state.projects;
-  renderProjectChoices(list);return list;
- }finally{
-  if(generation===projectsRefreshGeneration){projectsRefreshPending=false;renderProjectsOverview(state.projects);}
- }
-}
-async function refreshProjectLibrary({created=false}={}){
- const expected=projectsRefreshGeneration+1;
- const feedbackGeneration=setProjectFeedback(()=>t('home.refreshing'));
- try{
-  await refreshProjects();
-  if(expected===projectsRefreshGeneration&&feedbackGeneration===projectFeedbackGeneration)setProjectFeedback();
- }catch(error){
-  if(expected!==projectsRefreshGeneration||feedbackGeneration!==projectFeedbackGeneration)return;
-  setProjectFeedback(()=>t(created?'home.savedRefreshFailed':'home.refreshFailed')+' '+projectErrorMessage(error),'error',()=>refreshProjectLibrary({created}));
- }
-}
+const renderProjectsOverview=createProjectOverviewRenderer({
+ document,list:()=>$('projects-overview-list'),status:()=>$('projects-overview-status'),
+ search:()=>$('projects-overview-search'),clearButton:()=>$('projects-overview-clear'),
+ projectsRefreshPending:()=>projectsRefreshPending,currentProjectId:()=>state.project?.id,
+ filterProjects:(projects,query)=>filterProjects(projects,query),projectChoiceName,
+ bindText,bindAttribute,translate:(key,values)=>t(key,values),intlLocale:getIntlLocale,
+ syncProjectActions,openProject:(id,options)=>openProject(id,options)
+});
+const projectLists=createProjectListController({
+ state,refresh:{get generation(){return projectsRefreshGeneration;},set generation(value){projectsRefreshGeneration=value;},get pending(){return projectsRefreshPending;},set pending(value){projectsRefreshPending=value;}},
+ readProjectList:()=>api('/projects','GET',null,false,20_000),
+ selectors:()=>({list:$('project-list'),saved:$('wizard-project-select')}),translatedOption,translate:key=>t(key),
+ projectChoiceName,projectChoiceLabel,renderProjectsOverview,setProjectFeedback,
+ isProjectFeedbackCurrent:projectFeedbackController.isCurrentGeneration,projectErrorMessage
+});
+const {renderProjectChoices,refreshProjects,refreshProjectLibrary}=projectLists;
 if($('projects-overview'))void refreshProjectLibrary();
 window.addEventListener('scan2cad:projects-view',()=>void refreshProjectLibrary());
 $('projects-overview-search')?.addEventListener('input',()=>renderProjectsOverview(state.projects));
@@ -443,235 +414,41 @@ async function refreshReferencePhotos(){
  return renderReferencePhotos(result,projectId);
 }
 function renderReferencePhotos(result,projectId){
- const gallery=$('wizard-reference-photos');gallery.replaceChildren();
- const compare=$('reference-compare'),choices=$('reference-compare-choices'),preview=$('reference-compare-image');
- const photos=result.photos||[];
- const previous=compare.dataset.projectId===projectId?compare.dataset.photoId:'';
- compare.dataset.projectId=projectId;choices.replaceChildren();
- compare.hidden=!photos.length;
- if(!photos.length){compare.open=false;compare.dataset.photoId='';preview.removeAttribute('src');bindAttribute(preview,"alt",()=>'')}
- function selectPhoto(photo){
-  compare.dataset.photoId=photo.photo_id;preview.src=photo.url;bindAttribute(preview,"alt",()=>t("app.selectPhoto.reference.photo",{p1:photo.original_name}));
-  for(const button of choices.children)button.setAttribute('aria-pressed',String(button.dataset.photoId===photo.photo_id));
-  loadPhotoAnnotationEditor(projectId,photo).catch(error=>setPhotoAnnotationStatus(error.message||t("app.selectPhoto.photo.annotations.could.not.be.loaded")));
- }
- for(const [index,photo] of photos.entries()){
-  const button=document.createElement('button');button.type='button';button.dataset.photoId=photo.photo_id;
-  bindText(button,()=>t("copy.photo",{p1:index+1}));bindAttribute(button,"title",()=>photo.original_name);
-  bindAttribute(button,'aria-label',()=>t("copy.show.photo",{p1:index+1,p2:photo.original_name}));
-  button.onclick=()=>selectPhoto(photo);choices.append(button);
- }
- if(photos.length)selectPhoto(photos.find(photo=>photo.photo_id===previous)||photos[0]);
- for(const photo of result.photos||[]){
-  const figure=document.createElement('figure');figure.className='reference-photo-thumbnail';
-  const image=document.createElement('img');image.src=photo.url;bindAttribute(image,"alt",()=>t("app.selectPhoto.reference.photo",{p1:photo.original_name}));
-  image.loading='lazy';image.className='reference-photo-thumbnail-image';
-  const caption=document.createElement('figcaption');bindText(caption,()=>photo.original_name);caption.className='reference-photo-thumbnail-caption';
-  figure.append(image,caption);gallery.append(figure);
- }
- if(!result.photos?.length){const note=document.createElement('span');note.className='muted';bindText(note,()=>t("app.refreshReferencePhotos.no.photos.yet"));gallery.append(note)}
- return result.photos||[];
+ return renderReferencePhotoGallery({document,projectId,result,gallery:$('wizard-reference-photos'),
+  compare:$('reference-compare'),choices:$('reference-compare-choices'),preview:$('reference-compare-image'),
+  bindText,bindAttribute,translate:(key,params)=>t(key,params),loadPhotoAnnotationEditor,
+  setStatus:setPhotoAnnotationStatus});
 }
 let photoScanPointPicked=false;
 function setPhotoAnnotationStatus(message){const status=$('photo-annotation-status');if(status)bindText(status,()=>message)}
-function photoAnnotationTypeLabel(type){return ({get target_part(){return t("app.photoAnnotationTypeLabel.part.to.keep")},get fixture(){return t("app.photoAnnotationTypeLabel.fixture.or.stand")},get intentional_feature(){return t("app.photoAnnotationTypeLabel.intentional.detail")},get unknown(){return t("app.photoAnnotationTypeLabel.uncertain.area")}})[type]||t("copy.region")}
 function updatePhotoPoseControls(){
  const button=$('photo-camera-pose-estimate');if(!button)return;
- const tied=photoAnnotationState.annotations.filter(item=>item.scan_correspondences?.length&&item.geometry_link?.asset_id);
- const counts=new Map();for(const item of tied)counts.set(item.geometry_link.asset_id,(counts.get(item.geometry_link.asset_id)||0)+item.scan_correspondences.length);
- const totalCount=[...counts.values()].reduce((sum,count)=>sum+count,0),enough=totalCount>=6,assetId=$('photo-correspondence-asset')?.value||'';
  const registration=$('photo-camera-pose-registration'),registrationLabel=$('photo-camera-pose-registration-label');
- const sourceIds=[...counts.keys()],needsRegistration=sourceIds.length>1;
- const covering=(registration?._registrations||[]).filter(item=>sourceIds.every(id=>item.source_asset_ids.includes(id)));
- if(registrationLabel)registrationLabel.hidden=!needsRegistration;
- if(registration&&!covering.some(item=>item.workflow_id===registration.value))registration.value='';
- const hasRegistration=!needsRegistration||covering.some(item=>item.workflow_id===registration?.value);
- button.hidden=!enough;button.disabled=!enough||!assetId||(needsRegistration?!sourceIds.includes(assetId)||(totalCount<6):((counts.get(assetId)||0)<6))||!hasRegistration;
- const ready=photoAnnotationState.cameraPoseProposal?.status==='READY_FOR_REVIEW';
- const approved=!!photoAnnotationState.confirmedPoseWorkflowId;
+ const model=derivePhotoPoseControlState(photoAnnotationState,$('photo-correspondence-asset')?.value||'',
+  registration?.value||'',registration?._registrations||[]);
+ if(registrationLabel)registrationLabel.hidden=model.registrationHidden;
+ if(registration)registration.value=model.registrationValue;
+ button.hidden=model.estimateHidden;button.disabled=model.estimateDisabled;
  const confirmButton=$('photo-camera-pose-confirm');
  if(confirmButton){
-  confirmButton.hidden=!ready||approved;
-  confirmButton.disabled=!ready||approved||!photoAnnotationState.cameraPoseProposal?.pose_review_sha256;
+  confirmButton.hidden=model.confirmationHidden;
+  confirmButton.disabled=model.confirmationDisabled;
  }
  const projectionButton=$('photo-region-project');
  if(projectionButton){
-  projectionButton.hidden=!ready||!approved;
-  projectionButton.disabled=!ready||!approved||!assetId||!photoAnnotationState.annotations.length;
- }
-}
-function renderPhotoCameraPoseResult(result){
- const panel=$('photo-camera-pose-result');if(!panel)return;panel.replaceChildren();panel.hidden=false;
- const title=document.createElement('strong');bindText(title,()=>photoPoseTitle(result));panel.append(title);
- if(Number.isFinite(result.confidence)){const confidence=document.createElement('p');bindText(confidence,()=>t("app.renderPhotoCameraPoseResult.estimated.proposal.confidence",{p1:Math.round(result.confidence*100)}));panel.append(confidence)}
- if(Number.isFinite(result.reprojection_error_px?.rms)){const residual=document.createElement('p');bindText(residual,()=>t("app.renderPhotoCameraPoseResult.mean.distance.between.marked.points.and.the.estimate",{p1:result.reprojection_error_px.rms.toFixed(1)}));panel.append(residual)}
- for(const [index] of photoReviewHints(result).entries()){const item=document.createElement('p');bindText(item,()=>photoReviewHints(result)[index]);panel.append(item)}
- const limitation=document.createElement('p');bindText(limitation,()=>t("app.renderPhotoCameraPoseResult.this.is.an.estimate.from.manually.selected.points"));panel.append(limitation);
- panel.append(backendDetails(result));
-}
-function backendDetails(result,details=document.createElement('details')){
- details.className='wizard-details-panel';details.replaceChildren();
- const summary=document.createElement('summary');bindText(summary,()=>t('workflow.serverDetails'));
- const content=document.createElement('pre');
- const keys=['status','reason','code','message','question','next_step','next_question','review_reasons','review_reason_codes','uncertainty'];
- const evidence=Object.fromEntries(keys.filter(key=>result?.[key]!=null).map(key=>[key,result[key]]));
- content.textContent=JSON.stringify(evidence,null,2);details.append(summary,content);
- details.hidden=Object.keys(evidence).length===0;
- return details;
-}
-function renderPhotoRegionProjectionResult(result){
- const panel=$('photo-region-projection-result');if(!panel)return;panel.replaceChildren();panel.hidden=false;
- const title=document.createElement('strong');
- bindText(title,()=>photoProjectionTitle(result));
- panel.append(title);
- panel.append(backendDetails(result));
- const regions=Array.isArray(result.regions)?result.regions:[];
- for(const [index,region] of regions.entries()){
-  const row=document.createElement('p');row.className=`photo-projection-region photo-projection-${region.region_type||'unknown'}`;
-  const visible=Number.isFinite(region.visible_face_count)?region.visible_face_count:(region.visible_face_indices||[]).length;
-  const occluded=Number.isFinite(region.occluded_face_count)?region.occluded_face_count:(region.occluded_face_indices||[]).length;
-  const uncertain=Number.isFinite(region.ambiguous_face_count)?region.ambiguous_face_count:(region.ambiguous_face_indices||[]).length;
-  bindText(row,()=>t("app.renderPhotoRegionProjectionResult.visible.faces.occluded.uncertain",{p1:photoAnnotationTypeLabel(region.region_type),p2:index+1,p3:visible,p4:occluded,p5:uncertain}));
-  if(region.visible_indices_truncated)appendText(row,()=>t("app.renderPhotoRegionProjectionResult.the.visible.face.list.is.truncated"));
-  if(Number.isFinite(region.partial_roi_or_image_face_uncertain)
-   &&region.partial_roi_or_image_face_uncertain>0){
-   appendText(row,()=>t("app.renderPhotoRegionProjectionResult.partly.captured.faces.uncertain",{p1:region.partial_roi_or_image_face_uncertain}));
-  }
-  if(region.roi_is_convex===false)appendText(row,()=>t("app.renderPhotoRegionProjectionResult.the.region.is.not.convex.its.intersections.are"));
-  if(Number.isFinite(region.degenerate_projected_face_uncertain)
-   &&region.degenerate_projected_face_uncertain>0){
-   appendText(row,()=>t("app.renderPhotoRegionProjectionResult.no.confirmed.surface.in.the.image.uncertain",{p1:region.degenerate_projected_face_uncertain}));
-  }
-  panel.append(row);
- }
- const unknown=Number.isFinite(result.unknown_regions)?result.unknown_regions:0;
- const unprojectable=Number.isFinite(result.unprojectable_face_count)?result.unprojectable_face_count:0;
- const summary=document.createElement('p');
- bindText(summary,()=>t("app.renderPhotoRegionProjectionResult.unknown.photo.regions.faces.outside.the.image.or",{p1:unknown,p2:unprojectable}));
- panel.append(summary);
- const limitation=document.createElement('p');
- bindText(limitation,()=>result.geometry_changed===false
-  ?t("app.renderPhotoRegionProjectionResult.review.projection.only.unknown.regions.remain.unknown.the")
-  :t("app.renderPhotoRegionProjectionResult.the.review.projection.does.not.modify.the.scan"));
- panel.append(limitation);
-}
-async function projectPhotoRegions(){
- const {projectId,photoId,cameraPoseProposal,confirmedPoseWorkflowId}=photoAnnotationState;
- const assetId=$('photo-correspondence-asset').value,registrationWorkflowId=$('photo-camera-pose-registration')?.value||null,button=$('photo-region-project');
- if(!projectId||!photoId||!assetId||!confirmedPoseWorkflowId||cameraPoseProposal?.status!=='READY_FOR_REVIEW'||button.disabled)return;
- button.disabled=true;setPhotoAnnotationStatus(t("app.projectPhotoRegions.projecting.marked.regions.for.review"));
- try{
-  const project=await api(`/projects/${projectId}`);
-  const result=await api(`/projects/${projectId}/reference-photos/${photoId}/region-projection`,'POST',
-   {expected_revision:project.revision,...(registrationWorkflowId
-    ?{registration_workflow_id:registrationWorkflowId}:{asset_id:assetId}),
-    confirmed_pose_workflow_id:confirmedPoseWorkflowId});
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId||photoAnnotationState.cameraPoseProposal!==cameraPoseProposal||$('photo-correspondence-asset').value!==assetId||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
-  renderPhotoRegionProjectionResult(result);
-  setPhotoAnnotationStatus(result.status==='READY_FOR_REVIEW'?t("app.projectPhotoRegions.projection.is.ready.for.review.geometry.is.unchanged"):t("app.projectPhotoRegions.projection.needs.further.review"));
- }catch(error){
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId||photoAnnotationState.cameraPoseProposal!==cameraPoseProposal||$('photo-correspondence-asset').value!==assetId||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
-  renderPhotoRegionProjectionResult({status:'FAILED',question:error.message||t("app.projectPhotoRegions.the.marked.regions.could.not.be.projected")});
-  setPhotoAnnotationStatus(t("app.projectPhotoRegions.the.marked.regions.could.not.be.projected"));
- }finally{if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)updatePhotoPoseControls()}
-}
-async function restoreConfirmedPhotoPose(){
- const {projectId,photoId}=photoAnnotationState;
- const assetId=$('photo-correspondence-asset')?.value||'';
- const registrationWorkflowId=$('photo-camera-pose-registration')?.value||null;
- if(!projectId||!photoId)return;
- try{
-  const project=await api(`/projects/${projectId}`);
-  // Discover the server-approved source, then validate it against any
-  // explicit UI choice below. This also restores a persisted registration
-  // when the saved annotations preselect a scan but not a registration.
-  const query=new URLSearchParams({expected_revision:String(project.revision)});
-  const approval=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose/confirmed?${query}`);
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
-   ||$('photo-correspondence-asset')?.value!==assetId
-   ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
-  if(approval.status==='PHOTO_POSE_CONFIRMED'&&approval.pose?.status==='READY_FOR_REVIEW'){
-   const approvedAssetId=approval.asset_id||approval.pose.asset_id;
-   const approvedRegistrationId=approval.registration_workflow_id||null;
-   const assetMenu=$('photo-correspondence-asset');
-   const registrationMenu=$('photo-camera-pose-registration');
-   // Never silently replace a user's explicit source selection.
-   if(assetId&&approvedAssetId!==assetId)return;
-   if(registrationWorkflowId&&approvedRegistrationId!==registrationWorkflowId)return;
-   if(!assetId){
-    if(!approvedAssetId||!Array.from(assetMenu.options).some(opt=>opt.value===approvedAssetId))return;
-    assetMenu.value=approvedAssetId;
-   }
-   if(!registrationWorkflowId&&approvedRegistrationId){
-    if(!Array.from(registrationMenu.options).some(opt=>opt.value===approvedRegistrationId))return;
-    registrationMenu.value=approvedRegistrationId;
-   }
-   photoAnnotationState.cameraPoseProposal=approval.pose;
-   photoAnnotationState.confirmedPoseWorkflowId=approval.workflow_id;
-   renderPhotoCameraPoseResult(approval.pose);
-   setPhotoAnnotationStatus(t("app.restoreConfirmedPhotoPose.a.confirmed.camera.estimate.is.saved.for.this"));
-  }
- }catch(error){
-  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)
-   setPhotoAnnotationStatus(t("app.restoreConfirmedPhotoPose.the.previous.confirmation.could.not.be.verified.create"));
- }finally{
-  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)updatePhotoPoseControls();
- }
-}
-async function confirmPhotoCameraPose(){
- const {projectId,photoId,cameraPoseProposal}=photoAnnotationState;
- const assetId=$('photo-correspondence-asset')?.value||'';
- const registrationWorkflowId=$('photo-camera-pose-registration')?.value||null;
- const button=$('photo-camera-pose-confirm');
- if(!projectId||!photoId||!assetId||!cameraPoseProposal?.pose_review_sha256||button?.disabled)return;
- button.disabled=true;setPhotoAnnotationStatus(t("app.confirmPhotoCameraPose.confirming.the.exact.camera.proposal.shown"));
- try{
-  const project=await api(`/projects/${projectId}`);
-  if(project.revision!==cameraPoseProposal.project_revision)throw localizedError(()=>(t("app.confirmPhotoCameraPose.the.project.changed.estimate.the.camera.position.again")));
-  const confirmation=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose/confirm`,'POST',{
-   expected_revision:project.revision,pose_review_sha256:cameraPoseProposal.pose_review_sha256,
-   user_confirmed:true,...(registrationWorkflowId
-    ?{registration_workflow_id:registrationWorkflowId}:{asset_id:assetId}),
-  });
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
-   ||photoAnnotationState.cameraPoseProposal!==cameraPoseProposal||$('photo-correspondence-asset').value!==assetId
-   ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
-  photoAnnotationState.confirmedPoseWorkflowId=confirmation.workflow_id;
-  updateRevision(confirmation.revision);
-  setPhotoAnnotationStatus(t("app.confirmPhotoCameraPose.camera.position.confirmed.for.the.current.revision.you"));
- }catch(error){
-  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)
-   setPhotoAnnotationStatus(error.message||t("app.confirmPhotoCameraPose.camera.position.could.not.be.confirmed"));
- }finally{
-  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)updatePhotoPoseControls();
+  projectionButton.hidden=model.projectionHidden;
+  projectionButton.disabled=model.projectionDisabled;
  }
 }
 function drawPhotoAnnotationCanvas(){
- const canvas=$('photo-annotation-canvas'),ctx=canvas?.getContext('2d');if(!canvas||!ctx)return;
- const {image,annotations,points,correspondences}=photoAnnotationState;if(!image||!canvas.width||!canvas.height)return;
- ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
- const colors={target_part:'#34d399',fixture:'#fb923c',intentional_feature:'#60a5fa',unknown:'#facc15'};
- function paint(polygon,color,dashed=false){
-  if(!polygon?.length)return;ctx.beginPath();polygon.forEach((point,index)=>{const x=Number(point.x)*canvas.width,y=Number(point.y)*canvas.height;index?ctx.lineTo(x,y):ctx.moveTo(x,y)});
-  if(polygon.length>=3)ctx.closePath();ctx.strokeStyle=color;ctx.lineWidth=Math.max(2,canvas.width/360);ctx.setLineDash(dashed?[8,5]:[]);ctx.stroke();ctx.setLineDash([]);
-  for(const point of polygon){ctx.beginPath();ctx.arc(Number(point.x)*canvas.width,Number(point.y)*canvas.height,Math.max(3,canvas.width/220),0,Math.PI*2);ctx.fillStyle=color;ctx.fill()}
- }
- for(const annotation of annotations)paint(annotation.polygon,colors[annotation.region_type]||'#fff');
- paint(points,'#e879f9',true);
- const savedCorrespondences=annotations.flatMap(annotation=>annotation.scan_correspondences||[]);
- for(const [index,item] of [...savedCorrespondences,...correspondences].entries()){
-  const [x,y]=item.image_point;ctx.beginPath();ctx.arc(x*canvas.width,y*canvas.height,Math.max(5,canvas.width/180),0,Math.PI*2);
-  ctx.fillStyle='#e879f9';ctx.fill();ctx.fillStyle='#111827';ctx.font=`${Math.max(10,canvas.width/60)}px sans-serif`;ctx.fillText(String(index+1),x*canvas.width+4,y*canvas.height-4);
- }
- const hasIncompleteCorrespondences=correspondences.length>0&&correspondences.length<6;
- $('photo-annotation-save').disabled=points.length<3||hasIncompleteCorrespondences;
- const count=$('photo-correspondence-count');if(count)bindText(count,()=>t("app.drawPhotoAnnotationCanvas.of.6.points",{p1:correspondences.length,p2:correspondences.length>=6?t("app.drawPhotoAnnotationCanvas.ready"):''}));
+ renderPhotoAnnotationCanvas({canvas:$('photo-annotation-canvas'),image:photoAnnotationState.image,
+  annotations:photoAnnotationState.annotations,points:photoAnnotationState.points,correspondences:photoAnnotationState.correspondences,
+  saveButton:$('photo-annotation-save'),correspondenceCount:$('photo-correspondence-count'),bindText,
+  translate:(key,params)=>t(key,params)});
 }
 function renderPhotoAnnotationList(){
- const list=$('photo-annotation-list');if(!list)return;list.replaceChildren();
- if(!photoAnnotationState.annotations.length){bindText(list,()=>t("app.renderPhotoAnnotationList.no.marked.regions.yet"));return}
- for(const item of photoAnnotationState.annotations){const row=document.createElement('div');const tieCount=item.scan_correspondences?.length||0;bindText(row,()=>`${photoAnnotationTypeLabel(item.region_type)}${item.note?`: ${item.note}`:''} · ${tieCount?t("app.renderPhotoAnnotationList.manual.2d.3d.correspondences",{p1:tieCount}):t("copy.photo.only")}`);list.append(row)}
- updatePhotoPoseControls();
+ renderPhotoAnnotationListModule({document,list:$('photo-annotation-list'),annotations:photoAnnotationState.annotations,
+  bindText,annotationTypeLabel:photoAnnotationTypeLabel,translate:(key,params)=>t(key,params),updateControls:updatePhotoPoseControls});
 }
 async function loadPhotoAnnotationEditor(projectId,photo){
  window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;
@@ -682,174 +459,55 @@ async function loadPhotoAnnotationEditor(projectId,photo){
  const canvas=$('photo-annotation-canvas');
  // Do not show the previous photo while the newly selected image downloads.
  canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
- if(!canvas.dataset.bound){
-  canvas.dataset.bound='true';
-  canvas.addEventListener('click',event=>{
-   if(!photoAnnotationState.image)return;const rect=canvas.getBoundingClientRect();
-   const imagePoint=[Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height))];
-   if($('photo-annotation-input-mode').value==='correspondence'){
-    const assetId=$('photo-correspondence-asset').value;
-    const values=['x','y','z'].map(axis=>$(`photo-correspondence-${axis}`).value.trim());
-    const scanPoint=values.map(Number);
-    if(!assetId){setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.choose.a.calibrated.scan.first"));return}
-    if(values.some(value=>!value)||scanPoint.some(value=>!Number.isFinite(value))){setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.enter.valid.x.y.and.z.coordinates.in"));return}
-    if(photoAnnotationState.correspondences.length>=64){setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.you.can.save.up.to.64.matching.points"));return}
-    if(photoAnnotationState.correspondences.some(item=>item.scan_point_mm.every((value,index)=>value===scanPoint[index]))){setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.each.scan.point.must.be.unique"));return}
-    const usedPickedScanPoint=photoScanPointPicked;
-    photoAnnotationState.correspondences.push({image_point:imagePoint,scan_point_mm:scanPoint});drawPhotoAnnotationCanvas();
-    if(usedPickedScanPoint){
-     for(const axis of ['x','y','z'])$(`photo-correspondence-${axis}`).value='';
-     photoScanPointPicked=false;
-     bindText($('photo-correspondence-point-status'),()=>t("app.loadPhotoAnnotationEditor.point.matched.choose.another.location.in.the.3d"));
-    }
-    setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.point.added.this.correspondence.does.not.yet.determine",{p1:photoAnnotationState.correspondences.length}));return;
+ bindPhotoAnnotationEvents({
+  controls:{canvas,inputMode:$('photo-annotation-input-mode'),cancelPoint:$('photo-correspondence-cancel-point'),
+   correspondenceControls:$('photo-correspondence-controls'),asset:$('photo-correspondence-asset'),
+   coordinates:{x:$('photo-correspondence-x'),y:$('photo-correspondence-y'),z:$('photo-correspondence-z')},
+   pointStatus:$('photo-correspondence-point-status'),pickPoint:$('photo-correspondence-pick-point'),
+   undo:$('photo-annotation-undo'),clear:$('photo-annotation-clear'),save:$('photo-annotation-save'),
+   estimate:$('photo-camera-pose-estimate'),confirm:$('photo-camera-pose-confirm'),project:$('photo-region-project')},
+  state:photoAnnotationState,currentAssetId:()=>state.asset?.asset_id||null,
+  pointPicked:{get:()=>photoScanPointPicked,set:value=>{photoScanPointPicked=value;}},viewer:window.scan2cadViewer,
+  draw:drawPhotoAnnotationCanvas,setStatus:setPhotoAnnotationStatus,bindText,bindAttribute,
+  translate:(key,params)=>t(key,params),save:savePhotoAnnotation,estimate:estimatePhotoCameraPose,
+  confirm:confirmPhotoCameraPose,project:projectPhotoRegions,
+ }); const assetMenu=$('photo-correspondence-asset'),registrationMenu=$('photo-camera-pose-registration');
+ let assetNames=new Map();
+ await loadPhotoAnnotationData({api,projectId,photoId:photo.photo_id,
+  isCurrent:()=>photoAnnotationState.photoId===photo.photo_id&&photoAnnotationState.projectId===projectId,
+  onAnnotations:annotations=>{
+   photoAnnotationState.annotations=annotations;renderPhotoAnnotationList();
+   assetMenu.replaceChildren(translatedOption(()=>t("app.loadPhotoAnnotationEditor.choose.a.calibrated.scan"),''));
+  },
+  onAssets:assetLists=>{
+   assetNames=new Map(assetLists.all.map(asset=>[asset.asset_id,asset.original_name]));
+   for(const asset of assetLists.calibrated)assetMenu.add(translatedOption(()=>asset.original_name,asset.asset_id));
+   const savedAssetIds=[...new Set(photoAnnotationState.annotations.filter(item=>item.scan_correspondences?.length).map(item=>item.geometry_link?.asset_id).filter(Boolean))];
+   if(savedAssetIds.length===1)assetMenu.value=savedAssetIds[0];
+   assetMenu.onchange=()=>{window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;bindText($('photo-correspondence-point-status'),()=>t("app.loadPhotoAnnotationEditor.load.the.selected.scan.into.the.3d.preview.2ccd6c"));photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;updatePhotoPoseControls();restoreConfirmedPhotoPose()};updatePhotoPoseControls();
+   registrationMenu.replaceChildren(translatedOption(()=>t("app.loadPhotoAnnotationEditor.choose.a.confirmed.alignment"),''));
+  },
+  onRegistrations:async registrations=>{
+   registrationMenu._registrations=registrations;
+   for(const registration of registrations){
+    const label=registration.source_asset_ids.map(id=>assetNames.get(id)||id).join(' + ');
+    registrationMenu.add(translatedOption(()=>`${label} — ${registration.workflow_id}`,registration.workflow_id));
    }
-   photoAnnotationState.points.push(imagePoint);drawPhotoAnnotationCanvas();
-   setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.outline.points.add.at.least.3",{p1:photoAnnotationState.points.length}));
-  });
-  $('photo-annotation-input-mode').onchange=event=>{
-   const enabled=event.target.value==='correspondence';window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;
-   $('photo-correspondence-cancel-point').hidden=true;$('photo-correspondence-controls').hidden=!enabled;drawPhotoAnnotationCanvas();
-   bindAttribute(canvas,'aria-label',()=>enabled?t("app.loadPhotoAnnotationEditor.photo.select.a.point.in.the.3d.preview"):t("app.loadPhotoAnnotationEditor.photo.click.to.add.points.around.the.region"));
-   if(!enabled)return;
-   const menu=$('photo-correspondence-asset');
-   setPhotoAnnotationStatus(menu.options.length>1?t("app.loadPhotoAnnotationEditor.select.a.point.in.the.3d.preview.then"):t("app.loadPhotoAnnotationEditor.confirm.the.calibration.of.at.least.one.scan"));
-  };
-  for(const axis of ['x','y','z']){
-   const field=$(`photo-correspondence-${axis}`);
-   if(field&&!field.dataset.pointEditBound){field.dataset.pointEditBound='true';field.addEventListener('input',()=>{photoScanPointPicked=false})}
-  }
-  $('photo-correspondence-pick-point').onclick=()=>{
-   const assetId=$('photo-correspondence-asset').value,pointStatus=$('photo-correspondence-point-status');
-   if(!assetId){bindText(pointStatus,()=>t("app.loadPhotoAnnotationEditor.choose.a.calibrated.scan.first"));return}
-   if(state.asset?.asset_id!==assetId){bindText(pointStatus,()=>t("app.loadPhotoAnnotationEditor.select.the.same.scan.in.the.project.list"));return}
-   for(const axis of ['x','y','z'])$(`photo-correspondence-${axis}`).value='';
-   photoScanPointPicked=false;
-   const started=window.scan2cadViewer?.startPointSelection(point=>{
-    if(!Array.isArray(point)||point.length!==3||point.some(value=>!Number.isFinite(value))){
-     bindText(pointStatus,()=>t("app.loadPhotoAnnotationEditor.the.point.could.not.be.read.try.another"));return true;
-    }
-    if(state.asset?.asset_id!==assetId||$('photo-correspondence-asset').value!==assetId){
-     bindText(pointStatus,()=>t("app.loadPhotoAnnotationEditor.selection.cancelled.the.selected.scan.changed"));return true;
-    }
-    point.forEach((value,index)=>$(`photo-correspondence-${['x','y','z'][index]}`).value=String(value));
-    photoScanPointPicked=true;$('photo-correspondence-cancel-point').hidden=true;
-    bindText(pointStatus,()=>t("app.loadPhotoAnnotationEditor.point.selected.now.click.the.same.location.in"));
-    setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.scan.point.selected.click.its.matching.location.in"));
-    return true;
-   });
-   if(!started){bindText(pointStatus,()=>t("app.loadPhotoAnnotationEditor.load.the.selected.scan.into.the.3d.preview"));return}
-   $('photo-correspondence-cancel-point').hidden=false;
-   bindText(pointStatus,()=>t("app.loadPhotoAnnotationEditor.click.a.point.in.the.3d.preview.the"));
-  };
-  $('photo-correspondence-cancel-point').onclick=()=>{
-   window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;
-   $('photo-correspondence-cancel-point').hidden=true;
-   bindText($('photo-correspondence-point-status'),()=>t("app.loadPhotoAnnotationEditor.point.selection.cancelled"));
-  };
-  $('photo-annotation-undo').onclick=()=>{const correspondence=$('photo-annotation-input-mode').value==='correspondence';(correspondence?photoAnnotationState.correspondences:photoAnnotationState.points).pop();drawPhotoAnnotationCanvas();setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.last.point.removed"))};
-  $('photo-annotation-clear').onclick=()=>{const correspondence=$('photo-annotation-input-mode').value==='correspondence';if(correspondence)photoAnnotationState.correspondences=[];else photoAnnotationState.points=[];drawPhotoAnnotationCanvas();setPhotoAnnotationStatus(correspondence?t("app.loadPhotoAnnotationEditor.matching.points.cleared"):t("app.loadPhotoAnnotationEditor.outline.cleared"))};
-  $('photo-annotation-save').onclick=savePhotoAnnotation;
-  $('photo-camera-pose-estimate').onclick=estimatePhotoCameraPose;
-  $('photo-camera-pose-confirm').onclick=confirmPhotoCameraPose;
-  $('photo-region-project').onclick=projectPhotoRegions;
- }
- const result=await api(`/projects/${projectId}/reference-photos/${photo.photo_id}/annotations`);
- if(photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId)return;
- photoAnnotationState.annotations=result.annotations||[];renderPhotoAnnotationList();
- const assetMenu=$('photo-correspondence-asset');assetMenu.replaceChildren(translatedOption(()=>t("app.loadPhotoAnnotationEditor.choose.a.calibrated.scan"),''));
- const assets=await api(`/projects/${projectId}/assets`);
- if(photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId)return;
- for(const asset of assets.filter(item=>item.calibrated===true))assetMenu.add(translatedOption(()=>asset.original_name,asset.asset_id));
- const savedAssetIds=[...new Set(photoAnnotationState.annotations.filter(item=>item.scan_correspondences?.length).map(item=>item.geometry_link?.asset_id).filter(Boolean))];
- if(savedAssetIds.length===1)assetMenu.value=savedAssetIds[0];
- assetMenu.onchange=()=>{window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;bindText($('photo-correspondence-point-status'),()=>t("app.loadPhotoAnnotationEditor.load.the.selected.scan.into.the.3d.preview.2ccd6c"));photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;updatePhotoPoseControls();restoreConfirmedPhotoPose()};updatePhotoPoseControls();
- const registrationMenu=$('photo-camera-pose-registration');registrationMenu.replaceChildren(translatedOption(()=>t("app.loadPhotoAnnotationEditor.choose.a.confirmed.alignment"),''));
- const registrations=await api(`/projects/${projectId}/multiscan`);
- if(photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId)return;
- const assetNames=new Map(assets.map(item=>[item.asset_id,item.original_name]));
- registrationMenu._registrations=registrations.registrations||[];
- for(const registration of registrationMenu._registrations){
-  const label=registration.source_asset_ids.map(id=>assetNames.get(id)||id).join(' + ');
-  registrationMenu.add(translatedOption(()=>`${label} — ${registration.workflow_id}`,registration.workflow_id));
- }
- registrationMenu.onchange=()=>{photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;$('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;updatePhotoPoseControls();restoreConfirmedPhotoPose()};updatePhotoPoseControls();
- await restoreConfirmedPhotoPose();
- if(assetMenu.options.length===1)bindText($('photo-correspondence-controls').querySelector('p'),()=>t("app.loadPhotoAnnotationEditor.confirm.the.calibration.of.at.least.one.scan.43dca0"));
- const image=new Image();await new Promise(resolve=>{
-  image.onload=()=>{
-   if(photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId){resolve();return}const scale=Math.min(1,1200/image.naturalWidth,900/image.naturalHeight);
-   canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+   registrationMenu.onchange=()=>{photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;$('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;updatePhotoPoseControls();restoreConfirmedPhotoPose()};updatePhotoPoseControls();
+   await restoreConfirmedPhotoPose();
+   if(assetMenu.options.length===1)bindText($('photo-correspondence-controls').querySelector('p'),()=>t("app.loadPhotoAnnotationEditor.confirm.the.calibration.of.at.least.one.scan.43dca0"));
+  },
+ }); await loadPhotoAnnotationImage({canvas,createImage:()=>new Image(),
+  isCurrent:()=>photoAnnotationState.photoId===photo.photo_id&&photoAnnotationState.projectId===projectId,
+  onLoaded:image=>{
    photoAnnotationState.image=image;drawPhotoAnnotationCanvas();
    setPhotoAnnotationStatus(photoAnnotationState.confirmedPoseWorkflowId
     ?t("app.loadPhotoAnnotationEditor.the.confirmed.camera.position.was.restored.for.the")
     :t("app.loadPhotoAnnotationEditor.click.to.outline.a.region.the.annotation.affects"));
-   resolve();
-  };
-  image.onerror=()=>{if(photoAnnotationState.photoId===photo.photo_id&&photoAnnotationState.projectId===projectId)setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.the.photo.could.not.be.loaded"));resolve()};image.src=photo.url;
- });
+  },
+  onError:()=>setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.the.photo.could.not.be.loaded")),url:photo.url});
 }
-async function estimatePhotoCameraPose(){
- const {projectId,photoId}=photoAnnotationState,assetId=$('photo-correspondence-asset').value,
-  registrationWorkflowId=$('photo-camera-pose-registration')?.value||null,button=$('photo-camera-pose-estimate');
- if(!projectId||!photoId||!assetId||button.disabled)return;
- button.disabled=true;setPhotoAnnotationStatus(t("app.estimatePhotoCameraPose.estimating.camera.position.from.saved.points"));
- try{
-  const project=await api(`/projects/${projectId}`);
-  const result=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose`,'POST',
-   {expected_revision:project.revision,...(registrationWorkflowId
-    ?{registration_workflow_id:registrationWorkflowId}:{asset_id:assetId})});
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
-   ||$('photo-correspondence-asset').value!==assetId
-   ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
-  photoAnnotationState.cameraPoseProposal=result;photoAnnotationState.confirmedPoseWorkflowId=null;renderPhotoCameraPoseResult(result);
-  setPhotoAnnotationStatus(result.status==='READY_FOR_REVIEW'?t("app.estimatePhotoCameraPose.the.estimate.is.ready.for.review"):t("app.estimatePhotoCameraPose.the.estimate.needs.further.review"));
- }catch(error){
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
-   ||$('photo-correspondence-asset').value!==assetId
-   ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
-  renderPhotoCameraPoseResult({status:'FAILED',question:error.message||t("app.renderPhotoCameraPoseResult.the.camera.position.could.not.be.estimated")});
-  setPhotoAnnotationStatus(t("app.renderPhotoCameraPoseResult.the.camera.position.could.not.be.estimated"));
- }finally{
-  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId
-   &&$('photo-correspondence-asset').value===assetId
-   &&($('photo-camera-pose-registration')?.value||null)===registrationWorkflowId)updatePhotoPoseControls();
- }
-}
-async function savePhotoAnnotation(){
- const {projectId,photoId,points,correspondences}=photoAnnotationState;if(!projectId||!photoId||points.length<3||(correspondences.length>0&&correspondences.length<6))return;
- const project=await api(`/projects/${projectId}`);const button=$('photo-annotation-save');button.disabled=true;
- try{
-  const assetId=$('photo-correspondence-asset').value;
-  if(correspondences.length&&(!assetId||!Array.from($('photo-correspondence-asset').options).some(option=>option.value===assetId)))throw localizedError(()=>(t("app.savePhotoAnnotation.choose.a.calibrated.scan.from.the.same.project")));
-  const saved=await api(`/projects/${projectId}/reference-photos/${photoId}/annotations`,'POST',{
-   expected_revision:project.revision,region_type:$('photo-annotation-type').value,
-   polygon:points,note:$('photo-annotation-note').value,
-   ...(correspondences.length?{asset_id:assetId,scan_correspondences:correspondences}:{})
-  });
-  updateRevision(saved.revision);
-  photoAnnotationState.points=[];photoAnnotationState.correspondences=[];$('photo-annotation-note').value='';
-  const photo={photo_id:photoId,url:`/api/v1/projects/${projectId}/reference-photos/${photoId}`};
-  await loadPhotoAnnotationEditor(projectId,photo);
-  setPhotoAnnotationStatus(correspondences.length
-   ?t("app.savePhotoAnnotation.annotation.saved.you.can.estimate.camera.position.from")
-   :t("app.savePhotoAnnotation.annotation.saved.in.the.photo.only.geometry.is"));
- }catch(error){setPhotoAnnotationStatus(error.message||t("app.savePhotoAnnotation.the.annotation.could.not.be.saved"));button.disabled=points.length<3}
-}
-async function uploadReferencePhotos(files){
- if(!state.project)throw localizedError(()=>(t("copy.upload.a.scan.first")));
- const projectId=state.project.id,projectGeneration=projectSelectionGeneration;
- let expectedRevision=revision();
- for(const file of files){
-  const result=await api(`/projects/${projectId}/reference-photos?expected_revision=${expectedRevision}&filename=${encodeURIComponent(file.name)}`,'POST',await file.arrayBuffer(),true);
-  expectedRevision=result.revision;
-  if(state.project?.id===projectId&&projectSelectionGeneration===projectGeneration)updateRevision(result.revision);
- }
- if(state.project?.id!==projectId||projectSelectionGeneration!==projectGeneration)return;
- await refreshReferencePhotos();
- report(()=>t("app.uploadReferencePhotos.photos.added.these.are.visual.references.not.scale",{p1:files.length}));
-}
-function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=a;
+function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=a;const editor=$('editor-panel');if(editor)editor.dataset.pcvrAssetId=a.asset_id;
  if(!Array.isArray(state.pendingMultiscanAssetIds)||!state.pendingMultiscanAssetIds.includes(a.asset_id)){state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;}clearDraft();
  document.querySelectorAll('.scale-preset-btn').forEach(btn=>{btn.classList.remove('is-selected');btn.setAttribute('aria-pressed','false')});
  for(const id of ['wizard-scale-input','wizard-scale-reference','wizard-custom-scale-input','wizard-custom-scale-reference'])if($(id))$(id).value='';
@@ -886,296 +544,17 @@ function renderDraft(doc){state.proposal=doc;
   input.value=String(doc.parameters[k]);label.append(input);$('params').append(label)}
  $('cad-confirm').checked=false;controls();
 }
-async function refreshCandidates(){
- if(!state.project)return [];
- const projectId=state.project.id,projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
- const list=await api(`/projects/${projectId}/cad/candidates`);
- if(state.project?.id!==projectId||projectSelectionGeneration!==projectGeneration||candidateSelectionGeneration!==candidateGeneration)return [];
- renderCandidates(list);return list;
-}
-function renderCandidates(list){
- const menu=$('candidate-list'),keep=menu.value;
- menu.replaceChildren(translatedOption(()=>t("app.clearDraft.choose.a.saved.model"),''));
- for(const [index,candidate] of list.entries()){
-  const comparison=candidate.geometry_comparison;
-  const previousIndex=comparison?.same_as_candidate_id
-   ?list.findIndex(item=>item.candidate_id===comparison.same_as_candidate_id)+1:0;
-  const label=()=>(comparison?.status==='IDENTICAL_FILE'&&previousIndex>0
-   ?t("app.refreshCandidates.proposal.same.surface.as.proposal",{p1:index+1,p2:previousIndex})
-   :t("app.refreshCandidates.proposal",{p1:index+1}));
-  menu.add(translatedOption(()=>label(),candidate.candidate_id));
- }
- if(list.some(c=>c.candidate_id===state.candidate?.candidate_id))menu.value=state.candidate.candidate_id;
- else if(list.some(c=>c.candidate_id===keep))menu.value=keep;
- updateModelIdentity();
- controls();
-}
-function updateModelIdentity(doc=state.candidate){
- const identity=$('wizard-model-identity');
- if(!identity)return;
- if(!doc?.candidate_id){identity.hidden=true;return;}
- const index=[...$('candidate-list').options].findIndex(option=>option.value===doc.candidate_id);
- const sourceName=doc.source_asset_name||
-  (state.asset&&state.asset.asset_id===doc.lineage?.source_asset_id?state.asset.original_name:null);
- bindText(identity,()=>`${sourceName||t('viewer.model')} · v${index>=0?index+1:1}`);
- identity.hidden=false;
-}
-function renderSavedSurfaceQuestions(questions,assets,projectId){
- const section=$('wizard-saved-questions'),host=$('wizard-saved-questions-list');
- host.replaceChildren();
- const pending=questions.filter(question=>question.status==='PENDING'&&(question.options?.field==='surface_topology'||Boolean(question.options?.accepted_input_kind)));
- section.hidden=!pending.length;
- if(!pending.length){window.scan2cadViewer?.clearNbvOverlay?.();}
- for(const question of pending){
-  if(question.options?.accepted_input_kind){
-   const form=document.createElement('form');form.className='wizard-card';
-   const kind=question.options.accepted_input_kind;
-   const prompt=document.createElement('p');prompt.className='warning';bindText(prompt,()=>questionPrompt(question));form.append(prompt);
-   if(question.options?.why){
-    const why=document.createElement('p');why.className='muted';bindText(why,()=>t("app.renderSavedSurfaceQuestions.reason",{p1:questionReason(question)}));form.append(why);
-   }
-   if(question.options?.expected_gain||question.options?.expected_reduction){
-    const gainVal=question.options.expected_gain||question.options.expected_reduction;
-    const gainP=document.createElement('p');gainP.className='muted';
-    bindText(gainP,()=>t("app.renderSavedSurfaceQuestions.expected.information.gain",{p1:Number(gainVal).toFixed(2)}));
-    form.append(gainP);
-   }
-   if(question.options?.capture_pose_hint){
-    if(window.Scan2CADNbvOverlay?.formatNbvGuidance){
-     const nbvInfo=document.createElement('p');nbvInfo.className='muted';
-     bindText(nbvInfo,()=>window.Scan2CADNbvOverlay.formatNbvGuidance(question.options.capture_pose_hint));
-     form.append(nbvInfo);
-    }
-    window.scan2cadViewer?.setNbvOverlay?.(question.options.capture_pose_hint);
-   }
-   const inputContainer=document.createElement('div');inputContainer.className='wizard-typed-input';
-   let getAnswer=null;
-
-   if(kind==='PHOTO'||kind==='PHOTO_PAIR'){
-    const fileIn=document.createElement('input');fileIn.type='file';fileIn.accept='image/*';fileIn.required=true;
-    fileIn.multiple=kind==='PHOTO_PAIR';
-    bindAttribute(fileIn,'aria-label',()=>kind==='PHOTO_PAIR'?t("app.renderSavedSurfaceQuestions.upload.two.reference.photos"):t("app.renderSavedSurfaceQuestions.upload.a.reference.photo"));
-    const lbl=document.createElement('label');bindText(lbl,()=>kind==='PHOTO_PAIR'?t("app.renderSavedSurfaceQuestions.select.two.photos"):t("copy.choose.a.photo"));lbl.append(fileIn);
-    inputContainer.append(lbl);
-    getAnswer=async()=>{
-     if(!fileIn.files?.length)throw localizedError(()=>(t("copy.choose.a.photo.file")));
-     if(kind==='PHOTO_PAIR'&&fileIn.files.length!==2)throw localizedError(()=>(t("app.renderSavedSurfaceQuestions.select.exactly.two.photos")));
-     let curRev=state.project?.revision;
-     const ids=[];
-     for(const file of fileIn.files){
-      const resp=await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/photos?expected_revision=${encodeURIComponent(curRev||0)}&name=${encodeURIComponent(file.name)}`,{
-       method:'POST',headers:{'Content-Type':file.type||'image/jpeg'},body:file
-      });
-      if(!resp.ok)throw localizedError(()=>(t("app.renderSavedSurfaceQuestions.photo.upload.failed")));
-      const photoDoc=await resp.json();ids.push(photoDoc.id||photoDoc.photo_id);curRev=photoDoc.revision;
-      if(state.project?.id===projectId)updateRevision(curRev);
-     }
-     return kind==='PHOTO_PAIR'?{photo_ids:ids}:{photo_id:ids[0]};
-    };
-   }else if(kind==='DIMENSION'){
-    const dimIn=document.createElement('input');dimIn.type='number';dimIn.step='any';dimIn.min='0.001';dimIn.required=true;
-    bindAttribute(dimIn,"placeholder",()=>t("app.renderSavedSurfaceQuestions.dimension.in.mm"));bindAttribute(dimIn,'aria-label',()=>t("app.renderSavedSurfaceQuestions.critical.dimension.in.mm"));
-    const targetIn=document.createElement('input');targetIn.type='text';targetIn.value='extent_mm';
-    bindAttribute(targetIn,"placeholder",()=>t("app.renderSavedSurfaceQuestions.dimension.target"));bindAttribute(targetIn,'aria-label',()=>t("app.renderSavedSurfaceQuestions.dimension.name"));
-    const lbl=document.createElement('label');bindText(lbl,()=>t("app.renderSavedSurfaceQuestions.dimension.in.mm.8a16bb"));lbl.append(dimIn,targetIn);
-    inputContainer.append(lbl);
-    getAnswer=()=>({mm:Number(dimIn.value),target:targetIn.value.trim()||'extent_mm'});
-   }else if(kind==='MARKER'||kind==='KNOWN_SCALE'||kind==='CALIBRATION'){
-    const scaleIn=document.createElement('input');scaleIn.type='number';scaleIn.step='any';scaleIn.min='0.0001';scaleIn.required=true;
-    scaleIn.value='1.0';bindAttribute(scaleIn,"placeholder",()=>t("app.renderSavedSurfaceQuestions.scale.mm.unit"));bindAttribute(scaleIn,'aria-label',()=>t("app.renderSavedSurfaceQuestions.scale"));
-    const refIn=document.createElement('input');refIn.type='text';refIn.required=true;refIn.value='cmm_bar_01';
-    bindAttribute(refIn,"placeholder",()=>t('copy.reference.gauge.id'));bindAttribute(refIn,'aria-label',()=>t("copy.reference.id"));
-    const lbl=document.createElement('label');bindText(lbl,()=>t("app.renderSavedSurfaceQuestions.scale.033752"));lbl.append(scaleIn,refIn);
-    inputContainer.append(lbl);
-    getAnswer=()=>({scale:Number(scaleIn.value),reference_id:refIn.value.trim(),units:'mm'});
-   }else if(kind==='FERRET_SCAN'||kind==='FERRET_PATCH'||kind==='QUEST_VIEW'){
-    const aSelect=document.createElement('select');bindAttribute(aSelect,'aria-label',()=>t("app.renderSavedSurfaceQuestions.additional.scan"));
-    for(const asset of (assets||[]).filter(item=>item.source_kind==='SCAN'))aSelect.add(translatedOption(()=>asset.original_name||asset.asset_id,asset.asset_id));
-    inputContainer.append(aSelect);
-    getAnswer=()=>({asset_id:aSelect.value});
-   }
-
-   form.append(inputContainer);
-   const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');form.append(status);
-   const submitBtn=document.createElement('button');submitBtn.type='submit';bindText(submitBtn,()=>t("app.renderSavedSurfaceQuestions.submit.answer.and.continue"));
-   form.append(submitBtn);
-
-   form.addEventListener('submit',event=>{
-    event.preventDefault();
-    submitBtn.disabled=true;bindText(status,()=>t("app.renderSavedSurfaceQuestions.processing.your.answer"));
-    run(async()=>{
-     try{
-      const ans=await (typeof getAnswer==='function'?getAnswer():{action:'CONFIRM'});
-      const curRev=state.project?.revision;
-      await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{
-       answer:JSON.stringify(ans),
-       expected_revision:curRev!==undefined?Number(curRev):null
-      });
-      bindText(status,()=>t("app.renderSavedSurfaceQuestions.answer.submitted.processing.continues"));
-      window.scan2cadViewer?.clearNbvOverlay?.();
-      const selector=$('wizard-project-select');if(selector.value===projectId)void openProject(projectId,{reload:true});
-     }catch(err){
-      bindText(status,()=>t("copy.error",{p1:err.message||err}));submitBtn.disabled=false;
-     }
-    });
-   });
-
-   if(question.options?.can_skip){
-    const skipBtn=document.createElement('button');skipBtn.type='button';bindText(skipBtn,()=>t("app.renderSavedSurfaceQuestions.skip.and.continue"));
-    skipBtn.addEventListener('click',()=>{
-     skipBtn.disabled=true;bindText(status,()=>t("app.renderSavedSurfaceQuestions.skipping.the.question"));
-     run(async()=>{
-      try{
-       const curRev=state.project?.revision;
-       await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{
-        answer:JSON.stringify({action:'SKIP'}),
-        expected_revision:curRev!==undefined?Number(curRev):null
-       });
-       bindText(status,()=>t("app.renderSavedSurfaceQuestions.question.skipped"));
-       window.scan2cadViewer?.clearNbvOverlay?.();
-       const selector=$('wizard-project-select');if(selector.value===projectId)void openProject(projectId,{reload:true});
-      }catch(err){
-       bindText(status,()=>t("app.renderSavedSurfaceQuestions.the.question.could.not.be.skipped"));skipBtn.disabled=false;
-      }
-     });
-    });
-    form.append(skipBtn);
-   }
-   host.append(form);
-   continue;
-  }
-  const form=document.createElement('form');form.className='wizard-card';
-  const prompt=document.createElement('p');prompt.className='warning';bindText(prompt,()=>questionPrompt(question));form.append(prompt);
-  const intent=document.createElement('select');bindAttribute(intent,'aria-label',()=>t("app.renderSavedSurfaceQuestions.how.to.answer.a.surface.question"));
-  for(const [value,key] of [['KNOWN_DIMENSION','app.renderSavedSurfaceQuestions.i.know.a.dimension'],['INTENTIONAL_OPEN_BOUNDARY','app.renderSavedSurfaceQuestions.leave.this.area.open'],['ADD_SCAN','app.renderSavedSurfaceQuestions.add.another.aligned.scan']])intent.add(translatedOption(()=>t(key),value));
-  form.append(intent);
-  const dimension=document.createElement('div');
-  const feature=document.createElement('select');bindAttribute(feature,'aria-label',()=>t("app.renderSavedSurfaceQuestions.known.dimension"));
-  feature.add(translatedOption(()=>t("app.renderSavedSurfaceQuestions.thickness"),'THICKNESS'));feature.add(translatedOption(()=>t("app.renderSavedSurfaceQuestions.hole.diameter"),'HOLE_DIAMETER'));
-  const value=document.createElement('input');value.type='number';value.min='0';value.step='any';value.required=true;bindAttribute(value,'aria-label',()=>t("app.renderSavedSurfaceQuestions.dimension.in.mm"));
-  const dimensionLabel=document.createElement('label');bindText(dimensionLabel,()=>t("app.renderSavedSurfaceQuestions.dimension.in.mm.1bcce2"));dimensionLabel.append(value);
-  dimension.append(feature,dimensionLabel);form.append(dimension);
-  const boundary=document.createElement('textarea');boundary.required=true;boundary.maxLength=500;bindAttribute(boundary,"placeholder",()=>t("app.renderSavedSurfaceQuestions.describe.the.boundary.or.surface.that.should.remain"));bindAttribute(boundary,'aria-label',()=>t("app.renderSavedSurfaceQuestions.open.boundary.description"));form.append(boundary);
-  const assetSelect=document.createElement('select');bindAttribute(assetSelect,'aria-label',()=>t("app.renderSavedSurfaceQuestions.calibrated.scan"));
-  assetSelect.add(translatedOption(()=>t("ui.option.choose.a.scan"),''));
-  for(const asset of assets.filter(item=>item.calibrated&&item.source_kind==='SCAN'))assetSelect.add(translatedOption(()=>asset.original_name,asset.asset_id));
-  form.append(assetSelect);
-  const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');form.append(status);
-  const submit=document.createElement('button');submit.type='submit';bindText(submit,()=>t("app.renderSavedSurfaceQuestions.save.answer.and.continue"));form.append(submit);
-  function updateFields(){
-   dimension.hidden=intent.value!=='KNOWN_DIMENSION';boundary.hidden=intent.value!=='INTENTIONAL_OPEN_BOUNDARY';
-   assetSelect.hidden=intent.value!=='ADD_SCAN';
-   value.required=intent.value==='KNOWN_DIMENSION';boundary.required=intent.value==='INTENTIONAL_OPEN_BOUNDARY';
-   assetSelect.required=intent.value==='ADD_SCAN';
-  }
-  intent.addEventListener('change',updateFields);updateFields();
-  form.addEventListener('submit',event=>{
-   event.preventDefault();
-   const answer=intent.value==='KNOWN_DIMENSION'
-    ?{intent:intent.value,feature:feature.value,value_mm:Number(value.value)}
-    :intent.value==='ADD_SCAN'?{intent:intent.value,asset_id:assetSelect.value}
-    :{intent:intent.value,details:boundary.value.trim()};
-   submit.disabled=true;bindText(status,()=>t("app.renderSavedSurfaceQuestions.checking.your.answer"));
-   run(async()=>{
-    try{
-     await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{answer:JSON.stringify(answer)});
-     bindText(status,()=>t("app.renderSavedSurfaceQuestions.answer.saved.processing.can.continue.with.the.same"));
-     const selector=$('wizard-project-select');if(selector.value===projectId)void openProject(projectId,{reload:true});
-    }catch(error){
-     const code=error.data?.detail?.code;
-     const messages={get INVALID_SURFACE_ANSWER(){return t("app.renderSavedSurfaceQuestions.enter.a.valid.answer")},get SOURCE_CHANGED(){return t("app.renderSavedSurfaceQuestions.the.source.scan.changed.the.question.remains.open")},
-      get WORKFLOW_NOT_WAITING(){return t("app.renderSavedSurfaceQuestions.this.workflow.is.no.longer.waiting.for.the")},get WORKFLOW_BINDING_INVALID(){return t("app.renderSavedSurfaceQuestions.the.question.could.not.be.safely.linked.to")},
-      get REGISTRATION_REQUIRED(){return t("app.renderSavedSurfaceQuestions.select.a.calibrated.confirmed.alignment.containing.the.existing")},get REGISTRATION_INVALID(){return t("app.renderSavedSurfaceQuestions.scan.registration.could.not.be.verified")}};
-     bindText(status,()=>messages[code]||t("app.renderSavedSurfaceQuestions.the.answer.could.not.be.saved.the.question"));submit.disabled=false;
-    }
-   });
-  });
-  host.append(form);
- }
-}
-function renderProjectResume(snapshot=savedResumeSnapshot){
- const panel=$('wizard-resume'),actions=$('wizard-resume-actions');if(!panel||!actions)return;
- savedResumeSnapshot=snapshot;
- const current=!!snapshot&&!!state.project&&snapshot.projectId===state.project.id;
- panel.hidden=!current||!!state.asset||!!state.candidate||!!state.reconstructionJob;
- if(!current){actions.replaceChildren();return;}
- const groups=[
-  ['home.resumeQuestions',snapshot.questions.filter(item=>item.status==='PENDING').length,'wizard-saved-questions'],
-  ['home.resumeAlignments',listPendingMultiscanReviews(snapshot.workflows).length,'wizard-multiscan-select'],
-  ['home.resumeEdits',cleaningHistoryOptions(snapshot.workflows).length,'wizard-cleaning-select'],
-  ['home.resumeModels',snapshot.candidates.length,'wizard-model-select'],
-  ['home.resumeScans',snapshot.assets.length,'wizard-scan-select'],
- ].filter(([,count])=>count>0);
- panel.hidden=panel.hidden||!groups.length;
- const signature=JSON.stringify([snapshot.projectId,groups]);
- if(actions.dataset.signature===signature)return;
- actions.dataset.signature=signature;actions.replaceChildren();
- for(const [key,count,target] of groups){
-  const button=document.createElement('button');button.type='button';button.className='quiet-button';button.dataset.resumeTarget=target;
-  bindText(button,()=>t(key,{count}));
-  button.onclick=()=>{
-   if($('editor-workspace')?.dataset.sourcesCollapsed==='true')$('workspace-sources-toggle')?.click();
-   if($('wizard-saved-projects'))$('wizard-saved-projects').open=true;
-   const destination=$(target),focus=destination?.matches('select')?destination:destination?.querySelector('input,select,button,textarea');
-   destination?.scrollIntoView({block:'nearest'});focus?.focus({preventScroll:true});
-  };
-  actions.append(button);
- }
-}
-function renderSavedItems(assets,candidates,workflows,questions,projectId){
- const preserve=(menu,previous,fallback='')=>{
-  const values=[...menu.options].map(option=>option.value);
-  menu.value=previous&&values.includes(previous)?previous:values.includes(fallback)?fallback:'';
- };
- const models=$('wizard-model-select'),previousModel=models.value;
- models.replaceChildren(translatedOption(()=>t("ui.option.choose.a.model"),''));
- for(const [index,candidate] of candidates.entries())models.add(translatedOption(()=>t("app.refreshCandidates.proposal",{p1:index+1}),candidate.candidate_id));
- preserve(models,previousModel,state.candidate?.candidate_id);
- const scans=$('wizard-scan-select'),previousScan=scans.value;
- scans.replaceChildren(translatedOption(()=>t("ui.option.choose.a.scan"),''));
- for(const asset of assets)scans.add(translatedOption(()=>asset.original_name,asset.asset_id));
- preserve(scans,previousScan,state.asset?.asset_id);
- const cleanings=$('wizard-cleaning-select'),previousCleaning=cleanings.value;
- cleanings.replaceChildren(translatedOption(()=>t("app.module.choose.an.edit"),''));
- for(const item of cleaningHistoryOptions(workflows))cleanings.add(translatedOption(()=>item.label,item.id));
- preserve(cleanings,previousCleaning);
- const multiscanReviews=listPendingMultiscanReviews(workflows);
- const multiscanMenu=$('wizard-multiscan-select'),previousMultiscan=multiscanMenu.value;
- multiscanMenu.replaceChildren(translatedOption(()=>t("app.module.choose.an.alignment"),''));
- for(const item of multiscanReviews){
-  const sources=()=>(item.sourceNames.length?item.sourceNames.join(' + '):t("app.module.multiple.scans"));
-  const updated=()=>Number.isFinite(Date.parse(item.updatedAt))?` · ${new Date(item.updatedAt).toLocaleString(getIntlLocale())}`:'';
-  multiscanMenu.add(translatedOption(()=>`${sources()}${updated()}`,item.id));
- }
- preserve(multiscanMenu,previousMultiscan);
- $('wizard-saved-models').hidden=!candidates.length;$('wizard-saved-scans').hidden=!assets.length;
- $('wizard-saved-cleaning').hidden=cleanings.options.length===1;$('wizard-saved-multiscan').hidden=!multiscanReviews.length;
- $('wizard-open-model').disabled=!models.value;$('wizard-open-scan').disabled=!scans.value;
- $('wizard-open-cleaning').disabled=!cleanings.value;$('wizard-open-multiscan').disabled=!multiscanMenu.value;
- // Reopening the sidebar must not replace an unchanged answer form or its draft.
- const signature=JSON.stringify([projectId,questions,assets.map(asset=>[asset.asset_id,asset.calibrated])]);
- if(signature!==savedQuestionsSignature){renderSavedSurfaceQuestions(questions,assets,projectId);savedQuestionsSignature=signature;}
- else $('wizard-saved-questions').hidden=!$('wizard-saved-questions-list').childElementCount;
- const pendingQuestionCount=questions.filter(question=>question.status==='PENDING').length;
- savedItemsStatus=()=>pendingQuestionCount?t("app.module.this.project.is.waiting.for.an.answer.about"):multiscanReviews.length?t("app.module.this.project.has.a.scan.alignment.waiting.for"):cleanings.options.length>1?t("app.module.choose.a.model.scan.or.unfinished.edit"):candidates.length?t("copy.choose.a.model.to.review"):assets.length?t("app.module.this.project.has.no.model.yet.continue.with"):t("app.module.this.project.has.no.scan.yet");
- bindText($('wizard-saved-status'),savedItemsStatus);
- renderProjectResume({assets,candidates,workflows,questions,projectId});
-}
-async function refreshCurrentSavedItems(){
- const project=state.project,projectId=project?.id;if(!projectId)return;
- const generation=++savedItemsRefreshGeneration,projectGeneration=projectSelectionGeneration;
- const selectionGeneration=savedProjectGeneration,expectedRevision=revision();
- const [assets,candidates,workflows,questions]=await Promise.all([
-  api(`/projects/${projectId}/assets`),api(`/projects/${projectId}/cad/candidates`),
-  api(`/projects/${projectId}/workflows`),api(`/projects/${projectId}/questions`),
- ]);
- if(generation!==savedItemsRefreshGeneration||state.project?.id!==projectId||
-  projectGeneration!==projectSelectionGeneration||selectionGeneration!==savedProjectGeneration||revision()!==expectedRevision)return;
- const menu=$('wizard-project-select');
- if(![...menu.options].some(option=>option.value===projectId))menu.add(translatedOption(()=>projectChoiceName(project),projectId));
- menu.value=projectId;
- renderSavedItems(assets,candidates,workflows,questions,projectId);
-}
+const renderSavedSurfaceQuestions=createSavedSurfaceQuestionRenderer({
+ document,section:()=>$('wizard-saved-questions'),host:()=>$('wizard-saved-questions-list'),
+ translate:(key,values)=>t(key,values),bindText,bindAttribute,translatedOption,localizedError,
+ questionPrompt,questionReason,activeProjectId:()=>state.project?.id,
+ projectRevision:()=>state.project?.revision,updateRevision,
+ projectSelector:()=>$('wizard-project-select'),api:(path,method,body)=>api(path,method,body),
+ fetchPhoto:(url,init)=>fetch(url,init),openProject:(id,options)=>openProject(id,options),run,
+ clearNbvOverlay:()=>window.scan2cadViewer?.clearNbvOverlay?.(),
+ setNbvOverlay:hint=>window.scan2cadViewer?.setNbvOverlay?.(hint),
+ formatNbvGuidance:hint=>window.Scan2CADNbvOverlay?.formatNbvGuidance?.(hint)
+});
 const savedProjects=$('wizard-saved-projects');
 if(savedProjects)savedProjects.addEventListener('toggle',()=>{
  if(savedProjects.open){if(state.project)run(refreshCurrentSavedItems);else void refreshProjectLibrary();}
@@ -1203,7 +582,7 @@ function applyProjectSnapshot(snapshot){
  const uploadGeneration=$('wizard-upload-progress')?.dataset.uploadGeneration;
  if(uploadGeneration!==undefined)clearScanUploadProgress(uploadGeneration);
  invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();
- projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;savedItemsRefreshGeneration++;
+ projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;
  savedResumeSnapshot=null;savedItemsStatus=null;state.project=project;state.multiscan=null;
  $('compiler-downloads')?.replaceChildren();if($('compiler-validation'))bindText($('compiler-validation'),()=>'');
  state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;
@@ -1211,7 +590,7 @@ function applyProjectSnapshot(snapshot){
  $('project-list').value=project.id;$('wizard-project-select').value=project.id;
  renderAssets(assets);renderCandidates(candidates);renderReferencePhotos(photos,project.id);
  setWizardStep(1);
- feedbackMessage=()=>'';renderWorkflowFeedback();
+ clearWorkflowFeedback();
  if(reconstruction&&job){
   const jobAssetId=reconstruction.payload?.asset_id||reconstruction.asset_id;
   const jobAsset=assets.find(asset=>asset.asset_id===jobAssetId);
@@ -1220,7 +599,7 @@ function applyProjectSnapshot(snapshot){
   state.reconstructionPrompt=()=>t('app.module.reconstruction.finished.review.the.proposal.and.available.evidence');
   renderReconstructionProgress(job);setWizardStep(3);
  }
- renderSavedItems(assets,candidates,workflows,questions,project.id);
+ renderSavedItems({assets,candidates,workflows,questions,projectId:project.id});
  renderProjectsOverview(state.projects);
  if(reconstruction&&job&&ACTIVE_JOB_STATES.includes(job.status)){
   const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
@@ -1230,38 +609,19 @@ function applyProjectSnapshot(snapshot){
   }).catch(error=>{if(sameProject())report(()=>projectErrorMessage(error),'error');});
  }
 }
-async function openProject(id,{enterWorkspace=false,reload=false}={}){
- if(!id)return false;
- const generation=++projectOpenGeneration;
- if(!reload&&state.project?.id===id){
-  pendingProjectId='';$('project-list').value=id;$('wizard-project-select').value=id;
-  bindText($('wizard-saved-status'),savedItemsStatus||(()=>''));
-  setProjectFeedback();syncProjectActions();
-  if(enterWorkspace)enterProjectWorkspace();
-  return true;
- }
- pendingProjectId=id;syncProjectActions();
- const project=state.projects.find(item=>item.id===id),name=project?.name||id;
- setProjectFeedback(()=>t('home.opening',{name}));
- bindText($('wizard-saved-status'),()=>t('home.opening',{name}));
- try{
-  const snapshot=await readProjectSnapshot(path=>api(path,'GET',null,false,20_000),id);
-  if(generation!==projectOpenGeneration)return false;
-  applyProjectSnapshot(snapshot);setProjectFeedback();
-  if(enterWorkspace)enterProjectWorkspace();
-  return true;
- }catch(error){
-  if(generation!==projectOpenGeneration)return false;
-  const message=()=>t('home.openFailed',{name})+' '+projectErrorMessage(error);
-  setProjectFeedback(message,'error',()=>openProject(id,{enterWorkspace,reload}));
-  bindText($('wizard-saved-status'),message);
-  $('project-list').value=state.project?.id||'';$('wizard-project-select').value=state.project?.id||'';
-  if(document.body.dataset.studioView!=='projects')report(message,'error');
-  return false;
- }finally{
-  if(generation===projectOpenGeneration){pendingProjectId='';syncProjectActions();}
- }
-}
+const projectOpeningState={
+ get generation(){return projectOpenGeneration},set generation(value){projectOpenGeneration=value},
+ get pendingId(){return pendingProjectId},set pendingId(value){pendingProjectId=value}
+};
+const openProject=createProjectOpener({
+ opening:projectOpeningState,currentProjectId:()=>state.project?.id,projects:()=>state.projects,
+ setProjectSelectors:id=>{$('project-list').value=id;$('wizard-project-select').value=id;},
+ savedItemsStatus,
+ readProjectSnapshot:id=>readProjectSnapshot(path=>api(path,'GET',null,false,20_000),id),
+ setProjectFeedback,bindSavedStatus:render=>bindText($('wizard-saved-status'),render),syncProjectActions,enterProjectWorkspace,
+ applyProjectSnapshot,translate:(key,values)=>t(key,values),projectErrorMessage,
+ studioView:()=>document.body.dataset.studioView,report
+});
 if($('wizard-project-select'))$('wizard-project-select').onchange=()=>openProject($('wizard-project-select').value);
 if($('wizard-model-select'))$('wizard-model-select').onchange=()=>{
  savedProjectGeneration++;candidateSelectionGeneration++;resetCandidatePreview();$('wizard-open-model').disabled=!$('wizard-model-select').value;
@@ -1613,46 +973,18 @@ async function loadAssetPreview(assetId, options={}){
  if(assetId===$('asset-list')?.value)renderCleaningRegionStrokes();
  return doc;
 }
-async function createProject(name,{enterWorkspace=false}={}){
- if(projectCreatePending)return null;
- if(!name){
-  const message=()=>t('app.createProject.enter.a.project.name');
-  setCreateFeedback(message,'error');$('projects-overview-name')?.setAttribute('aria-invalid','true');
-  if(document.body.dataset.studioView==='projects')$('projects-overview-name')?.focus();else report(message,'error');
-  return null;
- }
- projectCreatePending=true;
- const generation=++projectOpenGeneration;
- pendingProjectId='';projectsRefreshGeneration++;projectsRefreshPending=false;
- setProjectFeedback();setCreateFeedback(()=>t('home.creating'));$('projects-overview-name')?.removeAttribute('aria-invalid');syncProjectActions();
- let createdProject=null;
- try{
-  const project=await api('/projects','POST',{name},false,20_000);
-  createdProject=project;
-  // The project is saved once POST succeeds. A later list refresh must never turn
-  // that success into a creation error or invite a second POST.
-  projectsRefreshGeneration++;projectsRefreshPending=false;
-  renderProjectChoices([...state.projects.filter(item=>item.id!==project.id),project]);
-  if(generation===projectOpenGeneration){
-   applyProjectSnapshot({project,assets:[],candidates:[],photos:{photos:[]},workflows:[],questions:[],reconstruction:null,job:null});
-   report(()=>t('workflow.importHelp'));
-   if(enterWorkspace)enterProjectWorkspace();
-  }
-  if($('projects-overview-name')?.value.trim()===name)$('projects-overview-name').value='';
-  setCreateFeedback();
-  void refreshProjectLibrary({created:true});
-  return project;
- }catch(error){
-  const message=()=>t(createdProject?'home.savedOpenFailed':'home.createFailed')+' '+projectErrorMessage(error);
-  setCreateFeedback(message,'error');
-  if(createdProject){
-   if($('projects-overview-name')?.value.trim()===name)$('projects-overview-name').value='';
-   setProjectFeedback(message,'error',()=>openProject(createdProject.id,{enterWorkspace:true,reload:true}));
-  }
-  if(document.body.dataset.studioView!=='projects')report(message,'error');
-  return null;
- }finally{projectCreatePending=false;syncProjectActions();}
-}
+const createProject=createProjectCreator({
+ opening:projectOpeningState,creating:{get pending(){return projectCreatePending;},set pending(value){projectCreatePending=value;}},
+ projects:()=>state.projects,createProjectRequest:name=>api('/projects','POST',{name},false,20_000),
+ markProjectNameInvalid:invalid=>{if(invalid)$('projects-overview-name')?.setAttribute('aria-invalid','true');else $('projects-overview-name')?.removeAttribute('aria-invalid');},
+ focusProjectName:()=>$('projects-overview-name')?.focus(),
+ clearProjectNameIfMatches:name=>{const input=$('projects-overview-name');if(input?.value.trim()===name)input.value='';},
+ isProjectsView:()=>document.body.dataset.studioView==='projects',
+ setProjectFeedback,setCreateFeedback,syncProjectActions,
+ invalidateProjectRefresh:()=>{projectsRefreshGeneration++;projectsRefreshPending=false;},
+ renderProjectChoices,applyProjectSnapshot,report,enterProjectWorkspace,
+ refreshProjectLibrary:()=>refreshProjectLibrary({created:true}),translate:key=>t(key),projectErrorMessage,openProject
+});
 $('create').onclick=()=>createProject($('name').value.trim());
 $('projects-overview-create')?.addEventListener('submit',event=>{
  event.preventDefault();void createProject($('projects-overview-name').value.trim(),{enterWorkspace:true});
@@ -2234,6 +1566,12 @@ if($('terminal-input'))$('terminal-input').onkeydown=(e)=>{
  if(e.key==='Enter')termSend();
 };
 
+const scaleControls=createScaleControls({
+ document,isCalibrated:()=>state.asset?.calibrated===true,renderWorkflowState,
+ translate:key=>t(key),bindText
+});
+const updateWizardRunAvailability=scaleControls.updateAvailability;
+const resetScaleCalculator=scaleControls.resetCalculator;
 controls();
 
 
@@ -2241,73 +1579,24 @@ controls();
    INTEGROVANÝ PRŮVODCE SCAN-TO-CAD
    ======================================================== */
 function workflowReadiness() {
- const scale=Number($('wizard-scale-input')?.value);
- const reference=$('wizard-scale-reference')?.value.trim()||'';
- const unitSelected=!!document.querySelector('.scale-preset-btn[aria-pressed="true"]');
- const customSelected=!!$('wizard-custom-scale-panel')&&!$('wizard-custom-scale-panel').hidden&&!!reference;
- return deriveWorkflow(state,{
-  scaleSelected:Number.isFinite(scale)&&scale>0&&!!reference&&(unitSelected||customSelected),
-  estimatedScale:!state.asset?.calibrated&&referenceIsEstimated(reference),
- });
+ const customScalePanel=$('wizard-custom-scale-panel');
+ return deriveWorkflowForScale(state,{
+  value:$('wizard-scale-input')?.value,
+  reference:$('wizard-scale-reference')?.value,
+  unitPresetSelected:Boolean(document.querySelector('.scale-preset-btn[aria-pressed="true"]')),
+  customScaleVisible:Boolean(customScalePanel&&!customScalePanel.hidden),
+ },isEstimatedScaleReference);
 }
 function renderWorkflowState() {
  const workflow=workflowReadiness();
- for(let i=1;i<=4;i++){
-  const node=$('step-node-'+i);
-  if(!node)continue;
-  node.classList.toggle('active',i===currentWizardStep);
-  node.classList.toggle('completed',workflow.completed[i-1]);
-  node.setAttribute('aria-disabled',String(!canVisitStage(workflow,i)));
-  const reason=workflow.stageReasons[i-1];
-  bindAttribute(node,"title",()=>reason?t(reason):t('workflow.stage'+i));
-  if(i===currentWizardStep)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');
- }
- const stageTitle=currentWizardStep===3
-  ? reconstructionJobTitles.get(workflow.jobStatus)||(workflow.processing?'workflow.buildingTitle':'workflow.heading3')
-  : 'workflow.heading'+currentWizardStep;
- if($('workflow-stage-title'))bindText($('workflow-stage-title'),()=>t(stageTitle));
- const helpKey=['workflow.importHelp','workflow.prepareHelp','workflow.buildHelp','workflow.reviewHelp'][currentWizardStep-1];
- if($('workflow-stage-help'))bindText($('workflow-stage-help'),()=>t(helpKey));
- const next=nextAction(workflow,currentWizardStep);
- if($('workflow-next-description'))bindText($('workflow-next-description'),()=>t(next.reason||helpKey));
- const nextButton=$('workflow-next-action');
- if(nextButton){
-  bindText(nextButton,()=>t(next.key));nextButton.dataset.action=next.action;nextButton.disabled=next.disabled===true;
-  // Each stage has one primary operation; this control adds navigation or recovery only.
-  nextButton.hidden=(currentWizardStep===1&&!workflow.hasScan)||currentWizardStep===2||currentWizardStep===4||
-   (currentWizardStep===3&&next.action!=='capability');
-  if($('workflow-next'))$('workflow-next').hidden=nextButton.hidden;
- }
- const prepare=$('wizard-prepare-btn');
- if(prepare){prepare.disabled=!workflow.canPrepare;bindText(prepare,()=>t(workflow.multiple?'workflow.prepareMultiple':workflow.calibrated?'workflow.continueBuild':'workflow.confirmScale'));}
- const build=$('wizard-run-btn');
- if(build){
-  build.disabled=!workflow.canBuild;
-  const label=build.querySelector('span')||build;bindText(label,()=>t(workflow.failed?'workflow.retry':'workflow.build'));
- }
- if($('wizard-build-intro'))$('wizard-build-intro').hidden=workflow.processing||workflow.paused||workflow.failed||
-  (currentWizardStep===3&&next.action==='capability');
- if($('wizard-build-progress'))$('wizard-build-progress').hidden=!state.reconstructionJob&&!state.workflowBusy;
- if($('wizard-reconstruction-retry')){$('wizard-reconstruction-retry').hidden=!workflow.failed;$('wizard-reconstruction-retry').disabled=!workflow.canBuild;}
- if($('viewer-empty-state'))$('viewer-empty-state').hidden=workflow.hasScan||workflow.hasCandidate;
-}
-function setWizardStep(n) {
- if(!Number.isInteger(n)||n<1||n>4)return;
- const previous=$('wizard-step-'+currentWizardStep);
- const moveFocus=n!==currentWizardStep&&document.body.dataset.studioView==='workspace'&&previous?.contains(document.activeElement);
- currentWizardStep=n;
- for(let i=1;i<=4;i++){const view=$('wizard-step-'+i);if(view)view.hidden=i!==n;}
- setWorkspaceStage(document,n);
- renderWorkflowState();
- renderWorkflowFeedback();
- if(moveFocus)$('workflow-stage-title')?.focus({preventScroll:true});
+ renderWorkflowUi({workflow,currentStep:currentWizardStep,reconstructionJobTitles:RECONSTRUCTION_JOB_TITLES,reconstructionJob:state.reconstructionJob,workflowBusy:state.workflowBusy,element:id=>$(id),translate:key=>t(key),bindText,bindAttribute});
 }
 window.jumpToWizardStep = n => {
  const flow=workflowReadiness();
  if(!canVisitStage(flow,n)){
   const reason=flow.stageReasons[n-1]||'workflow.needScan';report(()=>t(reason));return;
  }
- if(n!==currentWizardStep)feedbackShown=false;
+ if(n!==currentWizardStep)workflowFeedbackController.dismiss();
  setWizardStep(n);
 };
 for(const step of [1,2,3,4]){
@@ -2402,11 +1691,10 @@ async function uploadScanFile(file) {
  const generation=++savedProjectGeneration;
  let projectGeneration=projectSelectionGeneration;
  let projectId=state.project?.id||null;
- let expectedRevision=projectId?state.project.revision:0;
  const stillSelected=()=>generation===savedProjectGeneration&&
   projectSelectionGeneration===projectGeneration&&
   (projectId?state.project?.id===projectId:!state.project?.id);
- run(async () => {
+ run(async()=>{
   report(()=>t("app.uploadScanFile.starting.upload.of",{p1:file.name}));
   if ($('wizard-upload-progress')) {
    showScanUploadProgress(generation);
@@ -2414,75 +1702,40 @@ async function uploadScanFile(file) {
    $('wizard-upload-bar').removeAttribute('value');
    bindText($('wizard-upload-percent'),()=>t("app.uploadScanFile.transferring"));
   }
-
-  // Auto-create project if none exists
-  if (!state.project) {
-   const projName = t("copy.project") + file.name.replace(/\.[^/.]+$/, '');
-   const created=await api('/projects', 'POST', { name: projName });
-   if(!stillSelected())return;
-    state.project=created;syncWorkspaceVisibility();document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();projectId=created.id;expectedRevision=created.revision||0;
-   projectSelectionGeneration++;
-   projectGeneration=projectSelectionGeneration;
-   updateRevision(expectedRevision);
-   bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:expectedRevision}));
-  }
-
-  const assetDoc = await api(
-   `/projects/${projectId}/upload?expected_revision=${expectedRevision}&filename=${encodeURIComponent(file.name)}`,
-   'POST',
-   file.slice(),
-   true,
-  );
-  if(!stillSelected())return;
-  updateRevision(assetDoc.revision);
-  selectAsset(assetDoc);
-  if($('wizard-reference-photos')){await refreshReferencePhotos();if(!stillSelected())return;}
-  const metadataScaleDetected = !!(assetDoc.calibrated && assetDoc.unit_metadata);
-
-  if ($('wizard-upload-bar')) {
-   $('wizard-upload-bar').value = 100;
-   bindText($('wizard-upload-percent'),()=>'100%');
-  }
-
-  // Load 3D preview
-  report(()=>t("app.uploadScanFile.loading.the.3d.point.cloud.preview"));
-  let previewBounds = null, previewUnits = null;
+  const result=await uploadScanFileData({
+   api,file,currentProject:()=>state.project?{id:state.project.id,name:state.project.name,revision:state.project.revision}:null,
+   isCurrent:stillSelected,projectName:fileName=>t("copy.project")+fileName.replace(/\.[^/.]+$/,''),
+   applyCreatedProject:created=>{
+    state.project=created;syncWorkspaceVisibility();document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
+    projectId=created.id;projectSelectionGeneration++;projectGeneration=projectSelectionGeneration;updateRevision(created.revision);
+    bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:created.revision}));
+   },
+   applyUploadedAsset:async asset=>{
+    updateRevision(asset.revision);selectAsset(asset);
+    if($('wizard-reference-photos'))await refreshReferencePhotos();
+   },
+   hasReferencePhotoControl:()=>!!$('wizard-reference-photos'),refreshReferencePhotos,
+   uploadComplete:()=>{if($('wizard-upload-bar')){$('wizard-upload-bar').value=100;bindText($('wizard-upload-percent'),()=>'100%');}},
+   previewStarting:()=>report(()=>t("app.uploadScanFile.loading.the.3d.point.cloud.preview")),
+   setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
+   previewFailed:error=>console.warn('Preview error:',error),
+   invalidResponse:()=>localizedError(()=>t("app.uploadScanFile.the.server.returned.invalid.project.or.upload.receipt")),
+  });
+  if(!result||!stillSelected()||state.asset?.asset_id!==result.asset.asset_id)return;
+  const {asset,metadataScaleDetected,previewBounds,previewUnits}=result;
   const extentsStr=()=>previewBounds
-   ?previewBounds.map(x=>Number(x).toLocaleString(getIntlLocale(),{minimumFractionDigits:1,maximumFractionDigits:1})).join(' × ')+(previewUnits==='mm'?' mm':t('copy.source.units'))
+   ?previewBounds.map(value=>value.toLocaleString(getIntlLocale(),{minimumFractionDigits:1,maximumFractionDigits:1})).join(' × ')+(previewUnits==='mm'?' mm':t('copy.source.units'))
    :'—';
-  try {
-   const pv = await api(`/projects/${projectId}/assets/${assetDoc.asset_id}/preview?max_points=3500`);
-   if(!stillSelected())return;
-   window.scan2cadViewer?.setPreview(pv);
-   if (pv.bounds && pv.bounds.extents) {
-    previewBounds=pv.bounds.extents;previewUnits=pv.units;
-   }
-  } catch (e) {
-   console.warn('Preview error:', e);
-  }
-  if(!stillSelected())return;
-
-  if ($('wizard-stat-name')) bindText($('wizard-stat-name'),()=>t("copy.scan.e99d13",{p1:file.name}));
-  if ($('wizard-stat-details')) {
-   const unitEvidence = ()=>(metadataScaleDetected ? t("app.uploadScanFile.units.declared.in.the.file.header",{p1:assetDoc.unit_metadata.unit}) : '');
-   const intake=assetDoc.intake_metadata||{};
-   const triangles=()=>(intake.triangle_count_status==='AVAILABLE'?t("app.uploadScanFile.triangles",{p1:intake.triangle_count.toLocaleString()}):t("app.uploadScanFile.triangle.count.unknown"));
-   const size=()=>(Number.isFinite(intake.file_size_bytes)?`${intake.file_size_bytes.toLocaleString()} B`:t("app.uploadScanFile.size.unknown"));
-   const units=intake.units||'UNKNOWN';
-   const trustWarning=()=>(Array.isArray(intake.warnings)&&intake.warnings.length?t("app.uploadScanFile.file.metadata.is.approximate"):'');
+  if($('wizard-stat-name'))bindText($('wizard-stat-name'),()=>t("copy.scan.e99d13",{p1:file.name}));
+  if($('wizard-stat-details')){
+   const unitEvidence=()=>metadataScaleDetected?t("app.uploadScanFile.units.declared.in.the.file.header",{p1:asset.unit_metadata.unit}):'';
    bindText($('wizard-stat-details'),()=>t("copy.approximate.size",{p1:extentsStr(),p2:unitEvidence()}));
   }
-
-  if(!stillSelected()||state.asset?.asset_id!==assetDoc.asset_id)return;
   setWizardStep(2);
-  if (metadataScaleDetected) {
-   report(()=>t('workflow.scaleSaved'));
-   updateWizardRunAvailability();
-   setWizardStep(3);
-  }else report(()=>t(previewBounds?'workflow.scanReady':'workflow.previewUnavailable'));
+  if(metadataScaleDetected){report(()=>t('workflow.scaleSaved'));updateWizardRunAvailability();setWizardStep(3)}
+  else report(()=>t(previewBounds?'workflow.scanReady':'workflow.previewUnavailable'));
  },stillSelected).finally(()=>clearScanUploadProgress(generation));
 }
-
 function renderMultiscanAdjustmentControls(proposal) {
  const host=$('wizard-multiscan-adjust-controls');
  host.replaceChildren();
@@ -2657,56 +1910,6 @@ if($('wizard-multiscan-adjust-apply'))$('wizard-multiscan-adjust-apply').onclick
  }finally{button.disabled=requiresReload;}
 });
 
-
-async function showCandidateResult(recDoc, reportMessage) {
- const operation={projectId:state.project?.id,projectGeneration:projectSelectionGeneration,
-  candidateGeneration:candidateSelectionGeneration,candidateId:recDoc.candidate_id||null};
- const stillSelected=()=>state.project?.id===operation.projectId&&
-  projectSelectionGeneration===operation.projectGeneration&&
-  candidateSelectionGeneration===operation.candidateGeneration;
- if(!operation.projectId||!stillSelected())return;
- updateRevision(recDoc.revision);
- state.candidate=recDoc;
- if(recDoc.candidate_id){window.scan2cadViewer?.clearCadPreview?.();renderCandidate(recDoc);}
- renderWizardDownloads(recDoc);
- await refreshCandidates();
- if(!stillSelected())return;
- if ($('chk-ransac')) $('chk-ransac').className = recDoc.primitives||recDoc.primitives_detected_count!=null?'done':'';
- if ($('chk-sdf')) $('chk-sdf').className = recDoc.candidate_id?'done':'';
- if ($('chk-vision')) $('chk-vision').className = $('wizard-design-intent')?.checked?'done':'';
- if ($('chk-brep')) $('chk-brep').className = recDoc.validation?'done':'';
- if ($('chk-metrology')) $('chk-metrology').className = recDoc.metrology?'done':'';
- if (recDoc.candidate_id) await loadModelPreview(operation.projectId,operation.candidateId,stillSelected);
- if(!stillSelected())return;
- if(recDoc.artifacts)showDownloads(recDoc.artifacts);
- window.scan2cadViewer?.setUnknownRegions(window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(recDoc)||[]);
- window.scan2cadViewer?.setObservedOpenBoundaries(window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(recDoc)||[]);
- window.scan2cadViewer?.setGeometryEvidence(recDoc.validation?.geometry_evidence||null);
- const m = recDoc.metrology || {};
- const rms=Number(m.rms_deviation_mm);
- const primitiveCount=recDoc.primitives_detected_count??recDoc.primitives?.length;
- if ($('m-stat-grade')) {
-  const trustedMetrology=m.calibrated === true && m.certified === true;
-  bindText($('m-stat-grade'),()=>window.Scan2CADErrorCopy?.metrologyStatusLabel(m) || t("app.module.not.verified"));
-  $('m-stat-grade').classList.toggle('is-trusted',trustedMetrology);
-  $('m-stat-grade').classList.toggle('is-estimated',!trustedMetrology&&Number.isFinite(rms));
-  $('m-stat-grade').classList.toggle('is-unknown',!trustedMetrology&&!Number.isFinite(rms));
- }
- if ($('m-stat-rms')) bindText($('m-stat-rms'),()=>Number.isFinite(rms) ? `${rms.toFixed(3)} mm` : t("app.module.not.measured"));
- if ($('m-stat-volume')) bindText($('m-stat-volume'),()=>recDoc.validation?.volume_mm3 != null ? `${Math.round(recDoc.validation.volume_mm3).toLocaleString()} mm³` : '—');
- if ($('m-stat-prims')) bindText($('m-stat-prims'),()=>primitiveCount==null?t("app.module.unknown"):t("app.module.features",{p1:primitiveCount}));
- if(isOpenSurfaceCandidate(recDoc)){
-  if($('cad-dxf-export'))$('cad-dxf-export').disabled=true;
-  if($('metrology-cert-view'))$('metrology-cert-view').disabled=true;
- }
- setWizardResultCopy(recDoc);
- renderWizardDownloads(recDoc);
- await refreshCandidates();
- if(!stillSelected())return;
- if(recDoc.candidate_id)$('candidate-list').value=recDoc.candidate_id;
- setWizardStep(4);
- report(reportMessage);
-}
 
 async function uploadMultipleScans(files) {
  const generation=++savedProjectGeneration;
@@ -2897,104 +2100,6 @@ if(additionalScansInput)additionalScansInput.onchange=()=>{
  if(files.length)uploadMultipleScans(files);
 };
 
-document.querySelectorAll('.scale-preset-btn').forEach(btn => {
- btn.onclick = () => {
-  document.querySelectorAll('.scale-preset-btn').forEach(b => {
-  b.classList.remove('is-selected');
-   b.setAttribute('aria-pressed', 'false');
-  });
-  btn.classList.add('is-selected');
-  btn.setAttribute('aria-pressed', 'true');
-  if ($('wizard-scale-input')) $('wizard-scale-input').value = btn.dataset.scale;
-  if ($('wizard-scale-reference')) $('wizard-scale-reference').value = `User confirmed source units: ${btn.dataset.unit}`;
-  if ($('wizard-custom-scale-panel')) $('wizard-custom-scale-panel').hidden = true;
-  if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
-  if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
-  resetScaleCalculator();
-  updateWizardRunAvailability();
- };
-});
-
-if ($('wizard-custom-scale-toggle')) $('wizard-custom-scale-toggle').onclick = () => {
- const panel = $('wizard-custom-scale-panel');
- if (!panel) return;
- panel.hidden = !panel.hidden;
- document.querySelectorAll('.scale-preset-btn').forEach(btn => {
-  btn.classList.remove('is-selected');
-  btn.setAttribute('aria-pressed', 'false');
- });
- if (panel.hidden) {
-  if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
-  if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
-  resetScaleCalculator();
- } else {
-  if ($('wizard-custom-scale-input')) $('wizard-custom-scale-input').value = '';
-  if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').value = '';
-  if ($('wizard-scale-input')) $('wizard-scale-input').value = '';
-  if ($('wizard-scale-reference')) $('wizard-scale-reference').value = '';
-  $('wizard-scale-calculator-details')?.querySelector('summary')?.focus();
- }
- updateWizardRunAvailability();
-};
-
-function updateCustomScale(){
- if (!$('wizard-custom-scale-panel') || $('wizard-custom-scale-panel').hidden) return;
- if ($('wizard-scale-input')) $('wizard-scale-input').value = $('wizard-custom-scale-input')?.value || '';
- if ($('wizard-scale-reference')) $('wizard-scale-reference').value = $('wizard-custom-scale-reference')?.value.trim() || '';
- updateWizardRunAvailability();
-}
-$('wizard-custom-scale-input')?.addEventListener('input',()=>{
- $('wizard-scale-calculator-status').hidden=true;
- updateCustomScale();
-});
-if ($('wizard-custom-scale-reference')) $('wizard-custom-scale-reference').addEventListener('input', updateCustomScale);
-
-function resetScaleCalculator(){
- $('wizard-scale-calculator')?.reset();
- if($('wizard-scale-calculator-details'))$('wizard-scale-calculator-details').open=false;
- if($('wizard-scale-calculator-status'))$('wizard-scale-calculator-status').hidden=true;
-}
-
-$('wizard-scale-calculator-details')?.addEventListener('toggle',event=>{
- if(event.currentTarget.open)$('wizard-scale-calculator')?.scrollIntoView({block:'nearest'});
-});
-
-$('wizard-scale-calculator')?.addEventListener('input',()=>{
- const status=$('wizard-scale-calculator-status');
- if(!status.hidden&&status.dataset.kind==='success'){
-  $('wizard-custom-scale-input').value='';
-  updateCustomScale();
- }
- status.hidden=true;
-});
-
-$('wizard-scale-calculator')?.addEventListener('submit',event=>{
- event.preventDefault();
- const scanLength=$('wizard-scale-scan-length').valueAsNumber;
- const partLength=$('wizard-scale-part-length').valueAsNumber;
- const scale=partLength/scanLength,status=$('wizard-scale-calculator-status');
- const valid=scanLength>0&&partLength>0&&Number.isFinite(scale)&&scale>=0.000001&&scale<=1_000_000;
- status.hidden=false;
- status.dataset.kind=valid?'success':'error';
- bindText(status,()=>t(valid?'prepare.calculatedScale':'prepare.invalidLengths'));
- if(!valid)return;
- $('wizard-custom-scale-input').value=String(scale);
- updateCustomScale();
-});
-
-function referenceIsEstimated(reference){
- const normalized=String(reference||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- return /approx|estimate|odhad|pribliz|\bcca\b/.test(normalized);
-}
-function updateWizardRunAvailability(){
- if($('wizard-scale-entry'))$('wizard-scale-entry').hidden=!!state.asset?.calibrated;
- $('wizard-custom-scale-toggle')?.setAttribute('aria-expanded',String($('wizard-custom-scale-panel')?.hidden===false));
- const reference=$('wizard-scale-reference')?.value.trim()||'';
- if($('wizard-scale-estimate-warning'))$('wizard-scale-estimate-warning').hidden=state.asset?.calibrated||!referenceIsEstimated(reference);
- renderWorkflowState();
-}
-updateWizardRunAvailability();
-
 async function checkMultiscanCapability(){
  const notice=$('wizard-multiscan-capability');
  const cadNotice=$('wizard-cad-capability');
@@ -3036,7 +2141,7 @@ async function checkMultiscanCapability(){
 checkMultiscanCapability();
 
 function resetWizardProgress(){
- Object.keys(reconstructionStageLabels).forEach(stage=>$(`reconstruction-step-${stage}`)?.classList.remove('active','done'));
+ RECONSTRUCTION_STAGE_KEYS.forEach(stage=>$(`reconstruction-step-${stage}`)?.classList.remove('active','done'));
  if($('wizard-reconstruction-progress'))$('wizard-reconstruction-progress').value=0;
  if($('wizard-reconstruction-skeleton'))$('wizard-reconstruction-skeleton').hidden=true;
  if($('wizard-reconstruction-pause-help'))$('wizard-reconstruction-pause-help').hidden=true;
@@ -4384,25 +3489,12 @@ function markCleaningChanged(){
  $('clean-adjust').hidden=false;bindText($('clean-review'),()=>t("app.markCleaningChanged.the.region.changed.preview.the.proposal.again.before"));
 }
 if($('cleaning-kind'))$('cleaning-kind').onchange=()=>{invalidateCleaningReview();clearCleaningExclusions();cleaningModeChanged()};
-function cleaningHistoryOptions(items){
- const labels={get MANUAL_FIXTURE_CUT(){return t("app.cleaningHistoryOptions.stand.marking")},get FIXTURE_REMOVAL(){return t("app.cleaningHistoryOptions.stand.from.a.separate.scan")},
-  get MANUAL_FIXTURE_REGION(){return t("app.cleaningHistoryOptions.manual.region.selection")},get STATISTICAL_OUTLIER_REMOVAL(){return t("app.cleaningHistoryOptions.outliers")},
-  get MIRROR_PLANE(){return t("app.cleaningHistoryOptions.mirror")},get MIRROR_CROSS(){return t("app.cleaningHistoryOptions.symmetry.cross")},get ROTATIONAL_AXIS(){return t("app.cleaningHistoryOptions.rotational.symmetry")}};
- const options=[];
- for(const item of items){
-  const payload=item.payload||{}, label=labels[payload.kind];
-  if(!label||payload.candidate_id||!['REVIEW_REQUIRED','NEEDS_CLARIFICATION','NEEDS_REVIEW'].includes(item.status))continue;
-  const when=new Date(item.updated_at);const date=Number.isNaN(when.getTime())?'':` · ${when.toLocaleString(getIntlLocale())}`;
-  options.push({label:label+date,id:item.id});
- }
- return options;
-}
 if($('clean-history-refresh'))$('clean-history-refresh').onclick=()=>run(async()=>{
  if(!state.project)throw localizedError(()=>(t("app.module.choose.a.project.first")));
  const projectId=state.project.id,generation=cleanGeneration,items=await api(`/projects/${projectId}/workflows`);
  if(state.project?.id!==projectId||generation!==cleanGeneration)return;
  const menu=$('clean-history');menu.replaceChildren(translatedOption(()=>t("app.clearCleaningHistory.choose.a.proposal"),''));
- for(const item of cleaningHistoryOptions(items))menu.add(translatedOption(()=>item.label,item.id));
+ for(const item of cleaningHistoryOptions(items,(key)=>t(key),getIntlLocale()))menu.add(translatedOption(()=>item.label,item.id));
  report(()=>menu.options.length>1?t("app.module.choose.an.unfinished.proposal"):t("app.module.this.project.has.no.unfinished.proposals"));
 });
 async function openCleaningWorkflow(workflowId){
@@ -4427,9 +3519,9 @@ async function openCleaningWorkflow(workflowId){
  if(kind==='ROTATIONAL_AXIS'&&['line','cross'].includes(payload.gizmo))$('clean-axis-gizmo').value=payload.gizmo;
  cleaningModeChanged();
  if(kind==='MANUAL_FIXTURE_CUT'){
-  ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningInputValue(payload.plane_point?.[i],3));
-  ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningInputValue(payload.plane_normal?.[i],4));
-  $('clean-cut-side').value=String(payload.removed_side);$('clean-cut-margin').value=cleaningInputValue(payload.margin??0,3);
+  ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(payload.plane_point?.[i],3));
+  ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(payload.plane_normal?.[i],4));
+  $('clean-cut-side').value=String(payload.removed_side);$('clean-cut-margin').value=window.Scan2CADCleaningUnits.formatInputValue(payload.margin??0,3);
   updateManualCutGizmo();
  }
  if(kind==='MANUAL_FIXTURE_REGION'){
@@ -4480,9 +3572,9 @@ if($('clean-cut-suggest'))$('clean-cut-suggest').onclick=()=>run(async()=>{
  if(result.status!=='REVIEW_REQUIRED'){
   bindText($('clean-review'),()=>cleaningGuidance(result,{boundary:true}));return;
  }
- ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningInputValue(result.point[i],3));
- ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningInputValue(result.normal[i],4));
- $('clean-cut-side').value=String(result.removed_side);$('clean-cut-margin').value=cleaningInputValue(result.margin,3);
+ ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(result.point[i],3));
+ ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(result.normal[i],4));
+ $('clean-cut-side').value=String(result.removed_side);$('clean-cut-margin').value=window.Scan2CADCleaningUnits.formatInputValue(result.margin,3);
  bindText($('clean-review'),()=>t("app.module.comparing.the.proposed.boundary.with.the.scan"));
  $('clean-propose').click();
 });

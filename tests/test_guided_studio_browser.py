@@ -461,7 +461,7 @@ def test_tool_finder_reveals_advanced_controls_and_preserves_work_in_both_langua
     assert page.evaluate("({ project: state.project.id, asset: state.asset.asset_id, calibrated: state.asset.calibrated })") == original
     assert mutations == [], "Finding controls must not calibrate, compile, clean, import or reconstruct"
     missing = page.evaluate("""async () => {
-      const { TOOL_CATALOG } = await import('/studio/app/tool-catalog.mjs');
+      const { TOOL_CATALOG } = await import('/studio/dist/app/tool-catalog.mjs');
       return TOOL_CATALOG.filter(tool => !document.querySelector(tool.target)).map(tool => tool.id);
     }""")
     assert missing == [], f"Tool destinations missing from the actual UI: {missing}"

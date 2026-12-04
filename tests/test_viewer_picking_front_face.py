@@ -9,13 +9,15 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PICKING_JS = REPO_ROOT / "web" / "viewer-picking.js"
+PICKING_JS = REPO_ROOT / "web" / "dist" / "viewer-picking.js"
 
 
 def test_viewer_picking_prefers_front_facing_triangle():
     """Verify that when front and back faces overlap along the view ray, front face is selected."""
     script = """
-    const picking = require('./web/viewer-picking.js');
+    const fs = require('node:fs'); const vm = require('node:vm'); const scope = {};
+    vm.runInNewContext(fs.readFileSync('./web/dist/viewer-picking.js', 'utf8'), scope);
+    const picking = scope.Scan2CADViewerPicking;
     const project = p => [p[0], p[1], p[2]];
     // Back-facing triangle (CW in screen space, denominator < 0), depth = 10.0
     const backFace = [[0, 0, 10], [0, 100, 10], [100, 0, 10]];
@@ -43,7 +45,9 @@ def test_viewer_picking_prefers_front_facing_triangle():
 def test_viewer_picking_front_facing_only_option():
     """Verify that options.frontFacingOnly rejects back-facing triangles entirely."""
     script = """
-    const picking = require('./web/viewer-picking.js');
+    const fs = require('node:fs'); const vm = require('node:vm'); const scope = {};
+    vm.runInNewContext(fs.readFileSync('./web/dist/viewer-picking.js', 'utf8'), scope);
+    const picking = scope.Scan2CADViewerPicking;
     const project = p => [p[0], p[1], p[2]];
     const backFace = [[0, 0, 10], [0, 100, 10], [100, 0, 10]];
     const res = picking.pickProjectedTriangles([backFace], project, 20, 20, {frontFacingOnly: true});

@@ -94,6 +94,11 @@ if (-not (Test-Path -LiteralPath $geometryDll -PathType Leaf)) { throw "Rust geo
 Write-Host "[2/3] Building Python wheel and Tauri backend sidecar..."
 Push-Location $repoRoot
 try {
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw "Node.js 22/npm is required to typecheck and build the frontend." }
+    & npm run typecheck
+    if ($LASTEXITCODE -ne 0) { throw "Strict TypeScript checks failed." }
+    & npm run test:typescript
+    if ($LASTEXITCODE -ne 0) { throw "TypeScript frontend tests or asset build failed." }
     $outputPath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($repoRoot, $OutputDir))
     New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
     & $uvCommand.Source sync --locked --python $PythonExe --no-dev --extra release --extra gpu --no-install-project
@@ -183,6 +188,36 @@ Write-Host "Backend sidecar generated for Tauri: $sidecarTarget" -ForegroundColo
 
 # 3. Build the selected Tauri NSIS installer; never report standalone bootstrap as desktop release.
 Write-Host "[3/3] Compiling Tauri 1.x desktop shell and backend sidecar..."
+$pcvrSource = Join-Path $repoRoot "dist/pcvr"
+$pcvrResource = Join-Path $repoRoot "src-tauri/resources/pcvr"
+$pcvrExecutable = Join-Path $pcvrSource "Scan2CAD_VR.exe"
+$pcvrManifestPath = Join-Path $pcvrSource "Scan2CAD_VR.build-manifest.json"
+$pcvrData = Join-Path $pcvrSource "Scan2CAD_VR_Data"
+$bundledPcvrExecutable = Join-Path $pcvrResource "Scan2CAD_VR.exe"
+if (Test-Path -LiteralPath $pcvrExecutable -PathType Leaf) {
+    if (-not (Test-Path -LiteralPath $pcvrData -PathType Container) -or
+        -not (Test-Path -LiteralPath $pcvrManifestPath -PathType Leaf)) {
+        throw "PCVR distribution is incomplete: $pcvrSource"
+    }
+    $pcvrManifest = Get-Content -LiteralPath $pcvrManifestPath -Raw | ConvertFrom-Json
+    $pcvrHash = (Get-FileHash -LiteralPath $pcvrExecutable -Algorithm SHA256).Hash.ToLowerInvariant()
+    $pcvrDataFileCount = @(Get-ChildItem -LiteralPath $pcvrData -File -Recurse).Count
+    if ($pcvrManifest.schema -ne "scan2cad.pcvr.windows-build.v1" -or
+        $pcvrManifest.executable -ne "Scan2CAD_VR.exe" -or
+        $pcvrManifest.executable_sha256 -ne $pcvrHash -or
+        $pcvrDataFileCount -eq 0 -or
+        $pcvrManifest.data_file_count -ne $pcvrDataFileCount) {
+        throw "PCVR build manifest does not match the companion executable: $pcvrManifestPath"
+    }
+    Copy-Item -LiteralPath $pcvrExecutable -Destination $bundledPcvrExecutable -Force
+    Copy-Item -LiteralPath $pcvrData -Destination $pcvrResource -Recurse -Force
+    Copy-Item -LiteralPath $pcvrManifestPath -Destination (Join-Path $pcvrResource "Scan2CAD_VR.build-manifest.json") -Force
+    Write-Host "Verified PCVR companion staged for Tauri: $bundledPcvrExecutable"
+} elseif (Test-Path -LiteralPath $bundledPcvrExecutable -PathType Leaf) {
+    throw "A stale PCVR companion is staged without its current dist/pcvr source. Remove it or rebuild PCVR before packaging: $bundledPcvrExecutable"
+} else {
+    Write-Host "PCVR distribution absent; desktop installer will omit the optional companion."
+}
 $env:CARGO_TARGET_DIR = $cargoTargetRoot
 Push-Location (Join-Path $repoRoot "src-tauri")
 try {

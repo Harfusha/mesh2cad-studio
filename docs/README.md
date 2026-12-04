@@ -34,6 +34,7 @@ podklady, nikoli souběžné aktuální backlogy.
 | Dokument | Co popisuje |
 |---|---|
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | Současné implementované hranice a známá omezení; odděluje existující kód od provedeného ověření. |
+| [Cíl sjednocení desktop/PCVR a přísné typové kontroly](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) | Zadání a plán pro sjednocený produkt, TypeScript, statickou kontrolu a měřené optimalizace; implementace zatím otevřena. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Backend, projektová data, adaptivní rekonstrukce, desktop, MCP a PCVR podle skutečných modulů. |
 | [SCAN2CAD_PRODUCT_SPEC.md](SCAN2CAD_PRODUCT_SPEC.md) | Produktové požadavky a principy; požadavek není dokladem hotové implementace. |
 | [MODULAR_INSTALLER_ARCHITECTURE.md](MODULAR_INSTALLER_ARCHITECTURE.md) | Skutečný build Tauri 1, Python sidecar, nativní geometrii a distribuční artefakty. |

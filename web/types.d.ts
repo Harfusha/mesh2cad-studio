@@ -1,9 +1,9 @@
 export interface Scan2CADViewer {
   setPreview(data: any): void;
   setCadPreview(data: any): void;
-  setProposalPreview(data: any): void;
-  setUncertaintyPreview(data: any): void;
-  setBoundaryPreview(data: any): void;
+  setProposalPreview(data: unknown, description?: string | (() => string)): void;
+  setUncertaintyPreview(data: unknown): void;
+  setBoundaryPreview(data: unknown): void;
   setAxisGizmo(gizmo: any): void;
   clearAxisGizmo?(): void;
   clearProposalPreview?(): void;
@@ -29,7 +29,7 @@ export interface Scan2CADViewer {
   setUnknownRegions(regions: any[]): void;
   setObservedOpenBoundaries?(boundaries: any[]): void;
   setGeometryEvidence(evidence: any): void;
-  startPointSelection?(callback: any): any;
+  startPointSelection?(callback: (point: unknown) => boolean): boolean;
   startMultiPointSelection?(callback: any): any;
   cancelPointSelection(): void;
   displayedCount?: number;
@@ -40,16 +40,67 @@ export interface Scan2CADViewer {
 }
 
 export interface DeviationHeatmap {
-  points: [number, number, number][] | number[][];
-  colors?: [number, number, number][] | any;
-  groups: [number, number, number][][] | any;
-  rawEntries?: { point: [number, number, number] | number[]; devMm: number; normalized?: number }[];
+  points: [number, number, number][];
+  colors?: string[];
+  groups: [number, number, number][][];
+  rawEntries?: { point: [number, number, number]; devMm: number; normalized?: number }[];
   totalCount?: number;
   maxDeviationMm?: number;
   units?: string;
+  activeToleranceMm?: number;
+}
+
+export interface CameraProjectionState {
+  center: [number, number, number];
+  extent: number;
+  yaw: number;
+  pitch: number;
+  zoom: number;
+  nearClip: number;
+  farClip: number;
+}
+
+export interface CameraProjectionApi {
+  createCamera(options?: Partial<CameraProjectionState>): CameraProjectionState;
+  getViewportAspect(width: number, height: number): number;
+  transformWorldToView(point: [number, number, number], camera: CameraProjectionState): { x: number; y: number; z: number; distance: number; denom: number };
+  projectPointToScreen(point: [number, number, number], camera: CameraProjectionState, width: number, height: number): [number, number, number];
+  createProjector(camera: CameraProjectionState, width: number, height: number): (point: [number, number, number]) => [number, number, number];
+  unprojectScreenRay(screenX: number, screenY: number, camera: CameraProjectionState, width: number, height: number): { origin: [number, number, number]; direction: [number, number, number]; focalDistance: number };
+  circleScreenAspectRatio(center: [number, number, number], radius: number, camera: CameraProjectionState, width: number, height: number): number;
 }
 
 declare global {
+  interface CleaningRegionStroke {
+    center: [number, number, number];
+    radius: number;
+    [field: string]: unknown;
+  }
+  interface CleaningRegionState {
+    remove: CleaningRegionStroke[];
+    keep: CleaningRegionStroke[];
+  }
+  type NbvPoint3 = [number, number, number];
+  interface NbvArrowGeometry {
+    shaft: [NbvPoint3, NbvPoint3];
+    head: [[NbvPoint3, NbvPoint3], [NbvPoint3, NbvPoint3], [NbvPoint3, NbvPoint3]];
+    target: NbvPoint3;
+  }
+  type ViewerPickingPoint3 = [number, number, number];
+  type ViewerPickingTriangle = [ViewerPickingPoint3, ViewerPickingPoint3, ViewerPickingPoint3];
+  type ViewerProjectedPoint = [number, number, number];
+  type UnknownRegionPoint3 = [number, number, number];
+  type UnknownRegionSegment3 = [UnknownRegionPoint3, UnknownRegionPoint3];
+  interface ViewerTriangleHit {
+    point: ViewerPickingPoint3;
+    depth: number;
+    face_index: number;
+    is_front_facing: boolean;
+  }
+  interface ViewerTriangleOptions {
+    preferFrontFacing?: boolean;
+    frontFacingOnly?: boolean;
+  }
   interface HTMLElement {
     [key: string]: any;
   }
@@ -67,21 +118,181 @@ declare global {
   }
   interface Window {
     scan2cadViewer?: Scan2CADViewer;
-    Scan2CADDeviationHeatmap?: {
-      parseDeviationPly(bytes: any): DeviationHeatmap;
-      rebinDeviation(heatmap: any, toleranceMm: number): any;
+    Scan2CADViewerEvidence: {
+      createPreviewController(dependencies: {
+        status: Element | null;
+        setProposalPoints(points: [number, number, number][]): void;
+        setUncertaintyPoints(points: [number, number, number][]): void;
+        bindText(element: Element | null, render: () => string): void;
+        translate(key: string, values?: Record<string, string | number>): string;
+        localizedError(message: () => string): Error;
+        draw(): void;
+      }): {
+        setProposalPreview(value: unknown, description?: string | (() => string) | null): void;
+        setUncertaintyPreview(value: unknown): void;
+        setBoundaryPreview(value: unknown): void;
+      };
     };
-    Scan2CADCleaningUnits?: any;
-    Scan2CADCameraProjection?: any;
-    Scan2CADDownloadIntegrity?: any;
-    Scan2CADErrorCopy?: any;
-    Scan2CADSymmetryGizmo?: any;
-    Scan2CADUnknownRegionGeometry?: any;
-    Scan2CADViewerPicking?: any;
-    Scan2CADViewerLifecycle?: any;
-    Scan2CADCleaningSource?: any;
-    Scan2CADSymmetryHeatmap?: any;
+    Scan2CADDeviationHeatmap?: {
+      parseDeviationPly(bytes: Uint8Array): DeviationHeatmap;
+      rebinDeviation(heatmap: DeviationHeatmap | null | undefined, toleranceMm: number): DeviationHeatmap | null | undefined;
+      packHeatmapPoints(points: unknown): Float32Array;
+    };
+    Scan2CADCleaningUnits?: {
+      coordinateUnitLabel(coordinateSpace: string | null | undefined): string;
+      formatInputValue(value: unknown, digits?: number): string;
+      formatCaliperResult(distance: number, deltas: readonly [number, number, number], units: string): string;
+      boundaryPointsForPreview(points: unknown, previewUnits: string, scale: number): [number, number, number][];
+    };
+    Scan2CADI18n?: {
+      t(key: string, values?: Record<string, string | number>): string;
+      localizedError(
+        keyOrRender: string | (() => string),
+        params?: Record<string, string | number | null | undefined> | (() => Record<string, string | number | null | undefined>),
+      ): Error;
+      getLocale(): 'en' | 'cs';
+      getIntlLocale(): 'cs-CZ' | 'en-GB';
+      setLocale(locale: string): 'en' | 'cs';
+      onLocaleChange(listener: (locale: 'en' | 'cs') => void): () => boolean;
+      addMessages(additions: Partial<Record<'en' | 'cs', Record<string, string>>> | null | undefined): void;
+      catalogs: Record<'en' | 'cs', Record<string, string>>;
+      bindText(element: Element | null, keyOrRender: string | (() => string), params?: unknown): Element | null;
+      appendText(element: Element | null, keyOrRender: string | (() => string), params?: unknown): Element | null;
+      bindAttribute(element: Element | null, attribute: string, keyOrRender: string | (() => string), params?: unknown): Element | null;
+      bindMarkup(element: Element | null, render: () => string): Element | null;
+      translatedOption(keyOrRender: string | (() => string), value: string, defaultSelected?: boolean, selected?: boolean): HTMLOptionElement;
+      applyTranslations(documentOrElement?: Document | Element | null): void;
+      setupLocalization(document?: Document | null, window?: Window): void;
+      number(value: number, options?: Intl.NumberFormatOptions): string;
+      date(value: Date | number, options?: Intl.DateTimeFormatOptions): string;
+      createI18n(options?: {
+        messages?: Partial<Record<'en' | 'cs', Record<string, string>>>;
+        storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+        document?: Document | null;
+      }): Scan2CADI18nInstance;
+      readonly STORAGE_KEY: string;
+      readonly supportedLocales: readonly ('en' | 'cs')[];
+    };
+    Scan2CADNbvOverlay?: {
+      computeNbvArrowGeometry(data: unknown): NbvArrowGeometry;
+      buildNbvLineSegments(data: unknown): number[];
+      formatNbvGuidance(data: unknown): string;
+      uncertaintyToRgb(uncertainty: unknown): [number, number, number];
+      renderNbvInViewer(viewer: unknown, data: unknown): boolean;
+      clearNbvInViewer(viewer: unknown): boolean;
+    };
+    Scan2CADCameraProjection?: CameraProjectionApi;
+    Scan2CADDownloadIntegrity?: {
+      verifyArtifactDigest(bytes: BufferSource, expectedSha256: unknown, subtleCrypto?: SubtleCrypto | null): Promise<string>;
+    };
+    Scan2CADErrorCopy?: {
+      friendlyErrorMessage(error: unknown): string;
+      cleaningConfirmationOutcome(result: unknown): { valid: boolean; readonly message: string };
+      cleaningScoreLabel(score: unknown): string;
+      fixtureMeshReviewLabel(review: unknown): string;
+      metrologyStatusLabel(metrology: unknown): string;
+      candidateResultCopy(candidate: unknown): { state: 'candidate' | 'open_surface'; readonly title: string; readonly description: string };
+      candidateSourceAssetId(candidate: unknown, projectAssets?: unknown): string;
+      isCompilerCandidate(candidate: unknown): boolean;
+      savedCandidateValidation(candidate: unknown): Record<string, unknown> | null;
+      mergeCandidateValidation(storedValidation: unknown, verifiedValidation: unknown): Record<string, unknown>;
+      candidateCannotConfirmReason(candidate: unknown): string;
+      scaleContextHelp(): string;
+      openSurfaceExplanation(): string;
+    };
+    Scan2CADSymmetryGizmo?: {
+      buildAxisGizmoSegments(origin: unknown, direction: unknown, gizmo: string, radius: number, directions?: unknown): [
+        [number, number, number],
+        [number, number, number],
+      ][];
+    };
+    Scan2CADUnknownRegionGeometry?: {
+      boxEdges(region: unknown): UnknownRegionSegment3[];
+      candidateUnknownRegions(document: unknown): unknown[];
+      candidateObservedOpenBoundaries(document: unknown): unknown[];
+    };
+    Scan2CADViewerPicking?: {
+      validatePointCloud(points: unknown, maxPoints?: number): ViewerPickingPoint3[];
+      pickProjectedPoint(points: ViewerPickingPoint3[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, x: number, y: number, radius: number): ViewerPickingPoint3 | null;
+      pickProjectedTriangles(triangles: ViewerPickingTriangle[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, x: number, y: number, options?: ViewerTriangleOptions): ViewerTriangleHit | null;
+      pickProjectedBoundTriangle(triangles: ViewerPickingTriangle[], bindings: ((Record<string, unknown> & { feature_id?: string }) | null)[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, x: number, y: number, options?: ViewerTriangleOptions): (ViewerTriangleHit & { binding: Record<string, unknown> & { feature_id?: string } }) | null;
+      pickProjectedFeaturePoints(points: ViewerPickingPoint3[], triangles: ViewerPickingTriangle[], bindings: ((Record<string, unknown> & { feature_id?: string }) | null)[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, maxDistance: number, featureId: string, staticProjection?: boolean): ViewerPickingPoint3[];
+      pickProjectedPointsInPolygon(points: ViewerPickingPoint3[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, polygon: [number, number][], limit?: number, cellSize?: number, staticScreen?: boolean): ViewerPickingPoint3[];
+    };
+    Scan2CADViewerLayers?: {
+      choosePreviewMode(mode: unknown, scanAvailable: boolean, modelAvailable: boolean): { scan: boolean; cad: boolean } | null;
+      syncLayerControls(options: {
+        availability: Record<'scan' | 'cad' | 'proposal' | 'uncertainty' | 'unknown' | 'protected' | 'axis', boolean>;
+        visibility: Record<'scan' | 'cad' | 'proposal' | 'uncertainty' | 'unknown' | 'protected' | 'axis', boolean>;
+        layerControls: readonly HTMLInputElement[];
+        previewModeControls: readonly HTMLButtonElement[];
+        fitViewButton: HTMLButtonElement | null;
+        caliperButton: HTMLButtonElement | null;
+        caliperMode: boolean;
+        disableCaliperMode(): void;
+        translate(key: string): string;
+      }): void;
+    };
+    Scan2CADViewerLifecycle?: {
+      attachViewerLifecycle(
+        canvas: HTMLCanvasElement,
+        redraw: () => void,
+        onContextLost?: (() => void) | null,
+        onContextRestored?: (() => void) | null,
+        windowObject?: Window,
+      ): () => void;
+    };
+    Scan2CadCleaningSource?: { isOriginalRawAsset(asset: unknown): boolean };
+    Scan2CADCleaningHistory?: {
+      createHistory(limit?: number): {
+        push(regions: CleaningRegionState, assetId: string): void;
+        undo(assetId: string): CleaningRegionState | null;
+        canUndo(assetId: string): boolean;
+        clearAsset(assetId: string): void;
+        clear(): void;
+      };
+      createAssetStateStore(limit?: number): {
+        save(assetId: string, regions: CleaningRegionState): void;
+        load(assetId: string): CleaningRegionState;
+        push(regions: CleaningRegionState, assetId: string): void;
+        undo(assetId: string): CleaningRegionState | null;
+        canUndo(assetId: string): boolean;
+        clear(): void;
+      };
+    };
+    Scan2CADSymmetryHeatmap?: {
+      buildSymmetryHeatmap(points: unknown, options: unknown): {
+        mode: 'MIRROR_PLANE' | 'MIRROR_CROSS' | 'ROTATIONAL_AXIS';
+        deviationMm: (number | null)[];
+        measuredCount: number;
+        unknownCount: number;
+        legend: { unit: 'mm'; minMm: number | null; maxMm: number | null };
+      };
+    };
     state?: any;
     [key: string]: any;
   }
+}
+
+export interface Scan2CADI18nInstance {
+  t(key: string, values?: Record<string, string | number>): string;
+  localizedError(
+    keyOrRender: string | (() => string),
+    params?: Record<string, string | number | null | undefined> | (() => Record<string, string | number | null | undefined>),
+  ): Error;
+  getLocale(): 'en' | 'cs';
+  getIntlLocale(): 'cs-CZ' | 'en-GB';
+  setLocale(locale: string): 'en' | 'cs';
+  onLocaleChange(listener: (locale: 'en' | 'cs') => void): () => boolean;
+  addMessages(additions: Partial<Record<'en' | 'cs', Record<string, string>>> | null | undefined): void;
+  catalogs: Record<'en' | 'cs', Record<string, string>>;
+  bindText(element: Element | null, keyOrRender: string | (() => string), params?: unknown): Element | null;
+  appendText(element: Element | null, keyOrRender: string | (() => string), params?: unknown): Element | null;
+  bindAttribute(element: Element | null, attribute: string, keyOrRender: string | (() => string), params?: unknown): Element | null;
+  bindMarkup(element: Element | null, render: () => string): Element | null;
+  translatedOption(keyOrRender: string | (() => string), value: string, defaultSelected?: boolean, selected?: boolean): HTMLOptionElement;
+  applyTranslations(documentOrElement?: Document | Element | null): void;
+  setupLocalization(document?: Document | null, window?: Window): void;
+  number(value: number, options?: Intl.NumberFormatOptions): string;
+  date(value: Date | number, options?: Intl.DateTimeFormatOptions): string;
 }

@@ -32,8 +32,10 @@ def test_wheel_contains_studio_assets_and_native_geometry():
     assert wheels[-1].name.endswith("-py3-none-win_amd64.whl")
     assert any(name.endswith(".data/data/share/scan2cad/web/index.html") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/app.js") for name in entries)
-    assert any(name.endswith(".data/data/share/scan2cad/web/app/layout.mjs") for name in entries)
-    assert any(name.endswith(".data/data/share/scan2cad/web/app/multiscan-review.mjs") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/dist/app/layout.mjs") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/dist/app/i18n.mjs") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/dist/app/locales/messages.js") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/dist/app/multiscan-review.mjs") for name in entries)
     assert not any(name.endswith("/web/multiscan-review.js") for name in entries)
     assert not any(
         name.endswith(("/services/cad_service.py", "/services/metrology_service.py", "/services/scan_service.py"))

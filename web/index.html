@@ -266,12 +266,12 @@
     </ul>
     </details>
     <div class="wizard-run-row">
-      <button id="wizard-reconstruction-pause" type="button" hidden data-i18n="ui.wizard-reconstruction-pause.pause.after.this.stage">Pause after this stage</button>
-      <button id="wizard-reconstruction-resume" type="button" hidden data-i18n="ui.wizard-reconstruction-resume.restart.from.source.data">Restart from source data</button>
+      <button id="wizard-reconstruction-pause" type="button" hidden data-i18n="ui.wizard-reconstruction-pause.pause.after.this.stage">Pause job</button>
+      <button id="wizard-reconstruction-resume" type="button" hidden data-i18n="ui.wizard-reconstruction-resume.restart.from.source.data">Resume job</button>
       <button id="wizard-reconstruction-cancel" type="button" hidden data-i18n="ui.wizard-reconstruction-cancel.cancel.job">Cancel job</button>
       <button id="wizard-reconstruction-retry" type="button" hidden data-i18n="workflow.retry">Try again</button>
     </div>
-    <p id="wizard-reconstruction-pause-help" class="muted" hidden data-i18n="ui.p.pausing.waits.for.the.current.stage.to">Pausing waits for the current stage to finish safely. The result remains an unverified candidate for review.</p>
+    <p id="wizard-reconstruction-pause-help" class="muted" hidden data-i18n="ui.p.pausing.waits.for.the.current.stage.to">Some steps can take a while. The job stops safely; resume uses saved progress when available.</p>
     </div>
   </div>
 
@@ -961,6 +961,11 @@
 </details>
 <section id="settings-view" class="panel full settings-view" aria-labelledby="settings-title" hidden>
   <div class="settings-heading"><h2 id="settings-title" tabindex="-1" data-i18n="settings.title">Settings</h2><p class="muted" data-i18n="settings.help">Set up optional local tools and manage your project backups.</p></div>
+  <section class="settings-card" id="pcvr-controls" hidden aria-labelledby="pcvr-title">
+    <h3 id="pcvr-title" data-i18n="pcvr.title">PCVR companion</h3>
+    <p id="pcvr-status" role="status" aria-live="polite" data-i18n="pcvr.checking">Checking PCVR companion…</p>
+    <button id="pcvr-launch" type="button" class="quiet-button" data-i18n="pcvr.launch">Launch PCVR</button>
+  </section>
   <div id="settings-content" class="settings-content"></div>
 </section>
 <details class="panel full jobs-diagnostics-drawer" id="jobs-diagnostics-drawer">
@@ -969,22 +974,24 @@
 </details>
 </main>
 <footer><span>Scan2CAD Studio</span><span data-i18n="shell.footer">Stored locally. Review every model before use.</span></footer>
-<script src="/studio/app/locales/messages.js"></script>
-<script src="/studio/app/i18n-core.js"></script>
-<script src="/studio/symmetry-gizmo.js"></script>
-<script src="/studio/viewer-picking.js"></script>
- <script src="/studio/viewer-lifecycle.js"></script>
-<script src="/studio/unknown-region-geometry.js"></script>
-<script src="/studio/camera-projection.js"></script>
-<script src="/studio/symmetry-heatmap.js"></script>
-<script src="/studio/deviation-heatmap.js"></script>
-<script src="/studio/audio_inspection.js"></script>
+<script src="/studio/dist/app/locales/messages.js"></script>
+<script src="/studio/dist/app/i18n-core.js"></script>
+<script src="/studio/dist/symmetry-gizmo.js"></script>
+<script src="/studio/dist/viewer-picking.js"></script>
+ <script src="/studio/dist/viewer-lifecycle.js"></script>
+<script src="/studio/dist/unknown-region-geometry.js"></script>
+<script src="/studio/dist/camera-projection.js"></script>
+<script src="/studio/dist/symmetry-heatmap.js"></script>
+<script src="/studio/dist/deviation-heatmap.js"></script>
+<script src="/studio/dist/audio-inspection.js"></script>
+<script src="/studio/dist/viewer-layers.js"></script>
+<script src="/studio/dist/viewer-evidence.js"></script>
 <script src="/studio/viewer.js"></script>
-<script src="/studio/error-copy.js"></script>
-<script src="/studio/download-integrity.js"></script>
-<script src="/studio/cleaning-history.js"></script>
-<script src="/studio/cleaning-source.js"></script>
-<script src="/studio/cleaning-units.js"></script>
-<script src="/studio/nbv-overlay.js"></script>
+<script src="/studio/dist/error-copy.js"></script>
+<script src="/studio/dist/download-integrity.js"></script>
+<script src="/studio/dist/cleaning-history.js"></script>
+<script src="/studio/dist/cleaning-source.js"></script>
+<script src="/studio/dist/cleaning-units.js"></script>
+<script src="/studio/dist/nbv-overlay.js"></script>
 <script type="module" src="/studio/app.js"></script>
 </body></html>

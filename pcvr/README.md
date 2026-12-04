@@ -105,6 +105,14 @@ the configured process environment. The build manifest explicitly records that
 headset testing, camera calibration and geometric certification were not performed
 by the build script.
 
+When `dist/pcvr/` contains this complete distribution before the Windows desktop
+build, Tauri bundles it and exposes **Settings → PCVR companion**. Desktop launch
+passes the already-running loopback backend and session token; it starts no second
+backend. A selected project, asset and revision are preselected only when all are
+available. Desktop close or backend restart stops the managed player. If the
+Unity distribution is absent, desktop packaging remains usable and the PCVR
+control reports that the companion was not bundled.
+
 The Unity menu also exposes **Generate Quest PCVR Passthrough Scene**, **Validate
 Quest PCVR Project** and **Build Windows PCVR Companion**. A direct menu build
 requires `SCAN2CAD_PCVR_VERSION`; the wrapper sets it from `pyproject.toml` and also

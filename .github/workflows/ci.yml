@@ -36,6 +36,13 @@ jobs:
           python-version: "3.11"
           enable-cache: true
           cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build frontend assets
+        run: npm run build
       - name: Verify uv version
         run: uv --version
       - name: Install locked test and quality environment with Torch CPU fallback
@@ -86,8 +93,8 @@ jobs:
         run: npm ci
       - name: TypeScript typecheck
         run: npm run typecheck
-      - name: Run frontend unit tests
-        run: node --test tests/*.cjs
+      - name: Run TypeScript frontend tests
+        run: npm run test:typescript
       - name: Check browser scripts
         run: |
           for f in web/*.js web/app/*.js web/app/*.mjs web/app/locales/*.js web/app/locales/*.mjs; do

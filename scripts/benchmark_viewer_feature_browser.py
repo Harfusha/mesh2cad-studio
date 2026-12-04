@@ -48,7 +48,7 @@ def main():
                     vertexAttribPointer:noop,drawArrays:noop,drawElements:noop};
                   document.getElementById('scan-viewport').getContext=kind=>kind==='webgl2'?gl:null;
                 }''')
-                for name_path in ("app/locales/messages.js", "app/i18n-core.js", "viewer-lifecycle.js"):
+                for name_path in ("dist/app/locales/messages.js", "dist/app/i18n-core.js", "viewer-lifecycle.js"):
                     page.add_script_tag(path=str(Path("web") / name_path))
                 page.add_script_tag(content=code)
                 page.evaluate('''() => {

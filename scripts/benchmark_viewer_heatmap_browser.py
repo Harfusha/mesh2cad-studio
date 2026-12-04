@@ -13,16 +13,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", type=Path, required=True)
     executable = parser.parse_args().browser.resolve(strict=True)
-    source = Path("web/viewer.js").read_text(encoding="utf-8")
-    start = source.index(" function packHeatmapPoints(group){")
-    end = source.index(" function draw(){", start)
-    helper = source[start:end].strip()
+    compiled_heatmap = Path("web/dist/deviation-heatmap.js").resolve(strict=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=str(executable), args=["--disable-gpu"])
         try:
             page = browser.new_page()
-            result = page.evaluate('''helper => {
-              const candidate = (0,eval)(`(${helper})`);
+            page.add_script_tag(path=str(compiled_heatmap))
+            result = page.evaluate('''() => {
+              const candidate = window.Scan2CADDeviationHeatmap.packHeatmapPoints;
               const baseline = group => new Float32Array(group.flat());
               const group = Array.from({length:5000}, (_, i) => [i / 10, -i, Math.sin(i)]);
               for (const fixture of [group, [[4,,6]], [[],[1,2,3]], []]) {
@@ -42,7 +40,7 @@ def main():
               const median=values=>[...values].sort((a,b)=>a-b)[5];
               return {points:group.length,exact_parity:true,samples_ms:samples,
                 median_ms:{baseline:median(samples.baseline),candidate:median(samples.candidate)}};
-            }''', helper)
+            }''')
             result["browser_version"] = browser.version
             print(json.dumps(result, indent=2))
         finally:

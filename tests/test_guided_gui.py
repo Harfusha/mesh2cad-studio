@@ -21,8 +21,8 @@ class ElementsById(HTMLParser):
 def test_guided_pipeline_html_and_js_elements():
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    err_js = (ROOT / "web" / "error-copy.js").read_text(encoding="utf-8")
-    messages = (ROOT / "web" / "app" / "locales" / "messages.js").read_text(encoding="utf-8")
+    err_js = (ROOT / "web" / "error-copy.ts").read_text(encoding="utf-8")
+    messages = (ROOT / "web" / "app" / "locales" / "messages.ts").read_text(encoding="utf-8")
     elements = ElementsById(html).elements
 
     # 1. Check Wizard Stepper & Dropzone

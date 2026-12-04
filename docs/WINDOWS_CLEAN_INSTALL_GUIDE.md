@@ -14,6 +14,10 @@ Python, Git, Node.js ani Rust. Desktop potřebuje funkční WebView2 a systémov
 závislosti uvedené u konkrétního vydání. NVIDIA GPU je volitelná pro podporované
 výpočetní cesty; CadQuery/OpenCASCADE pracuje na CPU.
 
+Instalátor přibaluje Windows PCVR doplněk pouze pokud před desktop buildem existuje
+kompletní `dist/pcvr/` z [PCVR buildu](../pcvr/README.md). V desktopu je pak dostupné
+spuštění v Settings; bez něj desktop funguje dál a PCVR zůstane samostatnou volbou.
+
 ### Ověření souboru
 
 V PowerShellu otevřeném ve složce s instalátorem a manifestem:
@@ -82,13 +86,12 @@ této uzamčené Windows instalační cesty.
 
 Na vývojovém stroji navíc připravte Rust/Cargo pro `x86_64-pc-windows-msvc`, MSVC
 build tools a kompatibilní **Tauri 1.x CLI** dostupné jako `cargo tauri`.
-Node.js/npm jsou potřeba pro kontroly a build TypeScriptu. Následující příklad
-používá PowerShell 7 (`pwsh`), který musí být také nainstalovaný.
+Node.js 22/npm jsou potřeba pro kontroly, testy a build TypeScriptu. Release skript
+tyto kontroly provede před balením, proto prostředí připravte přes `npm ci`.
+Následující příklad používá PowerShell 7 (`pwsh`), který musí být také nainstalovaný.
 
 ```powershell
 npm ci
-npm run typecheck
-npm run build
 pwsh -File scripts/build_windows_dist.ps1
 ```
 

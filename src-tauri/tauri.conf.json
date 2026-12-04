@@ -45,7 +45,7 @@
       ],
       "shortDescription": "Parametric CAD Reverse Engineering from Scans",
       "externalBin": ["binaries/scan2cad-server"],
-      "resources": {"resources/sidecar-manifest.*": "."},
+      "resources": {"resources/sidecar-manifest.*": ".", "resources/pcvr/": "pcvr/"},
       "targets": ["nsis"],
       "windows": {
         "certificateThumbprint": null,

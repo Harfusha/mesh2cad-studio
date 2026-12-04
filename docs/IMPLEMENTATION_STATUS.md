@@ -13,9 +13,13 @@ Scan2CAD Studio is the product in the `Harfusha/mesh2cad-studio` repository. Its
 | Default release channel/status | `beta` / `BETA_NON_CERTIFIED` | Manifest policy; does not mean that the release gate has passed. |
 | Locked development/release environment | Windows x64, Python 3.11, `uv` 0.11.30 | The environment encoded in `pyproject.toml`/`uv.lock`. Package metadata's `>=3.11` is broader than that reproducible target. |
 | Desktop | Tauri 1.x + packaged Python sidecar | Windows NSIS build path. Linux/macOS source experiments do not establish supported desktop distributions. |
-| PCVR | Separate Unity project | Windows/Meta Horizon Link workflow. The Tauri installer is not a standalone Quest application. |
+| PCVR | Separate Unity Windows player, optionally bundled by Tauri | Windows/Meta Horizon Link workflow. Bundling requires a completed `dist/pcvr` build; this is not a standalone Quest application. |
 
 Sources: [release manifest](../scan2cad_recovery/release_manifest.py), [Python project configuration](../pyproject.toml), [Tauri configuration](../src-tauri/tauri.conf.json), [PCVR guide](../pcvr/README.md).
+
+## User-requested engineering goal — in progress
+
+The [2026-12-03 design](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) and [implementation plan](superpowers/plans/2026-12-03-unified-studio-strict-quality.md) track unified desktop/PCVR lifecycle, strict TypeScript source migration, stronger static/test gates and measured optimization. Tauri can manage an optionally bundled Unity Windows companion through the existing local backend, with project handoff and bounded process cleanup. Desktop and VR remain separate native clients. Hardware/runtime acceptance is pending.
 
 ## Capability map
 
@@ -27,7 +31,7 @@ Sources: [release manifest](../scan2cad_recovery/release_manifest.py), [Python p
 | Source import and calibration | PLY/OBJ/STL upload, intake validation, physical-scale questions, explicit scale sharing and frame registration | Public intake bounds inputs and serializes geometry processing. Interrupted requests and failed publication preserve the previous project revision. Scale metadata and user confirmation provide no independent metrology evidence. |
 | Multiple scans | Registration proposal/status/preview, manual rigid adjustment, confirmation and derived observed-points source | A successful merge is not CAD, does not fit away scale mismatch and does not fill hidden regions. |
 | Family-oriented CAD | Family proposals, parameterized builds and supported rebuild paths | Supported family/parameter sets differ by tool; arbitrary meshes are not automatically editable analytic parts. |
-| General and smart reconstruction | Source-preserving surface and CAD reconstruction paths. SMART retries a rejected voxel reduction once with CPU quadric reduction when the boundary or topology differs at the maximum face budget. | Read the actual representation and validation, including the reduction backend. Open surfaces and tessellated exports have their own validation results. |
+| General and smart reconstruction | Source-preserving surface and CAD reconstruction paths. SMART retries a rejected voxel reduction once with CPU quadric reduction when the boundary or topology differs at the maximum face budget. OpenCASCADE solid export and STEP roundtrip checks run in child processes; their running HTTP jobs can be paused or cancelled, and interrupted STEP/STL publication is recovered on retry. | Read the actual representation and validation, including the reduction backend. Open surfaces and tessellated exports have their own validation results. Other phases stop at safe boundaries. |
 | Adaptive reconstruction | Backend registry, evidence map, candidate competition, clarification, persisted receipts and checkpoint continuation. Imported coordinates retain double precision through calibration and rigid registration. | Backend registration does not establish installed optional code/weights, runtime success or real-data accuracy. |
 | Candidate review and changes | Stored candidate history, validation, hash-bound approval and candidate-change preview/confirm/reject | Approval concerns the exact candidate; it does not certify manufacturing suitability. Parameter bindings are only available when supported. |
 | Cleaning and symmetry | Fixture alignment/removal proposals, manual selection/crop, outlier preview, mirror-plane/cross/rotational proposals and reviewed mesh paths | Ambiguous/unsupported results remain questions or preview-only. Inferred repair retains its uncertainty and provenance. |

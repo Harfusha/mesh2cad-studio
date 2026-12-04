@@ -10,7 +10,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -53,7 +53,30 @@ struct SidecarRecord {
 struct BackendState {
     process: Arc<Mutex<Option<ManagedSidecar>>>,
     generation: Arc<AtomicU64>,
+    port: Arc<AtomicU16>,
     token: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PcvrStatus {
+    installed: bool,
+    running: bool,
+}
+
+struct PcvrState(Mutex<Option<ManagedPcvr>>);
+
+struct ManagedPcvr {
+    child: Child,
+    job: SidecarJob,
+}
+
+impl ManagedPcvr {
+    fn stop(mut self) {
+        self.job.terminate();
+        let _ = self.child.kill();
+        let _ = wait_for_child_exit(&mut self.child, Duration::from_secs(2));
+    }
 }
 
 struct ManagedSidecar {
@@ -173,6 +196,8 @@ impl SidecarJob {
     fn assign(&self, _process_id: u32) -> Result<(), String> {
         Ok(())
     }
+
+    fn terminate(&self) {}
 }
 
 #[cfg(windows)]
@@ -520,6 +545,16 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
     verify_sidecar_integrity(&manifest_path, &sidecar_path)?;
 
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    state.port.store(0, Ordering::SeqCst);
+    if let Some(pcvr) = window
+        .state::<PcvrState>()
+        .0
+        .lock()
+        .map_err(|_| "PCVR state lock failed")?
+        .take()
+    {
+        pcvr.stop();
+    }
     let mut process = state
         .process
         .lock()
@@ -529,11 +564,13 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
     }
     let (child, port) = start_backend(&state.token)?;
     *process = Some(child);
+    state.port.store(port, Ordering::SeqCst);
     drop(process);
     monitor_backend(
         window.clone(),
         Arc::clone(&state.process),
         Arc::clone(&state.generation),
+        Arc::clone(&state.port),
         generation,
     );
     let studio_url = format!("http://127.0.0.1:{port}/studio/");
@@ -544,10 +581,123 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
     window.eval(&redirect).map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn pcvr_status(
+    window: tauri::Window,
+    state: tauri::State<PcvrState>,
+) -> Result<PcvrStatus, String> {
+    let installed = window
+        .app_handle()
+        .path_resolver()
+        .resolve_resource("pcvr/Scan2CAD_VR.exe")
+        .is_some_and(|path| path.is_file());
+    let mut process = state.0.lock().map_err(|_| "PCVR state lock failed")?;
+    let running = match process.as_mut() {
+        Some(pcvr) => match pcvr.child.try_wait().map_err(|error| error.to_string())? {
+            Some(_) => {
+                process.take();
+                false
+            }
+            None => true,
+        },
+        None => false,
+    };
+    Ok(PcvrStatus { installed, running })
+}
+
+fn validate_pcvr_handoff(
+    project_id: Option<String>,
+    asset_id: Option<String>,
+    revision: Option<u64>,
+) -> Result<Option<(String, String, u64)>, String> {
+    match (project_id, asset_id, revision) {
+        (Some(project), Some(asset), Some(revision))
+            if project.len() == 32
+                && project.starts_with("project-")
+                && project[8..].bytes().all(|byte| byte.is_ascii_hexdigit())
+                && !asset.is_empty()
+                && asset.len() <= 128
+                && !asset.chars().any(char::is_control) =>
+        {
+            Ok(Some((project, asset, revision)))
+        }
+        (None, None, None) => Ok(None),
+        _ => Err("PCVR project handoff is incomplete or invalid".to_string()),
+    }
+}
+
+#[tauri::command]
+fn launch_pcvr(
+    window: tauri::Window,
+    backend: tauri::State<BackendState>,
+    state: tauri::State<PcvrState>,
+    project_id: Option<String>,
+    asset_id: Option<String>,
+    revision: Option<u64>,
+) -> Result<PcvrStatus, String> {
+    let mut process = state.0.lock().map_err(|_| "PCVR state lock failed")?;
+    if let Some(pcvr) = process.as_mut() {
+        if pcvr
+            .child
+            .try_wait()
+            .map_err(|error| error.to_string())?
+            .is_none()
+        {
+            return Ok(PcvrStatus {
+                installed: true,
+                running: true,
+            });
+        }
+        process.take();
+    }
+    let port = backend.port.load(Ordering::SeqCst);
+    if port == 0 {
+        return Err("Studio backend is not ready".to_string());
+    }
+    let companion = window
+        .app_handle()
+        .path_resolver()
+        .resolve_resource("pcvr/Scan2CAD_VR.exe")
+        .filter(|path| path.is_file())
+        .ok_or_else(|| "PCVR companion is not bundled".to_string())?;
+    let handoff = validate_pcvr_handoff(project_id, asset_id, revision)?;
+    let job = SidecarJob::new()?;
+    let mut command = Command::new(&companion);
+    command
+        .current_dir(
+            companion
+                .parent()
+                .ok_or("PCVR companion directory unavailable")?,
+        )
+        .env("SCAN2CAD_SESSION_TOKEN", &backend.token)
+        .env("SCAN2CAD_PCVR_SERVER", format!("http://127.0.0.1:{port}"));
+    if let Some((project, asset, revision)) = handoff {
+        command
+            .env("SCAN2CAD_PCVR_PROJECT", project)
+            .env("SCAN2CAD_PCVR_ASSET", asset)
+            .env("SCAN2CAD_PCVR_REVISION", revision.to_string());
+    }
+    let child = command
+        .spawn()
+        .map_err(|error| format!("PCVR companion launch failed: {error}"))?;
+    if let Err(error) = job.assign(child.id()) {
+        let mut child = child;
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
+    *process = Some(ManagedPcvr { child, job });
+    Ok(PcvrStatus {
+        installed: true,
+        running: true,
+    })
+}
+
 fn monitor_backend(
     window: tauri::Window,
     process: Arc<Mutex<Option<ManagedSidecar>>>,
     generation: Arc<AtomicU64>,
+    port: Arc<AtomicU16>,
     expected_generation: u64,
 ) {
     thread::spawn(move || loop {
@@ -573,6 +723,7 @@ fn monitor_backend(
             Err(_) => Some("backend state lock failed".to_string()),
         };
         if let Some(reason) = exit_status {
+            port.store(0, Ordering::SeqCst);
             if generation.load(Ordering::SeqCst) == expected_generation {
                 if let Ok(script) = startup_error_script(&reason, true) {
                     let _ = window.eval(&script);
@@ -603,9 +754,15 @@ fn main() {
         .manage(BackendState {
             process: Arc::new(Mutex::new(None)),
             generation: Arc::new(AtomicU64::new(0)),
+            port: Arc::new(AtomicU16::new(0)),
             token: token.clone(),
         })
-        .invoke_handler(tauri::generate_handler![restart_backend])
+        .manage(PcvrState(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![
+            restart_backend,
+            pcvr_status,
+            launch_pcvr
+        ])
         .setup(move |app| {
             let window = app.get_window("main").ok_or("main window unavailable")?;
 
@@ -632,10 +789,12 @@ fn main() {
                             .process
                             .lock()
                             .map_err(|_| "backend state lock failed")? = Some(sidecar);
+                        state.port.store(port, Ordering::SeqCst);
                         monitor_backend(
                             window.clone(),
                             Arc::clone(&state.process),
                             Arc::clone(&state.generation),
+                            Arc::clone(&state.port),
                             state.generation.load(Ordering::SeqCst),
                         );
                         let studio_url = format!("http://127.0.0.1:{port}/studio/");
@@ -658,6 +817,17 @@ fn main() {
             tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
                 let state = event.window().state::<BackendState>();
                 state.generation.fetch_add(1, Ordering::SeqCst);
+                state.port.store(0, Ordering::SeqCst);
+                let pcvr = event
+                    .window()
+                    .state::<PcvrState>()
+                    .0
+                    .lock()
+                    .ok()
+                    .and_then(|mut guard| guard.take());
+                if let Some(pcvr) = pcvr {
+                    pcvr.stop();
+                }
                 let child = state.process.lock().ok().and_then(|mut guard| guard.take());
                 if let Some(child) = child {
                     // Complete bounded cleanup before the last window can exit.
@@ -684,6 +854,30 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     use std::net::TcpListener;
+
+    #[test]
+    fn pcvr_handoff_requires_a_complete_valid_selection() {
+        assert!(validate_pcvr_handoff(None, None, None).unwrap().is_none());
+        assert!(validate_pcvr_handoff(
+            Some("project-0123456789abcdef01234567".to_string()),
+            Some("asset-01".to_string()),
+            Some(4),
+        )
+        .unwrap()
+        .is_some());
+        assert!(validate_pcvr_handoff(
+            Some("project-invalid".to_string()),
+            Some("asset-01".to_string()),
+            Some(4),
+        )
+        .is_err());
+        assert!(validate_pcvr_handoff(
+            Some("project-0123456789abcdef01234567".to_string()),
+            None,
+            Some(4),
+        )
+        .is_err());
+    }
 
     #[cfg(windows)]
     #[test]

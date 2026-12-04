@@ -26,8 +26,8 @@ def locale_page():
         )
         page = browser.new_page(locale="cs-CZ")
         page.set_content('<main id="host"></main>')
-        page.add_script_tag(path=str(ROOT / "web/app/locales/messages.js"))
-        page.add_script_tag(path=str(ROOT / "web/app/i18n-core.js"))
+        page.add_script_tag(path=str(ROOT / "web/dist/app/locales/messages.js"))
+        page.add_script_tag(path=str(ROOT / "web/dist/app/i18n-core.js"))
         page.evaluate("""() => {
             window.locale = Scan2CADI18n.createI18n({storage: null, document, messages: {
                 en: {name: 'Name', hint: 'Enter a name', choice: 'Current scan', action: 'Continue'},
