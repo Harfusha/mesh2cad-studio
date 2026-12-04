@@ -1,0 +1,36 @@
+{
+  "captured_date_utc": "2026-12-04",
+  "product_source_revision": "032811e2b49807f73485e64718321905688182cc",
+  "command": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/benchmark_viewer_heatmap.mts",
+  "runtime": "Node v22.14.0",
+  "platform": "Windows 11 Pro 10.0.26300",
+  "processor": "AMD Ryzen 7 7800X3D 8-Core Processor",
+  "input_groups": 5000,
+  "output_float_values": 15000,
+  "warmup_calls_per_variant": 30,
+  "paired_samples": 11,
+  "calls_per_sample": 40,
+  "sample_order": "Cyclic rotation across baseline, candidate and typed-array-set",
+  "fixture_parity": "Exact for valid, sparse-inner, malformed and empty fixtures",
+  "samples_ms_per_call": {
+    "baseline": [0.6362825000000001, 0.5150374999999997, 0.5566099999999998, 0.5980550000000001, 0.6271875000000001, 0.5658924999999997, 0.5422925000000006, 0.49717249999999924, 0.5384225, 0.4474800000000002, 0.540509999999999],
+    "candidate": [0.05019999999999954, 0.0679274999999997, 0.04808750000000046, 0.04693249999999978, 0.050592500000000484, 0.06252499999999941, 0.07640999999999991, 0.07103999999999928, 0.0580299999999994, 0.05628499999999974, 0.06083249999999936],
+    "typed-array-set": [0.18458749999999996, 0.20965749999999944, 0.20572500000000032, 0.19435749999999957, 0.19871749999999935, 0.21436999999999956, 0.1819074999999998, 0.2703074999999998, 0.22031750000000017, 0.17030749999999983, 0.2566500000000005]
+  },
+  "median_ms_per_call": {
+    "baseline": 0.5422925000000006,
+    "candidate": 0.0580299999999994,
+    "typed-array-set": 0.20572500000000032,
+    "typed-array-set_slowdown_vs_candidate": 3.545
+  },
+  "decision": "Reject Float32Array.set per-point copy; retain current direct coordinate stores.",
+  "sha256": {
+    "benchmark_runner": "2655596FB78F743C0DBD204A92F9E5CA08E8E43D1D0DB0372DE12CCDB323AD7C",
+    "typescript_source": "C14B3887347213C6855808201C6AC2EA61FAAF2659177B811E3E38091465651B",
+    "compiled_asset": "436B11D2764640B10AEEA57D7E368ABE0DED0473E0FDBA39120BD99BC29C9087"
+  },
+  "scope_limitations": [
+    "Measures only CPU point-packing helper, not full viewer, GPU upload, browser frame time or end-to-end workflow.",
+    "Input is synthetic; this is not physical scan or headset evidence."
+  ]
+}
