@@ -170,6 +170,8 @@ i18n.setLocale('cs');
 Object.assign(viewerWindow, {Scan2CADI18n: i18n});
 const evidenceSource = readFileSync(path.resolve('web/dist/viewer-evidence.js'), 'utf8');
 vm.runInNewContext(evidenceSource, { globalThis: viewerWindow });
+const scanPreviewSource = readFileSync(path.resolve('web/dist/viewer-scan-preview.js'), 'utf8');
+vm.runInNewContext(scanPreviewSource, { globalThis: viewerWindow });
 const heatmapSource = readFileSync(path.resolve('web/dist/deviation-heatmap.js'), 'utf8');
 vm.runInNewContext(heatmapSource, { window: viewerWindow, globalThis: viewerWindow });
 const cameraSource = readFileSync(path.resolve('web/dist/camera-projection.js'), 'utf8');

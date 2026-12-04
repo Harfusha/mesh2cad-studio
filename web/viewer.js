@@ -410,41 +410,32 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    renderProtectedRegions();renderUnknownRegions();renderAxisOverlay();renderCaliperOverlay();renderTriadOverlay();
  }
  function setPreview(data){
-   if(data.status!=='PREVIEW_ONLY'||!Array.isArray(data.display_points)||data.display_points.length>5000)
-     throw localizedError(()=>(t("viewer.setPreview.invalid.preview.proposal")));
-   let clean;
-   try{clean=window.Scan2CADViewerPicking.validatePointCloud(data.display_points,5000)}
-   catch{throw localizedError(()=>(t("viewer.setPreview.invalid.3d.points")))}
-   points=clean;
+   const preview=window.Scan2CADViewerScanPreview.prepare(data);
+   points=preview.points;
    layerVisibility.scan=true;
    clearSymmetryHeatmap();
    clearDeviationHeatmap();
-   scanSourceKind=typeof data.source_kind==='string'?data.source_kind:'SCAN_POINT_CLOUD';
-   scanSamplingResolution=Number.isFinite(data.sampling_resolution_mm)?data.sampling_resolution_mm:null;
+   scanSourceKind=preview.sourceKind;
+   scanSamplingResolution=preview.samplingResolution;
    pickCallback=null;selectedPoint=null;clearFixtureComparison();unknownRegions=[];unknownRegionCount=0;
-   scanUnits=data.units;
-   scanFrameId=typeof data.frame_id==='string'?data.frame_id:null;featureScanPoints=[];
+   scanUnits=preview.units;
+   scanFrameId=preview.frameId;featureScanPoints=[];
    axisGizmo=null;axisGizmoController.clear();
    proposalPoints=[];uncertaintyPoints=[];
-   const lo=data.bounds.min,hi=data.bounds.max;
+   const {min:lo,max:hi}=preview.bounds;
    center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
    if(gl&&buffer){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points.flat()),gl.STATIC_DRAW);}
    yaw=.65;pitch=.38;zoom=fitVisibleGeometryZoom(yaw,pitch,[points]);
-   let badge=()=>(t("viewer.setPreview.sampled.preview"));
-   if(data.representation==='RAW'||data.source_kind==='ORIGINAL_RAW'||(data.total_sampled_surface_points&&points.length>=data.total_sampled_surface_points)){
-     badge = ()=>(t("viewer.setPreview.original.scan"));
-   }else if(data.source_kind==='MERGED_MULTISCAN'||data.representation==='MERGED_MULTISCAN'||(data.representation==='SAMPLED_POINT_CLOUD'&&data.origin_workflow==='MULTISCAN')){
-     badge = ()=>(t("viewer.setPreview.merged.scans"));
-   }else if(data.total_sampled_surface_points>points.length){
-     badge = ()=>(t("viewer.setPreview.sampled.preview.k",{p1:Math.round(points.length/1000)}));
-   }
-   const isSampled=Number(data.total_sampled_surface_points)>points.length;
+   const badge=()=>preview.badge==='original'?t("viewer.setPreview.original.scan")
+     :preview.badge==='merged'?t("viewer.setPreview.merged.scans")
+     :preview.badge==='sampled-k'?t("viewer.setPreview.sampled.preview.k",{p1:Math.round(points.length/1000)})
+     :t("viewer.setPreview.sampled.preview");
+   const isSampled=preview.totalSamples>points.length;
    const warningText=()=>(isSampled?t("viewer.setPreview.a.reduced.preview.keeps.interaction.smooth.measurements.use"):'');
-   scanPreviewCaption=()=>t("viewer.setPreview.scan.preview.of.points.approximate.dimensions",{p1:badge(),p2:points.length,p3:data.total_sampled_surface_points,p4:data.bounds.extents.map(x=>Number(x).toFixed(2)).join(' × '),p5:data.units === 'mm' ? 'mm' : t("viewer.setPreview.in.scan.units"),p6:warningText()});
+   scanPreviewCaption=()=>t("viewer.setPreview.scan.preview.of.points.approximate.dimensions",{p1:badge(),p2:points.length,p3:preview.totalSamples,p4:preview.bounds.extents.map(x=>x.toFixed(2)).join(' × '),p5:preview.units === 'mm' ? 'mm' : t("viewer.setPreview.in.scan.units"),p6:warningText()});
    updatePreviewCaption();
    draw();
-   if(data.open_boundary?.edge_count>0 && Array.isArray(data.open_boundary.display_points))
-     setBoundaryPreview(data.open_boundary.display_points);
+   if(preview.openBoundaryPoints)setBoundaryPreview(preview.openBoundaryPoints);
  }
  const heatmapColors=['#2563eb','#06b6d4','#22c55e','#facc15','#ef4444','#9ca3af'];
  heatmapModeSelect?.addEventListener('change',()=>{

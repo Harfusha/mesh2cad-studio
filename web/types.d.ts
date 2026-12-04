@@ -1,5 +1,5 @@
 export interface Scan2CADViewer {
-  setPreview(data: any): void;
+  setPreview(data: unknown): void;
   setCadPreview(data: any): void;
   setProposalPreview(data: unknown, description?: string | (() => string)): void;
   setUncertaintyPreview(data: unknown): void;
