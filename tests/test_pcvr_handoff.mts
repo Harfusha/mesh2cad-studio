@@ -24,7 +24,7 @@ class TestSelect {
   value = "";
 }
 
-test("desktop PCVR launch hands Unity current project, asset and revision", () => {
+test("desktop PCVR launch hands Unity current project, asset and revision", async () => {
   const project = { id: "project-0123456789abcdef01234567", name: "Fixture", revision: 12 };
   const editor = { dataset: { pcvrAssetId: "asset-0123456789abcdef01234567" } };
   const projectList = Object.assign(new TestSelect(), { value: project.id, selectedOptions: [] });
@@ -69,7 +69,11 @@ test("desktop PCVR launch hands Unity current project, asset and revision", () =
   Object.defineProperty(globalThis, "HTMLSelectElement", { configurable: true, value: TestSelect });
   try {
     setupPcvrControls(document as unknown as Document, browserWindow as unknown as Window);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(launch.disabled, false);
     launch.listener?.();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(launch.disabled, false);
     assert.deepEqual(calls.find((call) => call.command === "launch_pcvr")?.args, {
       projectId: project.id,
       assetId: editor.dataset.pcvrAssetId,
