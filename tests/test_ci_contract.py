@@ -50,10 +50,16 @@ def test_ci_workflow_has_junit_and_diagnostics():
 def test_ci_rust_check_runs_on_supported_platform():
     ci_text = CI_YML.read_text(encoding="utf-8")
     # For Windows Tauri desktop application, cargo check must run on windows-latest
-    rust_section = re.search(r'rust-check:.*?(?=\n\s*\w+:|$)', ci_text, re.DOTALL)
+    rust_section = re.search(r'(?ms)^  rust-check:\n(.*?)(?=^  \S|\Z)', ci_text)
     assert rust_section is not None, "CI must contain rust-check job"
-    assert "runs-on: windows-latest" in rust_section.group(0), (
+    assert "runs-on: windows-latest" in rust_section.group(1), (
         "rust-check for Windows Tauri must run on windows-latest runner (§S2C-402)"
+    )
+    assert (
+        "cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings"
+        in rust_section.group(1)
+    ), (
+        "Tauri desktop must pass Clippy with warnings denied"
     )
 
 

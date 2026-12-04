@@ -173,6 +173,7 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all -- --check
 cargo clippy --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
 cargo test --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 

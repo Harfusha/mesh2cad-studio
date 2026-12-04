@@ -123,5 +123,7 @@ jobs:
           if (-not (Test-Path src-tauri/binaries/scan2cad-server-x86_64-pc-windows-msvc.exe)) {
             Set-Content -Path src-tauri/binaries/scan2cad-server-x86_64-pc-windows-msvc.exe -Value ''
           }
+      - name: Cargo clippy on Tauri desktop
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
       - name: Cargo check on Tauri desktop
         run: cargo check --manifest-path src-tauri/Cargo.toml
