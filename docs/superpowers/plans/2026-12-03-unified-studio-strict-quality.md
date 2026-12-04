@@ -166,6 +166,8 @@
 - [ ] Implement repeatable measured wins, including small wins above noise; retain fallbacks and test ABI/packaging behavior.
 - [ ] Reject or defer candidates whose gain is unmeasured, noisy, workload-specific without a supported use case, or offset by integration cost.
 
+**Progress (2026-12-04, triangle-distance sensitivity):** Cherry-picked OCP commit `821e23c` as `e94b6c66add2397dc176742b66138b6db2c13e5a`. Rust now returns paired exact distances and a degeneracy-sensitivity mask through one ABI call; Python keeps the legacy native adapter and exact reference fallback for sensitive pairs or older libraries. On the candidate tree, the Rust crate passed 65 tests, focused Python geometry suites passed 53, Rust formatting and standard Clippy passed, and Ruff passed for the touched Python files. The OCP owner measured exact parity and synthetic pair-kernel reductions (1,770 pairs: 0.284→0.112 ms; 16,384: 2.626→0.734 ms) on the same DLL; this does not establish end-to-end workflow gain. That DLL is not in the packaged runtime; rebuild/package and complete-suite validation remain open. The owner's `clippy --all-targets` run reported two test-only `chunks_exact` warnings at `lib.rs:6520` and `:6522`; this agent did not rerun that known failing extended invocation.
+
 ### Task 7: Release and product acceptance
 
 **Files:** implementation status, architecture, development/Windows/PCVR guides, CI receipts and installer manifests.
