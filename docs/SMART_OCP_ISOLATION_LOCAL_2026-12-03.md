@@ -118,3 +118,16 @@ uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_cross_symmetry_m
 ```
 
 These commands additionally used distinct `--basetemp` directories under `D:\CodexScratch`. They are focused checks, not a complete suite. A full non-browser run on the earlier `adb51e2` revision collected 3,609 selected tests but did not start: the process timed out after 15 minutes without the 10 GiB free-memory safety reserve. Its receipt is `D:\CodexScratch\scan2cad-release-2e18acc\pytest-sharded-adb51e2-all-native-receipt.json`. A complete run on `3b2d1cf` remains outstanding.
+
+## Current goal: requirements and evidence map
+
+| Requirement | Local test or evidence | Remaining gap |
+| --- | --- | --- |
+| Bounded Windows PCVR build and manifest | [Windows player evidence](QUEST_PCVR_ACCEPTANCE.md) records the actual `6f6879d` build and manifest verification. | That historical build is not a build of the current commit; headset, runtime and physical calibration remain separate checks. |
+| Multiscan registration, recovery and cancellation | `tests/test_multiscan_workflow.py` covers partial reconstruction after restart, eight-scan MCP cancellation after restart, changed-revision publication and HTTP cancellation after reopening the store. Those four tests plus `test_mcp_stdio_lifecycle_survives_server_restart` passed on `9d9d486` on Windows/Python 3.11 (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`). | These are local software tests, not independent physical scan measurements or a complete large-scan acceptance run. |
+| MCP cross symmetry | `tests/test_cross_symmetry_mcp.py` covers review, calibration changes, HTTP and real MCP stdio; five tests passed on `3b2d1cf`. | This focused result does not establish a complete browser suite or explain every earlier intermittent failure. |
+| Full storage and interrupted publication | `test_disk_full_during_upload_publication_preserves_previous_scan` simulates publication failures; `tests/test_smart_solid_publish_crash_recovery.py` exercises process termination and recovery. | Simulated errors and process termination do not prove physical disk exhaustion, power-loss durability or hardware reliability. |
+| REST/MCP/CLI lifecycle comparison | `tests/test_workflow_lifecycle_contract.py` covers REST workflow-family boundaries, pause/resume fencing and MCP stdio restart. `test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls` checks the CLI's actual contract. | **No durable CLI lifecycle parity:** the standalone reconstruction CLI is a single-shot offline command and exposes no pause, resume, cancel or recovery controls. REST pause/cancel also explicitly reject adaptive workflows; do not report these interfaces as equivalent. |
+| Rust geometry performance and accuracy | `tests/test_triangle_distance_rust_sensitivity.py` and the profiled paired benchmark above exercise near-degenerate parity and the native distance path. | The microbenchmark is not whole-workflow speedup or metrology acceptance. |
+
+The current map names evidence and limitations; it is not a release or acceptance decision. The complete non-browser and browser selections remain unverified on a single current revision.
