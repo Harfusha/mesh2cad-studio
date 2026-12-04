@@ -54,6 +54,8 @@
 
 **Progress (2026-12-04, Fit view boundary):** Moved point-set selection and viewport fit calculation into strict `web/viewer-fit.ts`, added an explicit viewer/window contract, and load the compiled helper before the remaining classic `web/viewer.js` bootstrap. The browser test and two direct-viewer benchmark harnesses load the same built helper. The fit helper preserves visible-layer filtering, CAD-mesh-to-point fallback, unknown/open-boundary edge inclusion, target yaw/pitch and the fallback zoom. `npm run build`, `npm run typecheck`, `npm run test:typescript` (330 passed) and focused Chromium fit/overlay + viewer heatmap checks (2 passed) passed. The wider browser set including heatmap smoke passed 85 tests with one Starlette warning in 426.25 s. `web/app.js` and `web/viewer.js` remain handwritten JS entry points; full conversion remains open.
 
+**Progress (2026-12-04, terminal controller):** Moved the browser terminal's same-host WebSocket lifecycle, text rendering, send/clear handlers and disconnect/error state into strict `web/app/terminal-controller.mts`; `app.js` now supplies the localized UI dependencies and validated elements. Unit coverage exercises `ws:`/`wss:`, line framing, output append/scroll, connection refusal, explicit disconnect and not-connected reporting. `npm run build`, `npm run typecheck`, the TypeScript suite (332 passed), and `tests/test_guided_studio_browser.py::test_terminal_shows_when_the_server_refuses_the_connection` (1 passed) passed. No backend terminal capability or authentication contract changed.
+
 ### Task 3: Convert frontend tests and tooling
 
 **Files:** the current 25 `.cjs`/`.js` tests and one `.cjs` benchmark under `tests/` and `scripts/`; package scripts and CI.

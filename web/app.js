@@ -45,6 +45,7 @@ import { createReferencePhotoUploader } from './dist/app/reference-photo-uploade
 import { renderPhotoAnnotationList as renderPhotoAnnotationListModule } from './dist/app/photo-annotation-list.mjs';
 import { renderReferencePhotoGallery } from './dist/app/reference-photo-gallery.mjs';
 import { setupPcvrControls } from './dist/app/pcvr-controls.js';
+import { setupTerminalController } from './dist/app/terminal-controller.mjs';
 import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
@@ -1502,69 +1503,13 @@ if($('compiler-build'))$('compiler-build').onclick=()=>{
  },isCurrent);
 };
 
-let termWs=null;
-let termDisconnectRequested=false;
-function termConnect(){
- const proto=location.protocol==='https:'?'wss:':'ws:';
- const url=`${proto}//${location.host}/api/v1/terminal/ws`;
- let failed=false;
- termDisconnectRequested=false;
- bindText($('terminal-status'),()=>t("app.termConnect.connecting"));
- $('terminal-status').className='status terminal-status is-connecting';
- bindText($('terminal-connect-btn'),()=>t("app.termConnect.disconnect.terminal"));
- termWs=new WebSocket(url);
- termWs.onopen=()=>{
-  bindText($('terminal-status'),()=>t("app.termConnect.connected"));
-  $('terminal-status').className='status terminal-status is-connected';
-  $('terminal-input').disabled=$('terminal-send-btn').disabled=false;
-  $('terminal-screen').removeAttribute('data-i18n');
-  $('terminal-screen').textContent='';
- };
- termWs.onmessage=(e)=>{
-  const screen=$('terminal-screen');
-  screen.textContent+=e.data;
-  screen.scrollTop=screen.scrollHeight;
- };
- termWs.onclose=event=>{
-  if(!termDisconnectRequested&&(failed||event.code===1011)){
-   bindText($('terminal-status'),()=>t("app.termConnect.connection.error"));
-   $('terminal-status').className='status terminal-status is-error';
-  }else{
-   bindText($('terminal-status'),()=>t("ui.terminal-status.disconnected"));
-   $('terminal-status').className='status terminal-status';
-  }
-  $('terminal-input').disabled=$('terminal-send-btn').disabled=true;
-  bindText($('terminal-connect-btn'),()=>t("app.termConnect.connect.terminal"));
-  termWs=null;
- };
- termWs.onerror=()=>{failed=true;};
-}
-
-function termSend(){
- if(!termWs||termWs.readyState!==WebSocket.OPEN){
-  report(()=>t("app.termSend.terminal.is.not.connected"));
-  return;
- }
- const inp=$('terminal-input');
- const val=inp.value;
- if(val){
-  termWs.send(val+'\n');
-  inp.value='';
- }
-}
-
-if($('terminal-connect-btn'))$('terminal-connect-btn').onclick=()=>{
- if(!termWs){termConnect();return;}
- termDisconnectRequested=true;
- termWs.close();
+const terminalElements={
+ status:$('terminal-status'),connectButton:$('terminal-connect-btn'),clearButton:$('terminal-clear-btn'),
+ screen:$('terminal-screen'),input:$('terminal-input'),sendButton:$('terminal-send-btn'),
 };
-if($('terminal-clear-btn'))$('terminal-clear-btn').onclick=()=>{
- $('terminal-screen').textContent='';
-};
-if($('terminal-send-btn'))$('terminal-send-btn').onclick=termSend;
-if($('terminal-input'))$('terminal-input').onkeydown=(e)=>{
- if(e.key==='Enter')termSend();
-};
+if(Object.values(terminalElements).every(element=>element instanceof HTMLElement))setupTerminalController({
+ elements:terminalElements,location,WebSocket,translate:key=>t(key),bindText,report,
+});
 
 const scaleControls=createScaleControls({
  document,isCalibrated:()=>state.asset?.calibrated===true,renderWorkflowState,
