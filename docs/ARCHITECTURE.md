@@ -36,6 +36,10 @@ SMART reconstruction constructs and exports the OpenCASCADE solid and reopens th
 | PCVR | [`pcvr/`](../pcvr/) and Python `quest_*` modules | Separate Unity/Meta Horizon Link client; accesses existing project/candidate/workflow APIs plus Quest capture and preview endpoints over local HTTP/WebSocket. See [PCVR documentation](../pcvr/README.md). |
 | Native geometry | [`rust_geometry.py`](../scan2cad_recovery/rust_geometry.py), [`crates/scan2cad-geometry-core/`](../crates/scan2cad-geometry-core/) | In-process `ctypes` bridge to the Rust geometry DLL for selected hot paths. This is distinct from the Tauri shell. |
 
+### Desktop and PCVR client boundary
+
+Desktop and PCVR should present one project and reconstruction workflow through the shared Python API. The desktop client is the Tauri-hosted Studio; the PCVR client is Unity/C# and uses the same project, stage, candidate and workflow state, with VR capture and preview endpoints for device-specific operations. Keep rendering, input and spatial overlays native to each client. Keep stage names, readiness rules, candidate lineage and localized terminology coherent across the separate UI catalogs. This shares product behavior while fitting each device's interaction model.
+
 Deviation heatmap, download integrity and camera projection are maintained as strict TypeScript and compiled into classic scripts under ignored `web/dist/`; `index.html` loads those generated assets. The remaining browser sources are still being migrated from JavaScript/MJS.
 
 Studio and MCP share projects only when they use the same resolved data directory. [`data_paths.py`](../scan2cad_recovery/data_paths.py) handles explicit `--data-dir`, `SCAN2CAD_DATA_DIR`, and the per-user default. A shared source checkout alone does not select a shared workspace.
