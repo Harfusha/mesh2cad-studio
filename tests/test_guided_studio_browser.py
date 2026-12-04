@@ -673,6 +673,29 @@ def test_clearing_a_model_preview_keeps_the_scan_and_removes_model_evidence(guid
     assert not errors
 
 
+def test_fit_view_keeps_unknown_region_edges_inside_the_overlay(guided_page):
+    page, _client, errors = guided_page
+    create_project(page)
+    upload_scan(page)
+    page.wait_for_function("() => window.scan2cadViewer.displayedCount > 0")
+    page.evaluate("""() => {
+      const box = {min: [-2, -2, -2], max: [2, 2, 2], edge_count: 12};
+      window.scan2cadViewer.setUnknownRegions([box]);
+      window.scan2cadViewer.setObservedOpenBoundaries([box]);
+    }""")
+    page.locator("#scan-view-reset").click()
+    points = page.locator("#scan-unknown-regions line").evaluate_all("""lines => {
+      const rect = lines[0].ownerSVGElement.getBoundingClientRect();
+      const width = rect.width, height = rect.height;
+      return {width, height, points: lines.flatMap(line =>
+        ['x1', 'y1', 'x2', 'y2'].map(key => Number(line.getAttribute(key))))};
+    }""")
+    assert len(points["points"]) == 24 * 4
+    assert all(0 <= value <= (points["width"] if index % 2 == 0 else points["height"])
+               for index, value in enumerate(points["points"]))
+    assert not errors
+
+
 def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guided_page, tmp_path):
     """Real CPU job, STEP export and saved candidate; no job/candidate mocks."""
     import trimesh

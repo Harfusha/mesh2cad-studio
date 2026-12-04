@@ -484,12 +484,12 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                     const viewer=window.scan2cadViewer;
                     const featureId=document.querySelector('#cad-feature-tree button').dataset.featureId;
                     viewer.setPreview({status:'PREVIEW_ONLY',units:'mm',frame_id:'SYNTHETIC_PART',sampling_resolution_mm:.1,
-                        display_points:[[1,1,0]],total_sampled_surface_points:1,
-                        bounds:{min:[-2,-2,-1],max:[4,4,1],extents:[6,6,2]}});
+                        display_points:[[0,0,0]],total_sampled_surface_points:1,
+                        bounds:{min:[-5,-5,-1],max:[5,5,1],extents:[10,10,2]}});
                     viewer.setCadPreview({status:'PREVIEW_ONLY',units:'mm',frame_id:'SYNTHETIC_PART',sampling_resolution_mm_estimate:.1,
-                        display_vertices:[[-2,-2,0],[4,-2,0],[-2,4,0]],display_faces:[[0,1,2]],
+                        display_vertices:[[-5,-5,0],[5,-5,0],[0,5,0]],display_faces:[[0,1,2]],
                         display_face_bindings:[{feature_id:featureId,parameter_key:'hole_diameter',label:'Ø6 otvor'}],
-                        bounds:{min:[-2,-2,0],max:[4,4,0],extents:[6,6,0]}});
+                        bounds:{min:[-5,-5,0],max:[5,5,0],extents:[10,10,0]}});
                 }""")
                 reveal_studio_control(page, '#cad-feature-select').click()
                 viewport.click(position={'x':box['width']/2,'y':box['height']/2})
@@ -1075,7 +1075,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                         f"validation={page.locator('#validation').inner_text()} "
                         f"reconstruction={reconstruct_responses}"
                     ) from error
-                step=page.get_by_role('button', name='Download model (STEP)')
+                step=page.get_by_role('button', name='Stáhnout model (STEP)')
                 assert step.count()==1, (
                     f"downloads={page.locator('#wizard-downloads-grid').inner_text()} "
                     f"validation={page.locator('#wizard-success-desc').inner_text()}"
@@ -1943,6 +1943,7 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
                 canvas.scrollIntoView({behavior:'instant',block:'center'});
                 const rect=canvas.getBoundingClientRect(),min=bounds.min,max=bounds.max;
                 const camera={center:min.map((v,i)=>(v+max[i])/2),extent:Math.max(...max.map((v,i)=>v-min[i])),yaw:.65,pitch:.38,zoom:1,nearClip:.1,farClip:100};
+                camera.zoom=window.Scan2CADCameraProjection.fitZoomForPointSets([points],camera,canvas.clientWidth,canvas.clientHeight);
                 for(const point of points){
                     const [x,y]=window.Scan2CADCameraProjection.projectPointToScreen(point,camera,canvas.clientWidth,canvas.clientHeight);
                     if(Number.isFinite(x)&&Number.isFinite(y)&&x>12&&y>12&&x<rect.width-12&&y<rect.height-12)return {x,y};
@@ -2301,26 +2302,16 @@ def test_chromium_discards_copilot_results_after_project_switch(tmp_path):
                 page.wait_for_timeout(50)
             page.evaluate("window.state.candidate={candidate_id:'candidate-a'}; window.jumpToWizardStep(4)")
 
-            page.evaluate("""() => {
-                const nativeFetch = window.fetch.bind(window);
-                window.__bPreviewRequests = 0;
-                window.fetch = (input, init) => {
-                    const url = typeof input === 'string' ? input : input.url;
-                    if (url.includes('/ai/copilot-tune')) return new Promise(resolve => {
-                        window.__resolveCopilot = () => resolve(new Response(JSON.stringify({
-                            action: 'MODEL_UPDATED', revision: 1, candidate_id: 'candidate-a-updated',
-                            artifacts: {}, validation: {}
-                        }), {status: 200, headers: {'Content-Type': 'application/json'}}));
-                    });
-                    if (url.includes('/projects/PROJECT_B/cad/candidates/')) window.__bPreviewRequests++;
-                    return nativeFetch(input, init);
-                };
-            }""".replace('PROJECT_B', project_b))
+            held_copilot_routes = []
+            project_b_preview_requests = []
+            page.route('**/api/v1/projects/*/ai/copilot-tune', lambda route: held_copilot_routes.append(route))
+            page.on('request', lambda request: project_b_preview_requests.append(request.url)
+                    if f'/projects/{project_b}/cad/candidates/' in request.url else None)
             page.locator('#wizard-copilot-panel > summary').click()
             reveal_studio_control(page, '#copilot-input').fill('uprav model')
             reveal_studio_control(page, '#copilot-send-btn').click()
             for _ in range(100):
-                if page.evaluate('Boolean(window.__resolveCopilot)'):
+                if held_copilot_routes:
                     break
                 page.wait_for_timeout(50)
             else:
@@ -2333,11 +2324,14 @@ def test_chromium_discards_copilot_results_after_project_switch(tmp_path):
             else:
                 raise AssertionError('Project B did not load')
             page.wait_for_timeout(500)
-            page.evaluate('window.__resolveCopilot()')
+            held_copilot_routes[0].fulfill(status=200, json={
+                'action': 'MODEL_UPDATED', 'revision': 1, 'candidate_id': 'candidate-a-updated',
+                'artifacts': {}, 'validation': {},
+            })
             page.wait_for_timeout(300)
             assert page.evaluate('window.state.project.id') == project_b
             assert page.evaluate('window.state.candidate') is None
-            assert page.evaluate('window.__bPreviewRequests') == 0
+            assert project_b_preview_requests == []
 
             project_select.select_option(project_a)
             for _ in range(100):
@@ -2345,19 +2339,17 @@ def test_chromium_discards_copilot_results_after_project_switch(tmp_path):
                     break
                 page.wait_for_timeout(50)
             page.wait_for_timeout(500)
+            page.unroute('**/api/v1/projects/*/ai/copilot-tune')
             page.evaluate("""() => {
                 window.state.candidate = {candidate_id: 'candidate-a'};
                 window.jumpToWizardStep(4);
                 document.querySelector('#wizard-copilot-panel').open = true;
-                const nativeFetch = window.fetch.bind(window);
-                window.fetch = (input, init) => {
-                    const url = typeof input === 'string' ? input : input.url;
-                    if (url.includes('/ai/copilot-tune')) return Promise.resolve(new Response(JSON.stringify({
-                        action: 'CONSULTATION', reply: '```python\\nimport cadquery as cq\\n```'
-                    }), {status: 200, headers: {'Content-Type': 'application/json'}}));
-                    return nativeFetch(input, init);
-                };
             }""")
+            page.route('**/api/v1/projects/*/ai/copilot-tune', lambda route: route.fulfill(
+                status=200, json={
+                    'action': 'CONSULTATION',
+                    'reply': '```python\\nimport cadquery as cq\\n```',
+                }))
             reveal_studio_control(page, '#copilot-input').fill('ukaž kód')
             reveal_studio_control(page, '#copilot-send-btn').click()
             page.locator('.btn-apply-to-editor').wait_for(state='visible')
