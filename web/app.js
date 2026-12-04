@@ -4,6 +4,7 @@ import { loadPhotoAnnotationImage } from './dist/app/photo-annotation-image.mjs'
 import { savedPhotoAssetIds } from './dist/app/photo-annotation-assets.mjs';
 import { waitForViewer } from './dist/app/viewer-readiness.mjs';
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
+import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './dist/app/layout.mjs';
 import { deriveWorkflowForScale, isEstimatedScaleReference, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -3087,7 +3088,7 @@ function cleaningSymmetryChanged(){
  $('clean-axis-line-view').hidden=mirror||cross;
  if(mirror)window.scan2cadViewer?.clearAxisGizmo();else updateAxisGizmoPreview();
 }
-function fmtCleanVector(vector){return Array.isArray(vector)?vector.map(v=>Number(v).toLocaleString(getIntlLocale(),{maximumFractionDigits:3})).join(', '):t("app.fmtCleanVector.unknown")}
+function fmtCleanVector(vector){return formatCleanVector(vector,getIntlLocale,()=>t("app.fmtCleanVector.unknown"))}
 function applyCleaningCoordinateSpace(space){
  const unit=()=>(window.Scan2CADCleaningUnits.coordinateUnitLabel(space));
  document.querySelectorAll('[data-clean-unit]').forEach(node=>bindText(node,()=>unit()));
