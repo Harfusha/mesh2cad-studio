@@ -154,6 +154,8 @@
 
 **Progress (2026-12-04, PCVR handoff parity):** On master commit `41e1287a6721d694a814b33526de299946c72e92` in the Windows verification checkout, aligned Tauri handoff validation with Unity's `project-`/`asset-` plus 24 lowercase hexadecimal identifier format and C# `int` revision bound. The previous validator accepted `asset-01`; the focused Rust test failed before the fix and passed afterward. `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed 11 tests; `cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml -- -D warnings` and `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` passed; `uv run --locked --no-sync pytest -q tests/test_windows_packaging.py` passed 10 tests with one existing Starlette deprecation warning. These checks cover source contracts only; the bundled Unity player, installer and Quest runtime were not exercised.
 
+**Progress (2026-12-04, cross-client project identity):** Added a regression contract tying Tauri's set-and-clear environment handoff to Unity bootstrap reads for project ID, asset ID and revision. It also requires Tauri's positive validated-selection and stale-context clearing tests to remain present. Focused handoff tests pass 2/2; full `uv run --locked --no-sync pytest -q tests/test_pcvr_static_contracts.py` passes 71 tests with one existing Starlette warning; Ruff and `git diff --check` pass. This proves source contract alignment, not a live Tauri-to-Unity launch.
+
 ### Task 5: Ratchet strict checks across maintained languages
 
 **Files:** `pyproject.toml`, Python source/type configuration, Unity C# project settings, Rust manifests, `.github/workflows/ci.yml`, developer docs.

@@ -779,6 +779,24 @@ def test_tauri_pcvr_launch_clears_unselected_project_environment():
         assert f'.env_remove("{name}")' in environment
 
 
+def test_tauri_and_unity_share_project_asset_revision_handoff():
+    tauri = (ROOT / "src-tauri/src/main.rs").read_text(encoding="utf-8")
+    environment = tauri.split("fn configure_pcvr_environment", 1)[1].split("\n}", 1)[0]
+    bootstrap = _cs_source("QuestSessionBootstrap.cs")
+
+    for name in (
+        "SCAN2CAD_PCVR_PROJECT",
+        "SCAN2CAD_PCVR_ASSET",
+        "SCAN2CAD_PCVR_REVISION",
+    ):
+        assert f'.env_remove("{name}")' in environment
+        assert f'.env("{name}"' in environment
+        assert f'GetEnvironmentVariable("{name}")' in bootstrap
+
+    assert "pcvr_environment_removes_unselected_project_handoff" in tauri
+    assert "pcvr_environment_sets_the_validated_project_handoff" in tauri
+
+
 def test_pcvr_session_pairing_never_starts_the_camera_stream():
     bootstrap = (ROOT / "pcvr/Assets/Scan2CAD/QuestSessionBootstrap.cs").read_text(encoding="utf-8")
     assert "#nullable enable" in bootstrap
