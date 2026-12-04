@@ -63,7 +63,7 @@ test("observed open boundaries prefer lineage and fall back to validation", () =
 
 test("compiled geometry loads before viewer and UI exposes its layer", () => {
   const html = readFileSync("web/index.html", "utf8");
-  const viewer = readFileSync("web/viewer.js", "utf8");
+  const viewer = readFileSync("web/viewer.ts", "utf8");
   const fitHelper = readFileSync("web/viewer-fit.ts", "utf8");
   const app = readFileSync("web/app.js", "utf8");
   const candidateResult = readFileSync("web/app/candidate-result.mts", "utf8");
@@ -74,7 +74,7 @@ test("compiled geometry loads before viewer and UI exposes its layer", () => {
   const deviationControllerScript = html.indexOf("dist/viewer-deviation-controller.js");
   const ghostScript = html.indexOf("dist/ghost-wireframe.js");
   const fixtureComparisonScript = html.indexOf("dist/viewer-fixture-comparison.js");
-  const viewerScript = html.indexOf("viewer.js");
+  const viewerScript = html.indexOf("/studio/dist/viewer.js");
   assert.ok(geometryScript >= 0 && evidenceScript > geometryScript && fitScript > evidenceScript
     && symmetryControllerScript > fitScript && deviationControllerScript > symmetryControllerScript
     && ghostScript > deviationControllerScript && fixtureComparisonScript > ghostScript

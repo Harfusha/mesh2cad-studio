@@ -89,7 +89,7 @@ test("falls back to point projection and hides without visible scan geometry", (
 
 test("loads protected-region renderer before the viewer", () => {
   const html = readFileSync(path.resolve("web/index.html"), "utf8");
-  assert.ok(html.indexOf("dist/viewer-protected-regions.js") < html.indexOf("/studio/viewer.js"));
+  assert.ok(html.indexOf("dist/viewer-protected-regions.js") < html.indexOf("/studio/dist/viewer.js"));
 });
 
 test("validates protected-region input, copies centers and builds closed rings", () => {

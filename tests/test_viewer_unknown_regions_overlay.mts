@@ -87,5 +87,5 @@ test('renders unknown and observed boundaries with localized evidence and visibi
 
 test('loads the unknown-region renderer before the viewer', () => {
   const html = readFileSync(path.resolve('web/index.html'), 'utf8');
-  assert.ok(html.indexOf('dist/viewer-unknown-regions.js') < html.indexOf('/studio/viewer.js'));
+  assert.ok(html.indexOf('dist/viewer-unknown-regions.js') < html.indexOf('/studio/dist/viewer.js'));
 });

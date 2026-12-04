@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", type=Path, required=True)
     executable = parser.parse_args().browser.resolve(strict=True)
-    source = Path("web/viewer.js").read_text(encoding="utf-8")
+    source = Path("web/viewer.ts").read_text(encoding="utf-8")
     start = source.index("     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];")
     end = source.index("     // Restrict costly visibility picks", start)
     previous = '''     const featureVertices=cadTriangles.flatMap((triangle,index)=>cadFaceBindings[index]?.feature_id===featureId?triangle:[]);

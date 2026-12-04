@@ -17,7 +17,7 @@ interface TriangleHit {
 interface BoundTriangleHit extends TriangleHit { binding: Exclude<Binding, null> }
 interface PickingApi {
   validatePointCloud(points: unknown, maxPoints?: number): Point3[];
-  pickProjectedPoint(points: Point3[], project: (point: Point3) => Point3, x: number, y: number, radius: number): Point3 | null;
+  pickProjectedPoint<T>(points: T[], project: (point: T) => Point3, x: number, y: number, radius: number): T | null;
   pickProjectedPointsInPolygon(points: Point3[], project: (point: Point3) => Point3, polygon: PolygonPoint[], limit?: number, cellSize?: number, staticScreen?: boolean): Point3[];
   pickProjectedTriangles(triangles: Triangle[], project: (point: Point3) => Point3, x: number, y: number): TriangleHit | null;
   pickProjectedBoundTriangle(triangles: Triangle[], bindings: Binding[], project: (point: Point3) => Point3, x: number, y: number): BoundTriangleHit | null;
@@ -31,7 +31,7 @@ vm.runInNewContext(readFileSync(path.resolve("web/dist/viewer-picking.js"), "utf
 const raw = context["Scan2CADViewerPicking"];
 assert.ok(raw);
 const normalize = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-const pickProjectedPoint = (...args: Parameters<PickingApi["pickProjectedPoint"]>) => normalize(raw.pickProjectedPoint(...args));
+const pickProjectedPoint = <T,>(points: T[], projector: (point: T) => Point3, x: number, y: number, radius: number): T | null => normalize(raw.pickProjectedPoint(points, projector, x, y, radius));
 const pickProjectedPointsInPolygon = (...args: Parameters<PickingApi["pickProjectedPointsInPolygon"]>) => normalize(raw.pickProjectedPointsInPolygon(...args));
 const pickProjectedTriangles = (...args: Parameters<PickingApi["pickProjectedTriangles"]>) => normalize(raw.pickProjectedTriangles(...args));
 const pickProjectedBoundTriangle = (...args: Parameters<PickingApi["pickProjectedBoundTriangle"]>) => normalize(raw.pickProjectedBoundTriangle(...args));
@@ -45,6 +45,11 @@ test("point cloud validation rejects malformed, non-finite and over-budget point
   assert.throws(() => raw.validatePointCloud([[0, 1]]));
   assert.throws(() => raw.validatePointCloud([[0, 1, 2]], 0));
   assert.throws(() => raw.validatePointCloud([], -1));
+});
+
+test("point picking preserves metadata records used by the viewer", () => {
+  const candidates = [{ point: [0, 0, 1] as Point3, source_kind: "SCAN", units: "mm" }];
+  assert.deepEqual(pickProjectedPoint(candidates, candidate => project(candidate.point), 0, 0, 1), candidates[0]);
 });
 
 const points: Point3[] = [

@@ -52,7 +52,7 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
                          "dist/viewer-deviation-controller.js",
                          "dist/ghost-wireframe.js", "dist/viewer-fixture-comparison.js", "dist/viewer-axis-gizmo.js",
                          "dist/viewer-caliper-overlay.js", "dist/viewer-triad-overlay.js",
-                         "dist/viewer-protected-regions.js", "dist/viewer-unknown-regions.js", "viewer.js"):
+                         "dist/viewer-protected-regions.js", "dist/viewer-unknown-regions.js", "dist/viewer.js"):
                 page.add_script_tag(path=str(ROOT / "web" / name))
             result = page.evaluate('''async () => {
               const viewer = window.scan2cadViewer;

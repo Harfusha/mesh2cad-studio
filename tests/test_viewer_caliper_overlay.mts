@@ -87,5 +87,5 @@ test("renders completed measurement and hides empty inactive overlay", () => {
 
 test("loads caliper renderer before the viewer", () => {
   const html = readFileSync(path.resolve("web/index.html"), "utf8");
-  assert.ok(html.indexOf("dist/viewer-caliper-overlay.js") < html.indexOf("/studio/viewer.js"));
+  assert.ok(html.indexOf("dist/viewer-caliper-overlay.js") < html.indexOf("/studio/dist/viewer.js"));
 });

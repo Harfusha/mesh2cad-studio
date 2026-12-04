@@ -76,5 +76,5 @@ test("sorts axes by camera depth and uses fallback viewport dimensions", () => {
 
 test("loads triad renderer before the viewer", () => {
   const html = readFileSync(path.resolve("web/index.html"), "utf8");
-  assert.ok(html.indexOf("dist/viewer-triad-overlay.js") < html.indexOf("/studio/viewer.js"));
+  assert.ok(html.indexOf("dist/viewer-triad-overlay.js") < html.indexOf("/studio/dist/viewer.js"));
 });

@@ -213,11 +213,11 @@ def test_stl_preview_accepts_mesh_larger_than_legacy_vertex_limit(tmp_path,monke
 def test_viewer_dom_and_script_are_local_not_cdn(fixture_client):
     c,root=fixture_client
     html=c.get('/studio/').text
-    js=c.get('/studio/viewer.js')
+    js=c.get('/studio/dist/viewer.js')
     assert js.status_code==200
     assert 'webgl2' in js.text and 'scan2cadViewer' in js.text
     assert 'id="scan-viewport"' in html
-    assert '<script src="/studio/viewer.js"></script>' in html
+    assert '<script src="/studio/dist/viewer.js"></script>' in html
     assert 'cdn.' not in html
 
 

@@ -51,9 +51,9 @@ function validatePointCloud(value: unknown, maxPoints = 5000): Point3[] {
   });
 }
 
-function pickProjectedPoint(points: Point3[], project: (point: Point3) => ProjectedPoint, x: number, y: number, radius: number): Point3 | null {
+function pickProjectedPoint<T>(points: T[], project: (point: T) => ProjectedPoint, x: number, y: number, radius: number): T | null {
   let nearest = Infinity;
-  const hits: { point: Point3; distance: number; depth: number }[] = [];
+  const hits: { point: T; distance: number; depth: number }[] = [];
   for (const point of points) {
     const [projectedX, projectedY, depth] = project(point);
     if (![projectedX, projectedY, depth].every(Number.isFinite) || depth <= 0) continue;
@@ -63,7 +63,7 @@ function pickProjectedPoint(points: Point3[], project: (point: Point3) => Projec
       nearest = Math.min(nearest, distance);
     }
   }
-  let best: { point: Point3; distance: number; depth: number } | null = null;
+  let best: { point: T; distance: number; depth: number } | null = null;
   for (const hit of hits) {
     if (hit.distance <= nearest + 2 && (!best || hit.depth < best.depth)) best = hit;
   }

@@ -148,10 +148,153 @@ declare global {
     preferFrontFacing?: boolean;
     frontFacingOnly?: boolean;
   }
+  type ViewerAxisGizmoState = {
+    origin: ViewerPickingPoint3;
+    direction: ViewerPickingPoint3;
+    gizmo: 'line' | 'cross';
+    directions: [ViewerPickingPoint3, ViewerPickingPoint3] | null;
+  };
+  interface ViewerGeometryEvidence {
+    schema_version: 1;
+    observed_regions: { triangle_count?: number; point_count?: number }[];
+    inferred_regions: unknown[];
+    unknown_regions: unknown[];
+    completed_regions: unknown[];
+  }
+  interface PreparedScanPreview {
+    points: ViewerPickingPoint3[];
+    bounds: { min: ViewerPickingPoint3; max: ViewerPickingPoint3; extents: ViewerPickingPoint3 };
+    units: string;
+    sourceKind: string;
+    samplingResolution: number | null;
+    frameId: string | null;
+    totalSamples: number;
+    representation: string | null;
+    originWorkflow: string | null;
+    badge: 'sampled' | 'original' | 'merged' | 'sampled-k';
+    openBoundaryPoints: unknown[] | null;
+  }
+  interface PreparedCadPreview {
+    hasMesh: boolean;
+    points: ViewerPickingPoint3[];
+    vertices: ViewerPickingPoint3[];
+    faces: [number, number, number][];
+    triangles: [ViewerPickingPoint3, ViewerPickingPoint3, ViewerPickingPoint3][];
+    faceBindings: (({ feature_id: string; parameter_key: string; label: string }) | null)[];
+    units: string;
+    frameId: string | null;
+    sourceKind: string;
+    samplingResolution: number | null;
+    bounds: { min: ViewerPickingPoint3; max: ViewerPickingPoint3 } | null;
+  }
   interface Window {
     AudioContext?: typeof AudioContext;
     ResizeObserver?: typeof ResizeObserver;
     scan2cadViewer?: Scan2CADViewer;
+    Scan2CADViewerAxisGizmo: {
+      create(dependencies: {
+        hasSymmetryHeatmap(): boolean;
+        clearSymmetryHeatmap(): void;
+        setAxisGizmo(axis: ViewerAxisGizmoState): void;
+        getAxisGizmo(): ViewerAxisGizmoState | null;
+        setAxisOrigin(origin: ViewerPickingPoint3): void;
+        getCamera(): { extent: number; yaw: number; pitch: number };
+        getViewport(): { width: number; height: number };
+        projectDepth(origin: ViewerPickingPoint3): number;
+        getLayerVisible(): boolean;
+        hasGeometry(): boolean;
+        getExtent(): number;
+        buildSegments(origin: ViewerPickingPoint3, direction: ViewerPickingPoint3, gizmo: 'line' | 'cross', radius: number, directions: [ViewerPickingPoint3, ViewerPickingPoint3] | null): [ViewerPickingPoint3, ViewerPickingPoint3][];
+        projectToCanvas(point: ViewerPickingPoint3, width: number, height: number): [number, number];
+        createSvgLine(): Element;
+        axisHandle: Element | null;
+        axisOverlay: Element | null;
+        axisSegments: Element;
+        localizedError(message: () => string): Error;
+        translate(key: string): string;
+        bindAttribute(element: Element | null, name: string, keyOrRender: string | (() => string), params?: unknown): unknown;
+        draw(): void;
+      }): { set(data: unknown, onMove: unknown): void; clear(): void; render(): void };
+    };
+    Scan2CADViewerCaliperOverlay: {
+      create(dependencies: {
+        overlay: SVGSVGElement | null;
+        getViewport(): { width: number; height: number };
+        isActive(): boolean;
+        getPoints(): readonly { point: ViewerPickingPoint3 }[];
+        getMeasurement(): { p1: ViewerPickingPoint3; p2: ViewerPickingPoint3; distance: number } | null;
+        project(point: ViewerPickingPoint3, width: number, height: number): [number, number];
+        createElement(name: 'circle' | 'line' | 'rect' | 'text'): SVGElement;
+        bindText(element: Element | null, render: () => string): unknown;
+        translate(key: string): string;
+      }): { render(): void };
+    };
+    Scan2CADViewerTriadOverlay: {
+      create(dependencies: {
+        overlay: SVGSVGElement | null;
+        getViewport(): { width: number; height: number };
+        getOrientation(): { yaw: number; pitch: number };
+        createElement(name: 'circle' | 'line' | 'text'): SVGElement;
+        bindText(element: Element | null, render: () => string): unknown;
+      }): { render(): void };
+    };
+    Scan2CADViewerProtectedRegions: {
+      create(dependencies: {
+        overlay: SVGSVGElement | null;
+        getLayerVisible(): boolean;
+        hasPoints(): boolean;
+        getRegions(): readonly { rings: readonly (readonly ViewerPickingPoint3[])[] }[];
+        setRegions(regions: { rings: readonly (readonly ViewerPickingPoint3[])[] }[]): void;
+        getViewport(): { width: number; height: number };
+        createProjector(width: number, height: number): ((point: ViewerPickingPoint3) => ViewerProjectedPoint) | null;
+        project(point: ViewerPickingPoint3, width: number, height: number): ViewerProjectedPoint;
+        createElement(): SVGPolylineElement;
+        localizedError(message: () => string): Error;
+        translate(key: string): string;
+        draw(): void;
+      }): { render(): void; set(value: unknown): void };
+    };
+    Scan2CADViewerUnknownRegions: {
+      create(dependencies: {
+        overlay: SVGSVGElement | null;
+        coverageDetails: HTMLElement | null;
+        coverageCounts: HTMLElement | null;
+        coverageNote: HTMLElement | null;
+        getLayerVisible(): boolean;
+        getUnknownRegionCount(): number;
+        getUnknownRegions(): readonly unknown[];
+        getObservedOpenBoundaries(): readonly { edge_count: number }[];
+        getEvidence(): ViewerGeometryEvidence | null;
+        hasGeometry(): boolean;
+        getViewport(): { width: number; height: number };
+        boxEdges(region: unknown): UnknownRegionSegment3[];
+        project(point: ViewerPickingPoint3, width: number, height: number): readonly [number, number, number];
+        createElement(name: 'g' | 'title' | 'line'): SVGElement;
+        bindText(element: Element, message: string | (() => string)): void;
+        translate(key: string, values?: Record<string, number | string>): string;
+      }): { render(): void };
+    };
+    Scan2CADViewerFeatureSelection: {
+      create(dependencies: {
+        getData(): {
+          points: ViewerPickingPoint3[];
+          triangles: ViewerPickingTriangle[];
+          bindings: ((Record<string, unknown> & { feature_id?: string }) | null)[];
+          scanFrameId: string | null;
+          cadFrameId: string | null;
+          scanUnits: string;
+          cadUnits: string;
+          scanSamplingResolution: number | null;
+          cadSamplingResolution: number | null;
+        };
+        setSelection(featureId: string): void;
+        setFeatureScanPoints(points: ViewerPickingPoint3[]): void;
+        pickFeaturePoints(candidates: ViewerPickingPoint3[], tolerance: number, featureId: string): ViewerPickingPoint3[];
+        draw(): void;
+      }): { select(featureId: unknown): boolean };
+    };
+    Scan2CADViewerScanPreview: { prepare(value: unknown): PreparedScanPreview };
+    Scan2CADViewerCadPreview: { prepare(value: unknown): PreparedCadPreview };
     Scan2CADViewerFixtureComparison: {
       create(dependencies: {
         getScanPoints(): [number, number, number][];
@@ -234,7 +377,7 @@ declare global {
         setBoundaryPreview(value: unknown): void;
       };
     };
-    Scan2CADDeviationHeatmap?: {
+    Scan2CADDeviationHeatmap: {
       parseDeviationPly(bytes: Uint8Array): DeviationHeatmap;
       rebinDeviation(heatmap: DeviationHeatmap | null | undefined, toleranceMm: number): DeviationHeatmap | null | undefined;
       packHeatmapPoints(points: unknown): Float32Array;
@@ -301,21 +444,21 @@ declare global {
       scaleContextHelp(): string;
       openSurfaceExplanation(): string;
     };
-    Scan2CADSymmetryGizmo?: {
+    Scan2CADSymmetryGizmo: {
       buildAxisGizmoSegments(origin: unknown, direction: unknown, gizmo: string, radius: number, directions?: unknown): [
         [number, number, number],
         [number, number, number],
       ][];
     };
-    Scan2CADUnknownRegionGeometry?: {
+    Scan2CADUnknownRegionGeometry: {
       boxEdges(region: unknown): UnknownRegionSegment3[];
       candidateUnknownRegions(document: unknown): unknown[];
       candidateObservedOpenBoundaries(document: unknown): unknown[];
     };
     Scan2CADViewerFit: ViewerFitApi;
-    Scan2CADViewerPicking?: {
+    Scan2CADViewerPicking: {
       validatePointCloud(points: unknown, maxPoints?: number): ViewerPickingPoint3[];
-      pickProjectedPoint(points: ViewerPickingPoint3[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, x: number, y: number, radius: number): ViewerPickingPoint3 | null;
+      pickProjectedPoint<T>(points: T[], project: (point: T) => ViewerProjectedPoint, x: number, y: number, radius: number): T | null;
       pickProjectedTriangles(triangles: ViewerPickingTriangle[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, x: number, y: number, options?: ViewerTriangleOptions): ViewerTriangleHit | null;
       pickProjectedBoundTriangle(triangles: ViewerPickingTriangle[], bindings: ((Record<string, unknown> & { feature_id?: string }) | null)[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, x: number, y: number, options?: ViewerTriangleOptions): (ViewerTriangleHit & { binding: Record<string, unknown> & { feature_id?: string } }) | null;
       pickProjectedFeaturePoints(points: ViewerPickingPoint3[], triangles: ViewerPickingTriangle[], bindings: ((Record<string, unknown> & { feature_id?: string }) | null)[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, maxDistance: number, featureId: string, staticProjection?: boolean): ViewerPickingPoint3[];
@@ -362,7 +505,7 @@ declare global {
         clear(): void;
       };
     };
-    Scan2CADSymmetryHeatmap?: {
+    Scan2CADSymmetryHeatmap: {
       buildSymmetryHeatmap(points: unknown, options: unknown): {
         mode: 'MIRROR_PLANE' | 'MIRROR_CROSS' | 'ROTATIONAL_AXIS';
         deviationMm: (number | null)[];

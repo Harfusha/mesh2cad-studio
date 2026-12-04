@@ -1,39 +1,85 @@
 // Localized presentation uses the same service as the desktop shell.
 (function(){
-const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } = typeof module === 'object' && module.exports
-  ? require('./dist/app/i18n-core.js') : globalThis.Scan2CADI18n;
-'use strict';
+const { t, localizedError, onLocaleChange, bindText, bindAttribute } = window.Scan2CADI18n!;
 // Offline native WebGL2 point-cloud and CAD surface viewer [D].
 // Read-only VISUAL preview, not independent visibility/registration/measurement evidence.
 (()=>{
- const canvas=document.getElementById('scan-viewport');
- if(!canvas)return;
+ type Point3 = [number, number, number];
+  type GhostWireframeSpec = { type: 'lines' | 'LINES'; params: { segments?: readonly number[]; lines?: readonly number[] } } | { type: 'cylinder' | 'sleeve' | 'box'; params?: Readonly<Record<string, number>> };
+  function isPoint3(value: unknown): value is Point3 {
+    return Array.isArray(value) && value.length === 3 && value.every((coordinate: unknown) => typeof coordinate === 'number' && Number.isFinite(coordinate));
+  }
+ type Triangle3 = [Point3, Point3, Point3];
+ type Projection4 = [number, number, number, number];
+ type DeviationHeatmap = ReturnType<NonNullable<Window['Scan2CADDeviationHeatmap']>['parseDeviationPly']>;
+ type RegionBox = { min: Point3; max: Point3; reason: string };
+ type OpenBoundary = { min: Point3; max: Point3; edge_count: number };
+ type ProtectedRegion = { rings: readonly (readonly Point3[])[] };
+ type GeometryEvidence = {
+   schema_version: 1;
+   observed_regions: { triangle_count?: number; point_count?: number }[];
+   inferred_regions: unknown[];
+   unknown_regions: unknown[];
+   completed_regions: unknown[];
+ };
+ type SymmetryHeatmap = {
+   groups: Point3[][];
+   result: {
+     mode: 'MIRROR_PLANE' | 'MIRROR_CROSS' | 'ROTATIONAL_AXIS';
+     deviationMm: (number | null)[];
+     measuredCount: number;
+     unknownCount: number;
+     legend: { unit: 'mm'; minMm: number | null; maxMm: number | null };
+   };
+ };
+ type AxisGizmo = { origin: Point3; direction: Point3; gizmo: 'line' | 'cross'; directions: [Point3, Point3] | null };
+ type CaliperPoint = { point: Point3; source_kind: string; sampling_resolution_mm: number | null; units: string };
+ type CaliperMeasurement = { p1: Point3; p2: Point3; distance: number; dx: number; dy: number; dz: number };
+ type FaceBinding = (Record<string, unknown> & { feature_id?: string }) | null;
+ type TriangleIndices = [number, number, number];
+ interface Uniforms {
+   center: WebGLUniformLocation | null;
+   scale: WebGLUniformLocation | null;
+   yaw: WebGLUniformLocation | null;
+   pitch: WebGLUniformLocation | null;
+   zoom: WebGLUniformLocation | null;
+   pointSize: WebGLUniformLocation | null;
+   aspect: WebGLUniformLocation | null;
+   color: WebGLUniformLocation | null;
+   surfaceMode: WebGLUniformLocation | null;
+ }
+  const canvasElement=document.querySelector<HTMLCanvasElement>('#scan-viewport');
+  const axisSegments=document.querySelector<SVGElement>('#scan-axis-segments');
+  if(!canvasElement||!axisSegments)return;
+  const canvas: HTMLCanvasElement=canvasElement;
  const selectionOverlay=document.getElementById('scan-selection-overlay');
  const status=document.getElementById('scan-viewport-status');
- const axisOverlay=document.getElementById('scan-axis-overlay');
- const axisSegments=document.getElementById('scan-axis-segments');
- const axisHandle=axisOverlay?.querySelector('[data-axis-drag-handle]');
- const protectedOverlay=document.getElementById('scan-protected-regions');
- const unknownOverlay=document.getElementById('scan-unknown-regions');
+  const axisOverlay=document.querySelector<SVGSVGElement>('#scan-axis-overlay');
+  const axisHandle=axisOverlay?.querySelector('[data-axis-drag-handle]') ?? null;
+  const protectedOverlay=document.querySelector<SVGSVGElement>('#scan-protected-regions');
+  const unknownOverlay=document.querySelector<SVGSVGElement>('#scan-unknown-regions');
  const coverageDetails=document.getElementById('viewer-geometry-details');
  const coverageNote=document.getElementById('viewer-geometry-note');
  const coverageCounts=document.getElementById('viewer-geometry-counts');
- let displayedCoverage=null,coverageNoteKey='';
- const caliperOverlay=document.getElementById('scan-caliper-overlay');
- const triadOverlay=document.getElementById('scan-triad-overlay');
+  const caliperOverlay=document.querySelector<SVGSVGElement>('#scan-caliper-overlay');
+  const triadOverlay=document.querySelector<SVGSVGElement>('#scan-triad-overlay');
  const layerVisibility={scan:true,cad:true,proposal:true,uncertainty:true,unknown:true,protected:true,axis:true};
- const layerControls=[...document.querySelectorAll('[data-view-layer]')];
- const previewModeControls=[...document.querySelectorAll('[data-view-mode]')];
- const fitViewBtn=document.getElementById('scan-view-reset');
- const caliperBtn=document.getElementById('caliper-toggle');
- let protectedRegions=[],unknownRegions=[],unknownRegionCount=0,observedOpenBoundaries=[],geometryEvidence=null;
- let points=[],cadPoints=[],proposalPoints=[],uncertaintyPoints=[],center=[0,0,0],extent=1,yaw=.65,pitch=.38,zoom=1;
- let scanPreviewCaption=null,cadPreviewCaption=null;
+  const layerControls=[...document.querySelectorAll<HTMLInputElement>('[data-view-layer]')];
+  const previewModeControls=[...document.querySelectorAll<HTMLButtonElement>('[data-view-mode]')];
+  const fitViewBtn=document.querySelector<HTMLButtonElement>('#scan-view-reset');
+  const caliperBtn=document.querySelector<HTMLButtonElement>('#caliper-toggle');
+  let protectedRegions: ProtectedRegion[]=[];
+  let unknownRegions: RegionBox[]=[];
+  let unknownRegionCount=0;
+  let observedOpenBoundaries: OpenBoundary[]=[];
+  let geometryEvidence: GeometryEvidence | null=null;
+  let points: Point3[]=[],cadPoints: Point3[]=[],proposalPoints: Point3[]=[],uncertaintyPoints: Point3[]=[],center: Point3=[0,0,0],extent=1,yaw=.65,pitch=.38,zoom=1;
+  let scanPreviewCaption: (() => string) | null=null,cadPreviewCaption: (() => string) | null=null;
  let scanUnits='source_units',cadUnits='source_units';
  let scanSourceKind='SCAN_POINT_CLOUD',cadSourceKind='CAD_PREVIEW';
- let scanSamplingResolution=null,cadSamplingResolution=null,scanFrameId=null,cadFrameId=null;
- let symmetryHeatmap=null,deviationHeatmap=null,symmetryHeatmapEnabled=false;
- const heatmapModeSelect=document.getElementById('viewer-heatmap-mode');
+  let scanSamplingResolution: number | null=null,cadSamplingResolution: number | null=null,scanFrameId: string | null=null,cadFrameId: string | null=null;
+  let symmetryHeatmap: SymmetryHeatmap | null=null,deviationHeatmap: DeviationHeatmap | null=null,symmetryHeatmapEnabled=false;
+  const heatmapModeSelect=document.querySelector<HTMLSelectElement>('#viewer-heatmap-mode');
  const heatmapLegend=document.getElementById('viewer-heatmap-legend');
  const symmetryController=window.Scan2CADViewerSymmetryController.create({
    modeSelect:heatmapModeSelect,legend:heatmapLegend,getPoints:()=>points,getUnits:()=>scanUnits,
@@ -51,7 +97,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  });
  const {clear:clearDeviationHeatmap,set:setDeviationHeatmap,setAvailable:setDeviationAvailable,
    setTolerance:setDeviationTolerance,renderLegend:renderDeviationLegend}=deviationController;
- const heatmapBuffers=[];
+  const heatmapBuffers: WebGLBuffer[]=[];
  const fixtureComparisonController=window.Scan2CADViewerFixtureComparison.create({
    getScanPoints:()=>points,getProposalPoints:()=>proposalPoints,getUncertaintyPoints:()=>uncertaintyPoints,
    setScanPoints:value=>{points=value},setProposalPoints:value=>{proposalPoints=value},
@@ -65,25 +111,25 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  });
  const {set:setFixtureComparison,show:showFixtureComparison,clear:clearFixtureComparison,
    has:hasFixtureComparison}=fixtureComparisonController;
- let axisGizmo=null;
+  let axisGizmo: AxisGizmo | null=null;
  const axisGizmoController=window.Scan2CADViewerAxisGizmo.create({
    hasSymmetryHeatmap:()=>Boolean(symmetryHeatmap),clearSymmetryHeatmap,
    setAxisGizmo:axis=>{axisGizmo=axis},getAxisGizmo:()=>axisGizmo,
-   setAxisOrigin:origin=>{axisGizmo.origin=origin},getCamera:()=>({extent,yaw,pitch}),
+    setAxisOrigin:origin=>{if(axisGizmo)axisGizmo.origin=origin},getCamera:()=>({extent,yaw,pitch}),
    getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
-   projectDepth:origin=>projection(origin)[3],axisHandle,axisOverlay,
+    projectDepth:origin=>projection(origin)[3],axisHandle,axisOverlay,
    axisSegments,getLayerVisible:()=>layerVisibility.axis,hasGeometry:()=>Boolean(points.length||cadPoints.length),
    getExtent:()=>extent,
    buildSegments:(origin,direction,gizmo,radius,directions)=>window.Scan2CADSymmetryGizmo.buildAxisGizmoSegments(origin,direction,gizmo,radius,directions),
-   projectToCanvas:(point,width,height)=>projectToCanvas(point,width,height),
+    projectToCanvas:(point,width,height)=>{const [x,y]=projectToCanvas(point,width,height);return [x,y]},
    createSvgLine:()=>document.createElementNS('http://www.w3.org/2000/svg','line'),
    localizedError,translate:key=>t(key),bindAttribute,draw
  });
- let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
+  let caliperMode=false,caliperPoints: CaliperPoint[]=[],lastCaliperMeasurement: CaliperMeasurement | null=null;
  const caliperOverlayController=window.Scan2CADViewerCaliperOverlay.create({
    overlay:caliperOverlay,getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
    isActive:()=>caliperMode,getPoints:()=>caliperPoints,getMeasurement:()=>lastCaliperMeasurement,
-   project:projectToCanvas,createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),
+    project:(point,width,height)=>{const [x,y]=projectToCanvas(point,width,height);return [x,y]},createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),
    bindText,translate:key=>t(key)
  });
  const triadOverlayController=window.Scan2CADViewerTriadOverlay.create({
@@ -111,13 +157,15 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),
    bindText,translate:(key,values)=>t(key,values)
  });
- let dragging=false,last=null,pointerStart=null,pointerMoved=false;
- let pickCallback=null,selectedPoint=null;
- let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
-  let gl=null,software=null,contextLost=false,statusBeforeContextLoss='',program=null,buffer=null,cadBuffer=null,cadSurfaceBuffer=null,cadIndexBuffer=null,proposalBuffer=null,uncertaintyBuffer=null,selectionBuffer=null,cadFeatureSelectionBuffer=null,featureScanBuffer=null,ghostBuffer=null,ghostLines=[],u={};
+  let dragging=false,last: [number, number] | null=null,pointerStart: [number, number] | null=null,pointerMoved=false;
+  let pickCallback: ((point: Point3) => boolean) | null=null,selectedPoint: Point3 | null=null;
+  let areaSelectionCallback: ((points: Point3[]) => void) | null=null;
+  let areaSelectionMode: '' | 'rectangle' | 'lasso'='';
+  let areaSelectionStart: [number, number] | null=null,areaSelectionPointerId: number | null=null,areaSelectionPath: [number, number][]=[],areaSelectionLimit=256;
+   let gl: WebGL2RenderingContext | null=null,software: CanvasRenderingContext2D | null=null,contextLost=false,statusBeforeContextLoss='',program: WebGLProgram | null=null,buffer: WebGLBuffer | null=null,cadBuffer: WebGLBuffer | null=null,cadSurfaceBuffer: WebGLBuffer | null=null,cadIndexBuffer: WebGLBuffer | null=null,proposalBuffer: WebGLBuffer | null=null,uncertaintyBuffer: WebGLBuffer | null=null,selectionBuffer: WebGLBuffer | null=null,cadFeatureSelectionBuffer: WebGLBuffer | null=null,featureScanBuffer: WebGLBuffer | null=null,ghostBuffer: WebGLBuffer | null=null,ghostLines: number[]=[],u: Uniforms={center:null,scale:null,yaw:null,pitch:null,zoom:null,pointSize:null,aspect:null,color:null,surfaceMode:null};
   const contextLossMessage=()=>(t("viewer.module.3d.graphics.connection.lost.waiting.for.recovery"));
- let cadMeshVertices=[],cadMeshFaces=[],cadTriangles=[],cadFaceBindings=[],selectedCadFaceIndex=null,selectedCadFeatureId=null,cadFeaturePickCallback=null,featureScanPoints=[];
- let cachedFeatureId=null,cachedFeatureFaces=null,cachedFeatureBuffer=null,cachedFeatureCount=0;
+   let cadMeshVertices: Point3[]=[],cadMeshFaces: TriangleIndices[]=[],cadTriangles: Triangle3[]=[],cadFaceBindings: FaceBinding[]=[],selectedCadFaceIndex: number | null=null,selectedCadFeatureId: string | null=null,cadFeaturePickCallback: ((picked: { feature_id: string; face_index: number; source_kind: string }) => boolean) | null=null,featureScanPoints: Point3[]=[];
+  let cachedFeatureId: string | null=null,cachedFeatureFaces: TriangleIndices[] | null=null,cachedFeatureBuffer: WebGLBuffer | null=null,cachedFeatureCount=0;
  const featureSelectionController=window.Scan2CADViewerFeatureSelection.create({
    getData:()=>({points,triangles:cadTriangles,bindings:cadFaceBindings,scanFrameId,cadFrameId,scanUnits,cadUnits,scanSamplingResolution,cadSamplingResolution}),
    setSelection:featureId=>{selectedCadFeatureId=featureId;selectedCadFaceIndex=null},
@@ -168,40 +216,52 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
          pixel=vec4(mix(u_color*0.75,min(vec3(1.0),u_color*1.25),t),1.);
        }
       }`;
-  function initializeWebGL(){
-    try {gl=canvas.getContext('webgl2',{antialias:true,alpha:false});}catch(_){gl=null}
-    if(!gl)return false;
-    const compile=(type,source)=>{const sh=gl.createShader(type);gl.shaderSource(sh,source);
-       gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;};
+  function initializeWebGL(): boolean {
+    try {gl=canvas.getContext('webgl2',{antialias:true,alpha:false});}catch{gl=null}
+    const context=gl;
+    if(!context)return false;
+    const compile=(type: GLenum,source: string): WebGLShader=>{
+      const shader=context.createShader(type);
+      if(!shader)throw new Error('WebGL shader allocation failed.');
+      context.shaderSource(shader,source);
+      context.compileShader(shader);
+    if(!context.getShaderParameter(shader,context.COMPILE_STATUS))throw Error(context.getShaderInfoLog(shader) ?? 'Shader compilation failed.');
+      return shader;
+    };
    try{
-     program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));
-     gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
-     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-     buffer=gl.createBuffer();cadBuffer=gl.createBuffer();cadSurfaceBuffer=gl.createBuffer();cadIndexBuffer=gl.createBuffer();proposalBuffer=gl.createBuffer();uncertaintyBuffer=gl.createBuffer();selectionBuffer=gl.createBuffer();cadFeatureSelectionBuffer=gl.createBuffer();featureScanBuffer=gl.createBuffer();ghostBuffer=gl.createBuffer();
-     heatmapBuffers.length=0;while(heatmapBuffers.length<6)heatmapBuffers.push(gl.createBuffer());
-     u.center=gl.getUniformLocation(program,'u_center');
-     u.scale=gl.getUniformLocation(program,'u_scale');u.yaw=gl.getUniformLocation(program,'u_yaw');
-     u.pitch=gl.getUniformLocation(program,'u_pitch');u.zoom=gl.getUniformLocation(program,'u_zoom');
-     u.pointSize=gl.getUniformLocation(program,'u_point_size');
-     u.aspect=gl.getUniformLocation(program,'u_aspect');
-     u.color=gl.getUniformLocation(program,'u_color');
-     u.surfaceMode=gl.getUniformLocation(program,'u_surface_mode');
+      const linkedProgram=context.createProgram();
+      if(!linkedProgram)throw new Error('WebGL program allocation failed.');
+      program=linkedProgram;
+      context.attachShader(linkedProgram,compile(context.VERTEX_SHADER,vertex));
+      context.attachShader(linkedProgram,compile(context.FRAGMENT_SHADER,fragment));
+      context.linkProgram(linkedProgram);
+      if(!context.getProgramParameter(linkedProgram,context.LINK_STATUS))throw Error(context.getProgramInfoLog(linkedProgram) ?? 'WebGL program linking failed.');
+      buffer=context.createBuffer();cadBuffer=context.createBuffer();cadSurfaceBuffer=context.createBuffer();cadIndexBuffer=context.createBuffer();proposalBuffer=context.createBuffer();uncertaintyBuffer=context.createBuffer();selectionBuffer=context.createBuffer();cadFeatureSelectionBuffer=context.createBuffer();featureScanBuffer=context.createBuffer();ghostBuffer=context.createBuffer();
+      if(!buffer||!cadBuffer||!cadSurfaceBuffer||!cadIndexBuffer||!proposalBuffer||!uncertaintyBuffer||!selectionBuffer||!cadFeatureSelectionBuffer||!featureScanBuffer||!ghostBuffer)throw new Error('WebGL buffer allocation failed.');
+      heatmapBuffers.length=0;while(heatmapBuffers.length<6){const heatmapBuffer=context.createBuffer();if(!heatmapBuffer)throw new Error('WebGL heatmap buffer allocation failed.');heatmapBuffers.push(heatmapBuffer)}
+      u.center=context.getUniformLocation(linkedProgram,'u_center');
+      u.scale=context.getUniformLocation(linkedProgram,'u_scale');u.yaw=context.getUniformLocation(linkedProgram,'u_yaw');
+      u.pitch=context.getUniformLocation(linkedProgram,'u_pitch');u.zoom=context.getUniformLocation(linkedProgram,'u_zoom');
+      u.pointSize=context.getUniformLocation(linkedProgram,'u_point_size');
+      u.aspect=context.getUniformLocation(linkedProgram,'u_aspect');
+      u.color=context.getUniformLocation(linkedProgram,'u_color');
+      u.surfaceMode=context.getUniformLocation(linkedProgram,'u_surface_mode');
       return true;
     }catch(error){bindText(status,()=>t("copy.the.3d.shader.could.not.be.initialized")+String(error));gl=null;return false;}
  }
-  initializeWebGL();
+   initializeWebGL();
  if(!gl)software=canvas.getContext('2d');
  function currentCamera() {
    return { center, extent, yaw, pitch, zoom, nearClip: 0.1, farClip: 100.0 };
  }
- function fitVisibleGeometryZoom(targetYaw=yaw,targetPitch=pitch,pointSets=null){
+  function fitVisibleGeometryZoom(targetYaw: number=yaw,targetPitch: number=pitch,pointSets: readonly (readonly Point3[])[] | null=null): number{
    return window.Scan2CADViewerFit.fitVisibleGeometryZoom({
      layerVisibility,points,cadMeshVertices,cadPoints,proposalPoints,uncertaintyPoints,
      unknownRegions,observedOpenBoundaries,camera:currentCamera(),canvas,targetYaw,targetPitch,
      ...(pointSets ? {pointSets} : {}),
    })||1;
  }
- function projection(p, width, height){
+  function projection(p: Point3): Projection4 {
    if (window.Scan2CADCameraProjection) {
      const v = window.Scan2CADCameraProjection.transformWorldToView(p, currentCamera());
      return [v.x, v.y, v.z, v.denom];
@@ -213,13 +273,13 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    const zz=Math.sin(pitch)*b+Math.cos(pitch)*z;
    return [x,y,zz,3.4/zoom-zz];
  }
- function projectToCanvas(point,width,height){
+  function projectToCanvas(point: Point3,width: number,height: number): ViewerProjectedPoint {
    const w = width || canvas.clientWidth || 960;
    const h = height || canvas.clientHeight || 330;
    if (window.Scan2CADCameraProjection) {
      return window.Scan2CADCameraProjection.projectPointToScreen(point, currentCamera(), w, h);
    }
-   const [x,y,z,d]=projection(point,w,h);
+    const [x,y,,d]=projection(point);
    if (!Number.isFinite(d) || d < 0.1 || d > 100.0) return [NaN, NaN, -1];
    const aspect = (w && h) ? w / h : 1.0;
    return [(x/(d*aspect)+.5)*w,(.5-y/d)*h,d];
@@ -247,7 +307,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    const navigationHint=document.getElementById('viewer-navigation-hint');
    if(navigationHint)navigationHint.hidden=!available.scan&&!available.cad;
  }
- function setPreviewMode(mode){
+  function setPreviewMode(mode: string | undefined): boolean{
    const visibility=window.Scan2CADViewerLayers?.choosePreviewMode(mode,points.length>0,cadPoints.length>0||cadMeshFaces.length>0);
    if(!visibility)return false;
    // These buttons only display already loaded layers. They never fetch data or
@@ -267,14 +327,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    bindText(status,caption);
  }
  for(const control of previewModeControls){
-   control.addEventListener('click',()=>setPreviewMode(control.dataset.viewMode));
+    control.addEventListener('click',()=>setPreviewMode(control.dataset['viewMode']));
  }
  onLocaleChange(syncLayerControls);
  window.addEventListener('DOMContentLoaded',syncLayerControls);
  for(const control of layerControls){
-   const layer=control.dataset.viewLayer;
-   if(!Object.prototype.hasOwnProperty.call(layerVisibility,layer))continue;
-   layerVisibility[layer]=control.checked;
+    const layer=control.dataset['viewLayer'];
+    if(layer!=='scan'&&layer!=='cad'&&layer!=='proposal'&&layer!=='uncertainty'&&layer!=='unknown'&&layer!=='protected'&&layer!=='axis')continue;
+      layerVisibility[layer]=control.checked;
    control.addEventListener('change',()=>{
      layerVisibility[layer]=control.checked;
      if(layer==='scan'||layer==='cad')updatePreviewCaption();
@@ -300,13 +360,16 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      const activeHeatmap=heatmapModeSelect?.value==='symmetry'?symmetryHeatmap:heatmapModeSelect?.value==='deviation'?deviationHeatmap:null;
      if(layerVisibility.scan&&activeHeatmap){
        gl.uniform1f(u.pointSize,8.0);
-       heatmapBuffers.forEach((target,index)=>{
+        heatmapBuffers.forEach((target,index)=>{
+          const context=gl;
+          if(!context)return;
          const group=activeHeatmap.groups[index];
-         if(!group?.length)return;
-         gl.uniform3f(u.color,...[1,3,5].map(offset=>parseInt(heatmapColors[index].slice(offset,offset+2),16)/255));
-         gl.bindBuffer(gl.ARRAY_BUFFER,target);
-         gl.bufferData(gl.ARRAY_BUFFER,window.Scan2CADDeviationHeatmap.packHeatmapPoints(group),gl.DYNAMIC_DRAW);
-         gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,group.length);
+          const color=heatmapColors[index];
+          if(!group?.length||!color)return;
+          context.uniform3f(u.color,parseInt(color.slice(1,3),16)/255,parseInt(color.slice(3,5),16)/255,parseInt(color.slice(5,7),16)/255);
+          context.bindBuffer(context.ARRAY_BUFFER,target);
+          context.bufferData(context.ARRAY_BUFFER,window.Scan2CADDeviationHeatmap.packHeatmapPoints(group),context.DYNAMIC_DRAW);
+          context.vertexAttribPointer(a,3,context.FLOAT,false,0,0);context.drawArrays(context.POINTS,0,group.length);
        });
      }else if(layerVisibility.scan&&points.length>0&&buffer){
        gl.uniform1f(u.pointSize,8.0);
@@ -325,9 +388,9 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
        if(selectedCadFeatureId&&cadFeatureSelectionBuffer){
          if(cachedFeatureId!==selectedCadFeatureId||cachedFeatureFaces!==cadMeshFaces||cachedFeatureBuffer!==cadFeatureSelectionBuffer){
            const featureTriangles=cadMeshFaces.filter((_,index)=>cadFaceBindings[index]?.feature_id===selectedCadFeatureId);
-           if(featureTriangles.length){
+            if(featureTriangles.length){
              gl.bindBuffer(gl.ARRAY_BUFFER,cadFeatureSelectionBuffer);
-             gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(featureTriangles.flatMap(face=>face.flatMap(i=>cadMeshVertices[i]))),gl.DYNAMIC_DRAW);
+              gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(featureTriangles.flatMap(face=>face.flatMap(i=>cadMeshVertices[i] ?? []))),gl.DYNAMIC_DRAW);
            }
            cachedFeatureId=selectedCadFeatureId;cachedFeatureFaces=cadMeshFaces;cachedFeatureBuffer=cadFeatureSelectionBuffer;
            cachedFeatureCount=featureTriangles.length;
@@ -341,8 +404,11 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
          cachedFeatureId=null;
          gl.uniform3f(u.color,1.0,0.55,0.12);gl.uniform1i(u.surfaceMode,1);
          gl.bindBuffer(gl.ARRAY_BUFFER,cadFeatureSelectionBuffer);
-         gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cadMeshFaces[selectedCadFaceIndex].flatMap(i=>cadMeshVertices[i])),gl.DYNAMIC_DRAW);
-         gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3);gl.uniform1i(u.surfaceMode,0);
+          const selectedFace=cadMeshFaces[selectedCadFaceIndex];
+          if(selectedFace){
+            gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(selectedFace.flatMap(i=>cadMeshVertices[i] ?? [])),gl.DYNAMIC_DRAW);
+            gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3);gl.uniform1i(u.surfaceMode,0);
+          }
        }
      }else if(layerVisibility.cad&&cadPoints.length>0&&cadBuffer){
        gl.uniform1f(u.pointSize,8.0);
@@ -391,7 +457,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      // Painter's order gives the 2D fallback the same front-most point behavior.
      visiblePoints.map(item=>({...item,proj:projectToCanvas(item.point,canvas.width,canvas.height)})).filter(item=>Number.isFinite(item.proj[0]))
        .sort((a,b)=>b.proj[2]-a.proj[2])
-       .forEach(({point,color,size,proj:[px,py,d]})=>{
+        .forEach(({color,size,proj:[px,py,d]})=>{
          software.fillStyle=color;software.beginPath();software.arc(px,py,Math.max(1,size/d*dpr),0,Math.PI*2);software.fill();
        });
      if(layerVisibility.scan&&selectedPoint){
@@ -407,8 +473,8 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      if(ghostLines.length>0){
        software.strokeStyle='#38bdf8';software.lineWidth=2;
        for(let i=0;i<ghostLines.length;i+=6){
-         const p1=projectToCanvas([ghostLines[i],ghostLines[i+1],ghostLines[i+2]],canvas.width,canvas.height);
-         const p2=projectToCanvas([ghostLines[i+3],ghostLines[i+4],ghostLines[i+5]],canvas.width,canvas.height);
+          const p1=projectToCanvas([ghostLines[i]!,ghostLines[i+1]!,ghostLines[i+2]!],canvas.width,canvas.height);
+          const p2=projectToCanvas([ghostLines[i+3]!,ghostLines[i+4]!,ghostLines[i+5]!],canvas.width,canvas.height);
          if(Number.isFinite(p1[0])&&Number.isFinite(p2[0])){
            software.beginPath();software.moveTo(p1[0],p1[1]);software.lineTo(p2[0],p2[1]);software.stroke();
          }
@@ -417,7 +483,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    }
    renderProtectedRegions();renderUnknownRegions();renderAxisOverlay();renderCaliperOverlay();renderTriadOverlay();
  }
- function setPreview(data){
+  function setPreview(data: unknown): void{
    const preview=window.Scan2CADViewerScanPreview.prepare(data);
    points=preview.points;
    layerVisibility.scan=true;
@@ -431,7 +497,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    axisGizmo=null;axisGizmoController.clear();
    proposalPoints=[];uncertaintyPoints=[];
    const {min:lo,max:hi}=preview.bounds;
-   center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
+    center=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];extent=Math.max(1e-9,hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
    if(gl&&buffer){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points.flat()),gl.STATIC_DRAW);}
    yaw=.65;pitch=.38;zoom=fitVisibleGeometryZoom(yaw,pitch,[points]);
    const badge=()=>preview.badge==='original'?t("viewer.setPreview.original.scan")
@@ -458,11 +524,11 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    setUncertaintyPoints:next=>{uncertaintyPoints=next;if(gl&&uncertaintyBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,uncertaintyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(next.flat()),gl.STATIC_DRAW);}},
    bindText,translate:(key,values)=>t(key,values),localizedError,draw
  });
- function setProposalPreview(data,description){viewerEvidence.setProposalPreview(data,description)}
- function setUncertaintyPreview(data){viewerEvidence.setUncertaintyPreview(data)}
- function setBoundaryPreview(data){viewerEvidence.setBoundaryPreview(data)}
- function setAxisGizmo(data,onMove){axisGizmoController.set(data,onMove)}
- function setCadPreview(data){
+  function setProposalPreview(data: unknown,description?: string | (() => string)): void{viewerEvidence.setProposalPreview(data,description)}
+  function setUncertaintyPreview(data: unknown): void{viewerEvidence.setUncertaintyPreview(data)}
+  function setBoundaryPreview(data: unknown): void{viewerEvidence.setBoundaryPreview(data)}
+  function setAxisGizmo(data: unknown,onMove?: (origin: Point3) => void): void{axisGizmoController.set(data,onMove)}
+  function setCadPreview(data: unknown): void{
    const preview=window.Scan2CADViewerCadPreview.prepare(data);
    const hasMesh=preview.hasMesh;
    selectedCadFaceIndex=null;selectedCadFeatureId=null;cadFeaturePickCallback=null;featureScanPoints=[];
@@ -476,7 +542,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    layerVisibility.cad=true;
    if(points.length===0&&preview.bounds){
      const {min:lo,max:hi}=preview.bounds;
-     center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
+      center=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];extent=Math.max(1e-9,hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
      yaw=.65;pitch=.38;zoom=fitVisibleGeometryZoom(yaw,pitch,[cadMeshVertices.length?cadMeshVertices:cadPoints]);
    }
    if(gl&&cadBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,cadBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cadPoints.flat()),gl.STATIC_DRAW);}
@@ -500,7 +566,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    updatePreviewCaption();
    draw();
  }
- function selectCadFeature(featureId){
+  function selectCadFeature(featureId: string): boolean{
    return featureSelectionController.select(featureId);
  }
  canvas.addEventListener('pointerdown',e=>{
@@ -546,7 +612,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    else if(e.key==='+')zoom=Math.min(6,zoom*1.2);
    else if(e.key==='-')zoom=Math.max(.2,zoom/1.2);
    else return;cancelViewAnimation();e.preventDefault();draw();});
-  function setCaliperMode(active){
+   function setCaliperMode(active: boolean): void{
     caliperMode=active;
     caliperPoints=[];
     lastCaliperMeasurement=null;
@@ -568,26 +634,26 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
       bindText(status,()=>t("viewer.restoreWebGL.3d.graphics.could.not.be.restarted.after.recovery"));
       return;
     }
-    if(status.textContent===contextLossMessage())bindText(status,()=>statusBeforeContextLoss);
-    const upload=(target,data)=>{gl.bindBuffer(gl.ARRAY_BUFFER,target);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data.flat()),gl.STATIC_DRAW);};
-    upload(buffer,points);upload(cadBuffer,cadPoints);upload(proposalBuffer,proposalPoints);upload(uncertaintyBuffer,uncertaintyPoints);
+    if(status?.textContent===contextLossMessage())bindText(status,()=>statusBeforeContextLoss);
+    const context=gl;
+    if(!context){contextLost=true;return;}
+    const uploadPoints=(target: WebGLBuffer | null,data: readonly Point3[]): void=>{if(!target)return;context.bindBuffer(context.ARRAY_BUFFER,target);context.bufferData(context.ARRAY_BUFFER,new Float32Array(data.flat()),context.STATIC_DRAW);};
+    const uploadFloats=(target: WebGLBuffer | null,data: readonly number[]): void=>{if(!target)return;context.bindBuffer(context.ARRAY_BUFFER,target);context.bufferData(context.ARRAY_BUFFER,new Float32Array(data),context.STATIC_DRAW);};
+    uploadPoints(buffer,points);uploadPoints(cadBuffer,cadPoints);uploadPoints(proposalBuffer,proposalPoints);uploadPoints(uncertaintyBuffer,uncertaintyPoints);
     if(cadMeshVertices.length&&cadMeshFaces.length){
-      upload(cadSurfaceBuffer,cadMeshVertices);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cadIndexBuffer);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(cadMeshFaces.flat()),gl.STATIC_DRAW);
+      uploadPoints(cadSurfaceBuffer,cadMeshVertices);
+      if(cadIndexBuffer){context.bindBuffer(context.ELEMENT_ARRAY_BUFFER,cadIndexBuffer);context.bufferData(context.ELEMENT_ARRAY_BUFFER,new Uint32Array(cadMeshFaces.flat()),context.STATIC_DRAW);}
     }
-    if(selectedPoint)upload(selectionBuffer,[selectedPoint]);
-    if(ghostLines.length&&ghostBuffer)upload(ghostBuffer,ghostLines);
+    if(selectedPoint)uploadPoints(selectionBuffer,[selectedPoint]);
+    if(ghostLines.length&&ghostBuffer)uploadFloats(ghostBuffer,ghostLines);
     draw();
   }
-  window.Scan2CADViewerLifecycle?.attachViewerLifecycle(canvas,draw,
-    ()=>{contextLost=true;statusBeforeContextLoss=status.textContent;bindText(status,()=>contextLossMessage());},restoreWebGL,window);
+   window.Scan2CADViewerLifecycle?.attachViewerLifecycle(canvas,draw,
+     ()=>{contextLost=true;statusBeforeContextLoss=status?.textContent ?? '';bindText(status,()=>contextLossMessage());},restoreWebGL,window);
 
-  function pickPoint(clientX,clientY){
+   function pickPoint(clientX: number,clientY: number): CaliperPoint | null{
     const rect=canvas.getBoundingClientRect();
-    const dpr=Math.min(2,window.devicePixelRatio||1);
-    const mx=(clientX-rect.left)*dpr,my=(clientY-rect.top)*dpr;
-    const pool=[];
+     const pool: CaliperPoint[]=[];
     if(layerVisibility.scan)for(const point of points)
       pool.push({point,source_kind:scanSourceKind,sampling_resolution_mm:scanSamplingResolution,units:scanUnits});
     if(layerVisibility.cad)for(const point of cadPoints)
@@ -609,11 +675,11 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     return best;
   }
 
-  function selectionPosition(event){
+   function selectionPosition(event: PointerEvent): [number,number]{
     const rect=canvas.getBoundingClientRect();
     return [event.clientX-rect.left,event.clientY-rect.top];
   }
-  function renderAreaSelection(pointsToDraw,closed=false){
+   function renderAreaSelection(pointsToDraw: [number,number][],closed=false): void{
     if(!selectionOverlay)return;
     selectionOverlay.replaceChildren();
     if(!pointsToDraw.length)return;
@@ -630,7 +696,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     areaSelectionCallback=null;areaSelectionMode='';areaSelectionStart=null;areaSelectionPointerId=null;areaSelectionPath=[];
     renderAreaSelection([]);
   }
-  function finishAreaSelection(event,cancelled=false){
+   function finishAreaSelection(event: PointerEvent,cancelled=false): boolean{
     if(!areaSelectionCallback||areaSelectionPointerId!==event.pointerId)return false;
     const callback=areaSelectionCallback,mode=areaSelectionMode;
     let polygon=areaSelectionPath;
@@ -649,7 +715,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     },polygon,areaSelectionLimit,8,true);
     callback(selected);draw();return true;
   }
-  function startAreaSelection(mode,callback,limit=256){
+   function startAreaSelection(mode: 'rectangle'|'lasso',callback: (selected: Point3[])=>void,limit=256): boolean{
     if(!['rectangle','lasso'].includes(mode)||typeof callback!=='function'||!points.length||!layerVisibility.scan||
        !Number.isSafeInteger(limit)||limit<1||limit>512)return false;
     clearAreaSelection();window.scan2cadViewer?.cancelPointSelection();setCaliperMode(false);
@@ -661,21 +727,22 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     if(cadFeaturePickCallback){
       if(pointerMoved)return;
       const rect=canvas.getBoundingClientRect(),width=canvas.clientWidth||rect.width||960,height=canvas.clientHeight||rect.height||330;
-      const project=point=>projectToCanvas(point,width,height),x=e.clientX-rect.left,y=e.clientY-rect.top;
+       const project=(point: Point3)=>projectToCanvas(point,width,height),x=e.clientX-rect.left,y=e.clientY-rect.top;
       let picked=layerVisibility.cad?window.Scan2CADViewerPicking.pickProjectedBoundTriangle(cadTriangles,cadFaceBindings,project,x,y):null;
       let sourceKind='CAD_FACE';
       if(layerVisibility.scan&&scanFrameId&&scanFrameId===cadFrameId&&scanUnits==='mm'&&cadUnits==='mm'&&
-         Number.isFinite(scanSamplingResolution)&&scanSamplingResolution>0&&Number.isFinite(cadSamplingResolution)&&cadSamplingResolution>0){
+          scanSamplingResolution!==null&&Number.isFinite(scanSamplingResolution)&&scanSamplingResolution>0&&cadSamplingResolution!==null&&Number.isFinite(cadSamplingResolution)&&cadSamplingResolution>0){
         const scanPoint=window.Scan2CADViewerPicking.pickProjectedPoint(points,project,x,y,12);
         if(scanPoint){
           const [scanX,scanY]=project(scanPoint),scanSurface=window.Scan2CADViewerPicking.pickProjectedBoundTriangle(cadTriangles,cadFaceBindings,project,scanX,scanY);
           const tolerance=Math.max(scanSamplingResolution,cadSamplingResolution)*3;
-          if(scanSurface&&Math.hypot(...scanPoint.map((value,index)=>value-scanSurface.point[index]))<=tolerance){picked=scanSurface;sourceKind='SCAN_POINT';}
+      if(scanSurface&&Math.hypot(scanPoint[0]-scanSurface.point[0],scanPoint[1]-scanSurface.point[1],scanPoint[2]-scanSurface.point[2])<=tolerance){picked=scanSurface;sourceKind='SCAN_POINT';}
         }
       }
       if(!picked){bindText(status,()=>t("viewer.module.this.visible.face.or.matching.scan.point.has"));return;}
-      const callback=cadFeaturePickCallback;selectCadFeature(picked.binding.feature_id);
-      const keepSelecting=callback({...picked.binding,face_index:picked.face_index,source_kind:sourceKind})===true;
+       if(typeof picked.binding.feature_id!=='string')return;
+       const callback=cadFeaturePickCallback;selectCadFeature(picked.binding.feature_id);
+      const keepSelecting=callback({feature_id:picked.binding.feature_id,face_index:picked.face_index,source_kind:sourceKind})===true;
       if(!keepSelecting)cadFeaturePickCallback=null;draw();return;
     }
     if(pickCallback){
@@ -702,14 +769,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
       bindText(status,()=>t("viewer.module.first.point.selected.click.a.second.point.to"));
       draw();
     }else if(caliperPoints.length>=2){
-      const [first,second]=caliperPoints;
+       const [first,second]=caliperPoints as [CaliperPoint,CaliperPoint];
       const p1=first.point,p2=second.point;
       const d=Math.hypot(p1[0]-p2[0],p1[1]-p2[1],p1[2]-p2[2]);
       const dx=Math.abs(p1[0]-p2[0]),dy=Math.abs(p1[1]-p2[1]),dz=Math.abs(p1[2]-p2[2]);
       const units=first.units;
-      const sampling=[first.sampling_resolution_mm,second.sampling_resolution_mm].filter(Number.isFinite);
+       const sampling=[first.sampling_resolution_mm,second.sampling_resolution_mm].filter((value): value is number=>value!==null&&Number.isFinite(value));
       const resolution=()=>(sampling.length?t("viewer.module.estimated.sampling.resolution.mm",{p1:Math.max(...sampling).toFixed(3)}):t("viewer.module.sampling.resolution.unknown"));
-      bindText(status,()=>window.Scan2CADCleaningUnits.formatCaliperResult(d,[dx,dy,dz],units)+
+      bindText(status,()=>window.Scan2CADCleaningUnits!.formatCaliperResult(d,[dx,dy,dz],units)+
         t("copy.source",{p1:first.source_kind,p2:second.source_kind,p3:resolution()}));
       lastCaliperMeasurement={p1,p2,distance:d,dx,dy,dz};
       caliperPoints=[];
@@ -717,7 +784,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     }
   });
 
-  function setGhostWireframe(spec){
+  function setGhostWireframe(spec: GhostWireframeSpec | null): void{
     if(!spec){ghostLines=[];draw();return;}
     ghostLines=window.Scan2CADGhostWireframe?.buildGhostWireframe(spec.type,spec.params)||[];
     if(gl&&ghostBuffer){
@@ -726,7 +793,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     }
     draw();
   }
-  function setNbvOverlay(nbvData){
+   function setNbvOverlay(nbvData: unknown): void{
     if(!nbvData){setGhostWireframe(null);return;}
     if(window.Scan2CADNbvOverlay&&typeof window.Scan2CADNbvOverlay.buildNbvLineSegments==='function'){
       try{
@@ -737,12 +804,12 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
       }
     }
   }
-  let viewAnimId=null;
+   let viewAnimId: number | null=null;
   function cancelViewAnimation(){
     if(viewAnimId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(viewAnimId);
     viewAnimId=null;
   }
-  function animateView(targetYaw,targetPitch,targetZoom=1){
+   function animateView(targetYaw: number,targetPitch: number,targetZoom=1): void{
     cancelViewAnimation();
     if(typeof requestAnimationFrame!=='function'){
       yaw=targetYaw;pitch=targetPitch;zoom=targetZoom;draw();return;
@@ -755,7 +822,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     const dz=targetZoom-startZoom;
     const duration=160;
     const startTime=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
-    function step(now){
+     function step(now: number): void{
       const t=Math.min(1,(now-startTime)/duration);
       const ease=1-Math.pow(1-t,3);
       yaw=startYaw+dy*ease;
@@ -771,7 +838,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     }
     viewAnimId=requestAnimationFrame(step);
   }
-  function setView(name){
+   function setView(name: string): void{
     let tYaw=.65,tPitch=.38,tZoom=1;
     if(name==='top'){tYaw=0;tPitch=1.55;}
     else if(name==='front'){tYaw=0;tPitch=0;}
@@ -780,8 +847,8 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     tZoom=fitVisibleGeometryZoom(tYaw,tPitch);
     animateView(tYaw,tPitch,tZoom);
   }
-  document.querySelectorAll('[data-cad-view]').forEach(btn=>{
-    btn.addEventListener('click',()=>setView(btn.dataset.cadView));
+   document.querySelectorAll<HTMLButtonElement>('[data-cad-view]').forEach(btn=>{
+    btn.addEventListener('click',()=>{const name=btn.dataset['cadView'];if(name)setView(name)});
   });
   window.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
@@ -836,40 +903,47 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  setProtectedRegions(regions){
   protectedRegionsRenderer.set(regions);
  },
-   setGeometryEvidence(record){
-   if(record===null||record===undefined){geometryEvidence=null;draw();return}
-   if(record.schema_version!==1||!Array.isArray(record.observed_regions)||!Array.isArray(record.inferred_regions)||!Array.isArray(record.unknown_regions)||!Array.isArray(record.completed_regions))throw localizedError(()=>(t("viewer.setGeometryEvidence.invalid.geometry.evidence")));
-   if(record.observed_regions.some(region=>
-    !(Number.isSafeInteger(region?.triangle_count)&&region.triangle_count>=0)&&
-    !(Number.isSafeInteger(region?.point_count)&&region.point_count>0)))throw localizedError(()=>(t("viewer.setGeometryEvidence.invalid.geometry.evidence")));
-   geometryEvidence={observed_regions:record.observed_regions.map(region=>({triangle_count:region.triangle_count||0,point_count:region.point_count||0})),
-    inferred_regions:record.inferred_regions.map(()=>({})),unknown_regions:record.unknown_regions.map(()=>({})),completed_regions:record.completed_regions.map(()=>({}))};draw();
+   setGeometryEvidence(value){
+    if(value===null||value===undefined){geometryEvidence=null;draw();return}
+    const record=typeof value==='object'&&value!==null&&!Array.isArray(value)?value as Record<string,unknown>:null;
+    const observed=record?.['observed_regions'],inferred=record?.['inferred_regions'],unknown=record?.['unknown_regions'],completed=record?.['completed_regions'];
+    if(!record||record['schema_version']!==1||!Array.isArray(observed)||!Array.isArray(inferred)||!Array.isArray(unknown)||!Array.isArray(completed))throw localizedError(()=>(t("viewer.setGeometryEvidence.invalid.geometry.evidence")));
+    const observedRegions=observed.map((value:unknown)=>typeof value==='object'&&value!==null&&!Array.isArray(value)?value as Record<string,unknown>:null);
+    if(observedRegions.some(region=>!region||!(Number.isSafeInteger(region['triangle_count'])&&typeof region['triangle_count']==='number'&&region['triangle_count']>=0)&&!(Number.isSafeInteger(region['point_count'])&&typeof region['point_count']==='number'&&region['point_count']>0)))throw localizedError(()=>(t("viewer.setGeometryEvidence.invalid.geometry.evidence")));
+    geometryEvidence={schema_version:1,observed_regions:observedRegions.map(region=>({triangle_count:typeof region?.['triangle_count']==='number'?region['triangle_count']:0,point_count:typeof region?.['point_count']==='number'?region['point_count']:0})),
+     inferred_regions:inferred,unknown_regions:unknown,completed_regions:completed};draw();
   },
   setUnknownRegions(regions){
    if(!Array.isArray(regions)||regions.length>32)throw localizedError(()=>(t("viewer.setUnknownRegions.invalid.unknown.regions")));
    unknownRegionCount=regions.length;
-   unknownRegions=regions.filter(region=>{
-     const hasMin=Array.isArray(region?.min),hasMax=Array.isArray(region?.max);
+    unknownRegions=regions.filter((value:unknown)=>{
+      const region=typeof value==='object'&&value!==null&&!Array.isArray(value)?value as Record<string,unknown>:null;
+      const hasMin=Array.isArray(region?.['min']),hasMax=Array.isArray(region?.['max']);
      if(!hasMin&&!hasMax)return false;
      if(!hasMin||!hasMax)throw localizedError(()=>(t("viewer.setUnknownRegions.invalid.unknown.region")));
      return true;
-   }).map(region=>{
+    }).map((value:unknown)=>{
+      const region=value as Record<string,unknown>,minimum=region['min'],maximum=region['max'];
      window.Scan2CADUnknownRegionGeometry.boxEdges(region);
-     return {min:[...region.min],max:[...region.max],reason:typeof region.reason==='string'?region.reason:''};
+      if(!isPoint3(minimum)||!isPoint3(maximum))throw localizedError(()=>(t("viewer.setUnknownRegions.invalid.unknown.region")));
+      return {min:minimum,max:maximum,reason:typeof region['reason']==='string'?region['reason']:''};
    });draw();
  },
   setObservedOpenBoundaries(regions){
    if(!Array.isArray(regions)||regions.length>32)throw localizedError(()=>(t("viewer.setObservedOpenBoundaries.invalid.scan.boundaries")));
-   observedOpenBoundaries=regions.map(region=>{
+    observedOpenBoundaries=regions.map((value:unknown)=>{
+      const region=typeof value==='object'&&value!==null&&!Array.isArray(value)?value as Record<string,unknown>:null;
+      if(!region)throw localizedError(()=>(t("viewer.setObservedOpenBoundaries.invalid.scan.boundaries")));
      window.Scan2CADUnknownRegionGeometry.boxEdges(region);
-     if(!Number.isSafeInteger(region.edge_count)||region.edge_count<1)throw localizedError(()=>(t("viewer.setObservedOpenBoundaries.invalid.scan.boundaries")));
-     return {min:[...region.min],max:[...region.max],edge_count:region.edge_count};
+      const minimum=region['min'],maximum=region['max'],edgeCount=region['edge_count'];
+      if(!isPoint3(minimum)||!isPoint3(maximum)||!Number.isSafeInteger(edgeCount)||typeof edgeCount!=='number'||edgeCount<1)throw localizedError(()=>(t("viewer.setObservedOpenBoundaries.invalid.scan.boundaries")));
+      return {min:minimum,max:maximum,edge_count:edgeCount};
    });draw();
   },
  startPointSelection(callback){if(!points.length||typeof callback!=='function')return false;setCaliperMode(false);pickCallback=callback;bindText(status,()=>t("viewer.startPointSelection.click.a.scan.point.it.is.only.a"));return true},
  startMultiPointSelection(callback){if(typeof callback!=='function')return false;return this.startPointSelection(point=>callback(point)===false?false:true)},
  cancelPointSelection(){pickCallback=null;selectedPoint=null;draw()},
-  clearAxisGizmo(){axisGizmo=null;axisGizmoController.clear();clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(hasFixtureComparison())showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];clearFixtureComparison();bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin],direction:[...axisGizmo.direction],gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?.map(v=>[...v])||null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
+   clearAxisGizmo(){axisGizmo=null;axisGizmoController.clear();clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(hasFixtureComparison())showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];clearFixtureComparison();bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin] as Point3,direction:[...axisGizmo.direction] as Point3,gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?([[...axisGizmo.directions[0]] as Point3,[...axisGizmo.directions[1]] as Point3] as [Point3,Point3]):null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
  draw();
 })();
 

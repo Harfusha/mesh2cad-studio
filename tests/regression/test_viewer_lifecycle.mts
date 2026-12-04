@@ -157,6 +157,12 @@ const heatmapMode = Object.assign(fakeTarget(), {
   querySelector: (_selector: string) => ({setAttribute(_name: string, _value: string) {}, removeAttribute(_name: string) {}}),
 });
 const viewerDocument = {
+  querySelector(selector: string) {
+    if (selector === '#scan-viewport') return viewerCanvas;
+    if (selector === '#scan-axis-segments') return {replaceChildren() {}, appendChild() {}};
+    if (selector === '#viewer-heatmap-mode') return heatmapMode;
+    return null;
+  },
   getElementById(id: string) {
     if (id === 'scan-viewport') return viewerCanvas;
     if (id === 'scan-viewport-status') return viewerStatus;
@@ -198,10 +204,10 @@ const protectedRegionsSource = readFileSync(path.resolve('web/dist/viewer-protec
 vm.runInNewContext(protectedRegionsSource, { window: viewerWindow, globalThis: viewerWindow });
 const unknownRegionsSource = readFileSync(path.resolve('web/dist/viewer-unknown-regions.js'), 'utf8');
 vm.runInNewContext(unknownRegionsSource, { window: viewerWindow, globalThis: viewerWindow });
-const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
+const viewerSource = readFileSync(path.resolve('web/dist/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
-  ' window.scan2cadViewer={',
-  ' window.__testSelectFace=index=>{selectedCadFeatureId=null;selectedCadFaceIndex=index;draw()};\n window.scan2cadViewer={',
+  '        window.scan2cadViewer = {',
+  '        window.__testSelectFace = index => { selectedCadFeatureId = null; selectedCadFaceIndex = index; draw(); };\n        window.scan2cadViewer = {',
 );
 assert.notEqual(exposedViewerSource, viewerSource, 'test hook attaches inside the viewer closure');
 vm.runInNewContext(exposedViewerSource, {

@@ -212,13 +212,15 @@ def test_primary_wizard_style_attributes_are_externalized():
 
 
 def test_viewer_overlay_updates_do_not_write_inline_styles():
-    viewer = (ROOT / "web" / "viewer.js").read_text(encoding="utf-8")
+    viewer = (ROOT / "web" / "viewer.ts").read_text(encoding="utf-8")
+    overlays = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "web").glob("viewer-*-overlay.ts"))
+    unknown_regions = (ROOT / "web" / "viewer-unknown-regions.ts").read_text(encoding="utf-8")
 
-    assert ".style.display" not in viewer
-    assert ".style.stroke" not in viewer
-    assert "classList.add('is-visible')" in viewer
-    assert "classList.remove('is-visible')" in viewer
-    assert "setAttribute('stroke','#38bdf8')" in viewer
+    assert ".style.display" not in viewer + overlays
+    assert ".style.stroke" not in viewer + overlays
+    assert "classList.add('is-visible')" in overlays
+    assert "classList.remove('is-visible')" in overlays
+    assert "line.setAttribute('stroke', '#38bdf8')" in unknown_regions
 
 
 def test_studio_scripts_do_not_write_inline_styles():

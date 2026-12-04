@@ -12,9 +12,10 @@ test("only known browser entry files remain as first-party JavaScript", () => {
   )
     .split(/\r?\n/)
     .filter(Boolean)
+    .filter((file) => ts.sys.fileExists(file))
     .sort();
 
-  assert.deepEqual(files, ["web/app.js", "web/viewer.js"]);
+  assert.deepEqual(files, ["web/app.js"]);
 });
 
 test("first-party TypeScript sources avoid explicit any", () => {

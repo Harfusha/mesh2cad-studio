@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", type=Path, required=True)
     executable = parser.parse_args().browser.resolve(strict=True)
-    source = Path("web/viewer.js").read_text(encoding="utf-8")
+    source = Path("web/viewer.ts").read_text(encoding="utf-8")
     start = source.index("         if(cachedFeatureId!==selectedCadFeatureId")
     end = source.index("       }else if(selectedCadFaceIndex", start)
     previous = '''         const featureTriangles=cadMeshFaces.filter((_,index)=>cadFaceBindings[index]?.feature_id===selectedCadFeatureId);
