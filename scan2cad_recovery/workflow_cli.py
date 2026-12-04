@@ -72,7 +72,7 @@ def _request(
         }
     except TimeoutError:
         return 3, {"error": "CONNECTION_TIMEOUT"}
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return 3, {"error": "CONNECTION_ERROR"}
     try:
         declared_length = response.headers.get("Content-Length")

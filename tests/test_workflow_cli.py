@@ -23,6 +23,10 @@ def api_server():
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             seen.append((self.path, self.headers.get("Authorization")))
+            if "/bad-status/" in self.path:
+                self.connection.sendall(b"bad status\r\n")
+                self.close_connection = True
+                return
             if self.path.endswith("/redirect"):
                 self.send_response(307)
                 self.send_header("Location", "http://192.0.2.1/steal")
@@ -199,7 +203,7 @@ def test_oversized_response_is_bounded_and_reported(api_server, monkeypatch, cap
     }
 
 
-@pytest.mark.parametrize("workflow_id,error", [("slow", "READ_TIMEOUT"), ("reset", "CONNECTION_ERROR")])
+@pytest.mark.parametrize("workflow_id,error", [("slow", "READ_TIMEOUT"), ("reset", "CONNECTION_ERROR"), ("bad-status", "CONNECTION_ERROR")])
 def test_read_timeout_and_connection_reset_are_bounded(api_server, monkeypatch, capsys, workflow_id, error):
     endpoint, _seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
