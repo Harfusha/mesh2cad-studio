@@ -2,7 +2,7 @@
 
 ## Stav integrace na masteru
 
-Původní audit níže zachycuje stav před integrací. Aktuální kontrolní bod: existující checkout na větvi `master`, zdrojový HEAD `239d380cff435a39e45dc6578c8b0a87f53e8cd9` plus níže uvedené dosud necommitnuté testy a audit. Commit `7f3b11e` s opravou MCP fixture je začleněn. GUI patch v3 doplňuje dynamické čtení stavu uložených položek při návratu k otevřenému projektu, zahrnutí obrysů neznámých oblastí do Fit view a opravu zastaralého Python kontraktního testu.
+Původní audit níže zachycuje stav před integrací. Aktuální GUI checkpoint je lokální commit `34c7fca` na větvi `master`, jehož parent je `239d380cff435a39e45dc6578c8b0a87f53e8cd9`; relevantní testy jsou čisté a zahrnují commitnuté změny. Commit `7f3b11e` s opravou MCP fixture je začleněn. GUI patch v3 doplňuje dynamické čtení stavu uložených položek při návratu k otevřenému projektu, zahrnutí obrysů neznámých oblastí do Fit view a opravu zastaralého Python kontraktního testu.
 
 Uzavření předchozích čtyř browser selhání, cílený rerun: 4/4 prošly. Všechny čtyři byly neaktuální nebo křehké testovací předpoklady, ne reprodukovaná chyba produktu:
 
@@ -11,7 +11,7 @@ Uzavření předchozích čtyř browser selhání, cílený rerun: 4/4 prošly. 
 - `test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium`: fixture používala `zoom=1` místo projektoru fitujícího body jako viewer. Výběrové souřadnice nyní používají `fitZoomForPointSets`.
 - `test_chromium_discards_copilot_results_after_project_switch`: přepsání `window.fetch` po startu aplikace neovlivní API klienta, který si funkci zachytil při inicializaci. Obě odpovědi nyní řídí Playwright `page.route`.
 
-Přesně na kandidátním zdrojovém stromu z `239d380` prošla celá relevantní sada `tests/test_browser_gui.py tests/test_guided_studio_browser.py tests/test_open_surface_draft.py tests/test_tool_finder_browser.py`: **84 passed**, 1 Starlette deprecation warning, 471,65 s. Cílené čtyři testy: **4 passed**, 1 warning, 119,47 s. `tests/test_open_surface_draft.py::test_open_surface_draft_in_browser`: **1 passed**, 1 warning, 16,02 s. Nová `test_fit_view_keeps_unknown_region_edges_inside_the_overlay`: **1 passed**, 1 warning, 4,89 s; po Fit view ověřuje všechny body neznámého obrysu v rozměrech SVG overlay. Windows, Python 3.11, lokální FastAPI a headless Chromium. Hosted CI neběželo. Nativní desktop balíček, živý VR klient ani fyzický Quest ověřeny nebyly.
+Přesně na stromu později commitnutém jako `34c7fca` prošla celá relevantní sada `tests/test_browser_gui.py tests/test_guided_studio_browser.py tests/test_open_surface_draft.py tests/test_tool_finder_browser.py`: **84 passed**, 1 Starlette deprecation warning, 471,65 s. Cílené čtyři testy: **4 passed**, 1 warning, 119,47 s. `tests/test_open_surface_draft.py::test_open_surface_draft_in_browser`: **1 passed**, 1 warning, 16,02 s. Nová `test_fit_view_keeps_unknown_region_edges_inside_the_overlay`: **1 passed**, 1 warning, 4,89 s; po Fit view ověřuje všechny body neznámého obrysu v rozměrech SVG overlay. Windows, Python 3.11, lokální FastAPI a headless Chromium. Hosted CI neběželo. Nativní desktop balíček, živý VR klient ani fyzický Quest ověřeny nebyly.
 
 OCP vlastník mezitím oznámil zelené shard běhy 16–18 (119 + 117 + 69) na `7f3b11e`; původní adaptive timeout se podařilo zopakovat jako úspěšný ve dvou samostatných bězích, ale příčina původního timeoutu zůstává nevysvětlená. Jde o výsledek jiné revize a nesmí se vydávat za ověření tohoto checkpointu.
 
