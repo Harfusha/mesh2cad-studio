@@ -86,6 +86,10 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    project:projectToCanvas,createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),
    bindText,translate:key=>t(key)
  });
+ const triadOverlayController=window.Scan2CADViewerTriadOverlay.create({
+   overlay:triadOverlay,getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
+   getOrientation:()=>({yaw,pitch}),createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),bindText
+ });
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
  let pickCallback=null,selectedPoint=null;
  let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
@@ -278,55 +282,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    caliperOverlayController.render();
  }
  function renderTriadOverlay(){
-   if(!triadOverlay)return;
-   const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
-   triadOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   triadOverlay.classList.add('is-visible');
-   triadOverlay.replaceChildren();
-   const cx=45,cy=height-45,L=28;
-   const ax=Math.cos(yaw),az=-Math.sin(yaw);
-   const ay=Math.sin(pitch)*Math.sin(yaw);
-   const dx_x=ax*L,dy_x=-ay*L,depth_x=-Math.cos(pitch)*az;
-
-   const ay_y=Math.cos(pitch);
-   const dx_y=0,dy_y=-ay_y*L,depth_y=Math.sin(pitch);
-
-   const bx=Math.sin(yaw),bz=Math.cos(yaw);
-   const by=-Math.sin(pitch)*bz;
-   const dx_z=bx*L,dy_z=-by*L,depth_z=Math.cos(pitch)*bz;
-
-   const axes=[
-     {name:'X',color:'#ef4444',dx:dx_x,dy:dy_x,depth:depth_x},
-     {name:'Y',color:'#22c55e',dx:dx_y,dy:dy_y,depth:depth_y},
-     {name:'Z',color:'#38bdf8',dx:dx_z,dy:dy_z,depth:depth_z}
-   ];
-   axes.sort((a,b)=>a.depth-b.depth);
-
-   const centerDot=document.createElementNS('http://www.w3.org/2000/svg','circle');
-   centerDot.setAttribute('cx',String(cx));centerDot.setAttribute('cy',String(cy));
-   centerDot.setAttribute('r','3');centerDot.setAttribute('fill','#94a3b8');
-   triadOverlay.appendChild(centerDot);
-
-   for(const axis of axes){
-     const line=document.createElementNS('http://www.w3.org/2000/svg','line');
-     line.setAttribute('x1',String(cx));line.setAttribute('y1',String(cy));
-     line.setAttribute('x2',String(cx+axis.dx));line.setAttribute('y2',String(cy+axis.dy));
-     line.setAttribute('stroke',axis.color);line.setAttribute('stroke-width','2.5');
-     line.setAttribute('stroke-linecap','round');
-     triadOverlay.appendChild(line);
-
-     const head=document.createElementNS('http://www.w3.org/2000/svg','circle');
-     head.setAttribute('cx',String(cx+axis.dx));head.setAttribute('cy',String(cy+axis.dy));
-     head.setAttribute('r','2.5');head.setAttribute('fill',axis.color);
-     triadOverlay.appendChild(head);
-
-     const text=document.createElementNS('http://www.w3.org/2000/svg','text');
-     text.setAttribute('x',String(cx+axis.dx*1.35));text.setAttribute('y',String(cy+axis.dy*1.35+3));
-     text.setAttribute('fill',axis.color);text.setAttribute('font-size','10');
-     text.setAttribute('font-weight','bold');text.setAttribute('text-anchor','middle');
-     bindText(text,()=>axis.name);
-     triadOverlay.appendChild(text);
-   }
+  triadOverlayController.render();
  }
  function syncLayerControls(){
    const available={scan:points.length>0,cad:cadPoints.length>0||cadMeshFaces.length>0,proposal:proposalPoints.length>0,

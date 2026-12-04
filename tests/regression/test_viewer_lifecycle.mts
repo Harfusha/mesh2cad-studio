@@ -186,6 +186,8 @@ const axisGizmoSource = readFileSync(path.resolve('web/dist/viewer-axis-gizmo.js
 vm.runInNewContext(axisGizmoSource, { window: viewerWindow, globalThis: viewerWindow });
 const caliperOverlaySource = readFileSync(path.resolve('web/dist/viewer-caliper-overlay.js'), 'utf8');
 vm.runInNewContext(caliperOverlaySource, { window: viewerWindow, globalThis: viewerWindow });
+const triadOverlaySource = readFileSync(path.resolve('web/dist/viewer-triad-overlay.js'), 'utf8');
+vm.runInNewContext(triadOverlaySource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
   ' window.scan2cadViewer={',
