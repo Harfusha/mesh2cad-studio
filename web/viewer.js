@@ -65,10 +65,13 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  });
  const {set:setFixtureComparison,show:showFixtureComparison,clear:clearFixtureComparison,
    has:hasFixtureComparison}=fixtureComparisonController;
- let axisGizmo=null,axisGizmoMove=null,axisPointer=null;
+ let axisGizmo=null;
  const axisGizmoController=window.Scan2CADViewerAxisGizmo.create({
    hasSymmetryHeatmap:()=>Boolean(symmetryHeatmap),clearSymmetryHeatmap,
-   setAxisGizmo:(axis,onMove)=>{axisGizmo=axis;axisGizmoMove=onMove},axisHandle,axisOverlay,
+   setAxisGizmo:axis=>{axisGizmo=axis},getAxisGizmo:()=>axisGizmo,
+   setAxisOrigin:origin=>{axisGizmo.origin=origin},getCamera:()=>({extent,yaw,pitch}),
+   getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
+   projectDepth:origin=>projection(origin)[3],axisHandle,axisOverlay,
    localizedError,translate:key=>t(key),bindAttribute,draw
  });
  let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
@@ -584,7 +587,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    pickCallback=null;selectedPoint=null;clearFixtureComparison();unknownRegions=[];unknownRegionCount=0;
    scanUnits=data.units;
    scanFrameId=typeof data.frame_id==='string'?data.frame_id:null;featureScanPoints=[];
-   axisGizmo=null;axisGizmoMove=null;
+   axisGizmo=null;axisGizmoController.clear();
    proposalPoints=[];uncertaintyPoints=[];
    const lo=data.bounds.min,hi=data.bounds.max;
    center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
@@ -623,36 +626,6 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  function setUncertaintyPreview(data){viewerEvidence.setUncertaintyPreview(data)}
  function setBoundaryPreview(data){viewerEvidence.setBoundaryPreview(data)}
  function setAxisGizmo(data,onMove){axisGizmoController.set(data,onMove)}
- function moveAxisFromPointer(dx,dy){
-   if(!axisGizmo)return;
-   const depth=projection(axisGizmo.origin)[3];
-   const scaleX=extent*depth/(2*(canvas.clientWidth||960));
-   const scaleY=extent*depth/(2*(canvas.clientHeight||330));
-   const right=[Math.cos(yaw),0,-Math.sin(yaw)];
-   const up=[Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),-Math.cos(yaw)*Math.sin(pitch)];
-   axisGizmo.origin=axisGizmo.origin.map((value,index)=>value+
-     right[index]*dx*scaleX-up[index]*dy*scaleY);
-   axisGizmoMove?.([...axisGizmo.origin]);draw();
- }
- if(axisOverlay&&axisHandle){
-   axisHandle.addEventListener('pointerdown',event=>{
-     event.preventDefault();event.stopPropagation();axisPointer={id:event.pointerId,x:event.clientX,y:event.clientY};
-     axisHandle.setPointerCapture(event.pointerId);
-   });
-   axisHandle.addEventListener('pointermove',event=>{
-     if(!axisPointer||axisPointer.id!==event.pointerId)return;
-     const dx=event.clientX-axisPointer.x,dy=event.clientY-axisPointer.y;
-     axisPointer={id:event.pointerId,x:event.clientX,y:event.clientY};moveAxisFromPointer(dx,dy);
-   });
-   const stopAxisDrag=event=>{if(axisPointer?.id===event.pointerId)axisPointer=null};
-   axisHandle.addEventListener('pointerup',stopAxisDrag);
-   axisHandle.addEventListener('pointercancel',stopAxisDrag);
-   axisHandle.addEventListener('keydown',event=>{
-     if(!axisGizmo||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
-     event.preventDefault();moveAxisFromPointer(event.key==='ArrowRight'?5:event.key==='ArrowLeft'?-5:0,
-       event.key==='ArrowDown'?5:event.key==='ArrowUp'?-5:0);
-   });
- }
  function setCadPreview(data){
    const hasMesh=data&&Array.isArray(data.display_vertices)&&Array.isArray(data.display_faces);
    if(data.status!=='PREVIEW_ONLY'||(!Array.isArray(data.display_points)&&!hasMesh))throw localizedError(()=>(t("viewer.setCadPreview.invalid.cad.preview")));
@@ -1051,7 +1024,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    points=[];proposalPoints=[];uncertaintyPoints=[];
    resetCadPreviewData();
    unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];geometryEvidence=null;protectedRegions=[];
-   pickCallback=null;selectedPoint=null;clearFixtureComparison();axisGizmo=null;axisGizmoMove=null;
+   pickCallback=null;selectedPoint=null;clearFixtureComparison();axisGizmo=null;axisGizmoController.clear();
    layerVisibility.scan=true;layerVisibility.cad=true;
    scanPreviewCaption=null;cadPreviewCaption=null;
    updatePreviewCaption();
@@ -1108,7 +1081,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  startPointSelection(callback){if(!points.length||typeof callback!=='function')return false;setCaliperMode(false);pickCallback=callback;bindText(status,()=>t("viewer.startPointSelection.click.a.scan.point.it.is.only.a"));return true},
  startMultiPointSelection(callback){if(typeof callback!=='function')return false;return this.startPointSelection(point=>callback(point)===false?false:true)},
  cancelPointSelection(){pickCallback=null;selectedPoint=null;draw()},
-  clearAxisGizmo(){axisGizmo=null;axisGizmoMove=null;clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(hasFixtureComparison())showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];clearFixtureComparison();bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin],direction:[...axisGizmo.direction],gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?.map(v=>[...v])||null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
+  clearAxisGizmo(){axisGizmo=null;axisGizmoController.clear();clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(hasFixtureComparison())showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];clearFixtureComparison();bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin],direction:[...axisGizmo.direction],gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?.map(v=>[...v])||null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
  draw();
 })();
 

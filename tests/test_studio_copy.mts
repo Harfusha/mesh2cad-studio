@@ -205,10 +205,13 @@ test('symmetry gizmo builds an editable perpendicular cross and axis line', () =
 
 test('viewer overlays the proposed axis on the scan and exposes a drag handle', () => {
   const viewer = readFileSync(path.resolve('web/viewer.js'), 'utf8');
+  const axisController = readFileSync(path.resolve('web/viewer-axis-gizmo.ts'), 'utf8');
   assert.match(studio, /id="scan-axis-overlay"/);
   assert.match(studio, /data-axis-drag-handle/);
   assert.match(viewer, /setAxisGizmo/);
-  assert.match(viewer, /axisGizmoMove\?\.\(\[\.\.\.axisGizmo\.origin\]\)/);
+  assert.match(viewer, /Scan2CADViewerAxisGizmo\.create/);
+  assert.match(axisController, /pointerdown/);
+  assert.match(axisController, /moveFromPointer/);
 });
 
 test('viewer does not present a missing scan as a valid zero point comparison', () => {
