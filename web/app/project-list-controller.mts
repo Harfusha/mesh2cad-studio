@@ -33,7 +33,8 @@ export function parseProjectList(value: unknown): ProjectListItem[] {
       throw new TypeError("Project list item must be an object.");
     }
     const project = item as Record<string, unknown>;
-    if (typeof project["id"] !== "string" || typeof project["name"] !== "string") {
+    if (typeof project["id"] !== "string" || project["id"].length === 0
+      || typeof project["name"] !== "string") {
       throw new TypeError("Project list item is missing its ID or name.");
     }
     return project as ProjectListItem;

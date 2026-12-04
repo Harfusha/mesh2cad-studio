@@ -551,6 +551,7 @@ test("project resume renders grouped counts and opens the saved-work destination
 test("project-list API parsing rejects malformed items at the trust boundary", () => {
   assert.throws(() => parseProjectList([{ id: "missing-name" }]), /missing its ID or name/);
   assert.throws(() => parseProjectList([{ name: "Missing ID" }]), /missing its ID or name/);
+  assert.throws(() => parseProjectList([{ id: "", name: "Empty ID" }]), /missing its ID or name/);
 });
 
 test("project overview sorts recent projects and restores focus to the same project", () => {
