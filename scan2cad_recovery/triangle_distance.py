@@ -86,26 +86,35 @@ def point_triangle_distances(points: np.ndarray, triangles: np.ndarray) -> np.nd
 def point_triangle_distances_safe(
     points: np.ndarray, triangles: np.ndarray
 ) -> np.ndarray:
-    """Use native distances and correct nearly degenerate faces on older runtimes."""
+    """Use native distances and correct sensitive faces on legacy runtimes."""
     from . import rust_geometry
 
-    native = rust_geometry.point_triangle_distances_rust(points, triangles)
-    if native is None:
-        return point_triangle_distances(points, triangles)
-    tri = np.asarray(triangles, dtype=np.float64)
-    ab, ac = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
-    normal = np.cross(ab, ac)
-    normal_sq = np.einsum("ij,ij->i", normal, normal)
-    edge_product = np.einsum("ij,ij->i", ab, ab) * np.einsum("ij,ij->i", ac, ac)
-    sensitive = (
-        ~np.isfinite(normal_sq)
-        | ~np.isfinite(edge_product)
-        | (
-            normal_sq
-            <= np.finfo(np.float64).eps
-            * np.maximum(edge_product, np.finfo(np.float64).tiny)
-        )
+    paired = rust_geometry.point_triangle_distances_with_sensitivity_rust(
+        points, triangles
     )
+    if paired is None:
+        native = rust_geometry.point_triangle_distances_rust(points, triangles)
+        if native is None:
+            return point_triangle_distances(points, triangles)
+        tri = np.asarray(triangles, dtype=np.float64)
+        ab, ac = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+        normal = np.cross(ab, ac)
+        normal_sq = np.einsum("ij,ij->i", normal, normal)
+        edge_product = np.einsum("ij,ij->i", ab, ab) * np.einsum(
+            "ij,ij->i", ac, ac
+        )
+        sensitive = (
+            ~np.isfinite(normal_sq)
+            | ~np.isfinite(edge_product)
+            | (
+                normal_sq
+                <= np.finfo(np.float64).eps
+                * np.maximum(edge_product, np.finfo(np.float64).tiny)
+            )
+        )
+    else:
+        native, sensitive = paired
+        tri = np.asarray(triangles, dtype=np.float64)
     if np.any(sensitive):
         native[sensitive] = point_triangle_distances(
             np.asarray(points)[sensitive], tri[sensitive]

@@ -1710,7 +1710,10 @@ pub fn section_segments(
     Some((segments, coplanar, ambiguous))
 }
 
-fn exact_point_triangle_distance(point: [f64; 3], triangle: [[f64; 3]; 3]) -> Option<f64> {
+fn exact_point_triangle_distance_with_sensitivity(
+    point: [f64; 3],
+    triangle: [[f64; 3]; 3],
+) -> Option<(f64, bool)> {
     let subtract = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let norm = |a: [f64; 3]| dot(a, a).sqrt();
@@ -1724,7 +1727,10 @@ fn exact_point_triangle_distance(point: [f64; 3], triangle: [[f64; 3]; 3]) -> Op
     ];
     let normal_sq = dot(normal, normal);
     let edge_product = dot(ab, ab) * dot(ac, ac);
-    if normal_sq > f64::EPSILON * edge_product.max(f64::MIN_POSITIVE) {
+    let sensitive = !normal_sq.is_finite()
+        || !edge_product.is_finite()
+        || normal_sq <= f64::EPSILON * edge_product.max(f64::MIN_POSITIVE);
+    if !sensitive {
         let signed = dot(subtract(point, a), normal);
         let projected =
             std::array::from_fn(|axis| point[axis] - (signed / normal_sq) * normal[axis]);
@@ -1740,7 +1746,7 @@ fn exact_point_triangle_distance(point: [f64; 3], triangle: [[f64; 3]; 3]) -> Op
         let alpha = 1.0 - beta - gamma;
         if alpha >= 0.0 && beta >= 0.0 && gamma >= 0.0 {
             let distance = signed.abs() / normal_sq.sqrt();
-            return distance.is_finite().then_some(distance);
+            return distance.is_finite().then_some((distance, false));
         }
     }
     let segment_distance = |start: [f64; 3], end: [f64; 3]| {
@@ -1757,14 +1763,21 @@ fn exact_point_triangle_distance(point: [f64; 3], triangle: [[f64; 3]; 3]) -> Op
     let distance = segment_distance(a, b)
         .min(segment_distance(b, c))
         .min(segment_distance(c, a));
-    distance.is_finite().then_some(distance)
+    distance.is_finite().then_some((distance, sensitive))
+}
+
+fn exact_point_triangle_distance(point: [f64; 3], triangle: [[f64; 3]; 3]) -> Option<f64> {
+    exact_point_triangle_distance_with_sensitivity(point, triangle).map(|result| result.0)
 }
 
 const MIN_PARALLEL_POINT_TRIANGLE_PAIRS: usize = 50_000;
 
 #[inline(always)]
-fn point_triangle_distances_range(points: &[f64], triangles: &[f64]) -> Option<Vec<f64>> {
-    let mut distances = Vec::with_capacity(points.len() / 3);
+fn point_triangle_map_range<T, F>(points: &[f64], triangles: &[f64], map_pair: &F) -> Option<Vec<T>>
+where
+    F: Fn([f64; 3], [[f64; 3]; 3]) -> Option<T> + Sync,
+{
+    let mut outputs = Vec::with_capacity(points.len() / 3);
     for (point, triangle) in points
         .as_chunks::<3>()
         .0
@@ -1776,13 +1789,21 @@ fn point_triangle_distances_range(points: &[f64], triangles: &[f64]) -> Option<V
             [triangle[3], triangle[4], triangle[5]],
             [triangle[6], triangle[7], triangle[8]],
         ];
-        distances.push(exact_point_triangle_distance(*point, triangle)?);
+        outputs.push(map_pair(*point, triangle)?);
     }
-    Some(distances)
+    Some(outputs)
 }
 
-/// Computes exact distances for paired 3D points and triangle coordinates.
-pub fn point_triangle_distances(points: &[f64], triangles: &[f64]) -> Option<Vec<f64>> {
+#[cfg(test)]
+fn point_triangle_distances_range(points: &[f64], triangles: &[f64]) -> Option<Vec<f64>> {
+    point_triangle_map_range(points, triangles, &exact_point_triangle_distance)
+}
+
+fn point_triangle_map<T, F>(points: &[f64], triangles: &[f64], map_pair: F) -> Option<Vec<T>>
+where
+    T: Send,
+    F: Fn([f64; 3], [[f64; 3]; 3]) -> Option<T> + Sync,
+{
     if points.is_empty()
         || !points.len().is_multiple_of(3)
         || !triangles.len().is_multiple_of(9)
@@ -1796,27 +1817,30 @@ pub fn point_triangle_distances(points: &[f64], triangles: &[f64]) -> Option<Vec
     }
 
     let pair_count = points.len() / 3;
-    if pair_count < MIN_PARALLEL_POINT_TRIANGLE_PAIRS {
-        return point_triangle_distances_range(points, triangles);
-    }
-    let workers = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(1)
-        .min(16)
-        .min(pair_count / 16_384);
+    let workers = if pair_count < MIN_PARALLEL_POINT_TRIANGLE_PAIRS {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(1)
+            .min(16)
+            .min(pair_count / 16_384)
+    };
     if workers < 2 {
-        return point_triangle_distances_range(points, triangles);
+        return point_triangle_map_range(points, triangles, &map_pair);
     }
 
     let pairs_per_worker = pair_count.div_ceil(workers);
-    let parallel = std::thread::scope(|scope| -> Result<Option<Vec<f64>>, ()> {
+    let map_pair = &map_pair;
+    let parallel = std::thread::scope(|scope| -> Result<Option<Vec<T>>, ()> {
         let mut handles = Vec::with_capacity(workers);
         for start in (0..pair_count).step_by(pairs_per_worker) {
             let end = (start + pairs_per_worker).min(pair_count);
             match std::thread::Builder::new().spawn_scoped(scope, move || {
-                point_triangle_distances_range(
+                point_triangle_map_range(
                     &points[start * 3..end * 3],
                     &triangles[start * 9..end * 9],
+                    map_pair,
                 )
             }) {
                 Ok(handle) => handles.push(handle),
@@ -1829,20 +1853,41 @@ pub fn point_triangle_distances(points: &[f64], triangles: &[f64]) -> Option<Vec
             }
         }
 
-        let mut distances = Vec::with_capacity(pair_count);
+        let mut outputs = Vec::with_capacity(pair_count);
         for handle in handles {
             match handle.join() {
-                Ok(Some(mut chunk)) => distances.append(&mut chunk),
+                Ok(Some(mut chunk)) => outputs.append(&mut chunk),
                 Ok(None) => return Ok(None),
                 Err(_) => return Err(()),
             }
         }
-        Ok(Some(distances))
+        Ok(Some(outputs))
     });
     match parallel {
         Ok(result) => result,
-        Err(()) => point_triangle_distances_range(points, triangles),
+        Err(()) => point_triangle_map_range(points, triangles, map_pair),
     }
+}
+
+/// Computes exact paired distances and the adapter's near-degenerate correction mask.
+pub fn point_triangle_distances_with_sensitivity(
+    points: &[f64],
+    triangles: &[f64],
+) -> Option<(Vec<f64>, Vec<u8>)> {
+    let pairs = point_triangle_map(
+        points,
+        triangles,
+        exact_point_triangle_distance_with_sensitivity,
+    )?;
+    Some((
+        pairs.iter().map(|pair| pair.0).collect(),
+        pairs.into_iter().map(|pair| u8::from(pair.1)).collect(),
+    ))
+}
+
+/// Computes exact distances for paired 3D points and triangle coordinates.
+pub fn point_triangle_distances(points: &[f64], triangles: &[f64]) -> Option<Vec<f64>> {
+    point_triangle_map(points, triangles, exact_point_triangle_distance)
 }
 
 /// Fits a 2D circle to a set of planar coordinates [x0, y0, x1, y1, ...] using algebraic Kåsa method.
@@ -3492,6 +3537,46 @@ pub unsafe extern "C" fn s2c_rust_point_triangle_distances(
         return -1;
     }
     out.copy_from_slice(&distances);
+    0
+}
+
+/// # Safety
+/// Inputs contain the declared number of `f64` values and each output has one slot per pair.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_point_triangle_distances_with_sensitivity(
+    points: *const c_double,
+    point_value_count: c_int,
+    triangles: *const c_double,
+    triangle_value_count: c_int,
+    out_distances: *mut c_double,
+    out_sensitive: *mut u8,
+) -> c_int {
+    if points.is_null()
+        || triangles.is_null()
+        || out_distances.is_null()
+        || out_sensitive.is_null()
+        || point_value_count <= 0
+        || triangle_value_count <= 0
+        || point_value_count % 3 != 0
+        || triangle_value_count % 9 != 0
+        || point_value_count / 3 != triangle_value_count / 9
+    {
+        return -1;
+    }
+    let points = unsafe { std::slice::from_raw_parts(points, point_value_count as usize) };
+    let triangles = unsafe { std::slice::from_raw_parts(triangles, triangle_value_count as usize) };
+    let output_count = (point_value_count / 3) as usize;
+    let out_distances = unsafe { std::slice::from_raw_parts_mut(out_distances, output_count) };
+    let out_sensitive = unsafe { std::slice::from_raw_parts_mut(out_sensitive, output_count) };
+    let Some((distances, sensitive)) = point_triangle_distances_with_sensitivity(points, triangles)
+    else {
+        return -1;
+    };
+    if distances.len() != output_count || sensitive.len() != output_count {
+        return -1;
+    }
+    out_distances.copy_from_slice(&distances);
+    out_sensitive.copy_from_slice(&sensitive);
     0
 }
 
@@ -6883,5 +6968,21 @@ mod tests {
         assert!((distances[3] - 1.0).abs() < 1e-12);
         assert!((distances[4] - 1e-9 / 3.0_f64.sqrt()).abs() < 1e-20);
         assert!(point_triangle_distances(&points[..12], &triangles).is_none());
+    }
+
+    #[test]
+    fn test_point_triangle_sensitivity_mask_matches_distance_threshold() {
+        let points = [0.2, 0.2, 1.0, 0.8, 0.4e-9, 1e-12, 0.5, 0.5, 1.0];
+        let triangles = [
+            0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1e-9,
+            0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0,
+        ];
+        let (distances, sensitive) =
+            point_triangle_distances_with_sensitivity(&points, &triangles).unwrap();
+        assert_eq!(
+            distances,
+            point_triangle_distances(&points, &triangles).unwrap()
+        );
+        assert_eq!(sensitive, [0, 1, 1]);
     }
 }

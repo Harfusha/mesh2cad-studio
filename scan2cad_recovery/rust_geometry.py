@@ -303,6 +303,20 @@ def _get_rust_lib() -> ctypes.CDLL | None:
         ]
         lib.s2c_rust_point_triangle_distances.restype = c_int
 
+        distances_with_sensitivity = getattr(
+            lib, "s2c_rust_point_triangle_distances_with_sensitivity", None
+        )
+        if distances_with_sensitivity is not None:
+            distances_with_sensitivity.argtypes = [
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+                POINTER(c_ubyte),
+            ]
+            distances_with_sensitivity.restype = c_int
+
         lib.s2c_rust_fit_circle_2d.argtypes = [
             POINTER(c_double),
             c_int,
@@ -2718,6 +2732,52 @@ def point_triangle_distances_rust(
         distances.ctypes.data_as(POINTER(c_double)),
     )
     return distances if rc == 0 and np.isfinite(distances).all() else None
+
+
+def point_triangle_distances_with_sensitivity_rust(
+    points: np.ndarray, triangles: np.ndarray
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return paired distances and the optional native near-degenerate mask."""
+    try:
+        queries = np.ascontiguousarray(points, dtype=np.float64)
+        faces = np.ascontiguousarray(triangles, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        queries.ndim != 2
+        or queries.shape[1] != 3
+        or faces.ndim != 3
+        or faces.shape[1:] != (3, 3)
+        or not len(queries)
+        or len(queries) != len(faces)
+        or not np.isfinite(queries).all()
+        or not np.isfinite(faces).all()
+        or queries.size > np.iinfo(np.int32).max
+        or faces.size > np.iinfo(np.int32).max
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = (
+        getattr(lib, "s2c_rust_point_triangle_distances_with_sensitivity", None)
+        if lib
+        else None
+    )
+    if native is None:
+        return None
+    distances = np.empty(len(queries), dtype=np.float64)
+    sensitive = np.empty(len(queries), dtype=np.uint8)
+    rc = native(
+        queries.ctypes.data_as(POINTER(c_double)),
+        c_int(queries.size),
+        faces.ctypes.data_as(POINTER(c_double)),
+        c_int(faces.size),
+        distances.ctypes.data_as(POINTER(c_double)),
+        sensitive.ctypes.data_as(POINTER(c_ubyte)),
+    )
+    if rc != 0 or not np.isfinite(distances).all():
+        return None
+    # Rust writes this mask from bools as 0/1; scanning it again would duplicate O(n) work.
+    return distances, sensitive.view(np.bool_)
 
 
 def batch_nearest_indices_rust(
