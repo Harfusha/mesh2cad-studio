@@ -106,7 +106,7 @@ def test_interrupted_upload_does_not_publish_and_retry_works_after_restart(tmp_p
     headers = {"Authorization": f"Bearer {token}"}
     upload_headers = {**headers, "Content-Type": "application/octet-stream"}
     app = create_app(workspace, token)
-    payload = build_payload(100_000)
+    payload = build_payload(500_000)
 
     with TestClient(app, base_url="http://127.0.0.1", headers=headers) as client:
         project = client.post("/api/v1/projects", json={"name": "Disconnected upload"})
@@ -139,6 +139,7 @@ def test_interrupted_upload_does_not_publish_and_retry_works_after_restart(tmp_p
         result = restarted.post(f"{route}/upload?expected_revision=0&filename=source.ply",
                                 headers=upload_headers, content=payload)
         assert result.status_code == 201, result.text
+        assert result.json()["point_count"] == 500_000
         assert result.json()["sha256"] == hashlib.sha256(payload).hexdigest()
 
 
