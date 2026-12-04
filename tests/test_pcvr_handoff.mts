@@ -82,3 +82,38 @@ test("desktop PCVR launch hands Unity current project, asset and revision", () =
     else Reflect.deleteProperty(globalThis, "HTMLSelectElement");
   }
 });
+
+test("malformed PCVR status fails closed", async () => {
+  const section = { hidden: true };
+  const status = { textContent: "" };
+  const launch = new TestButton();
+  const document = {
+    getElementById: (id: string) => ({
+      "pcvr-controls": section,
+      "pcvr-status": status,
+      "pcvr-launch": launch,
+    } as Record<string, object>)[id] ?? null,
+  };
+  const browserWindow = {
+    __TAURI__: {
+      tauri: {
+        invoke: async (command: string): Promise<unknown> => {
+          assert.equal(command, "pcvr_status");
+          return { installed: "yes", running: false };
+        },
+      },
+    },
+    setInterval: () => 1,
+  };
+  const buttonDescriptor = Object.getOwnPropertyDescriptor(globalThis, "HTMLButtonElement");
+  Object.defineProperty(globalThis, "HTMLButtonElement", { configurable: true, value: TestButton });
+  try {
+    setupPcvrControls(document as unknown as Document, browserWindow as unknown as Window);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(launch.disabled, true);
+    assert.notEqual(status.textContent, "pcvr.stopped");
+  } finally {
+    if (buttonDescriptor) Object.defineProperty(globalThis, "HTMLButtonElement", buttonDescriptor);
+    else Reflect.deleteProperty(globalThis, "HTMLButtonElement");
+  }
+});

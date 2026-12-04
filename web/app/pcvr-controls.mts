@@ -8,9 +8,22 @@ interface PcvrStatus {
 interface TauriApiWindow extends Window {
   __TAURI__?: {
     tauri?: {
-      invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+      invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
     };
   };
+}
+
+function parsePcvrStatus(value: unknown): PcvrStatus {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new TypeError('Invalid PCVR status response');
+  }
+  const record = value as Record<string, unknown>;
+  const installed = record['installed'];
+  const running = record['running'];
+  if (typeof installed !== 'boolean' || typeof running !== 'boolean') {
+    throw new TypeError('Invalid PCVR status response');
+  }
+  return { installed, running };
 }
 
 export function setupPcvrControls(document: Document, window: TauriApiWindow): void {
@@ -35,7 +48,7 @@ export function setupPcvrControls(document: Document, window: TauriApiWindow): v
   };
   const refresh = async (): Promise<void> => {
     try {
-      current = await invoke<PcvrStatus>('pcvr_status');
+      current = parsePcvrStatus(await invoke('pcvr_status'));
       render();
     } catch (error: unknown) {
       status.textContent = t('pcvr.failed', { p1: error instanceof Error ? error.message : String(error) });
@@ -55,8 +68,8 @@ export function setupPcvrControls(document: Document, window: TauriApiWindow): v
     const handoff = projectId && assetId && Number.isSafeInteger(revision) && revision >= 0
       ? { projectId, assetId, revision }
       : {};
-    void invoke<PcvrStatus>('launch_pcvr', handoff).then((result) => {
-      current = result;
+    void invoke('launch_pcvr', handoff).then((result) => {
+      current = parsePcvrStatus(result);
       render();
     }).catch((error: unknown) => {
       status.textContent = t('pcvr.failed', { p1: error instanceof Error ? error.message : String(error) });
