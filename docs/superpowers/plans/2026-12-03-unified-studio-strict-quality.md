@@ -36,7 +36,7 @@
 - [ ] Inventory every repository-owned JS/MJS/CJS source, import/caller, test, generation path and package inclusion. Historical starting baseline: 58 files (32 web, 25 tests, one benchmark); current tracked inventory is two browser files (`web/app.js`, `web/viewer.js`), with remaining caller/package mapping and the source guard still open.
 - [ ] Define separate strict TypeScript check/build configs for browser modules and Node tests/tooling; compile emitted runtime assets to an ignored build directory.
 - [ ] Update dev, CI and release commands so the exact compiled assets are checked and shipped.
-- [ ] Add a deterministic source guard that rejects remaining first-party JS source while excluding generated assets and dependencies.
+- [ ] Add a deterministic source guard that rejects all first-party JS source while excluding generated assets and dependencies. A temporary regression test now limits the tracked source inventory to `web/app.js` and `web/viewer.js`; remove its allowlist after migration.
 - [ ] Validate the baseline compile/build and source guard before migration begins.
 
 ### Task 2: Convert browser Studio sources

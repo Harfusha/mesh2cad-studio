@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { resolve } from "node:path";
 import * as ts from "typescript";
+
+test("only known browser entry files remain as first-party JavaScript", () => {
+  const files = execFileSync(
+    "git",
+    ["ls-files", "-co", "--exclude-standard", "--", "*.js", "*.mjs", "*.cjs"],
+    { encoding: "utf8" },
+  )
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .sort();
+
+  assert.deepEqual(files, ["web/app.js", "web/viewer.js"]);
+});
 
 test("first-party TypeScript sources avoid explicit any", () => {
   const violations: string[] = [];
