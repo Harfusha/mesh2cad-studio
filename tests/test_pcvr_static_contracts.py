@@ -23,6 +23,14 @@ def _cs_source(name: str) -> str:
     return (UNITY / name).read_text(encoding="utf-8")
 
 
+def test_guidance_harness_enforces_nullable_and_analyzers():
+    project_path = ROOT / "tests" / "pcvr_guidance" / "GuidanceChecks.csproj"
+    project = project_path.read_text(encoding="utf-8")
+    assert "<Nullable>enable</Nullable>" in project
+    assert "<EnableNETAnalyzers>true</EnableNETAnalyzers>" in project
+    assert "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>" in project
+
+
 def test_meta_xr_humanoid_dependencies_enable_unity_animation_module():
     manifest_path = ROOT / "pcvr" / "Packages" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

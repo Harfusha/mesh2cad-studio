@@ -1,3 +1,5 @@
+#nullable enable annotations
+
 using System.Collections.Generic;
 
 namespace Scan2CAD.PCVR
@@ -47,9 +49,9 @@ namespace Scan2CAD.PCVR
             int knownRevision, bool contextIsIdle) => contextIsIdle && requestedProject == currentProject &&
             !string.IsNullOrEmpty(currentProject) && responseRevision >= knownRevision;
 
-        public static int ResolveSelection(IReadOnlyList<string> models, string current, string preferred, string captureSource)
+        public static int ResolveSelection(IReadOnlyList<string> models, string current, string? preferred, string? captureSource)
         {
-            foreach (string target in new[] { preferred, current, captureSource })
+            foreach (string? target in new[] { preferred, current, captureSource })
             {
                 if (string.IsNullOrEmpty(target)) continue;
                 for (int i = 0; i < models.Count; i++) if (models[i] == target) return i;

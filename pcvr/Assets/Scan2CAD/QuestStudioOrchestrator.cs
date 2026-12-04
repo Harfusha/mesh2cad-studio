@@ -1,3 +1,5 @@
+#nullable enable annotations
+
 using System;
 using System.Collections;
 using UnityEngine;
@@ -40,8 +42,8 @@ namespace Scan2CAD
         [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private QuestWristMenu wristMenu;
         private int stageSyncGeneration;
-        public string LastBlockedReason { get; private set; }
-        public string StageBlockedReason(StudioStage stage) => workspace == null
+        public string? LastBlockedReason { get; private set; }
+        public string? StageBlockedReason(StudioStage stage) => workspace == null
             ? "project_first" : QuestGuidedWorkflow.BlockedReason((int)stage, (int)currentStage, workspace.Readiness);
 
         public StudioStage CurrentStage => currentStage;

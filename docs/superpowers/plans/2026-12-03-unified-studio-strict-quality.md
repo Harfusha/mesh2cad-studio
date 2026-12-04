@@ -33,7 +33,7 @@
 
 **Files:** `web/`, `tests/`, `scripts/`, `package.json`, `package-lock.json`, TypeScript configs, frontend CI, release packaging, `docs/DEVELOPMENT.md`.
 
-- [ ] Inventory every repository-owned JS/MJS/CJS source, import/caller, test, generation path and package inclusion. Baseline count: 58 files (32 web, 25 tests, one benchmark); affected heatmap callers verified.
+- [ ] Inventory every repository-owned JS/MJS/CJS source, import/caller, test, generation path and package inclusion. Historical starting baseline: 58 files (32 web, 25 tests, one benchmark); current tracked inventory is two browser files (`web/app.js`, `web/viewer.js`), with remaining caller/package mapping and the source guard still open.
 - [ ] Define separate strict TypeScript check/build configs for browser modules and Node tests/tooling; compile emitted runtime assets to an ignored build directory.
 - [ ] Update dev, CI and release commands so the exact compiled assets are checked and shipped.
 - [ ] Add a deterministic source guard that rejects remaining first-party JS source while excluding generated assets and dependencies.
@@ -41,7 +41,7 @@
 
 ### Task 2: Convert browser Studio sources
 
-**Files:** the 32 current `.js`/`.mjs` modules under `web/`, `web/index.html`, `web/types.d.ts`, `web/tsconfig*.json`.
+**Files:** the two remaining tracked handwritten browser sources (`web/app.js`, `web/viewer.js`), `web/index.html`, `web/types.d.ts` and `web/tsconfig*.json`.
 
 **Progress:** Migrated deviation heatmap, download integrity, camera projection, cleaning units, cleaning-source classification, cleaning history, safe chat rendering, cleaning resume, NBV overlay, viewer lifecycle, viewer picking, unknown-region geometry, symmetry gizmo, symmetry heatmap, error-copy, i18n runtime/wrapper, five EN/CS locale catalogs, project-library, workflow readiness, tool catalog, tool finder, backend-copy, Studio layout, multiscan-review and audio sonification to strict TypeScript and emitted assets. Workflow/catalog/search APIs use explicit domain types; backend, multiscan and layout boundaries validate unknown data and DOM contracts. Multiscan regressions reject malformed API records and preserve confirmation/scale semantics. Saved-items and saved-export race/selection tests are now strict TypeScript with typed VM fixtures. The main 1,389-key-per-language catalog has strict string-value types and serves browser/CommonJS through one generated classic asset. The i18n runtime has typed storage, translation, error, DOM binding and subscription contracts; its global singleton survives the browser's classic-script plus module import sequence. Focused VM and browser flows cover locale switching, tool search, layout navigation and review/download/reopen. Picking regression covers seeded baseline/cache parity, malformed geometry, winding and polygon-bin allocation; unknown-region tests cover bounds validation, lineage fallback and browser script order. Symmetry tests exercise compiled geometry, mirrored/rotational parity and malformed inputs. Locale `.mts` sources emit `.mjs` modules; build explicitly compiles `.mts`. Browser imports use generated assets, and the Python wheel includes generated `web/dist` runtime assets; a fresh wheel was built and its multiscan, layout, i18n and locale assets confirmed. Current checks: strict typecheck/build pass, all 231 frontend Node tests run from TypeScript pass; focused browser smoke tests pass and pytest reports the existing Starlette/httpx deprecation warning. The current source inventory has two handwritten JavaScript entry points (`web/app.js`, `web/viewer.js`). No Rust port warranted by this measured frontend candidate. Desktop launcher source implemented; full Windows installer and Quest hardware remain unverified.
 
@@ -164,6 +164,8 @@
 - [ ] Make CI gates required and document only genuine platform-dependent checks as separate acceptance work.
 
 **Progress (2026-12-04, workflow CLI type gate):** Commit `56cf5d8` adds `scan2cad_recovery.workflow_cli` to the strict mypy module override and the CI type-check command. Typed the `HTTPRedirectHandler.redirect_request` override against Python 3.11's `urllib` contract. On Windows/Python 3.11, `uv run --locked --no-sync mypy --strict scan2cad_recovery/workflow_cli.py`, the CI-style `mypy --follow-imports=silent` check for that module, and Ruff passed; `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py` passed 40 tests with one existing Starlette deprecation warning. The broader Python tree remains outside the strict mypy gate.
+
+**Progress (2026-12-04, PCVR nullable gate):** Enabled nullable analysis, .NET analyzers and warnings-as-errors in `tests/pcvr_guidance/GuidanceChecks.csproj`. Fixed nullable contracts for workflow blockers, optional job status, selection preferences, lazy locale state and locale-change subscribers; reflected field access in the harness now fails explicitly if the field is absent. `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release --no-restore` passed 171 production guidance/locale assertions. This compiles only the linked source subset; full Unity compilation and headset behavior remain separate.
 
 ### Task 6: Exhaustive measured optimization
 

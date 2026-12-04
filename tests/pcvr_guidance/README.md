@@ -16,8 +16,8 @@ bounded proposal text pagination that preserves dimensions, identifiers, Czech
 characters and surrogate pairs. Workspace checks cover quiet-versus-foreground
 activity, deferred catalog application, stale project/revision rejection, stable
 selection by ID, recoverable preview loading and request generations, changed
-source units, and project-bound stage rollback. The current harness passes 167
-assertions.
+source units, and project-bound stage rollback. The harness enables nullable
+analysis, .NET analyzers and warnings-as-errors; it passes 171 assertions.
 
 No external NuGet packages are used. `PlayerPrefsFixture.cs` substitutes only the
 local preference read/write calls, making persistence scenarios deterministic.

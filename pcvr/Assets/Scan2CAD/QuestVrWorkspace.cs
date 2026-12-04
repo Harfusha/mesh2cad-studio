@@ -1,6 +1,8 @@
 // Project browser and selected Scan2CAD workflow controls inside Quest PCVR.
 // Uses existing authenticated local API; geometry is rendered exclusively in
 // the independent inspection viewport, never in the camera/marker registration.
+#nullable enable annotations
+
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -353,7 +355,7 @@ namespace Scan2CAD.PCVR
         public bool CanControlSelectedJob(string action) => IsInspectionMode && !IsBusy &&
             bridge != null && !bridge.IsGuidedOperationRunning && !Readiness.ReviewPending &&
             SelectedWorkflow != null && QuestGuidedWorkflow.CanControlJob(SelectedWorkflow.type, SelectedWorkflow.status, action);
-        public string ModeChangeBlockedReason => QuestGuidedWorkflow.ModeBlockedReason(Readiness);
+        public string? ModeChangeBlockedReason => QuestGuidedWorkflow.ModeBlockedReason(Readiness);
         public bool CanChangeMode => ModeChangeBlockedReason == null;
         private static bool IsUnfinishedReconstruction(string state) =>
             state is "QUEUED" or "RUNNING" or "PAUSE_REQUESTED" or "CANCEL_REQUESTED" or "PAUSED" or "INTERRUPTED";
@@ -545,7 +547,7 @@ namespace Scan2CAD.PCVR
 
         public void ToggleInspectionMode()
         {
-            string blocked = ModeChangeBlockedReason;
+            string? blocked = ModeChangeBlockedReason;
             if (blocked != null) { status = QuestUiText.T(blocked); return; }
             if (!IsInspectionMode && realtime != null && realtime.IsSessionActive)
             {

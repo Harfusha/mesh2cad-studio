@@ -1,3 +1,5 @@
+#nullable enable annotations
+
 namespace Scan2CAD.PCVR
 {
     /// <summary>Presentation readiness; backend validation remains authoritative.</summary>
@@ -22,7 +24,7 @@ namespace Scan2CAD.PCVR
         {
             0 => "add_scans", 1 => "prepare", 2 => "build", 3 => "review", _ => "add_scans"
         };
-        public static string BlockedReason(int requestedStage, int currentStage, QuestWorkflowReadiness state)
+        public static string? BlockedReason(int requestedStage, int currentStage, QuestWorkflowReadiness state)
         {
             if (requestedStage < 0 || requestedStage > 3) return "first_step";
             if (requestedStage == currentStage) return null;
@@ -39,7 +41,7 @@ namespace Scan2CAD.PCVR
             return null;
         }
 
-        public static string ModeBlockedReason(QuestWorkflowReadiness state)
+        public static string? ModeBlockedReason(QuestWorkflowReadiness state)
         {
             if (state.Busy) return "busy";
             if (state.ReviewPending) return "review_pending";
@@ -51,7 +53,7 @@ namespace Scan2CAD.PCVR
         }
 
         // Mirrors the local workflow API; backend validation remains authoritative.
-        public static bool CanControlJob(string type, string status, string action)
+        public static bool CanControlJob(string type, string? status, string action)
         {
             if (string.IsNullOrEmpty(status)) return false;
             if (action == "pause") return status == "RUNNING";
@@ -63,7 +65,7 @@ namespace Scan2CAD.PCVR
             return status != "COMPLETED" && status != "FAILED_TERMINAL" && status != "CANCELLED";
         }
 
-        public static string JobStatusKey(string status) => status switch
+        public static string JobStatusKey(string? status) => status switch
         {
             "RUNNING" => "job_running", "PAUSED" => "job_paused", "PAUSE_REQUESTED" => "job_pausing",
             "CANCEL_REQUESTED" => "job_cancelling", "COMPLETED" => "job_complete", "CANCELLED" => "job_cancelled",

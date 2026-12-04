@@ -1,3 +1,5 @@
+#nullable enable annotations
+
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -9,8 +11,8 @@ namespace Scan2CAD.PCVR
     public static class QuestUiText
     {
         public const string PreferenceKey = "scan2cad.ui.language";
-        private static string language;
-        public static event Action Changed;
+        private static string? language;
+        public static event Action? Changed;
         public static string Language
         {
             get

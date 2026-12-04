@@ -155,8 +155,9 @@ npm run test:typescript
 and optional-property checks. `test:typescript` builds ignored `web/dist/` assets
 and runs all frontend Node tests on Node 22. The build uses `tsconfig.build.json`; it is
 not a React/Vite bundle, an HTTP dev server or a Tauri installer command. The
-migration is in progress: remaining first-party JS/MJS files are still syntax
-checked and are not yet covered by TypeScript.
+migration is in progress: only `web/app.js` and `web/viewer.js` remain as tracked
+handwritten first-party JavaScript sources. They remain syntax-checked until
+migrated; `web/dist` contains generated build output.
 
 CI syntax-checks all files matching `web/*.js`, `web/app/*.js`, `web/app/*.mjs`
 and both locale JS/MJS patterns with `node --check`. When editing UI copy, check
@@ -199,6 +200,8 @@ dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration R
 ```
 
 That tests selected production guidance/locale C# through a helper harness.
+The harness enables nullable analysis, .NET analyzers and warnings-as-errors for
+the compiled production subset.
 Unity import/compilation, a Windows player build, Meta Link/camera transport and
 physical headset acceptance are additional checks. Record them separately in the
 [acceptance matrix](QUEST_PCVR_ACCEPTANCE.md).

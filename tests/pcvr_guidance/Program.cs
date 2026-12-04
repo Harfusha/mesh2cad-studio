@@ -67,6 +67,7 @@ Check(!QuestGuidedWorkflow.CanControlJob("REVERSE_ENGINEERING", "INTERRUPTED", "
 Check(!QuestGuidedWorkflow.CanControlJob("SMART_GPU_RECONSTRUCTION", "CANCEL_REQUESTED", "cancel"), "Stop requests cannot be sent repeatedly");
 Check(!QuestGuidedWorkflow.CanControlJob("REVERSE_ENGINEERING", null, "cancel"), "Missing jobs are not actionable");
 Check(QuestGuidedWorkflow.JobStatusKey("AN_UNKNOWN_STATE") == "job_unknown", "Unknown job state stays readable without making up progress");
+Check(QuestGuidedWorkflow.JobStatusKey(null) == "job_unknown", "Missing job state stays readable without inventing progress");
 
 string review = "Original dimension: 123.45 → 147.25 mm. Příliš žluťoučký kůň.\nFeature: " + new string('a', 110) + " 🧩\nOriginal source is preserved.";
 var pages = QuestHudText.Pages(review);
@@ -150,9 +151,11 @@ Check(QuestUiText.Language == "en", "Unsupported stored values normalize to Engl
 Check(QuestUiText.Number(12.5f) == "12.5", "English formatting is independent of OS culture");
 Check(QuestUiText.T("step", 2, QuestUiText.T("prepare")) == "Step 2 of 4 · Prepare", "Interpolation must remain stable");
 UnityEngine.PlayerPrefs.SetString(QuestUiText.PreferenceKey, "cs");
-typeof(QuestUiText).GetField("language", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, null);
+(typeof(QuestUiText).GetField("language", BindingFlags.NonPublic | BindingFlags.Static)
+    ?? throw new InvalidOperationException("Language cache field is missing")).SetValue(null, null);
 Check(QuestUiText.Language == "cs", "Explicit language survives a new application session");
 UnityEngine.PlayerPrefs.SetString(QuestUiText.PreferenceKey, "broken");
-typeof(QuestUiText).GetField("language", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, null);
+(typeof(QuestUiText).GetField("language", BindingFlags.NonPublic | BindingFlags.Static)
+    ?? throw new InvalidOperationException("Language cache field is missing")).SetValue(null, null);
 Check(QuestUiText.Language == "en", "Corrupt persisted preference must not prevent startup");
 Console.WriteLine($"Passed {assertions} production guidance/locale assertions. Unity/headset validation remains separate.");
