@@ -90,6 +90,15 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    overlay:triadOverlay,getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
    getOrientation:()=>({yaw,pitch}),createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),bindText
  });
+ const protectedRegionsRenderer=window.Scan2CADViewerProtectedRegions.create({
+   overlay:protectedOverlay,getLayerVisible:()=>layerVisibility.protected,hasPoints:()=>Boolean(points.length),
+   getRegions:()=>protectedRegions,getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
+   setRegions:regions=>{protectedRegions=regions},
+   createProjector:(width,height)=>window.Scan2CADCameraProjection?.createProjector?.(currentCamera(),width,height)||null,
+   project:(point,width,height)=>projectToCanvas(point,width,height),
+   createElement:()=>document.createElementNS('http://www.w3.org/2000/svg','polyline'),
+   localizedError,translate:key=>t(key),draw
+ });
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
  let pickCallback=null,selectedPoint=null;
  let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
@@ -196,21 +205,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    return [(x/(d*aspect)+.5)*w,(.5-y/d)*h,d];
  }
  function renderProtectedRegions(){
-   if(!protectedOverlay)return;
-   protectedOverlay.replaceChildren();
-   if(!layerVisibility.protected||!protectedRegions.length||!points.length){protectedOverlay.classList.remove('is-visible');return}
-   const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
-   const project=window.Scan2CADCameraProjection?.createProjector?.(currentCamera(),width,height);
-   protectedOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   protectedOverlay.classList.add('is-visible');
-   for(const region of protectedRegions){
-     for(const ring of region.rings){
-       const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');
-       const projected=[];
-       for(const point of ring)projected.push((project?project(point):projectToCanvas(point,width,height)).join(','));
-       line.setAttribute('points',projected.join(' '));protectedOverlay.appendChild(line);
-     }
-   }
+  protectedRegionsRenderer.render();
  }
  function renderUnknownRegions(){
    if(!unknownOverlay)return;
@@ -931,12 +926,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    getFeatureScanSelectionCount(){return featureScanPoints.length;},
    startAreaSelection,cancelAreaSelection,
  setProtectedRegions(regions){
-   if(!Array.isArray(regions)||regions.length>32||regions.some(r=>!Array.isArray(r.center)||r.center.length!==3||!r.center.every(Number.isFinite)||!Number.isFinite(r.radius)||r.radius<=0))throw localizedError(()=>(t("viewer.setProtectedRegions.invalid.protected.regions")));
-   protectedRegions=regions.map(r=>({rings:[[0,1],[0,2],[1,2]].map(([a,b])=>Array.from({length:49},(_,i)=>{
-     const angle=i*2*Math.PI/48,point=[...r.center];
-     point[a]+=r.radius*Math.cos(angle);point[b]+=r.radius*Math.sin(angle);
-     return point;
-   }))}));draw();
+  protectedRegionsRenderer.set(regions);
  },
    setGeometryEvidence(record){
    if(record===null||record===undefined){geometryEvidence=null;draw();return}
