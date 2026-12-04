@@ -184,6 +184,8 @@ const fixtureComparisonSource = readFileSync(path.resolve('web/dist/viewer-fixtu
 vm.runInNewContext(fixtureComparisonSource, { window: viewerWindow, globalThis: viewerWindow });
 const axisGizmoSource = readFileSync(path.resolve('web/dist/viewer-axis-gizmo.js'), 'utf8');
 vm.runInNewContext(axisGizmoSource, { window: viewerWindow, globalThis: viewerWindow });
+const caliperOverlaySource = readFileSync(path.resolve('web/dist/viewer-caliper-overlay.js'), 'utf8');
+vm.runInNewContext(caliperOverlaySource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
   ' window.scan2cadViewer={',

@@ -80,6 +80,12 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    localizedError,translate:key=>t(key),bindAttribute,draw
  });
  let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
+ const caliperOverlayController=window.Scan2CADViewerCaliperOverlay.create({
+   overlay:caliperOverlay,getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
+   isActive:()=>caliperMode,getPoints:()=>caliperPoints,getMeasurement:()=>lastCaliperMeasurement,
+   project:projectToCanvas,createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),
+   bindText,translate:key=>t(key)
+ });
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
  let pickCallback=null,selectedPoint=null;
  let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
@@ -269,66 +275,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    axisGizmoController.render();
  }
  function renderCaliperOverlay(){
-   if(!caliperOverlay)return;
-   const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
-   caliperOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   caliperOverlay.replaceChildren();
-   if(!caliperMode&&!lastCaliperMeasurement){caliperOverlay.classList.remove('is-visible');return;}
-   caliperOverlay.classList.add('is-visible');
-   if(caliperPoints.length===1){
-     const p1=caliperPoints[0].point;
-     const [x1,y1]=projectToCanvas(p1,width,height);
-     if(Number.isFinite(x1)&&Number.isFinite(y1)){
-       const ring=document.createElementNS('http://www.w3.org/2000/svg','circle');
-       ring.setAttribute('cx',String(x1));ring.setAttribute('cy',String(y1));
-       ring.setAttribute('r','8');ring.setAttribute('fill','none');
-       ring.setAttribute('stroke','#38bdf8');ring.setAttribute('stroke-width','2');
-       ring.setAttribute('stroke-dasharray','3 2');
-       caliperOverlay.appendChild(ring);
-       const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
-       dot.setAttribute('cx',String(x1));dot.setAttribute('cy',String(y1));
-       dot.setAttribute('r','4');dot.setAttribute('fill','#38bdf8');
-       caliperOverlay.appendChild(dot);
-       const label=document.createElementNS('http://www.w3.org/2000/svg','text');
-       label.setAttribute('x',String(x1+12));label.setAttribute('y',String(y1-8));
-       label.setAttribute('fill','#38bdf8');label.setAttribute('font-size','11');
-       label.setAttribute('font-weight','bold');
-       bindText(label,()=>t("copy.point.1"));
-       caliperOverlay.appendChild(label);
-     }
-   }else if(lastCaliperMeasurement){
-     const [x1,y1]=projectToCanvas(lastCaliperMeasurement.p1,width,height);
-     const [x2,y2]=projectToCanvas(lastCaliperMeasurement.p2,width,height);
-     if(Number.isFinite(x1)&&Number.isFinite(y1)&&Number.isFinite(x2)&&Number.isFinite(y2)){
-       const line=document.createElementNS('http://www.w3.org/2000/svg','line');
-       line.setAttribute('x1',String(x1));line.setAttribute('y1',String(y1));
-       line.setAttribute('x2',String(x2));line.setAttribute('y2',String(y2));
-       line.setAttribute('stroke','#38bdf8');line.setAttribute('stroke-width','2');
-       line.setAttribute('stroke-dasharray','4 2');
-       caliperOverlay.appendChild(line);
-       for(const [x,y] of [[x1,y1],[x2,y2]]){
-         const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
-         dot.setAttribute('cx',String(x));dot.setAttribute('cy',String(y));
-         dot.setAttribute('r','4');dot.setAttribute('fill','#38bdf8');
-         caliperOverlay.appendChild(dot);
-       }
-       const mx=(x1+x2)/2,my=(y1+y2)/2;
-       const textStr=`${lastCaliperMeasurement.distance.toFixed(2)} mm`;
-       const badgeWidth=textStr.length*7+14;
-       const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');
-       rect.setAttribute('x',String(mx-badgeWidth/2));rect.setAttribute('y',String(my-18));
-       rect.setAttribute('width',String(badgeWidth));rect.setAttribute('height','18');
-       rect.setAttribute('rx','4');rect.setAttribute('fill','rgba(15,23,42,0.9)');
-       rect.setAttribute('stroke','#38bdf8');rect.setAttribute('stroke-width','1');
-       caliperOverlay.appendChild(rect);
-       const text=document.createElementNS('http://www.w3.org/2000/svg','text');
-       text.setAttribute('x',String(mx));text.setAttribute('y',String(my-5));
-       text.setAttribute('fill','#f8fafc');text.setAttribute('font-size','11');
-       text.setAttribute('font-weight','bold');text.setAttribute('text-anchor','middle');
-       bindText(text,()=>textStr);
-       caliperOverlay.appendChild(text);
-     }
-   }
+   caliperOverlayController.render();
  }
  function renderTriadOverlay(){
    if(!triadOverlay)return;
