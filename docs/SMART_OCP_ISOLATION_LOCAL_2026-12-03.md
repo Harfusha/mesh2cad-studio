@@ -176,3 +176,12 @@ uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\
 ```
 
 They cover concurrent 500,000-point synthetic uploads, simulated client disconnection and disk-full errors, and termination and restart of a real localhost server during upload. They verify recovery and the retried upload's hash; they do not simulate power loss or physical disk exhaustion. On the preceding `9dbb13c`, `tests/test_multiscan_sampling_limit.py` passed eight tests, including repeatable balanced sampling of seven synthetic 70,000-point scans, and `tests/test_cross_symmetry_mcp.py` passed five tests including real stdio and HTTP. These results do not replace a complete suite or real-scan measurement.
+
+On `2c18b80f6cee74533edfa47f88ee4170193a8d08`, Windows x64/Python 3.11 with OMP and OpenBLAS limited to one thread, the following focused check passed with one Starlette/httpx warning:
+
+```powershell
+uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\scan2cad-mcp-pause-resume-2c18b80 tests/test_workflow_cli.py::test_mcp_stdio_smart_pause_resume_reuses_checkpoint
+# 1 passed.
+```
+
+The test uses real MCP stdio, Uvicorn, the API scheduler and checkpoint storage to pause, resume from `scan_loaded`, and pause again without publishing a candidate. Its reconstruction engine is a deterministic stub; this does not verify cancellation or resume of an actual OCP worker. The test was subsequently cherry-picked to master as `3bc2ea3c392d8bf16f6b1a76156e1cd632a7b1a6` and passed there as well.
