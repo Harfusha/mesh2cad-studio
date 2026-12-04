@@ -3,6 +3,7 @@ import { appendCopilotMessage } from './dist/safe-render.js';
 import { loadPhotoAnnotationImage } from './dist/app/photo-annotation-image.mjs';
 import { savedPhotoAssetIds } from './dist/app/photo-annotation-assets.mjs';
 import { waitForViewer } from './dist/app/viewer-readiness.mjs';
+import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './dist/app/layout.mjs';
 import { deriveWorkflowForScale, isEstimatedScaleReference, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -2659,10 +2660,6 @@ function appendLocalizedCopilotMessage(container, label, message) {
  if(typeof message==='function'){
   const body=document.createElement('span');bindText(body,message);container.append(body);
  }
-}
-
-function copilotDisplayValue(value) {
- return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
 function showCopilotChangePreview(preview, intent) {
