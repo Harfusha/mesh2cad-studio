@@ -7,8 +7,8 @@ import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
-import { deriveWorkflowForScale, isEstimatedScaleReference, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
-import { createWorkflowStepNavigator, renderWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
+import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
+import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
 import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES, RECONSTRUCTION_STAGE_KEYS } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
@@ -1517,17 +1517,8 @@ controls();
 /* ========================================================
    INTEGROVANÝ PRŮVODCE SCAN-TO-CAD
    ======================================================== */
-function workflowReadiness() {
- const customScalePanel=$('wizard-custom-scale-panel');
- return deriveWorkflowForScale(state,{
-  value:$('wizard-scale-input')?.value,
-  reference:$('wizard-scale-reference')?.value,
-  unitPresetSelected:Boolean(document.querySelector('.scale-preset-btn[aria-pressed="true"]')),
-  customScaleVisible:Boolean(customScalePanel&&!customScalePanel.hidden),
- },isEstimatedScaleReference);
-}
 function renderWorkflowState() {
- const workflow=workflowReadiness();
+ const workflow=deriveWorkflowReadinessFromStudio(document,state);
  const preflight=$('wizard-build-preflight');
  if(preflight){
   preflight.hidden=currentWizardStep!==3||!workflow.calibrated;
@@ -1553,7 +1544,7 @@ if(taskInspector){
 }
 $('wizard-design-intent')?.addEventListener('change',renderWorkflowState);
 window.jumpToWizardStep = n => {
- const flow=workflowReadiness();
+ const flow=deriveWorkflowReadinessFromStudio(document,state);
  if(!canVisitStage(flow,n)){
   const reason=flow.stageReasons[n-1]||'workflow.needScan';report(()=>t(reason));return;
  }
@@ -1571,7 +1562,7 @@ for(const step of [1,2,3,4]){
  });
 }
 $('workflow-next-action')?.addEventListener('click',()=>{
- const next=nextAction(workflowReadiness(),currentWizardStep);
+ const next=nextAction(deriveWorkflowReadinessFromStudio(document,state),currentWizardStep);
  if(next.disabled)return;
  if(next.action==='project'){document.querySelector('#studio-primary-nav a[href="#projects-overview"]')?.click();$('projects-overview-name')?.focus();}
  else if(next.action==='import')$('wizard-file-input')?.click();
@@ -1586,7 +1577,7 @@ onLocaleChange(()=>{renderWorkflowState();renderWorkflowFeedback();if(state.reco
 setWizardStep(1);
 setupToolFinder(document,window,{
  getContext:()=>({
-  workflow:workflowReadiness(),stage:currentWizardStep,
+  workflow:deriveWorkflowReadinessFromStudio(document,state),stage:currentWizardStep,
   derived:state.asset?.source_kind==='DERIVED_CAD',
   hasPhotos:!!$('reference-compare')&&!$('reference-compare').hidden,
   canMeasurePreview:$('caliper-toggle')?.disabled===false,
@@ -2104,7 +2095,7 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
  const projectId=state.project?.id,assetId=state.asset?.asset_id,generation=projectSelectionGeneration;
  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===generation&&state.asset?.asset_id===assetId;
  return run(async()=>{
-  const flow=workflowReadiness();
+  const flow=deriveWorkflowReadinessFromStudio(document,state);
   if(!flow.canPrepare)throw localizedError(()=>(t(flow.readinessReason||'workflow.needScale')));
   const pendingMultiscan=flow.multiple;
   const scale=state.asset.calibrated?null:Number($('wizard-scale-input')?.value);
@@ -2183,7 +2174,7 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
  const projectId=state.project?.id,assetId=state.asset?.asset_id,generation=projectSelectionGeneration;
  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===generation&&state.asset?.asset_id===assetId;
  return run(async()=>{
-  const flow=workflowReadiness();
+  const flow=deriveWorkflowReadinessFromStudio(document,state);
   if(!flow.canBuild)throw localizedError(()=>(t(flow.readinessReason||'workflow.needScale')));
   state.reconstructionJob=null;state.reconstructionJobId=null;
   setWizardStep(3);resetWizardProgress();

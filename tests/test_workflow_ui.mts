@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWorkflowStepNavigator, renderWorkflowState } from "../web/dist/app/workflow-ui.mjs";
+import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderWorkflowState } from "../web/dist/app/workflow-ui.mjs";
 import { deriveWorkflow } from "../web/dist/app/workflow.mjs";
 
 type FakeElement = {
@@ -97,6 +97,33 @@ test("active reconstruction uses its localized job title and progress state", ()
   assert.equal(get("workflow-stage-title").text?.(), "translated:workflow.customRunning");
   assert.equal(get("wizard-run-btn").disabled, true);
   assert.equal(get("wizard-build-progress").hidden, false);
+});
+
+test("workflow readiness reads scale presets and custom scale visibility", () => {
+  const state = {
+    project: { id: "project" },
+    asset: { asset_id: "scan", source_kind: "ORIGINAL_RAW", calibrated: false },
+    cadReconstructionAvailable: true,
+  };
+  const scaleInput = { value: "10" };
+  const scaleReference = { value: "known dimension" };
+  const customScalePanel = { hidden: true };
+  let unitPresetSelected = true;
+  const document = {
+    getElementById(id: string) { return id === "wizard-custom-scale-panel" ? customScalePanel : null; },
+    querySelector(selector: string) {
+      if (selector === "#wizard-scale-input") return scaleInput;
+      if (selector === "#wizard-scale-reference") return scaleReference;
+      if (selector === '.scale-preset-btn[aria-pressed="true"]') return unitPresetSelected ? {} : null;
+      return null;
+    },
+  } as unknown as Document;
+
+  assert.equal(deriveWorkflowReadinessFromStudio(document, state).canPrepare, true);
+  unitPresetSelected = false;
+  assert.equal(deriveWorkflowReadinessFromStudio(document, state).canPrepare, false);
+  customScalePanel.hidden = false;
+  assert.equal(deriveWorkflowReadinessFromStudio(document, state).canPrepare, true);
 });
 
 test("step navigation hides other views, refreshes state and restores focus", () => {

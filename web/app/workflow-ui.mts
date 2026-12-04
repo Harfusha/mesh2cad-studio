@@ -1,4 +1,22 @@
-import { nextAction, type WorkflowReadiness } from './workflow.mjs';
+import {
+  deriveWorkflowForScale,
+  isEstimatedScaleReference,
+  nextAction,
+  type WorkflowReadiness,
+  type WorkflowState,
+} from './workflow.mjs';
+
+export function deriveWorkflowReadinessFromStudio(document: Document, state: WorkflowState): WorkflowReadiness {
+  const scaleInput = document.querySelector<HTMLInputElement>('#wizard-scale-input');
+  const scaleReference = document.querySelector<HTMLInputElement>('#wizard-scale-reference');
+  const customScalePanel = document.getElementById('wizard-custom-scale-panel');
+  return deriveWorkflowForScale(state, {
+    value: scaleInput?.value,
+    reference: scaleReference?.value,
+    unitPresetSelected: Boolean(document.querySelector('.scale-preset-btn[aria-pressed="true"]')),
+    customScaleVisible: Boolean(customScalePanel && !customScalePanel.hidden),
+  }, isEstimatedScaleReference);
+}
 
 export interface WorkflowUiState {
   reconstructionJob?: { status?: string } | null;
