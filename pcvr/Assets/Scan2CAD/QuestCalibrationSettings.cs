@@ -1,3 +1,4 @@
+#nullable enable
 // Configurable Quest optical lens distortion, depth bounds and table plane clipping.
 using System;
 using UnityEngine;

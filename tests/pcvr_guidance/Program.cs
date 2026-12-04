@@ -229,6 +229,19 @@ var markerSettings = markerConfig.CreateSettings();
 Check(markerSettings.id == 42 && markerSettings.size_mm == 40f &&
     markerSettings.object_to_marker is { Length: 16 }, "Configured marker serializes its explicit calibration");
 
+var calibrationSettings = new QuestCalibrationSettings();
+Check(calibrationSettings.CurrentPresetName == "Desk Scanning" &&
+    calibrationSettings.minDepthMeters == 0.15f && calibrationSettings.maxDepthMeters == 1.20f,
+    "Calibration starts with desk-scanning defaults");
+calibrationSettings.ApplyPresetLargeObject();
+Check(calibrationSettings.CurrentPresetName == "Large Object" &&
+    calibrationSettings.minDepthMeters == 0.25f && calibrationSettings.maxDepthMeters == 1.80f &&
+    !calibrationSettings.clipTablePlane, "Large-object preset updates depth and clipping");
+calibrationSettings.TogglePreset();
+Check(calibrationSettings.CurrentPresetName == "Desk Scanning" &&
+    calibrationSettings.minDepthMeters == 0.15f && calibrationSettings.maxDepthMeters == 0.85f &&
+    calibrationSettings.clipTablePlane, "Preset toggle restores desk-scanning values");
+
 void SetMarkerField(QuestMarkerConfig marker, string name, object value)
 {
     (typeof(QuestMarkerConfig).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)

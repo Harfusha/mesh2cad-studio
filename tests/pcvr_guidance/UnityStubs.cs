@@ -12,6 +12,12 @@ namespace UnityEngine
         public float Max { get; } = max;
     }
 
+    [AttributeUsage(AttributeTargets.Field)]
+    internal sealed class HeaderAttribute(string header) : Attribute
+    {
+        public string Header { get; } = header;
+    }
+
     public class MonoBehaviour { }
 
     public class Transform
