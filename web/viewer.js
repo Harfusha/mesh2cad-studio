@@ -118,6 +118,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
   const contextLossMessage=()=>(t("viewer.module.3d.graphics.connection.lost.waiting.for.recovery"));
  let cadMeshVertices=[],cadMeshFaces=[],cadTriangles=[],cadFaceBindings=[],selectedCadFaceIndex=null,selectedCadFeatureId=null,cadFeaturePickCallback=null,featureScanPoints=[];
  let cachedFeatureId=null,cachedFeatureFaces=null,cachedFeatureBuffer=null,cachedFeatureCount=0;
+ const featureSelectionController=window.Scan2CADViewerFeatureSelection.create({
+   getData:()=>({points,triangles:cadTriangles,bindings:cadFaceBindings,scanFrameId,cadFrameId,scanUnits,cadUnits,scanSamplingResolution,cadSamplingResolution}),
+   setSelection:featureId=>{selectedCadFeatureId=featureId;selectedCadFaceIndex=null},
+   setFeatureScanPoints:value=>{featureScanPoints=value},
+   pickFeaturePoints:(candidates,tolerance,featureId)=>window.Scan2CADViewerPicking.pickProjectedFeaturePoints(
+     candidates,cadTriangles,cadFaceBindings,point=>projectToCanvas(point,canvas.clientWidth||960,canvas.clientHeight||330),tolerance,featureId,true),
+   draw
+ });
   const vertex=`#version 300 es
      in vec3 a_position;
      uniform vec3 u_center;
@@ -493,25 +501,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    draw();
  }
  function selectCadFeature(featureId){
-   if(typeof featureId!=='string'||!cadFaceBindings.some(binding=>binding?.feature_id===featureId))return false;
-   selectedCadFeatureId=featureId;selectedCadFaceIndex=null;featureScanPoints=[];
-   if(scanFrameId&&scanFrameId===cadFrameId&&scanUnits==='mm'&&cadUnits==='mm'&&
-      Number.isFinite(scanSamplingResolution)&&scanSamplingResolution>0&&
-      Number.isFinite(cadSamplingResolution)&&cadSamplingResolution>0){
-     const tolerance=Math.max(scanSamplingResolution,cadSamplingResolution)*3;
-     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
-     for(let index=0;index<cadTriangles.length;index++){
-       if(cadFaceBindings[index]?.feature_id!==featureId)continue;
-       for(const point of cadTriangles[index])for(let axis=0;axis<3;axis++){
-         min[axis]=Math.min(min[axis],point[axis]);max[axis]=Math.max(max[axis],point[axis]);
-       }
-     }
-     // Restrict costly visibility picks to points inside this mapped feature's 3D bounds.
-     const candidates=points.filter(point=>point.every((value,axis)=>value>=min[axis]-tolerance&&value<=max[axis]+tolerance));
-     featureScanPoints=window.Scan2CADViewerPicking.pickProjectedFeaturePoints(candidates,cadTriangles,cadFaceBindings,
-       point=>projectToCanvas(point,canvas.clientWidth||960,canvas.clientHeight||330),tolerance,featureId,true);
-   }
-   draw();return true;
+   return featureSelectionController.select(featureId);
  }
  canvas.addEventListener('pointerdown',e=>{
    cancelViewAnimation();
