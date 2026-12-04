@@ -158,4 +158,55 @@ UnityEngine.PlayerPrefs.SetString(QuestUiText.PreferenceKey, "broken");
 (typeof(QuestUiText).GetField("language", BindingFlags.NonPublic | BindingFlags.Static)
     ?? throw new InvalidOperationException("Language cache field is missing")).SetValue(null, null);
 Check(QuestUiText.Language == "en", "Corrupt persisted preference must not prevent startup");
+
+var sessionEnvironmentNames = new[]
+{
+    "SCAN2CAD_SESSION_TOKEN",
+    "SCAN2CAD_PCVR_PROJECT",
+    "SCAN2CAD_PCVR_ASSET",
+    "SCAN2CAD_PCVR_REVISION",
+};
+var previousSessionEnvironment = sessionEnvironmentNames
+    .Select(Environment.GetEnvironmentVariable)
+    .ToArray();
+try
+{
+    Environment.SetEnvironmentVariable("SCAN2CAD_SESSION_TOKEN", "session-token");
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", "project-0123456789abcdef01234567");
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", "asset-0123456789abcdef01234567");
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", "13");
+    var linkedCapture = new QuestCaptureBridge();
+    StartSession(linkedCapture);
+    Check(linkedCapture.Token == "session-token", "Bootstrap must configure the session secret");
+    Check(linkedCapture.ProjectId == "project-0123456789abcdef01234567" &&
+        linkedCapture.ProjectRevision == 13, "Bootstrap must hand off the selected project revision");
+    Check(linkedCapture.AssetId == "asset-0123456789abcdef01234567" &&
+        linkedCapture.AssetRevision == 13, "Bootstrap must bind the selected source to that revision");
+
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", null);
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", null);
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", null);
+    var chooserCapture = new QuestCaptureBridge();
+    StartSession(chooserCapture);
+    Check(chooserCapture.Token == "session-token", "VR project chooser still needs a backend session");
+    Check(chooserCapture.ProjectId == null && chooserCapture.AssetId == null,
+        "Missing optional handoff must leave project selection to the VR workspace");
+}
+finally
+{
+    for (var index = 0; index < sessionEnvironmentNames.Length; index++)
+        Environment.SetEnvironmentVariable(sessionEnvironmentNames[index], previousSessionEnvironment[index]);
+}
+
+void StartSession(QuestCaptureBridge capture)
+{
+    var bootstrap = new QuestSessionBootstrap();
+    (typeof(QuestSessionBootstrap).GetField("capture", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("Session bootstrap capture field is missing"))
+        .SetValue(bootstrap, capture);
+    (typeof(QuestSessionBootstrap).GetMethod("Start", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("Session bootstrap Start method is missing"))
+        .Invoke(bootstrap, null);
+}
+
 Console.WriteLine($"Passed {assertions} production guidance/locale assertions. Unity/headset validation remains separate.");

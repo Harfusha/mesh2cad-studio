@@ -29,6 +29,7 @@ def test_guidance_harness_enforces_nullable_and_analyzers():
     assert "<Nullable>enable</Nullable>" in project
     assert "<EnableNETAnalyzers>true</EnableNETAnalyzers>" in project
     assert "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>" in project
+    assert 'QuestSessionBootstrap.cs" Link="QuestSessionBootstrap.cs"' in project
 
 
 def test_meta_xr_humanoid_dependencies_enable_unity_animation_module():
@@ -772,5 +773,6 @@ def test_tauri_pcvr_launch_clears_unselected_project_environment():
 
 def test_pcvr_session_pairing_never_starts_the_camera_stream():
     bootstrap = (ROOT / "pcvr/Assets/Scan2CAD/QuestSessionBootstrap.cs").read_text(encoding="utf-8")
-    assert "capture.ConfigureConnection(token)" in bootstrap
+    assert "#nullable enable" in bootstrap
+    assert "bridge.ConfigureConnection(token)" in bootstrap
     assert "StartRealtime(" not in bootstrap
