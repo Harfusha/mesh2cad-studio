@@ -18,6 +18,7 @@ import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.m
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
 import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
 import { createProjectCreator, createProjectOpener } from './dist/app/project-controller.mjs';
+import { createSavedScanOpener } from './dist/app/saved-scan-opener.mjs';
 import { createProjectRevisionController } from './dist/app/project-revision.mjs';
 import { createApiClient } from './dist/app/api-client.mjs';
 import { createProjectListController } from './dist/app/project-list-controller.mjs';
@@ -999,26 +1000,30 @@ $('upload').onclick=()=>run(async()=>{
  selectAsset({asset_id:output.asset_id,sha256:output.sha256,original_name:file.name,calibrated:false});
  report(()=>t("app.module.original.scan.saved.without.modification.sample.count")+output.point_count);
 });
-async function openSavedScan(id){
- const projectId=state.project?.id,projectGeneration=projectSelectionGeneration,generation=++savedProjectGeneration;
- candidateSelectionGeneration++;resetCandidatePreview();
- const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&generation===savedProjectGeneration;
- return run(async()=>{
-  if(!projectId||!id)throw localizedError(()=>t('app.module.choose.a.saved.scan'));
-  // The advanced selector may have been cleared by Add another scan. Read the
-  // selected saved ID directly, then commit it only after its source is available.
-  const list=await api(`/projects/${projectId}/assets`,'GET',null,false,20_000);
-  if(!isCurrent())return;
-  const asset=list.find(item=>item.asset_id===id);
-  if(!asset)throw localizedError(()=>t('copy.the.scan.was.not.found'));
-  invalidateCleaningReview();clearCleaningExclusions();renderAssets(list);$('asset-list').value=id;selectAsset(asset);
-  bindText($('wizard-stat-name'),()=>t('copy.scan')+asset.original_name);
-  bindText($('wizard-stat-details'),()=>asset.source_kind==='DERIVED_CAD'?t('app.module.derived.model.in.mm.this.is.not.a'):asset.calibrated?t('app.selectAsset.scale.is.saved.in.the.project'):t('app.module.scale.is.not.confirmed.yet'));
-  setWizardStep(2);
-  const [photos,preview]=await Promise.all([refreshReferencePhotos(),loadAssetPreview(id)]);
-  if(preview&&isCurrent())report(()=>t('app.module.scan.and.reference.data.loaded.reference.photos')+photos.length+'.');
- },isCurrent);
-}
+const openSavedScan=createSavedScanOpener({
+ currentProjectId:()=>state.project?.id,
+ projectSelectionGeneration:()=>projectSelectionGeneration,
+ savedScanGeneration:()=>savedProjectGeneration,
+ beginSavedScanGeneration:()=>++savedProjectGeneration,
+ incrementCandidateSelectionGeneration:()=>{candidateSelectionGeneration++;},
+ resetCandidatePreview,
+ run,
+ loadAssets:(projectId,timeoutMs)=>api(`/projects/${projectId}/assets`,'GET',null,false,timeoutMs),
+ chooseSavedScanError:()=>localizedError(()=>t('app.module.choose.a.saved.scan')),
+ scanNotFoundError:()=>localizedError(()=>t('copy.the.scan.was.not.found')),
+ invalidateCleaningReview,
+ clearCleaningExclusions,
+ renderAssets,
+ setSelectedAssetId:id=>{$('asset-list').value=id;},
+ selectAsset,
+ element:$,
+ bindText,
+ translate:key=>t(key),
+ setWizardStep,
+ refreshReferencePhotos,
+ loadAssetPreview,
+ report,
+});
 $('asset-list').onchange=()=>openSavedScan($('asset-list').value);
 $('calibrate').onclick=()=>run(async()=>{
  if(!state.asset)throw localizedError(()=>(t("copy.choose.a.scan")));

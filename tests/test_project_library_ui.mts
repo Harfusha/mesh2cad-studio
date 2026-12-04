@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
-import vm from "node:vm";
 import { filterProjects, readProjectSnapshot, type ProjectSnapshot as LibraryProjectSnapshot } from "../web/app/project-library.mts";
 import { createProjectCreator, createProjectOpener } from "../web/app/project-controller.mts";
+import { createSavedScanOpener, type SavedScanAsset } from "../web/app/saved-scan-opener.mts";
 import { createProjectListController, parseProjectList } from "../web/app/project-list-controller.mts";
 import { createProjectOverviewRenderer } from "../web/app/project-overview.mts";
 import { createProjectChoiceLabeler } from "../web/app/project-choice.mts";
@@ -133,15 +131,6 @@ interface Fixture {
   navigations: string[];
   refreshes: { created?: boolean }[];
   node(id: string): MockNode;
-}
-
-const app = readFileSync(path.resolve("web/app.js"), "utf8");
-
-function production(start: string, end: string): string {
-  const first = app.indexOf(start);
-  const last = app.indexOf(end, first);
-  assert.ok(first > 0 && last > first, `Missing production section: ${start}`);
-  return app.slice(first, last);
 }
 
 function deferred<T = unknown>(): Deferred<T> {
@@ -834,12 +823,31 @@ function scanFixture(): Fixture {
   const f = fixture();
   Object.assign(f.context, {
     projectSelectionGeneration: 1, savedProjectGeneration: 1, candidateSelectionGeneration: 1,
-    run: (action: () => void) => action(), resetCandidatePreview() {}, invalidateCleaningReview() {}, clearCleaningExclusions() {},
-    renderAssets() {}, selectAsset: (asset: Asset) => { f.context.state.asset = asset; f.applied.push(asset); },
-    setWizardStep: (step: number) => { f.context.step = step; },
-    refreshReferencePhotos: async () => [], loadAssetPreview: async (id: string) => ({ asset_id: id }),
   });
-  vm.runInNewContext(production("async function openSavedScan(", "$('asset-list').onchange"), f.context as unknown as vm.Context);
+  f.context.openSavedScan = createSavedScanOpener({
+    currentProjectId: () => f.context.state.project?.id,
+    projectSelectionGeneration: () => f.context.projectSelectionGeneration,
+    savedScanGeneration: () => f.context.savedProjectGeneration,
+    beginSavedScanGeneration: () => ++f.context.savedProjectGeneration,
+    incrementCandidateSelectionGeneration: () => { f.context.candidateSelectionGeneration++; },
+    resetCandidatePreview() {},
+    run: async action => await action(),
+    loadAssets: projectId => f.context.api(`/projects/${projectId}/assets`, "GET", null) as Promise<SavedScanAsset[]>,
+    chooseSavedScanError: () => new Error("Choose a saved scan."),
+    scanNotFoundError: () => new Error("Saved scan was not found."),
+    invalidateCleaningReview() {},
+    clearCleaningExclusions() {},
+    renderAssets() {},
+    setSelectedAssetId: id => { f.node("asset-list").value = id; },
+    selectAsset: asset => { f.context.state.asset = asset; f.applied.push(asset); },
+    element: id => f.node(id) as unknown as Element,
+    bindText: (target, render) => { if (target) (target as unknown as MockNode).text = render(); },
+    translate: key => f.context.t(key),
+    setWizardStep: step => { f.context.step = step; },
+    refreshReferencePhotos: async () => [],
+    loadAssetPreview: async id => ({ asset_id: id }),
+    report() {},
+  });
   return f;
 }
 
