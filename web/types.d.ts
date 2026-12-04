@@ -4,7 +4,7 @@ export interface Scan2CADViewer {
   setProposalPreview(data: unknown, description?: string | (() => string)): void;
   setUncertaintyPreview(data: unknown): void;
   setBoundaryPreview(data: unknown): void;
-  setAxisGizmo(gizmo: any): void;
+  setAxisGizmo(gizmo: Scan2CADAxisGizmoSpec, onMove?: (origin: [number, number, number]) => void): void;
   clearAxisGizmo?(): void;
   clearProposalPreview?(): void;
   clear?(mode?: string): void;
@@ -37,6 +37,15 @@ export interface Scan2CADViewer {
   scanSamplingResolution?: number;
   symmetryAxis?: any;
   [key: string]: any;
+}
+
+export interface Scan2CADAxisGizmoSpec {
+  origin: readonly [number, number, number];
+  direction: readonly [number, number, number];
+  gizmo: 'line' | 'cross';
+  directions?: readonly [readonly [number, number, number], readonly [number, number, number]];
+  label?: string;
+  description?: string;
 }
 
 export type Scan2CADGhostWireframeSpec =

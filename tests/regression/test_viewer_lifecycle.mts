@@ -182,6 +182,8 @@ const deviationControllerSource = readFileSync(path.resolve('web/dist/viewer-dev
 vm.runInNewContext(deviationControllerSource, { window: viewerWindow, globalThis: viewerWindow });
 const fixtureComparisonSource = readFileSync(path.resolve('web/dist/viewer-fixture-comparison.js'), 'utf8');
 vm.runInNewContext(fixtureComparisonSource, { window: viewerWindow, globalThis: viewerWindow });
+const axisGizmoSource = readFileSync(path.resolve('web/dist/viewer-axis-gizmo.js'), 'utf8');
+vm.runInNewContext(axisGizmoSource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
   ' window.scan2cadViewer={',

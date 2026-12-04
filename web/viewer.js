@@ -66,6 +66,11 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  const {set:setFixtureComparison,show:showFixtureComparison,clear:clearFixtureComparison,
    has:hasFixtureComparison}=fixtureComparisonController;
  let axisGizmo=null,axisGizmoMove=null,axisPointer=null;
+ const axisGizmoController=window.Scan2CADViewerAxisGizmo.create({
+   hasSymmetryHeatmap:()=>Boolean(symmetryHeatmap),clearSymmetryHeatmap,
+   setAxisGizmo:(axis,onMove)=>{axisGizmo=axis;axisGizmoMove=onMove},axisHandle,axisOverlay,
+   localizedError,translate:key=>t(key),bindAttribute,draw
+ });
  let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
  let pickCallback=null,selectedPoint=null;
@@ -617,21 +622,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  function setProposalPreview(data,description){viewerEvidence.setProposalPreview(data,description)}
  function setUncertaintyPreview(data){viewerEvidence.setUncertaintyPreview(data)}
  function setBoundaryPreview(data){viewerEvidence.setBoundaryPreview(data)}
- function setAxisGizmo(data,onMove){
-   if(!data||!Array.isArray(data.origin)||data.origin.length!==3||
-      !Array.isArray(data.direction)||data.direction.length!==3||
-      [...data.origin,...data.direction].some(value=>!Number.isFinite(value))||
-      !['line','cross'].includes(data.gizmo))throw localizedError(()=>(t("viewer.setAxisGizmo.invalid.symmetry.axis")));
-   if(data.directions!==undefined&&(!Array.isArray(data.directions)||data.directions.length!==2||
-      data.directions.some(v=>!Array.isArray(v)||v.length!==3||v.some(x=>!Number.isFinite(x)))))
-     throw localizedError(()=>(t("viewer.setAxisGizmo.invalid.cross.directions")));
-   if(symmetryHeatmap)clearSymmetryHeatmap();
-   axisGizmo={origin:[...data.origin],direction:[...data.direction],gizmo:data.gizmo,
-              directions:data.directions?.map(v=>[...v])||null};
-   bindAttribute(axisHandle,'aria-label',()=>data.label||t("viewer.setAxisGizmo.drag.the.symmetry.axis.center"));
-   bindAttribute(axisOverlay,'aria-label',()=>data.description||t("viewer.setAxisGizmo.adjustable.symmetry.axis.in.the.scan.preview"));
-   axisGizmoMove=typeof onMove==='function'?onMove:null;draw();
- }
+ function setAxisGizmo(data,onMove){axisGizmoController.set(data,onMove)}
  function moveAxisFromPointer(dx,dy){
    if(!axisGizmo)return;
    const depth=projection(axisGizmo.origin)[3];
