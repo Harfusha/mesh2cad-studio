@@ -19,5 +19,6 @@
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestHudText.cs" Link="QuestHudText.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestWorkspaceState.cs" Link="QuestWorkspaceState.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestSessionBootstrap.cs" Link="QuestSessionBootstrap.cs" />
+    <Compile Include="../../pcvr/Assets/Scan2CAD/QuestMarkerConfig.cs" Link="QuestMarkerConfig.cs" />
   </ItemGroup>
 </Project>

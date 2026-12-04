@@ -168,6 +168,8 @@
 
 **Progress (2026-12-04, PCVR nullable gate):** Enabled nullable analysis, .NET analyzers and warnings-as-errors in `tests/pcvr_guidance/GuidanceChecks.csproj`. Fixed nullable contracts for workflow blockers, optional job status, selection preferences, lazy locale state and locale-change subscribers; reflected field access in the harness now fails explicitly if the field is absent. `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release --no-restore` passed 171 production guidance/locale assertions. This compiles only the linked source subset; full Unity compilation and headset behavior remain separate.
 
+**Progress (2026-12-04, marker calibration nullability):** Added `#nullable enable` to `QuestMarkerConfig.cs`; serialized scene references and the optional DTO matrix now state their nullability, and `CreateSettings` validates captured references before matrix access. The strict harness links the production file and tests fail-closed unconfigured state plus a configured 16-value matrix. The added coverage first failed with CS8618/CS0649; `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release --no-restore` now passes 179 assertions, and `uv run --locked --no-sync pytest -q tests/test_pcvr_static_contracts.py` passes 68 tests (one existing Starlette warning). Eight of 33 maintained PCVR C# source files enable nullable analysis; full Unity compilation and headset behavior remain unverified.
+
 ### Task 6: Exhaustive measured optimization
 
 **Files:** continue `docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md`, its linked inventory/benchmark/evidence files and relevant production modules.

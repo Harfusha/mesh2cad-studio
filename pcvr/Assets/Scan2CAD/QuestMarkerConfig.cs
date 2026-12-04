@@ -1,3 +1,4 @@
+#nullable enable
 // Fiducial calibration for rotating tabletop targets.
 // MarkerAnchor must be manually aligned to a physically attached printed
 // AprilTag 36h11 and must not be parented under the moving CAD scan model.
@@ -11,15 +12,15 @@ namespace Scan2CAD.PCVR
         [SerializeField] private bool enabledForCapture = false;
         [SerializeField] private int aprilTagId = 0;
         [SerializeField, Range(15f, 200f)] private float printedMarkerSideMm = 40f;
-        [SerializeField] private Transform markerAnchor;
-        [SerializeField] private Transform scannedObject;
+        [SerializeField] private Transform? markerAnchor = null;
+        [SerializeField] private Transform? scannedObject = null;
 
         [Serializable]
         public sealed class MarkerSettings
         {
             public int id;
             public float size_mm;
-            public float[] object_to_marker;
+            public float[]? object_to_marker;
         }
 
         public bool IsConfigured => enabledForCapture && markerAnchor != null &&
@@ -35,7 +36,9 @@ namespace Scan2CAD.PCVR
 
         public MarkerSettings CreateSettings()
         {
-            if (!IsConfigured)
+            var markerAnchor = this.markerAnchor;
+            var scannedObject = this.scannedObject;
+            if (!IsConfigured || markerAnchor is null || scannedObject is null)
                 throw new InvalidOperationException("Align marker anchor and part in the scene first");
             // object -> marker; each future stereo frame detects marker -> stage.
             var objectToMarker = markerAnchor.worldToLocalMatrix * scannedObject.localToWorldMatrix;

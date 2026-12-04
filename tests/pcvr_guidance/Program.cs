@@ -209,4 +209,31 @@ void StartSession(QuestCaptureBridge capture)
         .Invoke(bootstrap, null);
 }
 
+var markerConfig = new QuestMarkerConfig();
+Check(!markerConfig.IsConfigured, "Marker calibration is unavailable without an explicit scene setup");
+try
+{
+    markerConfig.CreateSettings();
+    throw new InvalidOperationException("Unconfigured marker calibration unexpectedly succeeded");
+}
+catch (InvalidOperationException exception) when (exception.Message == "Align marker anchor and part in the scene first")
+{
+    Check(true, "Unconfigured marker calibration fails closed");
+}
+SetMarkerField(markerConfig, "enabledForCapture", true);
+SetMarkerField(markerConfig, "aprilTagId", 42);
+SetMarkerField(markerConfig, "printedMarkerSideMm", 40f);
+SetMarkerField(markerConfig, "markerAnchor", new UnityEngine.Transform());
+SetMarkerField(markerConfig, "scannedObject", new UnityEngine.Transform());
+var markerSettings = markerConfig.CreateSettings();
+Check(markerSettings.id == 42 && markerSettings.size_mm == 40f &&
+    markerSettings.object_to_marker is { Length: 16 }, "Configured marker serializes its explicit calibration");
+
+void SetMarkerField(QuestMarkerConfig marker, string name, object value)
+{
+    (typeof(QuestMarkerConfig).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException($"Marker configuration field {name} is missing"))
+        .SetValue(marker, value);
+}
+
 Console.WriteLine($"Passed {assertions} production guidance/locale assertions. Unity/headset validation remains separate.");
