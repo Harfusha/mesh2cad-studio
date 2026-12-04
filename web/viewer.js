@@ -99,6 +99,18 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    createElement:()=>document.createElementNS('http://www.w3.org/2000/svg','polyline'),
    localizedError,translate:key=>t(key),draw
  });
+ const unknownRegionsRenderer=window.Scan2CADViewerUnknownRegions.create({
+   overlay:unknownOverlay,coverageDetails,coverageCounts,coverageNote,
+   getLayerVisible:()=>layerVisibility.unknown,getUnknownRegionCount:()=>unknownRegionCount,
+   getUnknownRegions:()=>unknownRegions,getObservedOpenBoundaries:()=>observedOpenBoundaries,
+   getEvidence:()=>geometryEvidence,
+   hasGeometry:()=>Boolean(points.length||cadPoints.length||cadMeshFaces.length),
+   getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
+   boxEdges:region=>window.Scan2CADUnknownRegionGeometry.boxEdges(region),
+   project:(point,width,height)=>projectToCanvas(point,width,height),
+   createElement:name=>document.createElementNS('http://www.w3.org/2000/svg',name),
+   bindText,translate:(key,values)=>t(key,values)
+ });
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
  let pickCallback=null,selectedPoint=null;
  let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
@@ -208,67 +220,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
   protectedRegionsRenderer.render();
  }
  function renderUnknownRegions(){
-   if(!unknownOverlay)return;
-   unknownOverlay.replaceChildren();
-   const visible=Boolean(layerVisibility.unknown&&(unknownRegionCount||observedOpenBoundaries.length||geometryEvidence)&&
-     (points.length||cadPoints.length||cadMeshFaces.length));
-   if(coverageDetails&&coverageDetails.hidden===visible)coverageDetails.hidden=!visible;
-   if(!visible){
-     unknownOverlay.classList.remove('is-visible');return;
-   }
-   const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
-   unknownOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   unknownOverlay.classList.add('is-visible');
-   if(coverageCounts&&displayedCoverage!==geometryEvidence){
-     displayedCoverage=geometryEvidence;
-     coverageCounts.hidden=!geometryEvidence;
-     if(geometryEvidence){
-       const evidence=geometryEvidence;
-       const observedPoints=evidence.observed_regions.reduce((sum,region)=>sum+(region.point_count||0),0);
-       const observedTriangles=evidence.observed_regions.reduce((sum,region)=>sum+(region.triangle_count||0),0);
-       bindText(coverageCounts,()=>t("viewer.renderUnknownRegions.observed.estimated.unknown.occluded.undetermined.added",{
-         p1:observedPoints?t("app.describeIntake.points",{p1:observedPoints}):t("app.uploadScanFile.triangles",{p1:observedTriangles}),
-         p2:evidence.inferred_regions.length,p3:evidence.unknown_regions.length,p4:evidence.completed_regions.length,
-       }));
-     }
-   }
-   const noteKey=observedOpenBoundaries.length?'viewer.renderUnknownRegions.edges.mark.the.end.of.the.observed.scan'
-     :unknownRegions.length?'viewer.renderUnknownRegions.approximate.boundary.of.an.area.without.reliable.data'
-     :unknownRegionCount?'viewer.renderUnknownRegions.unknown.surface.its.boundary.has.not.been.determined':'';
-   if(coverageNote&&coverageNoteKey!==noteKey){
-     coverageNoteKey=noteKey;
-     coverageNote.hidden=!noteKey;
-     if(noteKey)bindText(coverageNote,noteKey);
-   }
-   for(const region of unknownRegions){
-     const group=document.createElementNS('http://www.w3.org/2000/svg','g');
-     const title=document.createElementNS('http://www.w3.org/2000/svg','title');
-     bindText(title,()=>t("viewer.renderUnknownRegions.approximate.boundary.of.an.area.without.reliable.data"));
-     group.appendChild(title);
-     for(const [start,end] of window.Scan2CADUnknownRegionGeometry.boxEdges(region)){
-       const line=document.createElementNS('http://www.w3.org/2000/svg','line');
-       const a=projectToCanvas(start,width,height),b=projectToCanvas(end,width,height);
-       line.setAttribute('x1',a[0]);line.setAttribute('y1',a[1]);
-       line.setAttribute('x2',b[0]);line.setAttribute('y2',b[1]);
-       group.appendChild(line);
-     }
-     unknownOverlay.appendChild(group);
-   }
-   for(const boundary of observedOpenBoundaries){
-     const group=document.createElementNS('http://www.w3.org/2000/svg','g');
-     const title=document.createElementNS('http://www.w3.org/2000/svg','title');
-     bindText(title,()=>t("viewer.renderUnknownRegions.observed.scan.boundary.edges.the.surface.beyond.the",{p1:boundary.edge_count}));
-     group.appendChild(title);
-     for(const [start,end] of window.Scan2CADUnknownRegionGeometry.boxEdges(boundary)){
-       const line=document.createElementNS('http://www.w3.org/2000/svg','line');
-       const a=projectToCanvas(start,width,height),b=projectToCanvas(end,width,height);
-       line.setAttribute('x1',a[0]);line.setAttribute('y1',a[1]);
-       line.setAttribute('x2',b[0]);line.setAttribute('y2',b[1]);
-       line.setAttribute('stroke','#38bdf8');line.setAttribute('stroke-dasharray','4 3');line.setAttribute('stroke-width','1.5');
-       group.appendChild(line);
-     }
-     unknownOverlay.appendChild(group);
-   }
+   unknownRegionsRenderer.render();
  }
  function renderAxisOverlay(){
    axisGizmoController.render();

@@ -190,6 +190,8 @@ const triadOverlaySource = readFileSync(path.resolve('web/dist/viewer-triad-over
 vm.runInNewContext(triadOverlaySource, { window: viewerWindow, globalThis: viewerWindow });
 const protectedRegionsSource = readFileSync(path.resolve('web/dist/viewer-protected-regions.js'), 'utf8');
 vm.runInNewContext(protectedRegionsSource, { window: viewerWindow, globalThis: viewerWindow });
+const unknownRegionsSource = readFileSync(path.resolve('web/dist/viewer-unknown-regions.js'), 'utf8');
+vm.runInNewContext(unknownRegionsSource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
   ' window.scan2cadViewer={',
