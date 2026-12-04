@@ -2,7 +2,7 @@
 
 ## Stav integrace na masteru
 
-Původní audit níže zachycuje stav před integrací. Aktuální kontrolní bod: lokální `master`, HEAD `cadd087`; commit `7f3b11e` s opravou MCP fixture je začleněn. GUI patch v3 je aplikován a doplněn o dynamické čtení stavu uložených položek při návratu k otevřenému projektu, zahrnutí obrysů neznámých oblastí do Fit view a aktualizaci zastaralého Python kontraktního testu na skutečný TypeScript zdroj.
+Původní audit níže zachycuje stav před integrací. Aktuální kontrolní bod: lokální `master`, HEAD `6ef5f1bfd31d0767c524bfea337892a417cca1fd`; commit `7f3b11e` s opravou MCP fixture je začleněn. GUI patch v3 je aplikován a doplněn o dynamické čtení stavu uložených položek při návratu k otevřenému projektu, zahrnutí obrysů neznámých oblastí do Fit view a aktualizaci zastaralého Python kontraktního testu na skutečný TypeScript zdroj.
 
 Ověření přesně tohoto pracovního stromu: `npm run build`, `npm run typecheck`, TypeScript suite 328/328, project UI 27/27, camera/unknown-region 11/11, `tests/test_guided_gui.py::test_guided_pipeline_html_and_js_elements` 1/1, MCP kontrakt/server/output-lock 78/78 a Chromium `test_open_surface_draft_in_browser` 1/1. Python běhy měly jeden Starlette deprecation warning. Širší browser sada pro `test_browser_gui.py`, `test_guided_studio_browser.py`, `test_open_surface_draft.py` a `test_tool_finder_browser.py`: 79 passed, 4 failed; selhání opakována přes `--lf`, příčina zatím neuzavřena:
 
@@ -14,6 +14,10 @@ Ověření přesně tohoto pracovního stromu: `npm run build`, `npm run typeche
 Tento výsledek neprokazuje regresi GUI patch ani jeho nezávadnost v ostatních stavech. Browser sada běžela lokálně na Windows s Python 3.11 a headless Chromiem. Nativní desktop balíček, živý VR klient ani fyzický Quest ověřeny nebyly. Hosted CI neběželo.
 
 OCP vlastník mezitím oznámil zelené shard běhy 16–18 (119 + 117 + 69) na `7f3b11e`; původní adaptive timeout se podařilo zopakovat jako úspěšný ve dvou samostatných bězích, ale příčina původního timeoutu zůstává nevysvětlená. Jde o výsledek jiné revize a nesmí se vydávat za ověření tohoto checkpointu.
+
+## Strict TypeScript migrace
+
+`git ls-files` na tomto checkpointu našel dva sledované JavaScript zdrojové soubory: `web/app.js` a `web/viewer.js`. Ověřený build výstup `web/dist` je generovaný a ignorovaný; nepočítá se jako ručně udržovaný JavaScript zdroj. Přísná diagnostika bez emitování (`node node_modules/typescript/bin/tsc --allowJs --checkJs --strict --noEmit --target ES2022 --module ESNext --moduleResolution bundler --lib ES2022,DOM,DOM.Iterable --skipLibCheck web/types.d.ts web/app.js web/viewer.js`) hlásí 2 147 chyb: app 1 627, viewer 520. Tato diagnostika je sizing, nikoli úspěšný statický gate. Migrace zdrojů do `.ts`/`.mts` a odstranění těchto chyb zůstává otevřené; bez `any` či vypnutí strict checks.
 
 # Scan2CAD Studio – nezávislý GUI/UX audit (4. 12. 2026)
 
