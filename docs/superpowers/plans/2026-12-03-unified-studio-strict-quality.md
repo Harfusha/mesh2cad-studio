@@ -50,6 +50,7 @@
 - [ ] Convert project library, workflow, tool finder/catalog, layout and application entry modules.
 - [ ] Route browser loading through compiled modules and verify runtime URLs in browser and Tauri packaging.
 - [ ] Type-check with strict mode, unchecked-index protection, exact optional-property semantics and exhaustive project-supported compiler checks.
+- [x] Reject unresolved TypeScript side-effect imports in browser/test checks and emitted browser builds; Node tests inherit the browser strictness config.
 - [ ] Add or migrate focused regression tests for each changed behavior.
 
 **Progress (2026-12-04, Fit view boundary):** Moved point-set selection and viewport fit calculation into strict `web/viewer-fit.ts`, added an explicit viewer/window contract, and load the compiled helper before the remaining classic `web/viewer.js` bootstrap. The browser test and two direct-viewer benchmark harnesses load the same built helper. The fit helper preserves visible-layer filtering, CAD-mesh-to-point fallback, unknown/open-boundary edge inclusion, target yaw/pitch and the fallback zoom. `npm run build`, `npm run typecheck`, `npm run test:typescript` (330 passed) and focused Chromium fit/overlay + viewer heatmap checks (2 passed) passed. The wider browser set including heatmap smoke passed 85 tests with one Starlette warning in 426.25 s. `web/app.js` and `web/viewer.js` remain handwritten JS entry points; full conversion remains open.
