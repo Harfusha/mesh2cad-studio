@@ -70,11 +70,13 @@ test("compiled geometry loads before viewer and UI exposes its layer", () => {
   const geometryScript = html.indexOf("dist/unknown-region-geometry.js");
   const evidenceScript = html.indexOf("dist/viewer-evidence.js");
   const fitScript = html.indexOf("dist/viewer-fit.js");
+  const symmetryControllerScript = html.indexOf("dist/viewer-symmetry-controller.js");
   const deviationControllerScript = html.indexOf("dist/viewer-deviation-controller.js");
   const ghostScript = html.indexOf("dist/ghost-wireframe.js");
   const viewerScript = html.indexOf("viewer.js");
   assert.ok(geometryScript >= 0 && evidenceScript > geometryScript && fitScript > evidenceScript
-    && deviationControllerScript > fitScript && ghostScript > deviationControllerScript && viewerScript > ghostScript);
+    && symmetryControllerScript > fitScript && deviationControllerScript > symmetryControllerScript
+    && ghostScript > deviationControllerScript && viewerScript > ghostScript);
   assert.match(html, /data-view-layer="unknown"/);
   assert.match(html, /scan-unknown-regions/);
   assert.match(viewer, /setUnknownRegions\(regions\)/);

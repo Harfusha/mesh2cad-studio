@@ -35,6 +35,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  let symmetryHeatmap=null,deviationHeatmap=null,symmetryHeatmapEnabled=false;
  const heatmapModeSelect=document.getElementById('viewer-heatmap-mode');
  const heatmapLegend=document.getElementById('viewer-heatmap-legend');
+ const symmetryController=window.Scan2CADViewerSymmetryController.create({
+   modeSelect:heatmapModeSelect,legend:heatmapLegend,getPoints:()=>points,getUnits:()=>scanUnits,
+   getSamplingResolution:()=>scanSamplingResolution,setHeatmap:value=>{symmetryHeatmap=value},
+   setEnabled:value=>{symmetryHeatmapEnabled=value},
+   build:(scanPoints,options)=>window.Scan2CADSymmetryHeatmap.buildSymmetryHeatmap(scanPoints,options),
+   localizedError,translate:(key,values)=>t(key,values),bindText,draw
+ });
+ const {clear:clearSymmetryHeatmap,set:setSymmetryHeatmap}=symmetryController;
  const deviationController=window.Scan2CADViewerDeviationController.create({
    modeSelect:heatmapModeSelect,legend:heatmapLegend,getHeatmap:()=>deviationHeatmap,
    setHeatmap:value=>{deviationHeatmap=value},setSymmetryEnabled:value=>{symmetryHeatmapEnabled=value},
@@ -581,32 +589,6 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      setBoundaryPreview(data.open_boundary.display_points);
  }
  const heatmapColors=['#2563eb','#06b6d4','#22c55e','#facc15','#ef4444','#9ca3af'];
- function clearSymmetryHeatmap(){
-   symmetryHeatmap=null;symmetryHeatmapEnabled=false;
-   if(heatmapModeSelect){heatmapModeSelect.value='scan';heatmapModeSelect.querySelector('option[value="symmetry"]')?.setAttribute('disabled','');}
-   if(heatmapLegend){heatmapLegend.hidden=true;bindText(heatmapLegend,()=>'');}
-   draw();
- }
- function setSymmetryHeatmap(options){
-   if(scanUnits!=='mm'||!Number.isFinite(scanSamplingResolution)||scanSamplingResolution<=0)
-     throw localizedError(()=>(t("viewer.setSymmetryHeatmap.a.symmetry.map.requires.confirmed.mm.scale.and")));
-   const result=window.Scan2CADSymmetryHeatmap.buildSymmetryHeatmap(points,{
-     ...options,scaleMmPerUnit:1,samplingResolutionMm:scanSamplingResolution,
-   });
-   const max=result.legend.maxMm||0;
-   const groups=Array.from({length:6},()=>[]);
-   result.deviationMm.forEach((value,index)=>{
-     const group=value===null?5:(max===0?0:Math.min(4,Math.floor(value/max*5)));
-     groups[group].push(points[index]);
-   });
-   symmetryHeatmap={groups,result};symmetryHeatmapEnabled=true;
-   if(heatmapModeSelect){heatmapModeSelect.querySelector('option[value="symmetry"]')?.removeAttribute('disabled');heatmapModeSelect.value='symmetry';}
-   if(heatmapLegend){
-     heatmapLegend.hidden=false;
-     bindText(heatmapLegend,()=>t("viewer.setSymmetryHeatmap.symmetry.mm.to.gray.unknown.compared.unknown",{p1:result.legend.minMm?.toFixed(3)??'—',p2:result.legend.maxMm?.toFixed(3)??'—',p3:result.measuredCount,p4:result.unknownCount}));
-   }
-   draw();return result;
- }
  heatmapModeSelect?.addEventListener('change',()=>{
    symmetryHeatmapEnabled=heatmapModeSelect.value==='symmetry'&&Boolean(symmetryHeatmap);
    if(heatmapLegend)heatmapLegend.hidden=!symmetryHeatmapEnabled;

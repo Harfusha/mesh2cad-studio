@@ -10,7 +10,7 @@ export interface Scan2CADViewer {
   clear?(mode?: string): void;
   setFixtureComparison(comp: any): void;
   showFixtureComparison(visible: boolean): void;
-  setSymmetryHeatmap(heatmap: any): void;
+  setSymmetryHeatmap(heatmap: unknown): void;
   clearSymmetryHeatmap(): void;
   setDeviationHeatmap(heatmap: unknown): void;
   setDeviationAvailable(available: boolean): void;
@@ -141,6 +141,28 @@ declare global {
   }
   interface Window {
     scan2cadViewer?: Scan2CADViewer;
+    Scan2CADViewerSymmetryController: {
+      create(dependencies: {
+        modeSelect: HTMLSelectElement | null;
+        legend: HTMLElement | null;
+        getPoints(): [number, number, number][];
+        getUnits(): string;
+        getSamplingResolution(): number | null;
+        setHeatmap(value: { groups: [number, number, number][][]; result: {
+          mode: 'MIRROR_PLANE' | 'MIRROR_CROSS' | 'ROTATIONAL_AXIS';
+          deviationMm: (number | null)[];
+          measuredCount: number;
+          unknownCount: number;
+          legend: { unit: 'mm'; minMm: number | null; maxMm: number | null };
+        } } | null): void;
+        setEnabled(value: boolean): void;
+        build(points: [number, number, number][], options: unknown): unknown;
+        localizedError(message: () => string): Error;
+        translate(key: string, values?: Record<string, string | number>): string;
+        bindText(element: Element | null, render: () => string): unknown;
+        draw(): void;
+      }): { set(options: unknown): void; clear(): void };
+    };
     Scan2CADViewerDeviationController: {
       create(dependencies: {
         modeSelect: HTMLSelectElement | null;

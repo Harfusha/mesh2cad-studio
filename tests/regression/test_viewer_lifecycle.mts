@@ -176,6 +176,8 @@ const cameraSource = readFileSync(path.resolve('web/dist/camera-projection.js'),
 vm.runInNewContext(cameraSource, { window: viewerWindow, globalThis: viewerWindow });
 const fitSource = readFileSync(path.resolve('web/dist/viewer-fit.js'), 'utf8');
 vm.runInNewContext(fitSource, { window: viewerWindow, globalThis: viewerWindow });
+const symmetryControllerSource = readFileSync(path.resolve('web/dist/viewer-symmetry-controller.js'), 'utf8');
+vm.runInNewContext(symmetryControllerSource, { window: viewerWindow, globalThis: viewerWindow });
 const deviationControllerSource = readFileSync(path.resolve('web/dist/viewer-deviation-controller.js'), 'utf8');
 vm.runInNewContext(deviationControllerSource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
