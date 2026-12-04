@@ -47,6 +47,7 @@ import { renderReferencePhotoGallery } from './dist/app/reference-photo-gallery.
 import { setupPcvrControls } from './dist/app/pcvr-controls.js';
 import { setupTerminalController } from './dist/app/terminal-controller.mjs';
 import { createArtifactDownloader } from './dist/app/artifact-downloader.mjs';
+import { renderAssetSelectors } from './dist/app/asset-selectors.mjs';
 import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
@@ -402,11 +403,13 @@ $('projects-overview-clear')?.addEventListener('click',()=>{
 });
 async function refreshAssets(){const projectId=state.project.id,selectionGeneration=projectSelectionGeneration;const list=await api(`/projects/${projectId}/assets`);if(state.project?.id!==projectId||projectSelectionGeneration!==selectionGeneration)return [];renderAssets(list);return list}
 function renderAssets(list){
- const menu=$('asset-list'),selected=menu.value;
- menu.replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),''));
- for(const a of list)menu.add(translatedOption(()=>a.original_name,a.asset_id));
- if(list.some(asset=>asset.asset_id===selected))menu.value=selected;
- fillCleaningAssetSelectors(list);
+ const assetList=$('asset-list'),part=$('clean-part'),fixture=$('clean-fixture');
+ const fixtureUpload=$('clean-fixture-upload'),propose=$('clean-propose');
+ if(!(assetList instanceof HTMLSelectElement)||!(part instanceof HTMLSelectElement)
+  ||!(fixture instanceof HTMLSelectElement)||!(fixtureUpload instanceof HTMLButtonElement)
+  ||!(propose instanceof HTMLButtonElement))return;
+ renderAssetSelectors({assetList,part,fixture,fixtureUpload,propose,assets:list,
+  hasProject:Boolean(state.project),translatedOption,translate:key=>t(key)});
 }
 async function refreshReferencePhotos(){
  if(!state.project||!$('wizard-reference-photos'))return [];
@@ -3066,16 +3069,6 @@ function invalidateSymmetryForCalibration(assetId){
  if(!proposal||proposal.asset_id!==assetId||!['MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS','MANUAL_FIXTURE_CUT','MANUAL_FIXTURE_REGION'].includes(proposal.kind))return;
  invalidateCleaningReview();clearCleaningExclusions();
  bindText($('clean-review'),()=>t("app.invalidateSymmetryForCalibration.scale.changed.create.a.new.proposal.and.mark"));
-}
-function fillCleaningAssetSelectors(list){
- for(const id of ['clean-part','clean-fixture']){
-  const menu=$(id);if(!menu)return;const selected=menu.value;
-  menu.replaceChildren(translatedOption(()=>id==='clean-part'?t("app.fillCleaningAssetSelectors.choose.the.part.scan"):t("app.fillCleaningAssetSelectors.choose.a.separate.stand.scan"),''));
-  for(const asset of list)menu.add(translatedOption(()=>asset.original_name,asset.asset_id));
-  if(list.some(asset=>asset.asset_id===selected))menu.value=selected;
- }
- if($('clean-fixture-upload'))$('clean-fixture-upload').disabled=!state.project;
- if($('clean-propose'))$('clean-propose').disabled=!state.project;
 }
 function cleaningModeChanged(){
  const kind=$('cleaning-kind')?.value;
