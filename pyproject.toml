@@ -136,6 +136,7 @@ module = [
     "scan2cad_recovery.step_pmi_exporter",
     "scan2cad_recovery.unified_pipeline",
     "scan2cad_recovery.visual_marking_inspector",
+    "scan2cad_recovery.workflow_cli",
 ]
 strict = true
 
