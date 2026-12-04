@@ -776,3 +776,7 @@ def test_pcvr_session_pairing_never_starts_the_camera_stream():
     assert "#nullable enable" in bootstrap
     assert "bridge.ConfigureConnection(token)" in bootstrap
     assert "StartRealtime(" not in bootstrap
+    capture_bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "public void ConfigureConnection(string token = null)" in capture_bridge
+    assert "public void SelectProject(string project, int revision)" in capture_bridge
+    assert "public void SelectCaptureSource(string asset, int revision)" in capture_bridge
