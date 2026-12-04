@@ -92,6 +92,14 @@ A focused profile of the same test on the `7f3b11e` working tree recorded 35,367
 
 On the candidate working tree based on `7f3b11e`, Windows/Python 3.11, the new native DLL passed 39 focused Python tests and 65 Rust tests; the adaptive resume test passed once in 12.30 seconds. The selected Python checks used `tests/test_triangle_distance_rust_sensitivity.py tests/test_closest_surface_precision.py tests/test_validation_surface_distance_precision.py tests/test_reviewed_mesh_reduction.py` with `SCAN2CAD_TEST_RUST_DLL` pointing to the newly built DLL. Rust formatting, focused Ruff, and standard `cargo clippy -- -D warnings` passed. An additional `cargo clippy --all-targets -- -D warnings` did not pass: two existing test-only `chunks_exact_to_as_chunks` warnings occur outside the changed kernel. A complete suite and frozen build for this candidate have not been verified.
 
+The two test-only Clippy warnings were subsequently corrected without changing the production kernel. On the candidate based on `16efddd`, Windows, the following commands passed using the existing `D:\CodexScratch\scan2cad-rust-sensitivity-target-20261204T0` Cargo target; the crate reported 65 passed tests. These checks do not replace the complete application suite.
+
+```text
+cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- --check
+cargo clippy --offline --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all-targets -- -D warnings
+cargo test --offline --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+```
+
 The checked-in Windows runtime DLL was subsequently replaced by the locally built library with SHA-256 `f1958f1f87ff2784a3bb893877409689bee61ab06af02368e8a99068876a4a5f`. On the `e94b6c6` working tree with this DLL staged at its normal package path, the same 39 focused Python tests passed without overriding the loader. Two existing tests were updated to exercise both the combined ABI and the previous fallback explicitly. These checks do not substitute for rebuilding or validating a release package.
 
 ## Focused checks on consolidated source

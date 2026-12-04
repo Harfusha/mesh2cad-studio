@@ -6517,9 +6517,11 @@ mod tests {
             &mut flags
         )
         .is_some());
-        for (i, q) in queries.chunks_exact(3).enumerate() {
+        for (i, q) in queries.as_chunks::<3>().0.iter().enumerate() {
             let mut ds: Vec<f64> = refs
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|p| {
                     ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2)).sqrt()
                 })
