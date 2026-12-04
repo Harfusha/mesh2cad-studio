@@ -1,6 +1,8 @@
 'use strict';
 import { appendCopilotMessage } from './dist/safe-render.js';
 import { loadPhotoAnnotationImage } from './dist/app/photo-annotation-image.mjs';
+import { savedPhotoAssetIds } from './dist/app/photo-annotation-assets.mjs';
+import { waitForViewer } from './dist/app/viewer-readiness.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './dist/app/layout.mjs';
 import { deriveWorkflowForScale, isEstimatedScaleReference, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -477,7 +479,7 @@ async function loadPhotoAnnotationEditor(projectId,photo){
   onAssets:assetLists=>{
    assetNames=new Map(assetLists.all.map(asset=>[asset.asset_id,asset.original_name]));
    for(const asset of assetLists.calibrated)assetMenu.add(translatedOption(()=>asset.original_name,asset.asset_id));
-   const savedAssetIds=[...new Set(photoAnnotationState.annotations.filter(item=>item.scan_correspondences?.length).map(item=>item.geometry_link?.asset_id).filter(Boolean))];
+   const savedAssetIds=savedPhotoAssetIds(photoAnnotationState.annotations);
    if(savedAssetIds.length===1)assetMenu.value=savedAssetIds[0];
    assetMenu.onchange=()=>{window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;bindText($('photo-correspondence-point-status'),()=>t("app.loadPhotoAnnotationEditor.load.the.selected.scan.into.the.3d.preview.2ccd6c"));photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;updatePhotoPoseControls();restoreConfirmedPhotoPose()};updatePhotoPoseControls();
    registrationMenu.replaceChildren(translatedOption(()=>t("app.loadPhotoAnnotationEditor.choose.a.confirmed.alignment"),''));
@@ -964,7 +966,8 @@ async function loadAssetPreview(assetId, options={}){
  if(previewGeneration!==assetPreviewGeneration||state.project?.id!==projectId||
   projectSelectionGeneration!==projectGeneration||candidateSelectionGeneration!==candidateGeneration)return null;
  if(options.generation!==undefined&&options.generation!==cleanGeneration)return null;
- window.scan2cadViewer.setPreview(doc);
+  const viewer=await waitForViewer(window);
+  viewer.setPreview(doc);
  if(assetId===$('asset-list')?.value)renderCleaningRegionStrokes();
  return doc;
 }

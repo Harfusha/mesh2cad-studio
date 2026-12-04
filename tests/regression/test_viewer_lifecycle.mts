@@ -17,6 +17,7 @@ interface FakeTarget {
   listeners: Map<string, Listener>;
   addEventListener(type: string, callback: Listener): void;
   removeEventListener(type: string, callback: Listener): void;
+  dispatchEvent(event: Event): boolean;
   dispatch(type: string, event?: unknown): void;
   [name: string]: unknown;
 }
@@ -51,6 +52,7 @@ function fakeTarget(): FakeTarget {
     removeEventListener(type: string, callback: Listener) {
       if (listeners.get(type) === callback) listeners.delete(type);
     },
+    dispatchEvent(event: Event) { listeners.get(event.type)?.(event); return true; },
     dispatch(type: string, event: unknown = new Event(type)) { listeners.get(type)?.(event as Event); },
   };
 }
@@ -214,6 +216,7 @@ vm.runInNewContext(exposedViewerSource, {
   window: viewerWindow,
   globalThis: viewerWindow,
   document: viewerDocument,
+  Event,
   Scan2CADI18n: i18n,
   console,
 } as unknown as vm.Context);

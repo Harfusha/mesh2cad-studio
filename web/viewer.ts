@@ -945,6 +945,7 @@ const { t, localizedError, onLocaleChange, bindText, bindAttribute } = window.Sc
  cancelPointSelection(){pickCallback=null;selectedPoint=null;draw()},
    clearAxisGizmo(){axisGizmo=null;axisGizmoController.clear();clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(hasFixtureComparison())showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];clearFixtureComparison();bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin] as Point3,direction:[...axisGizmo.direction] as Point3,gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?([[...axisGizmo.directions[0]] as Point3,[...axisGizmo.directions[1]] as Point3] as [Point3,Point3]):null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
  draw();
+  window.dispatchEvent(new Event('scan2cad:viewer-ready'));
 })();
 
 })();
