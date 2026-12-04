@@ -147,9 +147,11 @@
 - [x] Define one shared lifecycle contract for companion discovery, launch, process status, exit and failure, without starting a second backend.
 - [x] Add desktop controls for supported PCVR launch/status; keep desktop workflows functional when Unity, Link or a headset is absent.
 - [x] Implement optional PCVR resource staging from a complete, manifest-verified Unity distribution; document the absent-artifact path.
-- [ ] Verify shared project/workspace identity, lifecycle cleanup, install contents and desktop behavior; record Quest hardware acceptance separately. (Source contract implemented; targeted checks pending; Windows installer and Quest hardware not run.)
+- [ ] Verify shared project/workspace identity, lifecycle cleanup, install contents and desktop behavior; record Quest hardware acceptance separately. (Source contract and targeted tests pass; packaged Windows installer, bundled Unity player and Quest hardware remain unverified.)
 
 **Slice verification (2026-12-03):** `npm run typecheck`, `npm run test:typescript` (56 passed), `node --test tests/*.cjs` (137 passed), `uv run --locked pytest tests/test_windows_packaging.py -q` (10 passed), `cargo fmt --all -- --check`, `cargo check --locked`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, and the focused Rust handoff test (1 passed). The PCVR distribution was absent, so staging from a real Unity artifact, installer build/install and headset behavior remain unverified.
+
+**Progress (2026-12-04, PCVR handoff parity):** On master commit `41e1287a6721d694a814b33526de299946c72e92` in the Windows verification checkout, aligned Tauri handoff validation with Unity's `project-`/`asset-` plus 24 lowercase hexadecimal identifier format and C# `int` revision bound. The previous validator accepted `asset-01`; the focused Rust test failed before the fix and passed afterward. `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed 11 tests; `cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml -- -D warnings` and `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` passed; `uv run --locked --no-sync pytest -q tests/test_windows_packaging.py` passed 10 tests with one existing Starlette deprecation warning. These checks cover source contracts only; the bundled Unity player, installer and Quest runtime were not exercised.
 
 ### Task 5: Ratchet strict checks across maintained languages
 
