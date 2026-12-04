@@ -632,6 +632,26 @@ fn validate_pcvr_handoff(
     }
 }
 
+fn configure_pcvr_environment(
+    command: &mut Command,
+    token: &str,
+    server: &str,
+    handoff: Option<(String, String, u64)>,
+) {
+    command
+        .env("SCAN2CAD_SESSION_TOKEN", token)
+        .env("SCAN2CAD_PCVR_SERVER", server)
+        .env_remove("SCAN2CAD_PCVR_PROJECT")
+        .env_remove("SCAN2CAD_PCVR_ASSET")
+        .env_remove("SCAN2CAD_PCVR_REVISION");
+    if let Some((project, asset, revision)) = handoff {
+        command
+            .env("SCAN2CAD_PCVR_PROJECT", project)
+            .env("SCAN2CAD_PCVR_ASSET", asset)
+            .env("SCAN2CAD_PCVR_REVISION", revision.to_string());
+    }
+}
+
 #[tauri::command]
 fn launch_pcvr(
     window: tauri::Window,
@@ -669,20 +689,17 @@ fn launch_pcvr(
     let handoff = validate_pcvr_handoff(project_id, asset_id, revision)?;
     let job = SidecarJob::new()?;
     let mut command = Command::new(&companion);
-    command
-        .current_dir(
-            companion
-                .parent()
-                .ok_or("PCVR companion directory unavailable")?,
-        )
-        .env("SCAN2CAD_SESSION_TOKEN", &backend.token)
-        .env("SCAN2CAD_PCVR_SERVER", format!("http://127.0.0.1:{port}"));
-    if let Some((project, asset, revision)) = handoff {
-        command
-            .env("SCAN2CAD_PCVR_PROJECT", project)
-            .env("SCAN2CAD_PCVR_ASSET", asset)
-            .env("SCAN2CAD_PCVR_REVISION", revision.to_string());
-    }
+    command.current_dir(
+        companion
+            .parent()
+            .ok_or("PCVR companion directory unavailable")?,
+    );
+    configure_pcvr_environment(
+        &mut command,
+        &backend.token,
+        &format!("http://127.0.0.1:{port}"),
+        handoff,
+    );
     let child = command
         .spawn()
         .map_err(|error| format!("PCVR companion launch failed: {error}"))?;
@@ -901,6 +918,56 @@ mod tests {
             Some(i32::MAX as u64 + 1),
         )
         .is_err());
+    }
+
+    #[test]
+    fn pcvr_environment_removes_unselected_project_handoff() {
+        let mut command = Command::new("not-started");
+        configure_pcvr_environment(
+            &mut command,
+            "session-token",
+            "http://127.0.0.1:12345",
+            None,
+        );
+
+        for name in [
+            "SCAN2CAD_PCVR_PROJECT",
+            "SCAN2CAD_PCVR_ASSET",
+            "SCAN2CAD_PCVR_REVISION",
+        ] {
+            assert!(command
+                .get_envs()
+                .any(|(key, value)| key == std::ffi::OsStr::new(name) && value.is_none()));
+        }
+        assert!(command.get_envs().any(|(key, value)| {
+            key == std::ffi::OsStr::new("SCAN2CAD_SESSION_TOKEN")
+                && value == Some(std::ffi::OsStr::new("session-token"))
+        }));
+    }
+
+    #[test]
+    fn pcvr_environment_sets_the_validated_project_handoff() {
+        let mut command = Command::new("not-started");
+        configure_pcvr_environment(
+            &mut command,
+            "session-token",
+            "http://127.0.0.1:12345",
+            Some((
+                "project-0123456789abcdef01234567".to_string(),
+                "asset-0123456789abcdef01234567".to_string(),
+                7,
+            )),
+        );
+
+        for (name, expected) in [
+            ("SCAN2CAD_PCVR_PROJECT", "project-0123456789abcdef01234567"),
+            ("SCAN2CAD_PCVR_ASSET", "asset-0123456789abcdef01234567"),
+            ("SCAN2CAD_PCVR_REVISION", "7"),
+        ] {
+            assert!(command.get_envs().any(|(key, value)| {
+                key == std::ffi::OsStr::new(name) && value == Some(std::ffi::OsStr::new(expected))
+            }));
+        }
     }
 
     #[cfg(windows)]

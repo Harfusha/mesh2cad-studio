@@ -758,6 +758,18 @@ def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
     assert "using UnityEngine.XR.Management;" in build
 
 
+def test_tauri_pcvr_launch_clears_unselected_project_environment():
+    source = (ROOT / "src-tauri/src/main.rs").read_text(encoding="utf-8")
+    assert "fn configure_pcvr_environment" in source
+    environment = source.split("fn configure_pcvr_environment", 1)[1].split("\n}", 1)[0]
+    for name in (
+        "SCAN2CAD_PCVR_PROJECT",
+        "SCAN2CAD_PCVR_ASSET",
+        "SCAN2CAD_PCVR_REVISION",
+    ):
+        assert f'.env_remove("{name}")' in environment
+
+
 def test_pcvr_session_pairing_never_starts_the_camera_stream():
     bootstrap = (ROOT / "pcvr/Assets/Scan2CAD/QuestSessionBootstrap.cs").read_text(encoding="utf-8")
     assert "capture.ConfigureConnection(token)" in bootstrap
