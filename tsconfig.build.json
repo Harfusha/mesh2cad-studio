@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "strict": true,
     "isolatedModules": true,
+    "verbatimModuleSyntax": true,
     "noUncheckedSideEffectImports": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,

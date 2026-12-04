@@ -152,10 +152,10 @@ npm run test:typescript
 ```
 
 `typecheck` checks current TypeScript modules and tests with strict indexed-access,
-optional-property and isolated-module checks. `test:typescript` builds ignored
-`web/dist/` assets
-and runs all frontend Node tests on Node 22. The build uses `tsconfig.build.json`; it is
-not a React/Vite bundle, an HTTP dev server or a Tauri installer command. The
+optional-property, isolated-module and explicit type-only import checks.
+`test:typescript` builds ignored `web/dist/` assets and runs all frontend Node
+tests on Node 22. The build uses `tsconfig.build.json`; it is not a React/Vite
+bundle, an HTTP dev server or a Tauri installer command. The
 migration is in progress: only `web/app.js` and `web/viewer.js` remain as tracked
 handwritten first-party JavaScript sources. They remain syntax-checked until
 migrated; `web/dist` contains generated build output.
