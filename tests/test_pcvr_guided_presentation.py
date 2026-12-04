@@ -147,7 +147,7 @@ def test_controller_shortcuts_respect_ui_focus_and_distance_probe_ownership():
     workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
     undo = (SOURCES / 'QuestUndoManager.cs').read_text()
     assert '!pointingAtUi && controllerModeSwitchEnabled' in workspace
-    assert 'string blocked = ModeChangeBlockedReason;' in workspace
+    assert 'string? blocked = ModeChangeBlockedReason;' in workspace
     assert 'workspace.Readiness.ReviewPending' in undo
     assert 'uiPointer.IsPointingAtUI' in undo
     assert 'comparison.enabled' in undo
