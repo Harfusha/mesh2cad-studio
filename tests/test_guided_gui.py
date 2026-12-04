@@ -70,15 +70,15 @@ def test_guided_pipeline_html_and_js_elements():
     assert 'id="wizard-step-4"' in html
     assert 'id="wizard-metrology-summary"' in html
     assert 'id="wizard-downloads-grid"' in html
-    assert "m.calibrated === true && m.certified === true" in js
+    workflow = (ROOT / "web" / "app" / "workflow.mts").read_text(encoding="utf-8")
+    workflow_ui = (ROOT / "web" / "app" / "workflow-ui.mts").read_text(encoding="utf-8")
+    assert 'metrology["calibrated"] === true && metrology["certified"] === true' in err_js
     assert 'error.copy.metrologyStatusLabel.approximate.estimate.no.verified.measurement.report' in err_js
     assert "Orientační odhad · bez ověřeného měřicího protokolu" in messages
     assert "Třída shody" not in html
     assert 'id="wizard-new-scan-btn"' in html
 
-    # 5. Check JS interactions
-    assert 'function setWizardStep(n)' in js
-    assert 'async function uploadScanFile(file)' in js
-    assert 'async function downloadFileFromUrl' in js
+    # 5. Check existing application interactions
+    assert 'createWorkflowStepNavigator' in workflow_ui
     assert 'renderWizardDownloads' in js
     assert 'bundle.zip' in js

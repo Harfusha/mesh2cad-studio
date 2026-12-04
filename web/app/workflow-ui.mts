@@ -78,7 +78,10 @@ export function renderWorkflowState({
   if (stageTitleElement) bindText(stageTitleElement, () => translate(stageTitle));
   const helpKey = ['workflow.importHelp', 'workflow.prepareHelp', 'workflow.buildHelp', 'workflow.reviewHelp'][currentStep - 1];
   const helpElement = element('workflow-stage-help');
-  if (helpElement && helpKey) bindText(helpElement, () => translate(helpKey));
+  if (helpElement && helpKey) {
+    helpElement.hidden = currentStep === 3 && workflow.failed;
+    bindText(helpElement, () => translate(helpKey));
+  }
 
   const next = nextAction(workflow, currentStep);
   const nextDescription = element('workflow-next-description');
@@ -113,8 +116,13 @@ export function renderWorkflowState({
   if (buildProgress) buildProgress.hidden = !reconstructionJob && !workflowBusy;
   const retry = element('wizard-reconstruction-retry') as HTMLButtonElement | null;
   if (retry) {
+    const newlyFailed = workflow.failed && retry.hidden;
     retry.hidden = !workflow.failed;
     retry.disabled = !workflow.canBuild;
+    if (newlyFailed) {
+      const details = element('wizard-build-stage-details') as HTMLDetailsElement | null;
+      if (details) details.open = true;
+    }
   }
   const viewerEmpty = element('viewer-empty-state');
   if (viewerEmpty) viewerEmpty.hidden = workflow.hasScan || workflow.hasCandidate;

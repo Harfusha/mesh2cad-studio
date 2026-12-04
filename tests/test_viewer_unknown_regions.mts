@@ -74,6 +74,9 @@ test("compiled geometry loads before viewer and UI exposes its layer", () => {
   assert.match(html, /scan-unknown-regions/);
   assert.match(viewer, /setUnknownRegions\(regions\)/);
   assert.match(viewer, /renderUnknownRegions\(\)/);
+  const fit = viewer.slice(viewer.indexOf("function fitVisibleGeometryZoom"), viewer.indexOf("function projection"));
+  assert.match(fit, /layerVisibility\.unknown/);
+  assert.match(fit, /boxEdges\(region\)/);
   assert.match(viewer, /setObservedOpenBoundaries\(regions\)/);
   const require = createRequire(import.meta.url);
   const messages = require("../web/dist/app/locales/messages.js") as MessageCatalog;

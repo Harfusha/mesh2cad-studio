@@ -113,6 +113,17 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  function currentCamera() {
    return { center, extent, yaw, pitch, zoom, nearClip: 0.1, farClip: 100.0 };
  }
+ function fitVisibleGeometryZoom(targetYaw=yaw,targetPitch=pitch,pointSets=null){
+   const sets=pointSets||[
+     ...(layerVisibility.scan?[points]:[]),
+     ...(layerVisibility.cad?[cadMeshVertices.length?cadMeshVertices:cadPoints]:[]),
+     ...(layerVisibility.proposal?[proposalPoints]:[]),
+     ...(layerVisibility.uncertainty?[uncertaintyPoints]:[]),
+     ...(layerVisibility.unknown?[...unknownRegions,...observedOpenBoundaries].map(region=>
+       window.Scan2CADUnknownRegionGeometry.boxEdges(region).flatMap(([start,end])=>[start,end])):[]),
+   ];
+   return window.Scan2CADCameraProjection?.fitZoomForPointSets?.(sets,{...currentCamera(),yaw:targetYaw,pitch:targetPitch},canvas.clientWidth,canvas.clientHeight)||1;
+ }
  function projection(p, width, height){
    if (window.Scan2CADCameraProjection) {
      const v = window.Scan2CADCameraProjection.transformWorldToView(p, currentCamera());
@@ -355,6 +366,8 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      uncertainty:uncertaintyPoints.length>0,unknown:unknownRegionCount>0,
      protected:protectedRegions.length>0,axis:Boolean(axisGizmo)};
    window.Scan2CADViewerLayers?.syncLayerControls({availability:available,visibility:layerVisibility,layerControls,previewModeControls,fitViewButton:fitViewBtn,caliperButton:caliperBtn,caliperMode,disableCaliperMode:()=>setCaliperMode(false),translate:key=>t(key)});
+   const navigationHint=document.getElementById('viewer-navigation-hint');
+   if(navigationHint)navigationHint.hidden=!available.scan&&!available.cad;
  }
  function setPreviewMode(mode){
    const visibility=window.Scan2CADViewerLayers?.choosePreviewMode(mode,points.length>0,cadPoints.length>0||cadMeshFaces.length>0);
@@ -546,7 +559,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    const lo=data.bounds.min,hi=data.bounds.max;
    center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
    if(gl&&buffer){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points.flat()),gl.STATIC_DRAW);}
-   zoom=1;yaw=.65;pitch=.38;
+   yaw=.65;pitch=.38;zoom=fitVisibleGeometryZoom(yaw,pitch,[points]);
    let badge=()=>(t("viewer.setPreview.sampled.preview"));
    if(data.representation==='RAW'||data.source_kind==='ORIGINAL_RAW'||(data.total_sampled_surface_points&&points.length>=data.total_sampled_surface_points)){
      badge = ()=>(t("viewer.setPreview.original.scan"));
@@ -733,6 +746,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    if(points.length===0&&data.bounds){
      const lo=data.bounds.min,hi=data.bounds.max;
      center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
+     yaw=.65;pitch=.38;zoom=fitVisibleGeometryZoom(yaw,pitch,[cadMeshVertices.length?cadMeshVertices:cadPoints]);
    }
    if(gl&&cadBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,cadBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cadPoints.flat()),gl.STATIC_DRAW);}
    if(gl&&cadSurfaceBuffer&&cadIndexBuffer&&hasMesh){
@@ -1091,6 +1105,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     else if(name==='front'){tYaw=0;tPitch=0;}
     else if(name==='right'){tYaw=Math.PI/2;tPitch=0;}
     else if(name==='isometric'||name==='reset'){tYaw=.65;tPitch=.38;}
+    tZoom=fitVisibleGeometryZoom(tYaw,tPitch);
     animateView(tYaw,tPitch,tZoom);
   }
   function setDeviationTolerance(tolMm){
@@ -1145,7 +1160,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    updatePreviewCaption();
    draw();
  }
- fitViewBtn?.addEventListener('click',()=>{yaw=.65;pitch=.38;zoom=1;draw()});
+ fitViewBtn?.addEventListener('click',()=>{cancelViewAnimation();zoom=fitVisibleGeometryZoom();draw()});
  window.scan2cadViewer={setPreview,setCadPreview,clearCadPreview,setProposalPreview,setUncertaintyPreview,setBoundaryPreview,setAxisGizmo,setFixtureComparison,showFixtureComparison,setSymmetryHeatmap,clearSymmetryHeatmap,setDeviationHeatmap,setDeviationAvailable,clearDeviationHeatmap,setGhostWireframe,clearGhostWireframe:()=>setGhostWireframe(null),setNbvOverlay,clearNbvOverlay:()=>setNbvOverlay(null),setView,setDeviationTolerance,
    startCadFeatureSelection(callback){
      if(!gl||cadFaceBindings.length!==cadTriangles.length||!cadFaceBindings.some(Boolean)||typeof callback!=='function')return false;

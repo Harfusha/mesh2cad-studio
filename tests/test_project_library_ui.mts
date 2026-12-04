@@ -246,7 +246,7 @@ function fixture(): Fixture {
     currentProjectId: () => context.state.project?.id,
     projects: () => context.state.projects,
     setProjectSelectors: id => { node("project-list").value = id; node("wizard-project-select").value = id; },
-    savedItemsStatus: context.savedItemsStatus,
+    get savedItemsStatus() { return context.savedItemsStatus; },
     readProjectSnapshot: async id => await context.readProjectSnapshot(() => Promise.resolve(null), id) as LibraryProjectSnapshot,
     setProjectFeedback: (message, kind, retry) => context.setProjectFeedback(message ?? "", kind ?? "info", retry),
     bindSavedStatus: render => context.bindText(node("wizard-saved-status"), render),
@@ -675,6 +675,13 @@ test("returning to the current project preserves its session and cancels an olde
   assert.equal(f.applied.length, 0);
   assert.deepEqual(f.navigations, ["old"]);
   assert.equal(f.node("wizard-saved-status").text, "Current project saved work");
+});
+
+test("returning to the current project reads the latest saved-items status", async () => {
+  const f = fixture();
+  f.context.savedItemsStatus = () => "Updated saved work";
+  assert.equal(await f.context.openProject("old"), true);
+  assert.equal(f.node("wizard-saved-status").text, "Updated saved work");
 });
 
 test("pending project creation sends one POST despite repeated submission", async () => {

@@ -86,6 +86,30 @@ function transformWorldToView(point: Point3, camera: Camera): ViewPoint {
   return transformWorldToViewWithBasis(point, camera, cameraBasis(camera));
 }
 
+/** Frame the visible geometry with a 12% screen margin on every side.
+ *  In view coordinates, the perspective denominator is distance - z.
+ *  Solve the x/y screen limit and near-plane constraints for that distance. */
+function fitZoomForPointSets(pointSets: readonly (readonly Point3[])[], camera: Camera, width: number, height: number): number {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return 1;
+  const aspect = getViewportAspect(width, height);
+  const halfCoverage = 0.38;
+  const basis = cameraBasis(camera);
+  const view: ViewPoint = { x: 0, y: 0, z: 0, distance: 0, denom: 0 };
+  const near = Math.max(0.1, Number.isFinite(camera.nearClip) ? camera.nearClip : 0.1);
+  let requiredDistance = 0;
+  let geometryCount = 0;
+  for (const points of pointSets) {
+    for (const point of points) {
+      const { x, y, z } = transformWorldToViewWithBasis(point, camera, basis, view);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      geometryCount += 1;
+      requiredDistance = Math.max(requiredDistance, z + Math.max(near + 0.05, Math.abs(x) / (aspect * halfCoverage), Math.abs(y) / halfCoverage));
+    }
+  }
+  if (!geometryCount) return 1;
+  return Math.max(0.2, Math.min(6, 3.4 / Math.max(requiredDistance, 0.57)));
+}
+
 function projectPointToScreen(point: Point3, camera: Camera, width: number, height: number): ProjectedPoint {
   const view = transformWorldToView(point, camera);
   const near = Number.isFinite(camera.nearClip) ? camera.nearClip : 0.1;
@@ -159,6 +183,7 @@ function circleScreenAspectRatio(centerPoint: Point3, radius: number, camera: Ca
 const api = {
   createCamera,
   getViewportAspect,
+  fitZoomForPointSets,
   transformWorldToView,
   projectPointToScreen,
   createProjector,

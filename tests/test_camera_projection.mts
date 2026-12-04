@@ -20,6 +20,7 @@ interface Camera {
 interface CameraProjectionApi {
   createCamera(options?: Partial<Camera>): Camera;
   getViewportAspect(width: number, height: number): number;
+  fitZoomForPointSets(pointSets: readonly (readonly Point3[])[], camera: Camera, width: number, height: number): number;
   transformWorldToView(point: Point3, camera: Camera): { x: number; y: number; z: number; distance: number; denom: number };
   projectPointToScreen(point: Point3, camera: Camera, width: number, height: number): ProjectedPoint;
   createProjector(camera: Camera, width: number, height: number): (point: Point3) => ProjectedPoint;
@@ -72,6 +73,27 @@ test('projects circles consistently across viewport shapes, pixel ratios and zoo
       assert.ok(ratio >= 0.99 && ratio <= 1.01, `ratio ${ratio} outside tolerance for ${viewport.name} at zoom ${zoom}`);
     }
   }
+});
+
+test('fit frames visible point sets at portrait, desktop and ultrawide viewports without clipping', () => {
+  const points: Point3[] = [[-1,-0.5,-0.1],[-1,-0.5,0.1],[-1,0.5,-0.1],[-1,0.5,0.1],[1,-0.5,-0.1],[1,-0.5,0.1],[1,0.5,-0.1],[1,0.5,0.1]];
+  for (const [width,height] of [[390,500],[768,600],[1366,768],[1920,550]] as const) {
+    for (const [yaw,pitch] of [[0,0],[0.65,0.38],[1.57,0],[0,1.55]] as const) {
+      const camera=projection.createCamera({extent:2,yaw,pitch});
+      camera.zoom=projection.fitZoomForPointSets([points.slice(0,4),points.slice(4)],camera,width,height);
+      const projected=points.map(point=>projection.projectPointToScreen(point,camera,width,height));
+      for (const [x,y] of projected) {
+        assert.ok(Number.isFinite(x)&&Number.isFinite(y));
+        assert.ok(x>=width*0.115&&x<=width*0.885, String(x));
+        assert.ok(y>=height*0.115&&y<=height*0.885, String(y));
+      }
+      const occupiedWidth=(Math.max(...projected.map(p=>p[0]))-Math.min(...projected.map(p=>p[0])))/width;
+      const occupiedHeight=(Math.max(...projected.map(p=>p[1]))-Math.min(...projected.map(p=>p[1])))/height;
+      assert.ok(Math.max(occupiedWidth,occupiedHeight)>0.48);
+    }
+  }
+  assert.equal(projection.fitZoomForPointSets([],standardCamera,960,330),1);
+  assert.equal(projection.fitZoomForPointSets([points],standardCamera,0,330),1);
 });
 
 test('clips points behind the camera and outside near/far planes', () => {

@@ -378,7 +378,7 @@ async function run(action,shouldReport=()=>true){try{await action()}catch(e){
 function projectErrorMessage(error){return window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t('workflow.failure')}
 const renderProjectsOverview=createProjectOverviewRenderer({
  document,list:()=>$('projects-overview-list'),status:()=>$('projects-overview-status'),
- search:()=>$('projects-overview-search'),clearButton:()=>$('projects-overview-clear'),
+ search:()=>$('projects-overview-search'),clearButton:()=>$('projects-overview-clear'),onboarding:()=>$('projects-onboarding'),
  projectsRefreshPending:()=>projectsRefreshPending,currentProjectId:()=>state.project?.id,
  filterProjects:(projects,query)=>filterProjects(projects,query),projectChoiceName,
  bindText,bindAttribute,translate:(key,values)=>t(key,values),intlLocale:getIntlLocale,
@@ -616,7 +616,7 @@ const projectOpeningState={
 const openProject=createProjectOpener({
  opening:projectOpeningState,currentProjectId:()=>state.project?.id,projects:()=>state.projects,
  setProjectSelectors:id=>{$('project-list').value=id;$('wizard-project-select').value=id;},
- savedItemsStatus,
+ get savedItemsStatus(){return savedItemsStatus;},
  readProjectSnapshot:id=>readProjectSnapshot(path=>api(path,'GET',null,false,20_000),id),
  setProjectFeedback,bindSavedStatus:render=>bindText($('wizard-saved-status'),render),syncProjectActions,enterProjectWorkspace,
  applyProjectSnapshot,translate:(key,values)=>t(key,values),projectErrorMessage,
@@ -1589,8 +1589,30 @@ function workflowReadiness() {
 }
 function renderWorkflowState() {
  const workflow=workflowReadiness();
+ const preflight=$('wizard-build-preflight');
+ if(preflight){
+  preflight.hidden=currentWizardStep!==3||!workflow.calibrated;
+  const scale=Number(state.asset?.scale_mm_per_source_unit);
+  bindText($('wizard-build-source'),()=>String(state.asset?.original_name||t('workflow.preflightScan')));
+  bindText($('wizard-build-scale'),()=>Number.isFinite(scale)&&scale>0?t('workflow.preflightScaleValue',{scale:scale.toLocaleString(getIntlLocale(),{maximumSignificantDigits:6})}):t('workflow.preflightConfirmed'));
+  bindText($('wizard-build-mode'),()=>t($('wizard-design-intent')?.checked?'workflow.preflightStandard':'workflow.preflightAutomatic'));
+ }
  renderWorkflowUi({workflow,currentStep:currentWizardStep,reconstructionJobTitles:RECONSTRUCTION_JOB_TITLES,reconstructionJob:state.reconstructionJob,workflowBusy:state.workflowBusy,element:id=>$(id),translate:key=>t(key),bindText,bindAttribute});
 }
+function syncInspectorScrollCue(){
+ const inspector=$('editor-inspector'),cue=$('editor-inspector-scroll-cue');
+ if(!inspector||!cue)return;
+ cue.hidden=getComputedStyle(inspector).overflowY==='visible'||inspector.scrollHeight-inspector.clientHeight-inspector.scrollTop<=8;
+}
+const taskInspector=$('editor-inspector'),taskInspectorContent=$('editor-inspector-content');
+if(taskInspector){
+ taskInspector.addEventListener('scroll',syncInspectorScrollCue,{passive:true});
+ if(typeof ResizeObserver!=='undefined'){
+  const inspectorObserver=new ResizeObserver(syncInspectorScrollCue);inspectorObserver.observe(taskInspector);
+  if(taskInspectorContent)inspectorObserver.observe(taskInspectorContent);
+ }
+}
+$('wizard-design-intent')?.addEventListener('change',renderWorkflowState);
 window.jumpToWizardStep = n => {
  const flow=workflowReadiness();
  if(!canVisitStage(flow,n)){
@@ -2142,13 +2164,15 @@ checkMultiscanCapability();
 
 function resetWizardProgress(){
  RECONSTRUCTION_STAGE_KEYS.forEach(stage=>$(`reconstruction-step-${stage}`)?.classList.remove('active','done'));
- if($('wizard-reconstruction-progress'))$('wizard-reconstruction-progress').value=0;
+ if($('wizard-reconstruction-progress')){$('wizard-reconstruction-progress').value=0;$('wizard-reconstruction-progress').max=7;}
+ if($('wizard-reconstruction-progress-count'))$('wizard-reconstruction-progress-count').textContent='0 / 7';
  if($('wizard-reconstruction-skeleton'))$('wizard-reconstruction-skeleton').hidden=true;
  if($('wizard-reconstruction-pause-help'))$('wizard-reconstruction-pause-help').hidden=true;
  ['pause','resume','cancel'].forEach(action=>{
   const button=$(`wizard-reconstruction-${action}`);if(button){button.hidden=true;button.disabled=false;}
  });
- if($('wizard-reconstruction-status'))bindText($('wizard-reconstruction-status'),()=>t("app.resetWizardProgress.preparing.the.server.request"));
+ if($('wizard-reconstruction-status')){$('wizard-reconstruction-status').hidden=false;delete $('wizard-reconstruction-status').dataset.kind;bindText($('wizard-reconstruction-status'),()=>t("app.resetWizardProgress.preparing.the.server.request"));}
+ if($('wizard-reconstruction-failure-stage'))$('wizard-reconstruction-failure-stage').hidden=true;
 }
 
 if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
@@ -2248,10 +2272,11 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
   }catch(error){
    if(!isCurrent())return;
    const detail=error?.data?.detail;
-   state.reconstructionJob={status:'FAILED_TERMINAL',error:detail?.code?detail:{code:'REQUEST_FAILED'}};
+   const observedFailure=state.reconstructionJob?.status==='FAILED_TERMINAL';
+   if(!observedFailure)state.reconstructionJob={status:'FAILED_TERMINAL',request_failure:true,error:detail?.code?detail:{code:'REQUEST_FAILED'}};
    renderReconstructionProgress(state.reconstructionJob);
    setWizardStep(3);
-   throw error;
+   report(()=>observedFailure?t('workflow.originalScanSafe'):projectErrorMessage(error)+' '+t('workflow.originalScanSafe'),observedFailure?'info':'error');
   }
  },isCurrent);
 };
@@ -2290,7 +2315,7 @@ function renderWizardDownloads(recDoc) {
  const items = [
   {
    icon: 'STEP',
-   get title(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.open.surface.step") : `${t('viewer.model')} (STEP)`},
+   get title(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.open.surface.step") : t('workflow.downloadModelStep')},
    get desc(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.the.surface.is.not.a.closed.solid.missing") : t("app.renderWizardDownloads.the.main.file.for.opening.and.editing.in")},
    url: arts['model.step'] ? `/api/v1/projects/${pid}/artifacts/${arts['model.step'].id}` : '',
    sha256: arts['model.step']?.sha256,

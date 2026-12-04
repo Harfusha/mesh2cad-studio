@@ -938,7 +938,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             page.locator('#wizard-other-downloads > summary').click()
             script = page.get_by_role('button', name='Skript CadQuery (.py)')
             assert 'neobsahuje upravitelné parametry' in script.inner_text()
-            button=page.get_by_role('button',name='Otevřený povrch (STEP)')
+            button=page.get_by_role('button',name='Stáhnout otevřený povrch (STEP)')
             with page.expect_download() as downloaded:button.click()
             step=tmp_path/'draft.step';downloaded.value.save_as(step)
             import cadquery as cq
@@ -973,7 +973,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             page.locator('#wizard-step-4').wait_for(state='visible',timeout=15000)
             assert page.locator('#wizard-step-4').is_visible(),f"{page.locator('#wizard-saved-status').inner_text()} responses={validation_responses} errors={page_errors} console={console_errors}"
             assert page.locator('#wizard-success-title').inner_text().startswith('Otevřený povrch')
-            assert page.get_by_role('button',name='Otevřený povrch (STEP)').count()==1
+            assert page.get_by_role('button',name='Stáhnout otevřený povrch (STEP)').count()==1
             reveal_studio_control(page,'#refresh-candidates').click()
             page.locator('#candidate-list option:nth-child(2)').wait_for(state='attached')
             page.locator('#candidate-list').select_option(index=1)

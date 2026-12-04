@@ -63,6 +63,7 @@ export interface CameraProjectionState {
 export interface CameraProjectionApi {
   createCamera(options?: Partial<CameraProjectionState>): CameraProjectionState;
   getViewportAspect(width: number, height: number): number;
+  fitZoomForPointSets(pointSets: readonly (readonly [number, number, number][])[], camera: CameraProjectionState, width: number, height: number): number;
   transformWorldToView(point: [number, number, number], camera: CameraProjectionState): { x: number; y: number; z: number; distance: number; denom: number };
   projectPointToScreen(point: [number, number, number], camera: CameraProjectionState, width: number, height: number): [number, number, number];
   createProjector(camera: CameraProjectionState, width: number, height: number): (point: [number, number, number]) => [number, number, number];

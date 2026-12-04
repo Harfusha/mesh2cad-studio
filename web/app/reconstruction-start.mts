@@ -44,6 +44,8 @@ function readStartedJob(value: unknown): ReconstructionJobRecord & { id: string 
   }
   const job: ReconstructionJobRecord & { id: string } = { id: value['id'], status: value['status'] };
   if (typeof value['current_step'] === 'string') job.current_step = value['current_step'];
+  if (typeof value['last_saved_stage'] === 'string') job.last_saved_stage = value['last_saved_stage'];
+  if ('error' in value) job.error = value['error'];
   if ('progress' in value && value['progress'] === null) job.progress = null;
   else if (isRecord(value['progress'])) {
     job.progress = {

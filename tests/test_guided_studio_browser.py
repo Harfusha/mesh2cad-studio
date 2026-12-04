@@ -86,11 +86,17 @@ def test_first_run_language_switch_preserves_inputs_and_persists(guided_page):
     assert page.locator("html").get_attribute("lang") == "en"
     assert page.locator("#studio-language").input_value() == "en"
     assert page.locator('#studio-primary-nav a[data-view="projects"]').inner_text() == "Projects"
+    page.locator("#projects-onboarding").wait_for(state="visible")
+    assert page.locator("#projects-onboarding li").count() == 4
+    assert page.locator('label[for="projects-overview-name"]').is_visible()
+    assert page.locator("#projects-overview").get_by_label("Project name", exact=True).is_visible()
+    assert not page.locator("#projects-overview-search").is_enabled()
     capture_evidence(page, "desktop-projects-en.png")
     page.locator("#projects-overview-name").fill("My untouched project")
     page.locator("#studio-language").select_option("cs")
     assert page.locator("html").get_attribute("lang") == "cs"
     assert page.locator("#projects-overview-name").input_value() == "My untouched project"
+    assert page.locator("#projects-onboarding-title").inner_text() == "Jak to funguje"
     capture_evidence(page, "desktop-projects-cs.png")
     page.reload(wait_until="domcontentloaded")
     page.locator("#projects-overview").wait_for(state="visible")
@@ -208,6 +214,9 @@ def test_prepare_confirms_real_scale_without_starting_a_build(guided_page):
     page.locator("#wizard-scale-calculator button").click()
     assert page.locator("#wizard-prepare-btn").is_enabled()
     page.locator("#wizard-scale-calculator button").scroll_into_view_if_needed()
+    heading = page.locator("#workflow-stage-title").bounding_box()
+    inspector = page.locator("#editor-inspector").bounding_box()
+    assert heading["y"] >= inspector["y"] and heading["y"] + heading["height"] <= inspector["y"] + 100
     capture_evidence(page, "desktop-scale-calculator-cs.png")
     page.locator("#wizard-scale-calculator-details > summary").click()
     capture_evidence(page, "desktop-prepare-cs.png")
@@ -226,6 +235,10 @@ def test_prepare_confirms_real_scale_without_starting_a_build(guided_page):
     page.locator("#studio-language").select_option("en")
     assert page.locator("#wizard-step-3").is_visible()
     assert page.locator("#wizard-run-btn").inner_text().strip() == "Build model"
+    assert page.locator("#wizard-build-preflight").is_visible()
+    assert PLY.name in page.locator("#wizard-build-source").inner_text()
+    assert "1.25 mm / scan unit" in page.locator("#wizard-build-scale").inner_text()
+    assert page.locator("#wizard-build-mode").inner_text() == "Automatic"
     capture_evidence(page, "desktop-build-en.png")
     assert not errors
 
@@ -287,6 +300,14 @@ def test_failed_build_is_visible_and_retryable_without_duplicate_submission(guid
     assert page.locator("#wizard-reconstruction-pause-help").is_hidden()
     assert "reconstructing your scan" not in page.locator("#wizard-build-progress").inner_text().lower()
     assert page.locator("#wizard-reconstruction-progress").get_attribute("value") == "0"
+    assert page.locator("#wizard-reconstruction-progress-count").inner_text() == "0 / 7"
+    assert page.locator("#wizard-build-stage-details").evaluate("el => el.open")
+    assert "btn-primary-lg" in (page.locator("#wizard-reconstruction-retry").get_attribute("class") or "")
+    retry_box = page.locator("#wizard-reconstruction-retry").bounding_box()
+    assert retry_box["y"] + retry_box["height"] <= page.viewport_size["height"]
+    assert page.locator("#workflow-stage-help").is_hidden()
+    assert page.locator("#wizard-reconstruction-status").is_hidden()
+    assert "Your original scan remains saved." in page.locator("#workflow-feedback").inner_text()
     assert page.locator(".pipeline-checklist .active").count() == 0
     capture_evidence(page, "desktop-retry-en.png")
     page.locator("#studio-language").select_option("cs")
@@ -315,6 +336,66 @@ def test_waiting_build_has_a_state_heading_and_action(guided_page, status, title
     page.locator(f"#wizard-reconstruction-{action}").wait_for(state="visible")
     assert page.locator("#workflow-stage-title").inner_text() == title
     assert page.locator("#wizard-reconstruction-progress").get_attribute("value") == str(completed)
+    assert not errors
+
+
+def test_fit_view_bounds_real_rendered_geometry_and_keyboard_hint(guided_page):
+    from io import BytesIO
+    from PIL import Image
+    page, _client, errors = guided_page
+    create_project(page)
+    upload_scan(page)
+    canvas=page.locator("#scan-viewport")
+    page.wait_for_function("() => window.scan2cadViewer.displayedCount > 0")
+    assert page.locator("#viewer-navigation-hint").is_visible()
+    for width,height in ((390,768),(768,768),(1366,768),(1920,1080)):
+        page.set_viewport_size({"width":width,"height":height})
+        page.locator("#scan-view-reset").click()
+        im=Image.open(BytesIO(canvas.screenshot())).convert("RGB")
+        # Cyan rendered scan points; the separate orientation triad is not cyan.
+        from PIL import ImageChops
+        import numpy as np
+        r,g,b=im.split()
+        mask=ImageChops.multiply(r.point(lambda x:255 if x<190 else 0), g.point(lambda x:255 if x>160 else 0))
+        mask=ImageChops.multiply(mask,b.point(lambda x:255 if x>180 else 0))
+        ys,xs=np.nonzero(np.asarray(mask))
+        assert len(xs)>100
+        # Ignore the small non-geometry coordinate-axis overlay. Exact point
+        # clipping is independently checked in the projection unit test.
+        x1,x2=np.percentile(xs,[0.5,99.5])
+        y1,y2=np.percentile(ys,[0.5,99.5])
+        assert x1>=im.width*.06 and x2<=im.width*.94
+        assert y1>=im.height*.06 and y2<=im.height*.94
+        assert max((x2-x1)/im.width,(y2-y1)/im.height)>.54
+        capture_evidence(page,f"desktop-fit-{width}.png")
+    assert not errors
+
+
+def test_terminal_failure_preserves_observed_stage_and_progress(guided_page):
+    page, _client, errors = guided_page
+    create_project(page)
+    upload_scan(page)
+    page.locator('.scale-preset-btn[data-unit="mm"]').click()
+    page.locator("#wizard-prepare-btn").click()
+    page.locator("#wizard-step-3").wait_for(state="visible")
+    def job(route):
+        if route.request.method=="POST":
+            return route.fulfill(status=202,json={"id":"terminal-test","status":"QUEUED","progress":{"completed_stages":0,"total_stages":7}})
+        return route.fulfill(json={"id":"terminal-test","status":"FAILED_TERMINAL","current_step":"mesh_prepared",
+            "last_saved_stage":"design_intent_inferred","progress":{"stage":"mesh_prepared","completed_stages":4,"total_stages":7},
+            "error":{"code":"SIMPLIFICATION_DEVIATION_TOO_HIGH","validation_reason":"BOUNDARY_GEOMETRY_CHANGED"}})
+    page.route("**/smart-gpu/reconstruction-jobs**",job)
+    page.locator("#wizard-run-btn").click()
+    page.locator("#wizard-reconstruction-retry").wait_for(state="visible")
+    assert page.locator("#wizard-reconstruction-progress-count").inner_text()=="4 / 7"
+    assert "Simplification changed the mesh boundary." in page.locator("#wizard-reconstruction-status").inner_text()
+    stage=page.locator("#wizard-reconstruction-failure-stage").inner_text()
+    assert "Stage at failure:" in stage and "Last saved stage:" in stage
+    assert page.locator("#reconstruction-step-mesh_prepared").evaluate("el => el.classList.contains('failed')")
+    capture_evidence(page,"desktop-terminal-failure-en.png")
+    page.locator("#studio-language").select_option("cs")
+    assert "Poslední uložený krok:" in page.locator("#wizard-reconstruction-failure-stage").inner_text()
+    capture_evidence(page,"desktop-terminal-failure-cs.png")
     assert not errors
 
 

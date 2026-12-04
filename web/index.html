@@ -32,9 +32,12 @@
   </div>
   <div class="projects-library-layout">
     <section class="project-start-card" aria-labelledby="project-start-title">
-      <h3 id="project-start-title" data-i18n="home.start">New project</h3>
+      <div class="project-start-copy">
+        <h3 id="project-start-title" data-i18n="home.start">New project</h3>
+        <p data-i18n="home.startHelp">Name the part here. You'll add its scan in the next step.</p>
+      </div>
       <form id="projects-overview-create" class="projects-overview-create">
-        <label class="visually-hidden" for="projects-overview-name" data-i18n="home.projectName">Project name</label>
+        <label class="project-name-label" for="projects-overview-name" data-i18n="home.projectName">Project name</label>
         <input id="projects-overview-name" name="name" maxlength="120" required placeholder="e.g. Workshop bracket" data-i18n-placeholder="home.nameExample" aria-describedby="projects-create-feedback">
         <button id="projects-overview-submit" type="submit" class="primary-action" data-i18n="home.create">Create project</button>
         <p id="projects-create-feedback" class="project-feedback" role="status" hidden></p>
@@ -57,6 +60,15 @@
       <p id="projects-overview-status" class="status" role="status" aria-live="polite" data-i18n="home.loading">Loading your projects…</p>
       <p id="projects-overview-feedback" class="project-feedback" role="status" hidden></p>
       <button id="projects-overview-retry" type="button" class="quiet-button" data-i18n="home.retry" hidden>Try again</button>
+      <section id="projects-onboarding" class="projects-onboarding" aria-labelledby="projects-onboarding-title" hidden>
+        <h4 id="projects-onboarding-title" data-i18n="home.journey">How it works</h4>
+        <ol>
+          <li><span class="onboarding-number" aria-hidden="true">1</span><div><strong data-i18n="home.add">Add scans</strong><p data-i18n="home.addHelp">Import STL, OBJ or PLY files.</p></div></li>
+          <li><span class="onboarding-number" aria-hidden="true">2</span><div><strong data-i18n="home.prepare">Set the scale</strong><p data-i18n="home.prepareHelp">Use the scan units or a measured dimension.</p></div></li>
+          <li><span class="onboarding-number" aria-hidden="true">3</span><div><strong data-i18n="workflow.stage3">Build</strong><p data-i18n="workflow.buildHelp">We'll use the scale you confirmed and flag areas that need a closer look.</p></div></li>
+          <li><span class="onboarding-number" aria-hidden="true">4</span><div><strong data-i18n="workflow.stage4">Review &amp; export</strong><p data-i18n="home.reviewHelp">Compare the model with your scan, then export.</p></div></li>
+        </ol>
+      </section>
       <div id="projects-overview-list" class="projects-overview-list"></div>
     </section>
   </div>
@@ -242,18 +254,30 @@
   <!-- Step 3 View: server reconstruction request -->
   <div id="wizard-step-3" class="wizard-step-3" hidden>
     <div id="wizard-build-intro" class="wizard-build-intro">
+      <dl class="build-preflight-summary" id="wizard-build-preflight" hidden>
+        <div><dt data-i18n="workflow.preflightScan">Source scan</dt><dd id="wizard-build-source"></dd></div>
+        <div><dt data-i18n="workflow.preflightScale">Confirmed scale</dt><dd id="wizard-build-scale"></dd></div>
+        <div><dt data-i18n="workflow.preflightMode">Build mode</dt><dd id="wizard-build-mode"></dd></div>
+      </dl>
       <button id="wizard-run-btn" type="button" class="btn-primary-lg" disabled>Build model</button>
     </div>
     <div id="wizard-build-progress">
     <div class="wizard-step-3-header">
       <div class="wizard-step-3-copy" id="wizard-reconstruction-status" role="status" aria-live="polite" aria-atomic="true" data-i18n="app.resetWizardProgress.preparing.the.server.request">Preparing the server request.</div>
+      <p id="wizard-reconstruction-failure-stage" class="field-help" hidden></p>
     </div>
-    <label for="wizard-reconstruction-progress" class="muted" data-i18n="ui.label.completed.stages">Completed stages</label>
+    <div class="build-progress-label"><label for="wizard-reconstruction-progress" class="muted" data-i18n="ui.label.completed.stages">Completed stages</label><span id="wizard-reconstruction-progress-count" aria-hidden="true">0 / 7</span></div>
     <progress id="wizard-reconstruction-progress" max="7" value="0" data-i18n="ui.wizard-reconstruction-progress.0.of.7">0 of 7</progress>
     <div id="wizard-reconstruction-skeleton" class="reconstruction-skeleton" aria-hidden="true" hidden>
       <span></span><span></span><span></span>
     </div>
-    <details class="build-stage-details">
+    <div class="wizard-run-row">
+      <button id="wizard-reconstruction-pause" type="button" hidden data-i18n="ui.wizard-reconstruction-pause.pause.after.this.stage">Pause job</button>
+      <button id="wizard-reconstruction-resume" type="button" hidden data-i18n="ui.wizard-reconstruction-resume.restart.from.source.data">Resume job</button>
+      <button id="wizard-reconstruction-cancel" type="button" hidden data-i18n="ui.wizard-reconstruction-cancel.cancel.job">Cancel job</button>
+      <button id="wizard-reconstruction-retry" type="button" class="btn-primary-lg" hidden data-i18n="workflow.retry">Try again</button>
+    </div>
+    <details class="build-stage-details" id="wizard-build-stage-details">
     <summary data-i18n="workflow.buildDetails">Build stages</summary>
     <ul class="pipeline-checklist">
       <li id="reconstruction-step-scan_loaded"><span>1.</span> <span data-i18n="app.module.checking.scan.and.scale">Checking scan and scale</span></li>
@@ -265,12 +289,6 @@
       <li id="reconstruction-step-metrology_complete"><span>7.</span> <span data-i18n="ui.reconstruction-step-metrology_complete.checking.deviations">Checking deviations</span></li>
     </ul>
     </details>
-    <div class="wizard-run-row">
-      <button id="wizard-reconstruction-pause" type="button" hidden data-i18n="ui.wizard-reconstruction-pause.pause.after.this.stage">Pause job</button>
-      <button id="wizard-reconstruction-resume" type="button" hidden data-i18n="ui.wizard-reconstruction-resume.restart.from.source.data">Resume job</button>
-      <button id="wizard-reconstruction-cancel" type="button" hidden data-i18n="ui.wizard-reconstruction-cancel.cancel.job">Cancel job</button>
-      <button id="wizard-reconstruction-retry" type="button" hidden data-i18n="workflow.retry">Try again</button>
-    </div>
     <p id="wizard-reconstruction-pause-help" class="muted" hidden data-i18n="ui.p.pausing.waits.for.the.current.stage.to">Some steps can take a while. The job stops safely; resume uses saved progress when available.</p>
     </div>
   </div>
@@ -403,9 +421,12 @@
 </aside>
 <div id="editor-left-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sources panel" data-i18n-aria-label="workspace.resizeSources" aria-valuemin="210" aria-valuemax="360" aria-valuenow="224" hidden></div>
 <aside class="editor-task-column" aria-label="Current task" data-i18n-aria-label="workspace.task">
+<div class="editor-inspector-shell">
 <div id="editor-inspector" class="editor-inspector">
   <div id="editor-inspector-content"></div>
   <div id="workflow-next" class="workflow-next"><p id="workflow-next-description" class="field-help"></p><button type="button" id="workflow-next-action" class="primary-action" data-i18n="ui.workflow-next-action.choose.a.scan">Choose a scan</button></div>
+</div>
+<div id="editor-inspector-scroll-cue" class="editor-inspector-scroll-cue" aria-hidden="true" hidden><span data-i18n="workflow.scrollMore">Scroll for more options</span> &#8595;</div>
 </div>
 <div class="wizard-prepare-action" data-workflow-stages="2" hidden>
   <button id="wizard-prepare-btn" type="button" class="btn-primary-lg" disabled>Confirm scale &amp; continue</button>
@@ -451,6 +472,7 @@
   <p id="viewer-geometry-note" class="field-help" hidden></p>
   <p id="viewer-geometry-counts" class="field-help" hidden></p>
 </details>
+<p id="viewer-navigation-hint" class="viewer-navigation-hint field-help" data-i18n="viewer.navigationHelp" hidden>Drag to rotate. Scroll to zoom. Space fits the whole part in view.</p>
 <details class="viewer-orientation">
   <summary data-i18n="viewer.viewOptions">View & navigation</summary>
   <div class="viewer-load-actions" role="group" aria-label="Load previews" data-i18n-aria-label="viewer.loadPreviews">
@@ -464,7 +486,6 @@
     <button type="button" class="cad-view-btn" data-cad-view="right" title="Right view (3)" data-i18n="viewer.right" data-i18n-title="viewer.rightHelp">Right</button>
     <button type="button" class="cad-view-btn" data-cad-view="reset" title="Fit view (Space)" data-i18n="viewer.reset" data-i18n-title="viewer.resetHelp">Fit view</button>
   </div>
-  <p class="field-help" data-i18n="viewer.navigationHelp">Drag to rotate. Scroll to zoom. Use the view buttons to check a particular side.</p>
 </details>
 <details id="reference-compare" class="reference-compare-panel" hidden>
   <summary data-i18n="ui.summary.compare.with.a.part.photo">Compare with a part photo</summary>

@@ -156,7 +156,18 @@ def select_saved_project_in_browser(page, project_id):
             projects.locator('summary').click()
     page.locator(f'#wizard-project-select option[value="{project_id}"]').wait_for(state='attached')
     selector.select_option(project_id)
-    page.wait_for_function("id => document.querySelector('#project-list').value===id && document.querySelector('#wizard-saved-status').textContent.trim()", arg=project_id, timeout=30_000)
+    try:
+        page.wait_for_function("id => document.querySelector('#project-list').value===id && document.querySelector('#wizard-saved-status').textContent.trim()", arg=project_id, timeout=30_000)
+    except Exception as exc:
+        state = page.evaluate("""() => ({
+            view: document.body.dataset.studioView,
+            project: document.querySelector('#project-list')?.value,
+            savedProject: document.querySelector('#wizard-project-select')?.value,
+            savedStatus: document.querySelector('#wizard-saved-status')?.textContent,
+            projectOptions: [...(document.querySelector('#project-list')?.options ?? [])].map(option => option.value),
+            savedOptions: [...(document.querySelector('#wizard-project-select')?.options ?? [])].map(option => option.value),
+        })""")
+        raise AssertionError(f'saved project selection did not settle: {state!r}') from exc
 
 def open_existing_project_in_browser(page, project_id):
     page.locator('#studio-language').select_option('cs')

@@ -60,7 +60,7 @@ export function setupToolFinder(document: Document, window: Window, { getContext
   results.id = 'studio-tool-results';
   const resultStatus = document.createElement('p');
   resultStatus.id = 'studio-tool-result-status';
-  resultStatus.className = 'visually-hidden';
+  resultStatus.className = 'studio-tool-result-count';
   resultStatus.setAttribute('role', 'status');
   resultStatus.setAttribute('aria-live', 'polite');
   resultStatus.setAttribute('aria-atomic', 'true');

@@ -151,7 +151,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert basic_page.locator('#wizard-reconstruction-pause').count()==1
                 assert basic_page.locator('#wizard-reconstruction-resume').count()==1
                 assert basic_page.locator('#wizard-reconstruction-cancel').count()==1
-                assert 'pozastaví po dokončení aktuální fáze' in basic_page.locator('#wizard-step-3').text_content()
+                assert 'Úloha se bezpečně zastaví' in basic_page.locator('#wizard-step-3').text_content()
                 assert basic_page.locator('#wizard-reconstruction-status').get_attribute('aria-live')=='polite'
                 with basic_page.expect_file_chooser() as chooser:
                     basic_page.locator('#wizard-dropzone').click()
@@ -1013,7 +1013,7 @@ def test_open_surface_mesh_is_reviewable_in_browser(tmp_path):
             page.locator('#pipeline-wizard').wait_for(state='visible')
             assert 'neznám' in page.locator('#wizard-success-desc').inner_text().lower()
             assert page.locator('#candidate-list option').count()==2
-            assert page.locator('#wizard-downloads-grid button[aria-label="Otevřený povrch (STEP)"]').count()==1
+            assert page.locator('#wizard-downloads-grid button[aria-label="Stáhnout otevřený povrch (STEP)"]').count()==1
             assert page.locator('#cad-dxf-export').is_disabled()
             browser.close()
     finally:
@@ -1075,7 +1075,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                         f"validation={page.locator('#validation').inner_text()} "
                         f"reconstruction={reconstruct_responses}"
                     ) from error
-                step=page.get_by_role('button', name='Model (STEP)')
+                step=page.get_by_role('button', name='Download model (STEP)')
                 assert step.count()==1, (
                     f"downloads={page.locator('#wizard-downloads-grid').inner_text()} "
                     f"validation={page.locator('#wizard-success-desc').inner_text()}"

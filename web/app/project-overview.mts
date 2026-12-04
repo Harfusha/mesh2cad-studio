@@ -12,6 +12,7 @@ interface ProjectOverviewDependencies {
   status(): HTMLElement | null;
   search(): HTMLInputElement | null;
   clearButton(): HTMLElement | null;
+  onboarding?(): HTMLElement | null;
   projectsRefreshPending(): boolean;
   currentProjectId(): string | undefined;
   filterProjects(projects: unknown, query: string): unknown[];
@@ -29,7 +30,11 @@ export function createProjectOverviewRenderer(deps: ProjectOverviewDependencies)
     const list = deps.list();
     const status = deps.status();
     if (!list || !status) return;
-    const query = deps.search()?.value.trim() ?? "";
+    const search = deps.search();
+    const query = search?.value.trim() ?? "";
+    if (search) search.disabled = projects.length === 0 && !query;
+    const onboarding = deps.onboarding?.();
+    if (onboarding) onboarding.hidden = deps.projectsRefreshPending() || projects.length > 0 || Boolean(query);
     const matching = deps.filterProjects(projects, query).map((value: unknown): ValidProjectOverviewItem => {
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
         throw new TypeError("Project overview item must be an object.");

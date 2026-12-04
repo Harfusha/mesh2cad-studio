@@ -23,6 +23,7 @@ export interface ReconstructionJobRecord {
   status: string;
   current_step?: string;
   last_saved_stage?: string;
+  request_failure?: boolean;
   error?: unknown;
   progress?: {
     stage?: string;
@@ -54,21 +55,41 @@ export function createReconstructionProgressController(deps: ReconstructionProgr
     const skeleton = deps.element('wizard-reconstruction-skeleton');
     const stage = job.progress?.stage || job.current_step || '';
     const currentLabel = (): string => deps.translate(RECONSTRUCTION_STAGE_LABEL_KEYS[stage as keyof typeof RECONSTRUCTION_STAGE_LABEL_KEYS] ?? 'app.renderReconstructionProgress.preparing.the.job');
-    const completedStages = Number(job.progress?.completed_stages || 0);
+    const reportedTotal = Number(job.progress?.total_stages);
+    const reportedCompleted = Number(job.progress?.completed_stages);
+    const totalStages = Number.isFinite(reportedTotal) && reportedTotal > 0 ? Math.floor(reportedTotal) || 7 : 7;
+    const completedStages = Number.isFinite(reportedCompleted) ? Math.max(0, Math.min(totalStages, Math.floor(reportedCompleted))) : 0;
     if (progress) {
-      progress.max = Number(job.progress?.total_stages) || 7;
+      progress.max = totalStages;
       progress.value = completedStages;
     }
+    const count = deps.element('wizard-reconstruction-progress-count');
+    if (count) count.textContent = String(completedStages) + ' / ' + String(totalStages);
 
     let index = 0;
     for (const key of RECONSTRUCTION_STAGE_KEYS) {
       const item = deps.element(`reconstruction-step-${key}`);
       if (!item) continue;
-      item.className = completedStages > index ? 'done' : key === stage && job.status === 'RUNNING' ? 'active' : '';
+      item.className = completedStages > index ? 'done' : key === stage && job.status === 'RUNNING' ? 'active' : key === stage && job.status === 'FAILED_TERMINAL' ? 'failed' : '';
       index += 1;
     }
 
+    const failureStage = deps.element('wizard-reconstruction-failure-stage');
+    if (failureStage) {
+      const stageKey = RECONSTRUCTION_STAGE_LABEL_KEYS[stage as keyof typeof RECONSTRUCTION_STAGE_LABEL_KEYS];
+      const lastKey = RECONSTRUCTION_STAGE_LABEL_KEYS[job.last_saved_stage as keyof typeof RECONSTRUCTION_STAGE_LABEL_KEYS];
+      failureStage.hidden = job.status !== 'FAILED_TERMINAL' || (!stageKey && !lastKey);
+      if (!failureStage.hidden) deps.bindText(failureStage, () => [
+        stageKey ? deps.translate('workflow.failedStage', { stage: deps.translate(stageKey) }) : '',
+        lastKey ? deps.translate('workflow.lastSavedStage', { stage: deps.translate(lastKey) }) : '',
+      ].filter(Boolean).join(' · '));
+    }
     if (status) {
+      status.hidden = job.status === 'FAILED_TERMINAL' && job.request_failure === true;
+      if (status.dataset) {
+        if (job.status === 'FAILED_TERMINAL') status.dataset['kind'] = 'error';
+        else delete status.dataset['kind'];
+      }
       const last = (): string => deps.translate(RECONSTRUCTION_STAGE_LABEL_KEYS[job.last_saved_stage as keyof typeof RECONSTRUCTION_STAGE_LABEL_KEYS] ?? 'app.renderReconstructionProgress.no.stage');
       if (job.status === 'QUEUED') deps.bindText(status, () => deps.translate('workflow.processingHelp'));
       else if (job.status === 'RUNNING') deps.bindText(status, () => deps.translate('app.renderReconstructionProgress.saved', { p1: currentLabel(), p2: last() }));
