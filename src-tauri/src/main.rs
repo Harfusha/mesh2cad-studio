@@ -605,6 +605,15 @@ fn pcvr_status(
     Ok(PcvrStatus { installed, running })
 }
 
+fn is_pcvr_identifier(value: &str, prefix: &str) -> bool {
+    value.strip_prefix(prefix).is_some_and(|suffix| {
+        suffix.len() == 24
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
 fn validate_pcvr_handoff(
     project_id: Option<String>,
     asset_id: Option<String>,
@@ -612,12 +621,9 @@ fn validate_pcvr_handoff(
 ) -> Result<Option<(String, String, u64)>, String> {
     match (project_id, asset_id, revision) {
         (Some(project), Some(asset), Some(revision))
-            if project.len() == 32
-                && project.starts_with("project-")
-                && project[8..].bytes().all(|byte| byte.is_ascii_hexdigit())
-                && !asset.is_empty()
-                && asset.len() <= 128
-                && !asset.chars().any(char::is_control) =>
+            if is_pcvr_identifier(&project, "project-")
+                && is_pcvr_identifier(&asset, "asset-")
+                && revision <= i32::MAX as u64 =>
         {
             Ok(Some((project, asset, revision)))
         }
@@ -860,14 +866,14 @@ mod tests {
         assert!(validate_pcvr_handoff(None, None, None).unwrap().is_none());
         assert!(validate_pcvr_handoff(
             Some("project-0123456789abcdef01234567".to_string()),
-            Some("asset-01".to_string()),
+            Some("asset-0123456789abcdef01234567".to_string()),
             Some(4),
         )
         .unwrap()
         .is_some());
         assert!(validate_pcvr_handoff(
             Some("project-invalid".to_string()),
-            Some("asset-01".to_string()),
+            Some("asset-0123456789abcdef01234567".to_string()),
             Some(4),
         )
         .is_err());
@@ -875,6 +881,24 @@ mod tests {
             Some("project-0123456789abcdef01234567".to_string()),
             None,
             Some(4),
+        )
+        .is_err());
+        assert!(validate_pcvr_handoff(
+            Some("project-0123456789abcdef01234567".to_string()),
+            Some("asset-01".to_string()),
+            Some(4),
+        )
+        .is_err());
+        assert!(validate_pcvr_handoff(
+            Some("project-0123456789ABCDEF01234567".to_string()),
+            Some("asset-0123456789abcdef01234567".to_string()),
+            Some(4),
+        )
+        .is_err());
+        assert!(validate_pcvr_handoff(
+            Some("project-0123456789abcdef01234567".to_string()),
+            Some("asset-0123456789abcdef01234567".to_string()),
+            Some(i32::MAX as u64 + 1),
         )
         .is_err());
     }
