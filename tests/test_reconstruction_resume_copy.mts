@@ -1,11 +1,15 @@
-const assert = require('node:assert/strict');
-const test = require('node:test');
-const { readFileSync } = require('node:fs');
-const { join } = require('node:path');
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import test from "node:test";
 
-const app = readFileSync(join(__dirname, '..', 'web', 'app.js'), 'utf8');
-const studio = readFileSync(join(__dirname, '..', 'web', 'index.html'), 'utf8');
-const messages = require('../web/app/locales/messages.js');
+const require = createRequire(import.meta.url);
+const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+const studio = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+const messages = require("../web/dist/app/locales/messages.js") as {
+  en: Record<string, string | undefined>;
+  cs: Record<string, string | undefined>;
+};
 
 test('resume button and status describe continuing saved work in EN and CS', () => {
   const buttonKey = 'ui.wizard-reconstruction-resume.restart.from.source.data';
@@ -16,16 +20,16 @@ test('resume button and status describe continuing saved work in EN and CS', () 
   assert.equal(messages.en[buttonKey], 'Resume job');
   assert.equal(messages.cs[buttonKey], 'Pokračovat v úloze');
 
-  for (const locale of ['en', 'cs']) {
-    assert.equal(typeof messages[locale][statusKey], 'string');
-    assert.equal(typeof messages[locale][helperKey], 'string');
+  for (const locale of ["en", "cs"] as const) {
+    assert.ok(typeof messages[locale][statusKey] === "string");
+    assert.ok(typeof messages[locale][helperKey] === "string");
   }
-  assert.match(messages.en[statusKey], /resum|continu/i);
-  assert.doesNotMatch(messages.en[statusKey], /restart|original scans|not resumed/i);
-  assert.match(messages.cs[statusKey], /pokrač|naváz/i);
-  assert.doesNotMatch(messages.cs[statusKey], /znovu|původních skenů|nenavazuje/i);
-  assert.match(messages.en[helperKey], /resume.*saved progress|saved progress.*resume/i);
-  assert.match(messages.cs[helperKey], /obnovení.*uložen|uložen.*obnovení/i);
+  assert.match(messages.en[statusKey] ?? "", /resum|continu/i);
+  assert.doesNotMatch(messages.en[statusKey] ?? "", /restart|original scans|not resumed/i);
+  assert.match(messages.cs[statusKey] ?? "", /pokrač|naváz/i);
+  assert.doesNotMatch(messages.cs[statusKey] ?? "", /znovu|původních skenů|nenavazuje/i);
+  assert.match(messages.en[helperKey] ?? "", /resume.*saved progress|saved progress.*resume/i);
+  assert.match(messages.cs[helperKey] ?? "", /obnovení.*uložen|uložen.*obnovení/i);
 });
 
 test('resume button posts to the workflow resume operation', () => {
