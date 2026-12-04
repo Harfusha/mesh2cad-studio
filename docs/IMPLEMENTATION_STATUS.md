@@ -75,6 +75,7 @@ Use these documents for their specific purposes:
 | [Product direction](SCAN2CAD_PRODUCT_SPEC.md) | Intended user outcome and acceptance requirements. Requirements are not implementation claims. |
 | [Live project plan](PLAN.md) | Outstanding implementation and acceptance work. [Historical evidence](SCAN2CAD_COMPLETION_PLAN.md) records dated slice status. |
 | [Audit traceability](SCAN2CAD_AUDIT_TRACEABILITY.md) | Requirement-to-implementation/evidence history. |
+| [Workflow lifecycle map](WORKFLOW_LIFECYCLE_MAP.md) | Current REST/MCP/CLI lifecycle routes, focused test coverage and evidence limits. |
 | [Release evidence](RELEASE_EVIDENCE.md) | Dated commands, observations, limitations and acceptance records. |
 | [Historical requirements matrix](REQUIREMENTS_TRACEABILITY.md) | November 2026 snapshot retained for context, not today's completion status. |
 | [Documentation index](README.md) | Navigation between current guides, references and historical material. |

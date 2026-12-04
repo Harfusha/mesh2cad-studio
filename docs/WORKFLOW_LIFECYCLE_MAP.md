@@ -1,0 +1,34 @@
+# Workflow lifecycle map
+
+This map follows persisted workflow behavior to the current REST, MCP and CLI
+surfaces. It describes source and test coverage; it is not a new verification
+receipt. The named tests use seeded stores, synthetic inputs and, in some cases,
+controlled worker doubles. They do not establish behavior on a live installation
+or real scan data.
+
+| Requirement | Current implementation | Focused evidence in the repository | Boundary |
+|---|---|---|---|
+| Read persisted project workflows | MCP `workflow_get_status` reads the project store. REST exposes project workflow reads. | `tests/test_workflow_lifecycle_contract.py::test_mcp_stdio_lifecycle_survives_server_restart` | MCP stdio process and SQLite store are exercised; the test seeds records rather than starting a production reconstruction. |
+| Pause, resume and cancel ordinary persisted workflows | Authenticated REST `POST /api/v1/workflows/{wid}/pause`, `/resume`, `/cancel`; MCP `workflow_pause`, `workflow_resume`, `workflow_cancel` (without a specific `workflow_id`) update matching persisted workflow records and emit events. | `tests/test_workflow_lifecycle_contract.py::test_rest_lifecycle_invalidates_scan_to_cad_claim_and_preserves_payload`; `test_rest_lifecycle_rejects_adaptive_workflows_without_mutation`; `test_rest_generic_resume_rejects_adaptive_without_mutation`; `test_mcp_stdio_lifecycle_survives_server_restart` | Tests check state, payload preservation, event records and family rejection in seeded stores. They do not establish real reconstruction quality. |
+| Control a running SMART GPU reconstruction | Targeted MCP lifecycle calls with `project_id` and `workflow_id` delegate to the configured authenticated Studio loopback API. REST lifecycle handlers send worker control requests and persist resulting status. | `tests/test_workflow_cli.py::test_mcp_stdio_smart_workflow_cancel_uses_real_api`; `test_mcp_stdio_smart_pause_resume_reuses_checkpoint`; `tests/test_workflow_lifecycle_contract.py::test_rest_pause_resume_fences_blocked_mcp_scan_to_cad` | The MCP-to-REST integration is exercised. The pause/resume checkpoint case uses a controlled test engine; it proves orchestration and checkpoint reuse, not an unmodified production geometry worker. |
+| Resume an adaptive workflow or resolve its pending question | Project-scoped REST `POST /api/v1/projects/{pid}/workflows/{wid}/resume`; MCP `adaptive_workflow_start`, `adaptive_workflow_resolve`, `adaptive_workflow_resume`. Resume checks workflow family and uses the adaptive execution service/checkpoint path. | `tests/test_workflow_lifecycle_contract.py::test_adaptive_resume_rejects_non_adaptive_workflow_without_transition`; `tests/test_adaptive_checkpoint_resume.py::test_new_process_continues_after_two_completed_backend_steps`; `tests/test_workflow_cli.py::test_project_option_is_rejected_for_non_resume` | Process-crash continuation covers the adaptive pipeline with synthetic data. It is not physical validation or proof that optional backends/models are installed. |
+| Use the lifecycle CLI | The `scan2cad-workflow` entry point accepts `pause|resume|cancel`, workflow ID and required loopback `--endpoint`; `--project` is only for adaptive `resume`. It calls the existing authenticated REST routes. The separate one-shot `scan2cad-reconstruct` command does not expose durable lifecycle controls. | `tests/test_workflow_cli.py::test_cli_uses_real_app_lifecycle_routes`; `tests/test_workflow_lifecycle_contract.py::test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls` | CLI/API integration tests are local test-server runs, not a clean-install or live deployment acceptance. |
+
+## Evidence limits
+
+- Contract checks, mocked or controlled workers and synthetic point clouds verify
+  software transitions and checkpoint protocol only.
+- A worker test that injects a controlled engine is not evidence that the default
+  production geometry engine completed a real job. The named SMART pause/resume
+  test deliberately uses such a controlled engine.
+- The adaptive new-process test exercises checkpoint continuation in separate
+  processes, but its inputs are synthetic and its optional backends are test
+  fixtures. Real scans, installed optional runtimes, Windows distribution and
+  physical accuracy require separate evidence.
+- Test names above identify available coverage; this document change did not run
+  those tests or claim a passing result.
+
+Source entry points: [`api.py`](../scan2cad_recovery/api.py),
+[`mcp_server.py`](../scan2cad_recovery/mcp_server.py),
+[`workflow_cli.py`](../scan2cad_recovery/workflow_cli.py), and
+[`adaptive/workflow_service.py`](../scan2cad_recovery/adaptive/workflow_service.py).
