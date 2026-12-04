@@ -817,6 +817,9 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
         "SCAN2CAD_API_ENDPOINT": endpoint,
         "SCAN2CAD_SESSION_TOKEN": token,
     }
+    child_errlog = (tmp_path / "smart-mcp-child.stderr.log").open(
+        "w", encoding="utf-8"
+    )
     child_handle = None
     kernel = None
     child_pid = None
@@ -850,7 +853,10 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
             env=child_env,
         )
         try:
-            async with stdio_client(params) as (read_stream, write_stream):
+            async with stdio_client(params, errlog=child_errlog) as (
+                read_stream,
+                write_stream,
+            ):
                 async with ClientSession(
                     read_stream,
                     write_stream,
@@ -1011,7 +1017,10 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
             if workflow_id is not None:
                 wait_for_worker_exit(workflow_id)
         finally:
-            server.should_exit = True
-            thread.join(timeout=10)
-            listener.close()
-            assert not thread.is_alive()
+            try:
+                server.should_exit = True
+                thread.join(timeout=10)
+                listener.close()
+                assert not thread.is_alive()
+            finally:
+                child_errlog.close()
