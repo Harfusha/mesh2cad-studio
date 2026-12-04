@@ -26,23 +26,53 @@ from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-native", action="store_true")
+    parser.add_argument("--output", type=Path)
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    dll = (
-        root
-        / "dist/codex-qef-workers-native-20261201/release/scan2cad_geometry_core.dll"
+    run_id = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + (
+        f".{time.time_ns() % 1_000_000_000:09d}Z"
     )
+    suffix = "-cpu-fallback" if options.no_native else ""
+    output = options.output or (
+        root
+        / "docs/superpowers/evidence"
+        / f"validation-precise-distance-{run_id}{suffix}.json"
+    )
+    output = output.resolve()
+    if output.exists():
+        parser.error(f"Refusing to overwrite existing benchmark report: {output}")
+    dll = rust_geometry._find_rust_library()
+    if dll is None:
+        parser.error("The packaged Rust geometry library is unavailable")
     assert rust_geometry._RUST_LIB is None
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     old_distance = validation._source_surface_distances
     old_native = rust_geometry.point_triangle_distances_rust
+    old_native_sensitivity = (
+        rust_geometry.point_triangle_distances_with_sensitivity_rust
+    )
     old_numpy = triangle_distance.point_triangle_distances
-    counts = {"native_calls": 0, "native_fallbacks": 0, "numpy_calls": 0}
+    counts = {
+        "native_calls": 0,
+        "native_fallbacks": 0,
+        "sensitivity_calls": 0,
+        "sensitivity_fallbacks": 0,
+        "numpy_calls": 0,
+    }
 
     def native(*args, **kwargs):
         value = None if options.no_native else old_native(*args, **kwargs)
         counts["native_fallbacks" if value is None else "native_calls"] += 1
+        return value
+
+    def native_with_sensitivity(*args, **kwargs):
+        value = (
+            None if options.no_native else old_native_sensitivity(*args, **kwargs)
+        )
+        counts[
+            "sensitivity_fallbacks" if value is None else "sensitivity_calls"
+        ] += 1
         return value
 
     def numpy_fallback(*args, **kwargs):
@@ -50,6 +80,9 @@ def main() -> None:
         return old_numpy(*args, **kwargs)
 
     rust_geometry.point_triangle_distances_rust = native
+    rust_geometry.point_triangle_distances_with_sensitivity_rust = (
+        native_with_sensitivity
+    )
     triangle_distance.point_triangle_distances = numpy_fallback
     results = {}
     try:
@@ -137,11 +170,16 @@ def main() -> None:
     finally:
         validation._source_surface_distances = old_distance
         rust_geometry.point_triangle_distances_rust = old_native
+        rust_geometry.point_triangle_distances_with_sensitivity_rust = (
+            old_native_sensitivity
+        )
         triangle_distance.point_triangle_distances = old_numpy
     if options.no_native:
-        assert counts["native_calls"] == 0 and counts["native_fallbacks"] > 0
+        assert not counts["native_calls"] and not counts["sensitivity_calls"]
+        assert counts["native_fallbacks"] and counts["sensitivity_fallbacks"]
     else:
-        assert counts["native_calls"] > 0 and counts["native_fallbacks"] == 0
+        assert counts["native_calls"] or counts["sensitivity_calls"]
+        assert not counts["native_fallbacks"] and not counts["sensitivity_fallbacks"]
     report = {
         "dll_sha256": hashlib.sha256(dll.read_bytes()).hexdigest(),
         "validation_sha256": hashlib.sha256(
@@ -155,16 +193,14 @@ def main() -> None:
         "dispatch": counts,
         "forced_no_native": options.no_native,
         "cases": results,
-        "limits": "Five warm paired CPU runs, fixture-derived jittered points, one host; source-fit numbers intentionally change; no independent physical accuracy, installed app or GPU/VR.",
+        "limits": "Five warm paired CPU runs, 500 fixture-derived jittered points per case, one shared host with uncontrolled background load; source-fit numbers intentionally change; no independent physical accuracy, installed app or GPU/VR.",
     }
-    name = (
-        "validation-precise-distance-cpu-fallback-2026-12-01.json"
-        if options.no_native
-        else "validation-precise-distance-2026-12-01.json"
-    )
-    (root / "docs/superpowers/evidence" / name).write_text(
-        json.dumps(report, indent=2) + "\n", encoding="utf-8"
-    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with output.open("x", encoding="utf-8") as report_file:
+            report_file.write(json.dumps(report, indent=2) + "\n")
+    except FileExistsError:
+        parser.error(f"Refusing to overwrite existing benchmark report: {output}")
     print(json.dumps(report, indent=2))
 
 
