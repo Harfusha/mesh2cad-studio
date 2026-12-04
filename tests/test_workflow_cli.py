@@ -549,3 +549,176 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
         thread.join(timeout=10)
         listener.close()
         assert not thread.is_alive()
+
+
+@pytest.mark.integration
+def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
+    import asyncio
+    import os
+    import sys
+    from datetime import timedelta
+
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    from conftest import ROOT
+    from scan2cad_recovery.store import Store
+
+    data_dir = tmp_path / "mcp-api-store"
+    token = "mcp-stdio-integration-token-1234567890"
+    store = Store(data_dir)
+    now = utc()
+    with store.transaction() as connection:
+        connection.executemany(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            [
+                ("project-main", "Main", 0, now),
+                ("project-other", "Other", 0, now),
+            ],
+        )
+        connection.executemany(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            [
+                ("wf-smart", "project-main", "SMART_GPU_RECONSTRUCTION", "PAUSED", "scan_loaded", "{}", now, now),
+                ("wf-smart-other", "project-other", "SMART_GPU_RECONSTRUCTION", "PAUSED", "scan_loaded", "{}", now, now),
+                ("wf-adaptive", "project-main", "ADAPTIVE_RECONSTRUCTION", "PAUSED", "step", "{}", now, now),
+            ],
+        )
+
+    app = create_app(data_dir, token)
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(16)
+    endpoint = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+    thread.start()
+    child_pid_file = tmp_path / "mcp-child.pid"
+    sitecustomize_dir = tmp_path / "mcp-child-instrument"
+    sitecustomize_dir.mkdir()
+    (sitecustomize_dir / "sitecustomize.py").write_text(
+        "import os\n"
+        "from pathlib import Path\n"
+        f"Path({json.dumps(str(child_pid_file))}).write_text(str(os.getpid()), encoding='ascii')\n",
+        encoding="utf-8",
+    )
+    child_env = {
+        "PYTHONPATH": os.pathsep.join((str(sitecustomize_dir), str(ROOT))),
+        "SCAN2CAD_API_ENDPOINT": endpoint,
+        "SCAN2CAD_SESSION_TOKEN": token,
+    }
+
+    async def exercise_stdio():
+        child_handle = None
+        kernel = None
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)],
+            cwd=ROOT,
+            env=child_env,
+        )
+        try:
+            async with stdio_client(params) as (read_stream, write_stream):
+                async with ClientSession(
+                    read_stream,
+                    write_stream,
+                    read_timeout_seconds=timedelta(seconds=45),
+                ) as session:
+                    await session.initialize()
+                    assert child_pid_file.is_file(), "MCP stdio child did not report its PID"
+                    child_pid = int(child_pid_file.read_text(encoding="ascii"))
+                    if os.name == "nt":
+                        import ctypes
+                        from ctypes import wintypes
+
+                        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+                        kernel.OpenProcess.restype = wintypes.HANDLE
+                        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+                        kernel.WaitForSingleObject.restype = wintypes.DWORD
+                        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+                        kernel.CloseHandle.restype = wintypes.BOOL
+                        child_handle = kernel.OpenProcess(0x00100000, False, child_pid)
+                        assert child_handle, "Could not open MCP child for exit verification"
+                    cancel = await session.call_tool(
+                        "workflow_cancel",
+                        {"project_id": "project-main", "workflow_id": "wf-smart"},
+                    )
+                    assert not cancel.isError and cancel.content, cancel
+                    assert json.loads(cancel.content[0].text) == {
+                        "id": "wf-smart",
+                        "status": "CANCELLED",
+                        "project_id": "project-main",
+                    }
+                    foreign = await session.call_tool(
+                        "workflow_cancel",
+                        {"project_id": "project-main", "workflow_id": "wf-smart-other"},
+                    )
+                    assert not foreign.isError and foreign.content, foreign
+                    assert json.loads(foreign.content[0].text) == {
+                        "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
+                        "project_id": "project-main",
+                    }
+                    wrong_type = await session.call_tool(
+                        "workflow_cancel",
+                        {"project_id": "project-main", "workflow_id": "wf-adaptive"},
+                    )
+                    assert not wrong_type.isError and wrong_type.content, wrong_type
+                    assert json.loads(wrong_type.content[0].text)["status"] == (
+                        "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE"
+                    )
+        finally:
+            if child_handle:
+                try:
+                    assert kernel.WaitForSingleObject(child_handle, 5000) == 0, (
+                        f"MCP stdio child process {child_pid} survived transport shutdown"
+                    )
+                finally:
+                    kernel.CloseHandle(child_handle)
+            elif os.name != "nt" and child_pid_file.is_file():
+                child_pid = int(child_pid_file.read_text(encoding="ascii"))
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(child_pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(0.05)
+                else:
+                    pytest.fail(f"MCP stdio child process {child_pid} survived transport shutdown")
+
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert server.started
+        asyncio.run(exercise_stdio())
+        with store.connect() as connection:
+            statuses = {
+                row["id"]: row["status"]
+                for row in connection.execute("SELECT id,status FROM workflows")
+            }
+            events = [
+                (row["type"], json.loads(row["payload"]))
+                for row in connection.execute(
+                    "SELECT type,payload FROM events WHERE project_id='project-main'"
+                )
+                if json.loads(row["payload"]).get("workflow_id") == "wf-smart"
+            ]
+        assert statuses == {
+            "wf-smart": "CANCELLED",
+            "wf-smart-other": "PAUSED",
+            "wf-adaptive": "PAUSED",
+        }
+        assert events == [
+            (
+                "RECONSTRUCTION_CANCELLED",
+                {"workflow_id": "wf-smart", "last_saved_stage": None},
+            )
+        ]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        listener.close()
+        assert not thread.is_alive()
