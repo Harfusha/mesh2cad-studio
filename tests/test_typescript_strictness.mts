@@ -7,7 +7,7 @@ import * as ts from "typescript";
 test("only known browser entry files remain as first-party JavaScript", () => {
   const files = execFileSync(
     "git",
-    ["ls-files", "-co", "--exclude-standard", "--", "*.js", "*.mjs", "*.cjs"],
+    ["ls-files", "-co", "--exclude-standard", "--", "*.js", "*.jsx", "*.mjs", "*.cjs"],
     { encoding: "utf8" },
   )
     .split(/\r?\n/)
