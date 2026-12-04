@@ -72,6 +72,11 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    setAxisOrigin:origin=>{axisGizmo.origin=origin},getCamera:()=>({extent,yaw,pitch}),
    getViewport:()=>({width:canvas.clientWidth,height:canvas.clientHeight}),
    projectDepth:origin=>projection(origin)[3],axisHandle,axisOverlay,
+   axisSegments,getLayerVisible:()=>layerVisibility.axis,hasGeometry:()=>Boolean(points.length||cadPoints.length),
+   getExtent:()=>extent,
+   buildSegments:(origin,direction,gizmo,radius,directions)=>window.Scan2CADSymmetryGizmo.buildAxisGizmoSegments(origin,direction,gizmo,radius,directions),
+   projectToCanvas:(point,width,height)=>projectToCanvas(point,width,height),
+   createSvgLine:()=>document.createElementNS('http://www.w3.org/2000/svg','line'),
    localizedError,translate:key=>t(key),bindAttribute,draw
  });
  let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
@@ -261,25 +266,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    }
  }
  function renderAxisOverlay(){
-   if(!axisOverlay)return;
-   if(!layerVisibility.axis||!axisGizmo||(!points.length&&!cadPoints.length)){
-     axisOverlay.classList.remove('is-visible');return;
-   }
-   const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
-   axisOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   axisOverlay.classList.add('is-visible');axisSegments.replaceChildren();
-   const radius=Math.max(extent*.34,1e-6);
-   const segments=window.Scan2CADSymmetryGizmo.buildAxisGizmoSegments(
-     axisGizmo.origin,axisGizmo.direction,axisGizmo.gizmo,radius,axisGizmo.directions);
-   for(const [start,end] of segments){
-     const line=document.createElementNS('http://www.w3.org/2000/svg','line');
-     const a=projectToCanvas(start,width,height),b=projectToCanvas(end,width,height);
-     line.setAttribute('x1',a[0]);line.setAttribute('y1',a[1]);
-     line.setAttribute('x2',b[0]);line.setAttribute('y2',b[1]);
-     axisSegments.appendChild(line);
-   }
-   const centerPoint=projectToCanvas(axisGizmo.origin,width,height);
-   axisHandle?.setAttribute('cx',centerPoint[0]);axisHandle?.setAttribute('cy',centerPoint[1]);
+   axisGizmoController.render();
  }
  function renderCaliperOverlay(){
    if(!caliperOverlay)return;

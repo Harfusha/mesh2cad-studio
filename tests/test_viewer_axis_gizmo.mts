@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 type Point3 = [number, number, number];
 interface AxisGizmo { origin: Point3; direction: Point3; gizmo: 'line' | 'cross'; directions: [Point3, Point3] | null }
-interface Controller { set(data: unknown, onMove: unknown): void }
+interface Controller { set(data: unknown, onMove: unknown): void; clear(): void; render(): void }
 interface Api { create(dependencies: Record<string, unknown>): Controller }
 
 const context = {} as vm.Context & { Scan2CADViewerAxisGizmo?: Api };
@@ -16,17 +16,33 @@ const api = context['Scan2CADViewerAxisGizmo']
   ?? (() => { throw new Error('Viewer axis gizmo failed to load'); })();
 const normalize = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-function fixture(withInteraction = false) {
+function fixture(options: { interaction?: boolean; render?: boolean } = {}) {
   const attributes: unknown[] = [];
   const handlers = new Map<string, (event: unknown) => void>();
   const captured: number[] = [];
+  const classes = new Set<string>();
+  const makeElement = () => {
+    const values: Record<string, string> = {};
+    const children: { values: Record<string, string> }[] = [];
+    return {
+      values, children,
+      classList: { add: (value: string) => classes.add(value), remove: (value: string) => classes.delete(value) },
+      setAttribute: (name: string, value: unknown) => { values[name] = String(value); },
+      replaceChildren: () => { children.length = 0; },
+      appendChild: (element: { values: Record<string, string> }) => { children.push(element); return element; },
+    };
+  };
   let cleared = 0;
   let drawn = 0;
+  let layerVisible = true;
   let axis: AxisGizmo | null = null;
-  const axisHandle = withInteraction ? {
+  const axisHandle = options.interaction || options.render ? {
+    ...makeElement(),
     addEventListener: (type: string, handler: (event: Event) => void) => { handlers.set(type, handler as (event: unknown) => void); },
     setPointerCapture: (id: number) => { captured.push(id); },
   } as unknown as Element : null;
+  const axisOverlay = options.interaction || options.render ? makeElement() : null;
+  const axisSegments = makeElement();
   const controller = api.create({
     hasSymmetryHeatmap: () => true,
     clearSymmetryHeatmap: () => { cleared++; },
@@ -36,14 +52,21 @@ function fixture(withInteraction = false) {
     getCamera: () => ({ extent: 10, yaw: 0, pitch: 0 }),
     getViewport: () => ({ width: 400, height: 200 }),
     projectDepth: (_origin: Point3) => 2,
+    getLayerVisible: () => layerVisible,
+    hasGeometry: () => true,
+    getExtent: () => 10,
+    buildSegments: () => [[[1, 2, 3], [4, 5, 6]]],
+    projectToCanvas: (point: Point3, width: number, height: number) => [point[0] + width, point[1] + height],
+    createSvgLine: makeElement,
     axisHandle,
-    axisOverlay: withInteraction ? {} as Element : null,
+    axisOverlay: axisOverlay as unknown as Element | null,
+    axisSegments: axisSegments as unknown as Element,
     localizedError: (render: () => string) => new Error(render()),
     translate: (key: string) => key,
     bindAttribute: (_element: null, name: string, render: () => unknown) => { attributes.push([name, render()]); },
     draw: () => { drawn++; },
   });
-  return { controller, attributes, handlers, captured, get axis() { return axis; }, get cleared() { return cleared; }, get drawn() { return drawn; } };
+  return { controller, attributes, handlers, captured, classes, axisOverlay, axisSegments, setLayerVisible: (visible: boolean) => { layerVisible = visible; }, get axis() { return axis; }, get cleared() { return cleared; }, get drawn() { return drawn; } };
 }
 
 test('validates and copies the axis and binds accessible labels', () => {
@@ -67,7 +90,7 @@ test('rejects invalid axes and cross directions', () => {
 });
 
 test('moves the axis with pointer capture and arrow-key adjustments', () => {
-  const state = fixture(true);
+  const state = fixture({ interaction: true });
   let moved: Point3 | null = null;
   state.controller.set({ origin: [0, 0, 0], direction: [0, 0, 1], gizmo: 'line' }, (origin: Point3) => { moved = origin; });
   const fire = (type: string, event: unknown) => {
@@ -92,4 +115,17 @@ test('moves the axis with pointer capture and arrow-key adjustments', () => {
   fire('keydown', { key: 'ArrowRight', preventDefault: () => { prevented = true; } });
   assert.deepEqual(normalize(state.axis?.origin), [0.375, -0.25, 0]);
   assert.equal(state.drawn, 3);
+});
+
+test('renders projected axis segments and hides the overlay when unavailable', () => {
+  const state = fixture({ render: true });
+  state.controller.set({ origin: [0, 0, 0], direction: [0, 0, 1], gizmo: 'line' }, null);
+  state.controller.render();
+  assert.equal((state.axisOverlay as unknown as { values: Record<string, string> }).values['viewBox'], '0 0 400 200');
+  assert.equal(state.classes.has('is-visible'), true);
+  assert.deepEqual((state.axisSegments as unknown as { children: { values: Record<string, string> }[] }).children[0]?.values,
+    { x1: '401', y1: '202', x2: '404', y2: '205' });
+  state.setLayerVisible(false);
+  state.controller.render();
+  assert.equal(state.classes.has('is-visible'), false);
 });

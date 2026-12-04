@@ -11,15 +11,22 @@ interface Dependencies {
   getCamera(): { extent: number; yaw: number; pitch: number };
   getViewport(): { width: number; height: number };
   projectDepth(origin: Point3): number;
+  getLayerVisible(): boolean;
+  hasGeometry(): boolean;
+  getExtent(): number;
+  buildSegments(origin: Point3, direction: Point3, gizmo: Axis['gizmo'], radius: number, directions: Axis['directions']): [Point3, Point3][];
+  projectToCanvas(point: Point3, width: number, height: number): [number, number];
+  createSvgLine(): Element;
   axisHandle: Element | null;
   axisOverlay: Element | null;
+  axisSegments: Element;
   localizedError(message: () => string): Error;
   translate(key: string): string;
   bindAttribute(element: Element | null, name: string, render: () => unknown): unknown;
   draw(): void;
 }
 
-interface Controller { set(data: unknown, onMove: unknown): void; clear(): void }
+interface Controller { set(data: unknown, onMove: unknown): void; clear(): void; render(): void }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -115,6 +122,36 @@ function create(dependencies: Dependencies): Controller {
       dependencies.draw();
     },
     clear(): void { axisMove = null; },
+    render(): void {
+      const overlay = dependencies.axisOverlay;
+      const axis = dependencies.getAxisGizmo();
+      if (!overlay) return;
+      if (!dependencies.getLayerVisible() || !axis || !dependencies.hasGeometry()) {
+        overlay.classList.remove('is-visible');
+        return;
+      }
+      const viewport = dependencies.getViewport();
+      const width = viewport.width || 960;
+      const height = viewport.height || 330;
+      overlay.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      overlay.classList.add('is-visible');
+      dependencies.axisSegments.replaceChildren();
+      const radius = Math.max(dependencies.getExtent() * 0.34, 1e-6);
+      const segments = dependencies.buildSegments(axis.origin, axis.direction, axis.gizmo, radius, axis.directions);
+      for (const [start, end] of segments) {
+        const line = dependencies.createSvgLine();
+        const a = dependencies.projectToCanvas(start, width, height);
+        const b = dependencies.projectToCanvas(end, width, height);
+        line.setAttribute('x1', String(a[0]));
+        line.setAttribute('y1', String(a[1]));
+        line.setAttribute('x2', String(b[0]));
+        line.setAttribute('y2', String(b[1]));
+        dependencies.axisSegments.appendChild(line);
+      }
+      const center = dependencies.projectToCanvas(axis.origin, width, height);
+      dependencies.axisHandle?.setAttribute('cx', String(center[0]));
+      dependencies.axisHandle?.setAttribute('cy', String(center[1]));
+    },
   };
 }
 
