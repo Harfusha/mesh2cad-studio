@@ -163,6 +163,8 @@
 - [ ] Run Clippy across maintained Rust targets with warnings denied and format checks in CI.
 - [ ] Make CI gates required and document only genuine platform-dependent checks as separate acceptance work.
 
+**Progress (2026-12-04, workflow CLI type gate):** Commit `56cf5d8` adds `scan2cad_recovery.workflow_cli` to the strict mypy module override and the CI type-check command. Typed the `HTTPRedirectHandler.redirect_request` override against Python 3.11's `urllib` contract. On Windows/Python 3.11, `uv run --locked --no-sync mypy --strict scan2cad_recovery/workflow_cli.py`, the CI-style `mypy --follow-imports=silent` check for that module, and Ruff passed; `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py` passed 40 tests with one existing Starlette deprecation warning. The broader Python tree remains outside the strict mypy gate.
+
 ### Task 6: Exhaustive measured optimization
 
 **Files:** continue `docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md`, its linked inventory/benchmark/evidence files and relevant production modules.
