@@ -158,6 +158,8 @@
 
 **Progress (2026-12-04, Unity handoff validation parity):** `QuestSessionBootstrap` now requires the same `project-`/`asset-` plus 24 lowercase hex IDs as Tauri and parses a nonnegative invariant decimal revision bounded by C# `int`; revision zero remains valid on both sides. Invalid or partial selections leave the session token available but fall back to VR project selection without assigning only one ID. The C# harness regression first failed on malformed/uppercase IDs and negative/overflow revisions; it now passes 190 assertions, including three partial handoff cases. The cross-client static contract checks both validators. Live Tauri/Unity launch remains unverified.
 
+**Progress (2026-12-04, shared backend endpoint contract):** Extended the Tauri/Unity contract to assert that Tauri supplies its random `127.0.0.1` server and session token, Unity consumes both, and `QuestCaptureBridge` accepts only the expected loopback HTTP endpoint. The focused contract passes; the full PCVR static suite passes 71 tests on this revision, with one existing Starlette warning. This remains source-level evidence, not a live companion launch.
+
 ### Task 5: Ratchet strict checks across maintained languages
 
 **Files:** `pyproject.toml`, Python source/type configuration, Unity C# project settings, Rust manifests, `.github/workflows/ci.yml`, developer docs.

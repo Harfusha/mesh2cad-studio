@@ -783,6 +783,16 @@ def test_tauri_and_unity_share_project_asset_revision_handoff():
     tauri = (ROOT / "src-tauri/src/main.rs").read_text(encoding="utf-8")
     environment = tauri.split("fn configure_pcvr_environment", 1)[1].split("\n}", 1)[0]
     bootstrap = _cs_source("QuestSessionBootstrap.cs")
+    capture_bridge = _cs_source("QuestCaptureBridge.cs")
+
+    assert '.env("SCAN2CAD_SESSION_TOKEN", token)' in environment
+    assert 'GetEnvironmentVariable("SCAN2CAD_SESSION_TOKEN")' in bootstrap
+    assert '.env("SCAN2CAD_PCVR_SERVER", server)' in environment
+    assert 'format!("http://127.0.0.1:{port}")' in tauri
+    assert 'GetEnvironmentVariable("SCAN2CAD_PCVR_SERVER")' in capture_bridge
+    assert 'backend = uri.GetLeftPart(UriPartial.Authority)' in capture_bridge
+    assert 'uri.Scheme != "http"' in capture_bridge
+    assert 'uri.Host != "127.0.0.1"' in capture_bridge
 
     for name in (
         "SCAN2CAD_PCVR_PROJECT",
