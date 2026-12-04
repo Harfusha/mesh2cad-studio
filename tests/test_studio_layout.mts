@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { setWorkspaceStage, setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation } from "../web/dist/app/layout.mjs";
+import { setWorkspaceStage, setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, syncWorkspaceProjectVisibility } from "../web/dist/app/layout.mjs";
 
 type Listener = (event: Event) => void;
 
@@ -216,6 +216,32 @@ test("diagnostics stay closed on setup", () => {
   drawer.open = true;
   setupDiagnosticsDrawer(asDocument({ getElementById: () => drawer }));
   assert.equal(drawer.open, false);
+});
+
+test("workspace visibility and title follow the active project", () => {
+  const editor = element({ active: "false" });
+  const title = element();
+  const elements: Record<string, FixtureElement> = { "editor-panel": editor, "workspace-title": title };
+  const document = asDocument({ getElementById: (id: string) => elements[id] ?? null });
+  const rendered = new Map<FixtureElement, string>();
+  const bindText = (node: Element | null, render: () => string): void => {
+    if (node) rendered.set(node as unknown as FixtureElement, render());
+  };
+  const translate = (key: string): string => key;
+
+  syncWorkspaceProjectVisibility(document, { name: "Project" }, bindText, translate);
+  assert.equal(editor.dataset["hasProject"], "true");
+  assert.equal(editor.hidden, true);
+  assert.equal(rendered.get(title), "Project");
+
+  editor.dataset["active"] = "true";
+  syncWorkspaceProjectVisibility(document, { name: "Project" }, bindText, translate);
+  assert.equal(editor.hidden, false);
+
+  syncWorkspaceProjectVisibility(document, null, bindText, translate);
+  assert.equal(editor.dataset["hasProject"], "false");
+  assert.equal(editor.hidden, true);
+  assert.equal(rendered.get(title), "shell.workspace");
 });
 
 test("workflow navigation, language and primary action hooks stay unique", () => {

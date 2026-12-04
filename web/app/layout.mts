@@ -2,8 +2,26 @@ import { t, onLocaleChange } from './i18n.mjs';
 
 type StudioView = 'projects' | 'workspace' | 'settings';
 
+type WorkspaceProject = { name?: string | null } | null;
+type WorkspaceTextBinder = (element: Element | null, render: () => string) => unknown;
+
 function isStudioView(value: string | undefined): value is StudioView {
   return value === 'projects' || value === 'workspace' || value === 'settings';
+}
+
+export function syncWorkspaceProjectVisibility(
+  document: Document,
+  project: WorkspaceProject,
+  bindText: WorkspaceTextBinder,
+  translate: (key: string) => string,
+): void {
+  const editor = document.getElementById('editor-panel');
+  if (editor) {
+    editor.dataset['hasProject'] = String(Boolean(project));
+    editor.hidden = !project || editor.dataset['active'] !== 'true';
+  }
+  const title = document.getElementById('workspace-title');
+  if (title) bindText(title, () => project?.name || translate('shell.workspace'));
 }
 
 /** View changes never recreate form controls or clear the active project. */

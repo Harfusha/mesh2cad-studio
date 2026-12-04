@@ -6,7 +6,7 @@ import { waitForViewer } from './dist/app/viewer-readiness.mjs';
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
-import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './dist/app/layout.mjs';
+import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { deriveWorkflowForScale, isEstimatedScaleReference, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
 import { createWorkflowStepNavigator, renderWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
 import { createScaleControls } from './dist/app/scale-controls.mjs';
@@ -119,12 +119,7 @@ const setWizardStep=createWorkflowStepNavigator({
  currentStep:()=>currentWizardStep,setCurrentStep:step=>{currentWizardStep=step;},document,element:id=>$(id),
  setWorkspaceStage:step=>setWorkspaceStage(document,step),renderWorkflowState,renderWorkflowFeedback
 });
-function syncWorkspaceVisibility(){
- const editor=$('editor-panel');
- if(editor){editor.dataset.hasProject=String(Boolean(state.project));editor.hidden=!state.project||editor.dataset.active!=='true'}
- if($('workspace-title'))bindText($('workspace-title'),()=>state.project?.name||t('shell.workspace'));
-}
-syncWorkspaceVisibility();
+syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
 let candidatePreviewGeneration=0;
@@ -585,7 +580,7 @@ function applyProjectSnapshot(snapshot){
  savedResumeSnapshot=null;savedItemsStatus=null;state.project=project;state.multiscan=null;
  $('compiler-downloads')?.replaceChildren();if($('compiler-validation'))bindText($('compiler-validation'),()=>'');
  state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;
- syncWorkspaceVisibility();clearAsset();updateRevision(project.revision);
+ syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));clearAsset();updateRevision(project.revision);
  $('project-list').value=project.id;$('wizard-project-select').value=project.id;
  renderAssets(assets);renderCandidates(candidates);renderReferencePhotos(photos,project.id);
  setWizardStep(1);
@@ -1657,7 +1652,7 @@ async function uploadScanFile(file) {
    api,file,currentProject:()=>state.project?{id:state.project.id,name:state.project.name,revision:state.project.revision}:null,
    isCurrent:stillSelected,projectName:fileName=>t("copy.project")+fileName.replace(/\.[^/.]+$/,''),
    applyCreatedProject:created=>{
-    state.project=created;syncWorkspaceVisibility();document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
+    state.project=created;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
     projectId=created.id;projectSelectionGeneration++;projectGeneration=projectSelectionGeneration;updateRevision(created.revision);
     bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:created.revision}));
    },
@@ -1892,7 +1887,7 @@ async function uploadMultipleScans(files) {
    const created=await api('/projects','POST',{name});
    if(projectSelectionGeneration!==projectGeneration)return;
    projectId=created.id;uploadRevision=created.revision||0;
-    state.project=created;syncWorkspaceVisibility();updateRevision(uploadRevision);
+    state.project=created;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));updateRevision(uploadRevision);
    bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:uploadRevision}));
   }
   projectId=projectId||state.project.id;
@@ -2771,7 +2766,7 @@ async function refreshCopilotChangeForRebase() {
  run(async () => {
   const project = await api(`/projects/${pending.projectId}`);
   if (pendingCopilotChange !== pending || state.project?.id !== pending.projectId) return;
-   state.project = project;syncWorkspaceVisibility();
+   state.project = project;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
   updateRevision(project.revision);
   state.candidate = null;
   await refreshCandidates();
