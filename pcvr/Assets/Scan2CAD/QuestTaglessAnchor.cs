@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using UnityEngine;
 
@@ -10,7 +11,7 @@ namespace Scan2CAD
     public class QuestTaglessAnchor : MonoBehaviour
     {
         [Header("Anchor Configuration")]
-        [SerializeField] private Transform targetModelTransform;
+        [SerializeField] private Transform? targetModelTransform = null;
         [SerializeField] private bool autoSnapToFloorOrTable = true;
         [SerializeField] private float minimumAnchorDistanceMeters = 0.3f;
 
@@ -24,10 +25,11 @@ namespace Scan2CAD
 
         public void LockCurrentPoseAsAnchor()
         {
-            if (targetModelTransform == null) return;
+            var target = targetModelTransform;
+            if (target is null) return;
 
-            anchorWorldPosition = targetModelTransform.position;
-            anchorWorldRotation = targetModelTransform.rotation;
+            anchorWorldPosition = target.position;
+            anchorWorldRotation = target.rotation;
             isAnchorLocked = true;
         }
 
@@ -39,14 +41,11 @@ namespace Scan2CAD
         public void SnapToSurfaceRay(Ray ray)
         {
             RaycastHit hit;
-            if (Physics.Raycast(ray, out hit, 5.0f))
+            if (Physics.Raycast(ray, out hit, 5.0f) && targetModelTransform is { } target)
             {
-                if (targetModelTransform != null)
-                {
-                    targetModelTransform.position = hit.point;
-                    targetModelTransform.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal);
-                    LockCurrentPoseAsAnchor();
-                }
+                target.position = hit.point;
+                target.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal);
+                LockCurrentPoseAsAnchor();
             }
         }
     }

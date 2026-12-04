@@ -36,6 +36,10 @@ def test_calibration_settings_enables_nullable_context():
     assert _cs_source("QuestCalibrationSettings.cs").startswith("#nullable enable\n")
 
 
+def test_tagless_anchor_enables_nullable_context():
+    assert _cs_source("QuestTaglessAnchor.cs").startswith("#nullable enable\n")
+
+
 def test_meta_xr_humanoid_dependencies_enable_unity_animation_module():
     manifest_path = ROOT / "pcvr" / "Packages" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

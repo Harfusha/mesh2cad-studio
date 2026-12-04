@@ -172,6 +172,8 @@
 
 **Progress (2026-12-04, PCVR calibration settings):** Enabled nullable context for `QuestCalibrationSettings.cs`, linked it into the strict harness and verified desk defaults, large-object preset and toggle restoration. Added a source contract for the per-file nullable directive; it failed before the directive was added. The harness passes 182 assertions, and `uv run --locked --no-sync pytest -q tests/test_pcvr_static_contracts.py` passes 69 tests with one existing Starlette warning. Nine of 33 maintained PCVR C# source files enable nullable analysis; Unity compilation and headset behavior remain unverified.
 
+**Progress (2026-12-04, PCVR tagless anchor):** Enabled nullable context for `QuestTaglessAnchor.cs`; the serialized model reference is explicitly nullable, and lock/snap methods capture it before use. The per-file nullable source guard failed before the directive was added. `uv run --locked --no-sync pytest -q tests/test_pcvr_static_contracts.py` passes 70 tests with one existing Starlette warning, Ruff passes, and `git diff --check` passes. Ten of 33 maintained PCVR C# source files enable nullable analysis. This is source-contract validation, not Unity compilation or headset acceptance.
+
 ### Task 6: Exhaustive measured optimization
 
 **Files:** continue `docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md`, its linked inventory/benchmark/evidence files and relevant production modules.
