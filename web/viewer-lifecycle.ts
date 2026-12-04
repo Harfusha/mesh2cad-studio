@@ -18,7 +18,7 @@ function attachViewerLifecycle(
   onContextRestored?: (() => void) | null,
   windowObject: Window = window,
 ): () => void {
-  const ResizeObserverConstructor = windowObject["ResizeObserver"];
+  const ResizeObserverConstructor = windowObject.ResizeObserver;
   const resizeObserver = typeof ResizeObserverConstructor === "function"
     ? new ResizeObserverConstructor(() => redraw())
     : null;

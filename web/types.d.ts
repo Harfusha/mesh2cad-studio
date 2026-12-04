@@ -19,24 +19,24 @@ export interface Scan2CADViewer {
   clearGhostWireframe(): void;
   setView(name: 'isometric' | 'top' | 'front' | 'right' | 'reset', smooth?: boolean): void;
   setDeviationTolerance(tolMm: number): void;
-  startCadFeatureSelection(callback: (picked: any) => boolean): boolean;
+  startCadFeatureSelection(callback: (picked: unknown) => boolean): boolean;
   cancelCadFeatureSelection(): void;
   selectCadFeature(featureId: string): boolean;
   getFeatureScanSelectionCount(): number;
-  startAreaSelection(mode: string, callback: (selected: any) => void, limit?: number): boolean;
+  startAreaSelection(mode: string, callback: (selected: unknown) => void, limit?: number): boolean;
   cancelAreaSelection(): void;
-  setProtectedRegions(regions: any[]): void;
-  setUnknownRegions(regions: any[]): void;
-  setObservedOpenBoundaries?(boundaries: any[]): void;
-  setGeometryEvidence(evidence: any): void;
+  setProtectedRegions(regions: unknown): void;
+  setUnknownRegions(regions: unknown): void;
+  setObservedOpenBoundaries?(boundaries: unknown): void;
+  setGeometryEvidence(evidence: unknown): void;
   startPointSelection?(callback: (point: unknown) => boolean): boolean;
-  startMultiPointSelection?(callback: any): any;
+  startMultiPointSelection?(callback: (point: unknown) => boolean): boolean;
   cancelPointSelection(): void;
   displayedCount?: number;
   scanUnits?: string;
   scanSamplingResolution?: number;
-  symmetryAxis?: any;
-  [key: string]: any;
+  symmetryAxis?: unknown;
+  [key: string]: unknown;
 }
 
 export interface Scan2CADAxisGizmoSpec {
@@ -134,21 +134,23 @@ declare global {
     frontFacingOnly?: boolean;
   }
   interface HTMLElement {
-    [key: string]: any;
+    [key: string]: unknown;
   }
   interface Element {
-    [key: string]: any;
+    [key: string]: unknown;
   }
   interface EventTarget {
-    [key: string]: any;
+    [key: string]: unknown;
   }
   interface Event {
-    [key: string]: any;
+    [key: string]: unknown;
   }
   interface Error {
-    [key: string]: any;
+    [key: string]: unknown;
   }
   interface Window {
+    AudioContext?: typeof AudioContext;
+    ResizeObserver?: typeof ResizeObserver;
     scan2cadViewer?: Scan2CADViewer;
     Scan2CADViewerFixtureComparison: {
       create(dependencies: {
@@ -369,8 +371,8 @@ declare global {
         legend: { unit: 'mm'; minMm: number | null; maxMm: number | null };
       };
     };
-    state?: any;
-    [key: string]: any;
+    state?: unknown;
+    [key: string]: unknown;
   }
 }
 

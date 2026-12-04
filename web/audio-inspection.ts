@@ -25,7 +25,7 @@ type AudioInspectionWindow = Window & {
   function initAudio(): boolean {
     if (audioContext) return true;
     try {
-      const AudioContextClass = browserWindow["AudioContext"] || browserWindow.webkitAudioContext;
+      const AudioContextClass = browserWindow.AudioContext || browserWindow.webkitAudioContext;
       if (!AudioContextClass) return false;
       const context = new AudioContextClass();
       audioContext = context;
