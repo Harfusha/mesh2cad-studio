@@ -323,6 +323,13 @@ At the final resource check, 5.48 GiB RAM was free, below the 9 GiB local safety
 - For both fixtures and modes, validation status remained `REVIEW_REQUIRED`, export stayed ineligible, snapshot hashes and topology counts matched, and corrected RMS was no greater than the legacy route. This is a small fixture benchmark on a shared Windows host with uncontrolled background load, not a production large-scan speedup guarantee or physical accuracy measurement. The script now refuses to overwrite an existing report; this guard was checked against a committed report and its SHA-256 stayed unchanged.
 - The source and evidence are local on `master`; GitHub Actions was intentionally not run. No current Unity build, large OCP reconstruction/cancellation or physical Quest/camera measurement was performed in this check.
 
+### Master Windows MCP stdio follow-up — 2026-12-04 (`c523afe70dcaec6db84439c9b87e6e9401181ef1`)
+
+- The first pytest-captured run failed before MCP startup because the Python MCP stdio transport attempted to pass pytest's stderr capture wrapper to Windows subprocess creation; that wrapper has no OS file descriptor (`UnsupportedOperation: fileno`). The test now supplies an owned temporary file as the child stderr handle and closes it in cleanup; product lifecycle code was unchanged.
+- `uv run --locked --no-sync ruff check tests/test_workflow_cli.py` passed. `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py::test_cli_uses_real_app_lifecycle_routes tests/test_workflow_cli.py::test_mcp_stdio_smart_pause_resume_reuses_checkpoint` — **2 passed** in 6.81 s, with one existing Starlette/httpx deprecation warning. The MCP test verified checkpoint reuse and confirmed the Windows child process exited after transport shutdown.
+- After updating this record, `uv run --locked --no-sync pytest -q --no-testmon tests/test_docs_and_product_polish.py tests/test_release_evidence_truth.py` passed **16 tests** in 4.05 s. `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py` **skipped** at its 10 GiB available-RAM preflight; no reconstruction started.
+- GitHub Actions was not run. This focused test does not validate production reconstruction throughput or hardware behavior.
+
 ### Additional focused checks — 2026-12-04 (`d9fbf1d0f4ab84921799d9b8b84d8b7300512439`)
 
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py tests/test_pcvr_static_contracts.py --basetemp D:\CodexScratch\scan2cad-pcvr-contracts-final-d9fbf1d` — **82 passed** in 7.71 s. Build timeout, failure handling and static packaging contracts only; no Unity player or manifest was built.
