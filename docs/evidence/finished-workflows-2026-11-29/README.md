@@ -1,6 +1,6 @@
 # Finished project, review and preview workflows
 
-This is the third implementation pass in [PR #3](https://github.com/Harfusha/mesh2cad-studio/pull/3), following the request to finish and polish the desktop and VR experience. The [completion plan](../../superpowers/plans/2026-11-29-guided-studio-en-cs.md#completion-and-interaction-reliability--third-phase-plan) was published first, in commit `2d60a2501b8efd3801df7600741532d76e4c7590`, before any implementation in this phase. The baseline for this pass was `3c177e9ea30141d75613594e25e9365758b04a6c`.
+This is the third implementation pass in [PR #3](https://github.com/Harfusha/mesh2cad-studio/pull/3), following the request to finish and polish the desktop and VR experience. The [completion plan](https://github.com/Harfusha/mesh2cad-studio/blob/2d60a2501b8efd3801df7600741532d76e4c7590/docs/superpowers/plans/2026-11-29-guided-studio-en-cs.md#completion-and-interaction-reliability--third-phase-plan) was published first, before any implementation in this phase. The baseline for this pass was `3c177e9ea30141d75613594e25e9365758b04a6c`.
 
 ## What changed and why
 

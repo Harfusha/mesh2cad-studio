@@ -1,6 +1,6 @@
 # Scan2CAD: zbývající mezery a důkazy k uzavření
 
-> Aktuální sjednocený stav plánů, specifikací a handoffů je v [hlavním stavovém dokumentu](SCAN2CAD_MASTER_STATUS.md). Tento audit zůstává detailním zdrojem otevřených akceptačních podmínek a měřicích důkazů.
+> Aktuální backlog je v [živém plánu](PLAN.md); [hlavní stavový dokument](SCAN2CAD_MASTER_STATUS.md) mapuje implementaci. Tento datovaný audit zůstává detailním zdrojem akceptačních podmínek a historických měřicích důkazů.
 
 **Stav k 2. 12. 2026 · větev `master` · výchozí HEAD `d92272df0b9ce1107f2da7504892059edecb2dec`**
 
@@ -8,7 +8,7 @@
 
 Tento dokument převádí otevřené položky aktivního plánu Scan2CAD a dosud doložené technické výsledky na konkrétní seznam práce a akceptačních důkazů. Zachycuje také důležité opravy dřívějších výkonnostních tvrzení, aby se neoptimalizovalo podle neplatných měření.
 
-Základem je aktivní plán `.local-ai-hub/plans/plan_scan2cad-completion-2026-11.plan.json` (revize `4a58489c18ea2907081262de617101516d0d2fa52cdf3a34c0239b3fec97194e`), jeho přehled pro `master` a plán měření `docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md` (883 řádků; SHA-256 `744b5977719455397e8bc7c84b68c132feec7af468737123fd717ed46fe64181`). Jde o soupis mezer doložených těmito podklady, nikoli o nové úplné čtení každé funkce a souboru repozitáře. U oblastí bez čerstvého, reprodukovatelného důkazu je stav výslovně **neověřeno**; neznamená to automaticky, že implementace chybí.
+Základem je aktivní plán `.local-ai-hub/plans/plan_scan2cad-completion-2026-11.plan.json` (revize `4a58489c18ea2907081262de617101516d0d2fa52cdf3a34c0239b3fec97194e`), jeho přehled pro `master` a plán měření [historical 2026-11-29-exhaustive-runtime-optimization.md](https://github.com/Harfusha/mesh2cad-studio/blob/3d3105e48587472d38ddb6c67c6afc9be902bbc1/docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md) (883 řádků; SHA-256 `744b5977719455397e8bc7c84b68c132feec7af468737123fd717ed46fe64181`). Jde o soupis mezer doložených těmito podklady, nikoli o nové úplné čtení každé funkce a souboru repozitáře. U oblastí bez čerstvého, reprodukovatelného důkazu je stav výslovně **neověřeno**; neznamená to automaticky, že implementace chybí.
 
 Uživatel stanovil, že se nemají spouštět full testy. Audit proto nepouští testy, buildy ani benchmarky. Přehled zachovává výsledky již zaznamenané v plánu a stanovuje, co je třeba cíleně provést dál.
 
@@ -121,7 +121,7 @@ Projektové markery pro selektivní smyčku jsou `unit`, `integration`, `gpu`, `
 - API import/startup: `docs/superpowers/evidence/api-import-startup-2026-12-01.json`.
 - Quest gzip: `docs/superpowers/evidence/quest-unity-gzip-2026-12-01.json`.
 - CPU KNN workers: `docs/superpowers/evidence/gpu-knn-workers-100k-2026-12-01.json`.
-- Nezávislé cílené výsledky, fixy checkpointu a další screeny jsou rozebrány v `docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md`; syntetický prototyp nebo receipt historické chyby se nesmí vydávat za produkční akceptaci.
+- Nezávislé cílené výsledky, fixy checkpointu a další screeny jsou rozebrány v [historical 2026-11-29-exhaustive-runtime-optimization.md](https://github.com/Harfusha/mesh2cad-studio/blob/3d3105e48587472d38ddb6c67c6afc9be902bbc1/docs/superpowers/plans/2026-11-29-exhaustive-runtime-optimization.md); syntetický prototyp nebo receipt historické chyby se nesmí vydávat za produkční akceptaci.
 
 ## Rozhodovací pravidlo
 

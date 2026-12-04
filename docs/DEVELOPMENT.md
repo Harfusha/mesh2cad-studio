@@ -3,9 +3,10 @@
 This guide follows [pyproject.toml](../pyproject.toml), [package.json](../package.json),
 [the main CI workflow](../.github/workflows/ci.yml) and
 [the PCVR workflow](../.github/workflows/pcvr-geometry.yml). Run commands from the
-repository root unless a section says otherwise. Repository behavior was reviewed
-against `9dcfd89e9aaa433d65576adea5b6d0635c099592` on 2026-12-01; this review is not
-a new Windows, CUDA or headset acceptance run.
+repository root unless a section says otherwise. For ordinary source checkpoints,
+run focused checks and record remaining blockers in the [live plan](PLAN.md); do
+not create duplicate plans or reports. Full-suite, distribution, CUDA and headset
+checks remain separate verification gates.
 
 ## Supported development environments
 

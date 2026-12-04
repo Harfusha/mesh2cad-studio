@@ -1,4 +1,4 @@
-# Scan2CAD — zbývající práce a stav přejímky
+# Scan2CAD — historický registr požadavků a přejímky (aktuální [živý plán](PLAN.md))
 
 > **Jak číst tento backlog:** Soubor spojuje úkoly a datované záznamy několika revizí. Stav níže platí pro uvedený běh/commit; staré checkboxy ani souhrny nejsou automaticky stavem dnešního `master`. Současný rozsah aplikace popisuje [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), aktuální návody jsou v [rozcestníku](README.md). Před navázáním na úkol porovnejte jeho poslední follow-up, kód a požadovaný důkaz.
 

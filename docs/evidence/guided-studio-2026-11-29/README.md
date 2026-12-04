@@ -1,7 +1,7 @@
 # Guided Studio redesign — verification and screenshots
 
 This evidence accompanies [PR #3](https://github.com/Harfusha/mesh2cad-studio/pull/3)
-and the [plan committed before implementation](../../superpowers/plans/2026-11-29-guided-studio-en-cs.md).
+and the [plan committed before implementation](https://github.com/Harfusha/mesh2cad-studio/blob/3d3105e48587472d38ddb6c67c6afc9be902bbc1/docs/superpowers/plans/2026-11-29-guided-studio-en-cs.md).
 The desktop images below come from Chromium running the actual application and
 local FastAPI/SQLite backend. They are not design mockups.
 

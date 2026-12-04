@@ -1,5 +1,7 @@
 # Scan2CAD Studio — úplný audit
 
+> Datovaný podklad, nikoli aktivní backlog. Zbývající práci udržujte v [živém plánu](PLAN.md).
+
 **24. listopadu 2026 · 45 položek auditu · `NOT_RELEASED`**
 
 Audit pokrývá backend, REST, MCP, CLI, Studio, nativní geometrii, Windows balení, Docker, FreeCAD, výrobu, Quest, AI, fixture, metrologii, dokumentaci a CI. Výchozí zátěž je jeden operátor s možným souběhem Studia, MCP, CAD workerů, lokálního modelu a Questu. [Předchozí audit](SCAN2CAD_AUDIT_2026-11-24.md) · [Plán dokončení](SCAN2CAD_COMPLETION_PLAN.md) · [Auditní stopa](SCAN2CAD_AUDIT_TRACEABILITY.md)

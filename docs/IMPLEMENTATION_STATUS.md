@@ -19,7 +19,7 @@ Sources: [release manifest](../scan2cad_recovery/release_manifest.py), [Python p
 
 ## User-requested engineering goal — in progress
 
-The [2026-12-03 design](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) and [implementation plan](superpowers/plans/2026-12-03-unified-studio-strict-quality.md) track unified desktop/PCVR lifecycle, strict TypeScript source migration, stronger static/test gates and measured optimization. Tauri can manage an optionally bundled Unity Windows companion through the existing local backend, with project handoff and bounded process cleanup. Desktop and VR remain separate native clients. Hardware/runtime acceptance is pending.
+The [2026-12-03 design](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) and [implementation plan](https://github.com/Harfusha/mesh2cad-studio/blob/3d3105e48587472d38ddb6c67c6afc9be902bbc1/docs/superpowers/plans/2026-12-03-unified-studio-strict-quality.md) track unified desktop/PCVR lifecycle, strict TypeScript source migration, stronger static/test gates and measured optimization. Tauri can manage an optionally bundled Unity Windows companion through the existing local backend, with project handoff and bounded process cleanup. Desktop and VR remain separate native clients. Hardware/runtime acceptance is pending.
 
 ## Capability map
 
@@ -73,7 +73,7 @@ Use these documents for their specific purposes:
 | Document | Purpose |
 |---|---|
 | [Product direction](SCAN2CAD_PRODUCT_SPEC.md) | Intended user outcome and acceptance requirements. Requirements are not implementation claims. |
-| [Completion plan](SCAN2CAD_COMPLETION_PLAN.md) | Detailed follow-up work and recorded slice status; read dated entries in context. |
+| [Live project plan](PLAN.md) | Outstanding implementation and acceptance work. [Historical evidence](SCAN2CAD_COMPLETION_PLAN.md) records dated slice status. |
 | [Audit traceability](SCAN2CAD_AUDIT_TRACEABILITY.md) | Requirement-to-implementation/evidence history. |
 | [Release evidence](RELEASE_EVIDENCE.md) | Dated commands, observations, limitations and acceptance records. |
 | [Historical requirements matrix](REQUIREMENTS_TRACEABILITY.md) | November 2026 snapshot retained for context, not today's completion status. |

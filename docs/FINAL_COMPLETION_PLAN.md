@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Historický realizační plán (v1.0 & Post-v1.0)
 
+> Datovaný podklad, nikoli aktivní backlog. Zbývající práci udržujte v [živém plánu](PLAN.md).
+
 > **Archivní snapshot.** Jeho pořadí a staré completion claims nahrazuje [jednotný plán dokončení](SCAN2CAD_COMPLETION_PLAN.md); výsledky níže zůstávají historickým důkazem ke svým uvedeným datům.
 > **Stav 17. 11. 2026:** Dřívější odkaz na Audit2 Hub plán už není spolehlivý: uložený plán neprojde schema validací. Aktuální release gate a zbylá práce jsou v [jednotném plánu](SCAN2CAD_COMPLETION_PLAN.md) a [release evidence](RELEASE_EVIDENCE.md).
 

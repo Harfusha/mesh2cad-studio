@@ -1,5 +1,7 @@
 # Scan2CAD Studio — repository instructions
 
+Maintain [docs/PLAN.md](docs/PLAN.md) as the single live project plan. In the same commit as an implementation change, update the affected technical documentation and the live plan; remove verified-complete work instead of copying it into another checklist. Keep release-specific evidence and real acceptance requirements separate.
+
 ## Start from the current source
 
 The product is **Scan2CAD Studio**, the repository is `Harfusha/mesh2cad-studio`,

@@ -2,7 +2,7 @@
 
 Follow-up to the guided workflow redesign in [PR #3](https://github.com/Harfusha/mesh2cad-studio/pull/3), responding to the request for a simpler, more intuitive interface with natural English/Czech copy and complete access to the existing tools.
 
-The [follow-up plan](../../superpowers/plans/2026-11-29-guided-studio-en-cs.md#professional-refinement--follow-up-plan) was published in a separate plan-only commit, `5204ba152d1aa66d4ba29b9b4a1d003ed8fe5211`, before this phase's implementation commits. The original plan-first history is preserved.
+The [follow-up plan](https://github.com/Harfusha/mesh2cad-studio/blob/5204ba152d1aa66d4ba29b9b4a1d003ed8fe5211/docs/superpowers/plans/2026-11-29-guided-studio-en-cs.md#professional-refinement--follow-up-plan) was published in a separate plan-only commit before this phase's implementation commits. The original plan-first history is preserved.
 
 ## What changed
 

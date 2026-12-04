@@ -25,16 +25,15 @@ modul, který je potřeba přesouvat do nějakého dalšího projektu.
 
 ## Současné technické reference
 
-Aktuální společný stav plánů, specifikací, auditů a handoffů je v [hlavním
-stavovém dokumentu](SCAN2CAD_MASTER_STATUS.md). Ten je jediným udržovaným
-souhrnem dokončení; [detailní mezery a akceptační důkazy](SCAN2CAD_REMAINING_GAPS_2026-12-02.md)
-rozepisují otevřené body. Ostatní datované plány a reporty jsou historické
-podklady, nikoli souběžné aktuální backlogy.
+Aktuální technický přehled je v [hlavním stavovém dokumentu](SCAN2CAD_MASTER_STATUS.md);
+jediný backlog je v [živém plánu](PLAN.md). Detailní mezery a akceptační důkazy
+[zůstávají datovaným podkladem](SCAN2CAD_REMAINING_GAPS_2026-12-02.md), nikoli dalším backlogem.
+Ostatní datované plány a reporty zůstávají historickými důkazy ke svým revizím.
 
 | Dokument | Co popisuje |
 |---|---|
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | Současné implementované hranice a známá omezení; odděluje existující kód od provedeného ověření. |
-| [Cíl sjednocení desktop/PCVR a přísné typové kontroly](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) | Zadání a plán pro sjednocený produkt, TypeScript, statickou kontrolu a měřené optimalizace; implementace zatím otevřena. |
+| [Cíl sjednocení desktop/PCVR a přísné typové kontroly](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) | Specifikace; otevřené kroky, včetně převodu `web/app.js`, sleduje [živý plán](PLAN.md). |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Backend, projektová data, adaptivní rekonstrukce, desktop, MCP a PCVR podle skutečných modulů. |
 | [SCAN2CAD_PRODUCT_SPEC.md](SCAN2CAD_PRODUCT_SPEC.md) | Produktové požadavky a principy; požadavek není dokladem hotové implementace. |
 | [MODULAR_INSTALLER_ARCHITECTURE.md](MODULAR_INSTALLER_ARCHITECTURE.md) | Skutečný build Tauri 1, Python sidecar, nativní geometrii a distribuční artefakty. |
@@ -67,7 +66,8 @@ staršího záznamu nepopisuje automaticky dnešní `master`.
 
 | Záznam | Jak jej používat |
 |---|---|
-| [SCAN2CAD_COMPLETION_PLAN.md](SCAN2CAD_COMPLETION_PLAN.md) | Kumulativní backlog a datované follow-upy. Otevřený bod porovnejte s pozdějšími záznamy a kódem; dokončený bod s uvedeným důkazem. |
+| [PLAN.md](PLAN.md) | Jediný živý plán: zbývající práce a nezávislé přejímky. |
+| [Historický registr](SCAN2CAD_COMPLETION_PLAN.md) | Datované požadavky a řádkové odkazy; není aktivní backlog. |
 | [SCAN2CAD_AUDIT_TRACEABILITY.md](SCAN2CAD_AUDIT_TRACEABILITY.md) | Trasování S2C požadavků k implementaci a jednotlivým ověřením. |
 | [AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.md](AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.md) | Registr konkrétní auditované revize a jejích následných oprav/experimentů. |
 | [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) | Důkazy jednotlivých běhů; nerozhoduje o stavu libovolného pozdějšího binárního souboru. |

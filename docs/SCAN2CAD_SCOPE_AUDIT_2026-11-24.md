@@ -1,5 +1,7 @@
 # Scan2CAD Studio — úplný audit a matice pokrytí
 
+> Datovaný podklad, nikoli aktivní backlog. Zbývající práci udržujte v [živém plánu](PLAN.md).
+
 **24. listopadu 2026 · 53 nálezů · 1 436 souborů v závěrečném snímku · `NOT_RELEASED`**
 
 Vstupní strom obsahoval 1 433 souborů, z toho 1 370 sledovaných Gitem. Základ je `a2c2b3e440b177e6cd64665b8c7c8e9873d2a876`, SHA-256 vstupního manifestu `c87ea00373870c66a188ae4a09d777f1de0ac0463666f24f5a2b4c6ceb304de6`. Součástí jsou rozpracované soubory. Mezi prvními dvěma zkouškami se změnilo 16 projektových souborů a přibyly dva soubory předchozího auditu. Při závěrečné kontrole přibyly další tři zdrojové soubory. [Závěrečné porovnání](#poslední-kontrola-pracovního-stromu) · [Matice požadavků](#pokrytí-požadavků-a-specifikace) · [Důkazy, kontrolní případy a vstupní manifest](../evidence/scan2cad_scope_audit_2026-11-24.json)
