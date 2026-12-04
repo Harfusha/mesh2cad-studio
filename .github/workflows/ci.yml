@@ -113,9 +113,9 @@ jobs:
           cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
           cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all -- --check
       - name: Cargo clippy on geometry core
-        run: cargo clippy --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
+        run: cargo clippy --locked --all-targets --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
       - name: Cargo test on geometry core
-        run: cargo test --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+        run: cargo test --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml
       - name: Prepare sidecar binary placeholder for Tauri check
         shell: pwsh
         run: |
@@ -124,6 +124,6 @@ jobs:
             Set-Content -Path src-tauri/binaries/scan2cad-server-x86_64-pc-windows-msvc.exe -Value ''
           }
       - name: Cargo clippy on Tauri desktop
-        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
+        run: cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
       - name: Cargo check on Tauri desktop
-        run: cargo check --manifest-path src-tauri/Cargo.toml
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml

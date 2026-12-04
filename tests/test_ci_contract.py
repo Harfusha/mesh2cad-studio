@@ -56,11 +56,17 @@ def test_ci_rust_check_runs_on_supported_platform():
         "rust-check for Windows Tauri must run on windows-latest runner (§S2C-402)"
     )
     assert (
-        "cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings"
+        "cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings"
         in rust_section.group(1)
     ), (
         "Tauri desktop must pass Clippy with warnings denied"
     )
+    assert (
+        "cargo clippy --locked --all-targets --manifest-path "
+        "crates/scan2cad-geometry-core/Cargo.toml -- -D warnings"
+    ) in rust_section.group(1), "Geometry crate Clippy must cover all targets with warnings denied"
+    assert "cargo test --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml" in rust_section.group(1)
+    assert "cargo check --locked --manifest-path src-tauri/Cargo.toml" in rust_section.group(1)
 
 
 def test_ci_contract_deliberate_drift_failure():

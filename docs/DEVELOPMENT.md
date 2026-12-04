@@ -172,10 +172,10 @@ On the Windows/MSVC host:
 ```powershell
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all -- --check
-cargo clippy --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
-cargo test --manifest-path crates/scan2cad-geometry-core/Cargo.toml
-cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
-cargo check --manifest-path src-tauri/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
+cargo test --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo check --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 The desktop check requires the configured sidecar path. CI creates an **empty
