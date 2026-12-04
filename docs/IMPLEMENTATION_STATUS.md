@@ -2,6 +2,8 @@
 
 **Source reviewed:** `9dcfd89e9aaa433d65576adea5b6d0635c099592` on 2026-12-01. This page maps current code and interfaces. It does not assert that a new full test run, Windows install, headset session or metrology acceptance was performed during the documentation update.
 
+**Latest local follow-up:** `master` at `fa39b1fd1851679f9e5674098ec11835da5a6ac8` passed targeted Node, Chromium, REST/MCP/CLI, upload-recovery, geometry-precision, Rust parity and PCVR build-contract checks. The actual Unity Windows player build remains unverified because free RAM was below the local safety threshold. The 500k-vertex SMART cancellation test exists only in an isolated worktree candidate; it is not in this master and its 10 GiB preflight could not be met. Exact commands and evidence limits are recorded in the [release evidence registry](RELEASE_EVIDENCE.md#local-runtime-follow-up--2026-12-04-fa39b1fd1851679f9e5674098ec11835da5a6ac8). Physical Quest/Meta Link and camera-calibration acceptance remain separate.
+
 Scan2CAD Studio is the product in the `Harfusha/mesh2cad-studio` repository. Its current source includes a guided browser/desktop Studio, a separate Quest PCVR client, local HTTP and MCP interfaces, family/general/adaptive reconstruction, and project-bound review/export workflows.
 
 ## Version and platform meaning
