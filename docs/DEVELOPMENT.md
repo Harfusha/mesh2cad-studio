@@ -156,9 +156,9 @@ optional-property, isolated-module and explicit type-only import checks.
 `test:typescript` builds ignored `web/dist/` assets and runs all frontend Node
 tests on Node 22. The build uses `tsconfig.build.json`; it is not a React/Vite
 bundle, an HTTP dev server or a Tauri installer command. The
-migration is in progress: only `web/app.js` and `web/viewer.js` remain as tracked
-handwritten first-party JavaScript sources. They remain syntax-checked until
-migrated; `web/dist` contains generated build output.
+migration is in progress: only `web/app.js` remains as a tracked handwritten
+first-party JavaScript source. It remains syntax-checked until migrated;
+`web/dist` contains generated build output.
 
 CI syntax-checks all files matching `web/*.js`, `web/app/*.js`, `web/app/*.mjs`
 and both locale JS/MJS patterns with `node --check`. When editing UI copy, check
