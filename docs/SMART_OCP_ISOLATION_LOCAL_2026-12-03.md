@@ -146,3 +146,22 @@ uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_workflow_cli.py 
 ```
 
 Each run used a separate `--basetemp` directory on D: and emitted the existing Starlette/httpx warning. These focused results do not prove the frozen launcher, complete CI selection, physical metrology or headset behavior.
+
+## Integrated master: focused checks
+
+On `c21b3d5aa68abb2b452ca923a523b0c59dd0d04e`, in the `scan2cad-pr5-verification` worktree on Windows x64/Python 3.11, with `OMP_NUM_THREADS=1` and `OPENBLAS_NUM_THREADS=1`, the following commands passed. Each emitted the existing Starlette/httpx deprecation warning. The worktree also contained unrelated untracked or modified viewer files while these backend and build-wrapper checks ran; those files are not included in the tested commit.
+
+```powershell
+uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\scan2cad-multiscan-c21b3d5 tests/test_multiscan_workflow.py::test_partial_multiscan_adds_bridge_after_restart_and_confirms_original_sources tests/test_multiscan_workflow.py::test_multiscan_confirmation_discards_output_when_revision_changes_mid_build tests/test_multiscan_workflow.py::test_eight_scan_mcp_cancel_survives_server_restart tests/test_multiscan_workflow.py::test_multiscan_cancel_persists_across_store_reopen_over_http
+# 4 passed.
+uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\scan2cad-mcp-symmetry-c21b3d5 tests/test_scan_cleaning_mcp.py::test_symmetry_clarification_and_answer_persist_on_workflow tests/test_scan_cleaning_mcp.py::test_symmetry_clarification_answer_roundtrips_over_mcp_stdio
+# 2 passed; the geometry result is simulated, while one test uses a real stdio server.
+uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\scan2cad-storage-recovery-c21b3d5 tests/test_api_scan_upload_concurrency.py::test_interrupted_upload_does_not_publish_and_retry_works_after_restart tests/test_api_scan_upload_concurrency.py::test_disk_full_during_upload_publication_preserves_previous_scan tests/test_api_scan_upload_concurrency.py::test_restart_recovers_interrupted_upload_publication tests/test_smart_solid_publish_crash_recovery.py::test_solid_publication_process_exit_recovers_in_fresh_process
+# 7 passed; disk-full errors are simulated, and the solid publication test exits a real child process.
+uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\scan2cad-adaptive-c21b3d5 'tests/test_adaptive_workflow_integration.py::test_f067_restart_recovery_and_no_duplicate_candidates[mcp_checkpoint-RESUME_FROM_CHECKPOINT]'
+# 1 passed; the interruption and reported available RAM are simulated.
+uv run --locked --no-sync pytest -q -rs --no-testmon --basetemp D:\CodexScratch\scan2cad-pcvr-wrapper-c21b3d5 tests/test_pcvr_build_process.py
+# 11 passed; wrapper tests use substitute processes, not the Unity editor.
+```
+
+These are focused software checks, not a complete suite, physical disk exhaustion, a headset test or physical measurement. The last actual Windows PCVR build remains the `6f6879d` build documented above. `QuestPcvrBuild.cs` and `scripts/build_pcvr_windows.ps1` changed since then, so that build does not verify the current wrapper or editor code. A new build and manifest verification require a stable candidate, the coordinated Unity slot and sufficient memory.
