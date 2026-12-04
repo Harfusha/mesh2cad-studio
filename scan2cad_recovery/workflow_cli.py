@@ -51,14 +51,32 @@ def _request(
     workflow_id: str,
     action: str,
     project_id: str | None = None,
+    *,
+    method: str = "POST",
 ) -> tuple[int, object]:
     workflow_path = quote(workflow_id, safe="")
-    if project_id is None:
+    if method == "GET" and action == "status" and project_id is not None:
+        path = (
+            f"/api/v1/projects/{quote(project_id, safe='')}/workflows/"
+            f"{workflow_path}"
+        )
+    elif (
+        method == "POST"
+        and project_id is None
+        and action in ("pause", "resume", "cancel")
+    ):
         path = f"/api/v1/workflows/{workflow_path}/{action}"
-    else:
+    elif method == "POST" and project_id is not None and action == "resume":
         path = f"/api/v1/projects/{quote(project_id, safe='')}/workflows/{workflow_path}/resume"
+    else:
+        raise ValueError("Unsupported workflow request")
     url = f"{endpoint}{path}"
-    request = Request(url, data=b"", method="POST", headers={"Authorization": f"Bearer {token}"})
+    request = Request(
+        url,
+        data=b"" if method == "POST" else None,
+        method=method,
+        headers={"Authorization": f"Bearer {token}"},
+    )
     opener = build_opener(ProxyHandler({}), _NoRedirect)
     try:
         response = opener.open(request, timeout=_HTTP_TIMEOUT_SECONDS)

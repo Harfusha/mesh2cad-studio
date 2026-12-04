@@ -1920,6 +1920,18 @@
         "project_id": {
           "title": "Project Id",
           "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
         }
       },
       "required": [
@@ -1928,7 +1940,7 @@
       "title": "workflow_pauseArguments",
       "type": "object"
     },
-    "description": "Pause persisted running workflows for the project."
+    "description": "Pause project workflows, or control one SMART GPU job through the running Studio API."
   },
   {
     "name": "workflow_resume",
@@ -1937,6 +1949,18 @@
         "project_id": {
           "title": "Project Id",
           "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
         }
       },
       "required": [
@@ -1945,7 +1969,7 @@
       "title": "workflow_resumeArguments",
       "type": "object"
     },
-    "description": "Resume persisted paused workflows for the project."
+    "description": "Resume project workflows, or control one SMART GPU job through the running Studio API."
   },
   {
     "name": "workflow_cancel",
@@ -1954,6 +1978,18 @@
         "project_id": {
           "title": "Project Id",
           "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
         }
       },
       "required": [
@@ -1962,7 +1998,7 @@
       "title": "workflow_cancelArguments",
       "type": "object"
     },
-    "description": "Cancel persisted non-terminal workflows for the project."
+    "description": "Cancel project workflows, or control one SMART GPU job through the running Studio API."
   },
   {
     "name": "cad_compile_ir",

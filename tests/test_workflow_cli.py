@@ -21,13 +21,36 @@ def api_server():
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            if self.headers.get("Authorization") != "Bearer cli-secret":
+                status, body = 401, {"detail": {"code": "UNAUTHORIZED"}}
+            else:
+                workflow_id = "wf-adaptive" if "wf-adaptive" in self.path else "wf/1"
+                status, body = 200, {
+                    "workflow_id": workflow_id,
+                    "project_id": "project/1",
+                    "type": (
+                        "ADAPTIVE_RECONSTRUCTION"
+                        if workflow_id == "wf-adaptive"
+                        else "SMART_GPU_RECONSTRUCTION"
+                    ),
+                    "status": "RUNNING",
+                }
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
         def do_POST(self):
             seen.append((self.path, self.headers.get("Authorization")))
             if "/bad-status/" in self.path:
                 self.connection.sendall(b"bad status\r\n")
                 self.close_connection = True
                 return
-            if self.path.endswith("/redirect"):
+            if "/redirect/" in self.path:
                 self.send_response(307)
                 self.send_header("Location", "http://192.0.2.1/steal")
                 self.end_headers()
@@ -117,6 +140,93 @@ def test_adaptive_unsupported_error_is_preserved(api_server, monkeypatch):
     assert result["body"] == {"detail": {"code": "WORKFLOW_LIFECYCLE_UNSUPPORTED"}}
 
 
+@pytest.mark.parametrize(
+    "action,status",
+    [("pause", "PAUSED"), ("resume", "RUNNING"), ("cancel", "CANCEL_REQUESTED")],
+)
+def test_mcp_targeted_workflow_uses_authenticated_api_owner(
+    api_server, monkeypatch, action, status
+):
+    from scan2cad_recovery import mcp_server
+
+    endpoint, seen = api_server
+    monkeypatch.setenv("SCAN2CAD_API_ENDPOINT", endpoint)
+    monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
+
+    result = getattr(mcp_server, f"workflow_{action}")("project/1", "wf/1")
+
+    assert result == {"id": "wf/1", "status": status, "project_id": "project/1"}
+    assert seen == [
+        ("/api/v1/projects/project%2F1/workflows/wf%2F1", "Bearer cli-secret"),
+        (f"/api/v1/workflows/wf%2F1/{action}", "Bearer cli-secret"),
+    ]
+
+
+def test_mcp_targeted_workflow_checks_project_before_control(api_server, monkeypatch):
+    from scan2cad_recovery import mcp_server
+
+    endpoint, seen = api_server
+    monkeypatch.setenv("SCAN2CAD_API_ENDPOINT", endpoint)
+    monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
+
+    result = mcp_server.workflow_cancel("other-project", "wf/1")
+
+    assert result == {
+        "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
+        "project_id": "other-project",
+    }
+    assert len(seen) == 1
+    assert seen[0][0] == "/api/v1/projects/other-project/workflows/wf%2F1"
+
+
+def test_mcp_targeted_workflow_rejects_non_smart_type(api_server, monkeypatch):
+    from scan2cad_recovery import mcp_server
+
+    endpoint, seen = api_server
+    monkeypatch.setenv("SCAN2CAD_API_ENDPOINT", endpoint)
+    monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
+
+    result = mcp_server.workflow_cancel("project/1", "wf-adaptive")
+
+    assert result == {
+        "status": "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE",
+        "project_id": "project/1",
+        "workflow_id": "wf-adaptive",
+        "type": "ADAPTIVE_RECONSTRUCTION",
+    }
+    assert len(seen) == 1
+
+
+def test_mcp_redacts_token_in_unexpected_workflow_type(monkeypatch):
+    from scan2cad_recovery import mcp_server
+
+    monkeypatch.setenv("SCAN2CAD_API_ENDPOINT", "http://127.0.0.1:8000")
+    monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
+    monkeypatch.setattr(
+        workflow_cli,
+        "_request",
+        lambda *_args, **_kwargs: (0, {"body": {
+            "project_id": "project", "workflow_id": "workflow", "type": "cli-secret",
+        }}),
+    )
+
+    result = mcp_server.workflow_cancel("project", "workflow")
+    assert result["status"] == "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE"
+    assert "cli-secret" not in json.dumps(result)
+
+
+def test_mcp_targeted_workflow_fails_closed_without_api_config(monkeypatch):
+    from scan2cad_recovery import mcp_server
+
+    monkeypatch.delenv("SCAN2CAD_API_ENDPOINT", raising=False)
+    monkeypatch.delenv("SCAN2CAD_SESSION_TOKEN", raising=False)
+
+    assert mcp_server.workflow_pause("project/1", "wf/1") == {
+        "status": "API_CONTROL_UNAVAILABLE",
+        "code": "API_CREDENTIALS_REQUIRED",
+    }
+
+
 @pytest.mark.parametrize("endpoint", [
     "http://example.com:8000",
     "http://127.0.0.1",
@@ -138,8 +248,8 @@ def test_redirect_does_not_forward_token(api_server, monkeypatch, capsys):
     endpoint, seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
 
-    assert workflow_cli._request(endpoint, "cli-secret", "redirect", "redirect")[0] == 1
-    assert seen == [("/api/v1/workflows/redirect/redirect", "Bearer cli-secret")]
+    assert workflow_cli._request(endpoint, "cli-secret", "redirect", "pause")[0] == 1
+    assert seen == [("/api/v1/workflows/redirect/pause", "Bearer cli-secret")]
     assert "cli-secret" not in capsys.readouterr().out
 
 
@@ -286,6 +396,7 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
             for workflow_id, workflow_type in (
                 ("wf-normal", "REVERSE_ENGINEERING"),
                 ("wf-adaptive", "ADAPTIVE_RECONSTRUCTION"),
+                ("wf-smart", "SMART_GPU_RECONSTRUCTION"),
             ):
                 connection.execute(
                     "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
@@ -294,7 +405,9 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                         workflow_id,
                         "project-cli",
                         workflow_type,
-                        "PAUSED" if workflow_id == "wf-adaptive" else "RUNNING",
+                        "PAUSED"
+                        if workflow_id in ("wf-adaptive", "wf-smart")
+                        else "RUNNING",
                         "step",
                         "{}",
                         now,
@@ -311,8 +424,14 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                 "VALUES(?,?,?,?,?,?,?,?)",
                 ("wf-foreign", "project-other", "ADAPTIVE_RECONSTRUCTION", "INTERRUPTED", "step", "{}", now, now),
             )
+            connection.execute(
+                "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                ("wf-smart-other", "project-other", "SMART_GPU_RECONSTRUCTION", "PAUSED", "step", "{}", now, now),
+            )
 
         monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", token)
+        monkeypatch.setenv("SCAN2CAD_API_ENDPOINT", endpoint)
         for action, expected in (("pause", "PAUSED"), ("resume", "RUNNING"), ("cancel", "CANCELLED")):
             assert workflow_cli.main([action, "wf-normal", "--endpoint", endpoint]) == 0
             assert json.loads(capsys.readouterr().out) == {
@@ -344,6 +463,50 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                 "resume_mode": "PENDING",
             },
         }
+
+        from scan2cad_recovery import mcp_server
+
+        assert mcp_server.workflow_cancel("project-cli", "wf-smart") == {
+            "id": "wf-smart",
+            "status": "CANCELLED",
+            "project_id": "project-cli",
+        }
+        assert mcp_server.workflow_cancel("project-cli", "wf-smart-other") == {
+            "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
+            "project_id": "project-cli",
+        }
+        assert mcp_server.workflow_cancel("project-cli", "wf-adaptive") == {
+            "status": "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE",
+            "project_id": "project-cli",
+            "workflow_id": "wf-adaptive",
+            "type": "ADAPTIVE_RECONSTRUCTION",
+        }
+        with store.connect() as connection:
+            smart_status = connection.execute(
+                "SELECT status FROM workflows WHERE id='wf-smart'"
+            ).fetchone()[0]
+            smart_events = []
+            for row in connection.execute(
+                "SELECT type,payload FROM events WHERE project_id='project-cli'"
+            ):
+                payload = json.loads(row["payload"])
+                if payload.get("workflow_id") == "wf-smart":
+                    smart_events.append((row["type"], payload))
+            adaptive_status = connection.execute(
+                "SELECT status FROM workflows WHERE id='wf-adaptive'"
+            ).fetchone()[0]
+            foreign_smart_status = connection.execute(
+                "SELECT status FROM workflows WHERE id='wf-smart-other'"
+            ).fetchone()[0]
+        assert smart_status == "CANCELLED"
+        assert smart_events == [
+            (
+                "RECONSTRUCTION_CANCELLED",
+                {"workflow_id": "wf-smart", "last_saved_stage": None},
+            )
+        ]
+        assert adaptive_status == "PAUSED"
+        assert foreign_smart_status == "PAUSED"
         assert worker_called.wait(2)
         assert worker_calls == [("project-cli", "wf-resume")]
 
@@ -376,8 +539,10 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
         assert statuses == {
             "wf-normal": "CANCELLED",
             "wf-adaptive": "PAUSED",
+            "wf-smart": "CANCELLED",
             "wf-resume": "RUNNING",
             "wf-foreign": "INTERRUPTED",
+            "wf-smart-other": "PAUSED",
         }
     finally:
         server.should_exit = True

@@ -148,6 +148,18 @@ workflow nepodporují obecné pause/resume/cancel; `resume --project` používá
 specializované adaptivní pokračování. Tyto příkazy neobnovují jednorázový
 proces `scan2cad-reconstruct`.
 
+MCP server spravuje projektové workflow záznamy lokálně. Pro konkrétní
+`SMART_GPU_RECONSTRUCTION` předejte do MCP nástroje `workflow_pause`,
+`workflow_resume` nebo `workflow_cancel` také `workflow_id`; toto cílené řízení
+se předá běžícímu Studio API, které vlastní jediný worker a jeho scheduler.
+MCP proces proto potřebuje stejné dvě proměnné prostředí: `SCAN2CAD_API_ENDPOINT`
+nastavte na loopback origin včetně portu z hlášení `LISTEN_SOCKET_BOUND` a
+`SCAN2CAD_SESSION_TOKEN` na odpovídající bearer token. Token nevkládejte do
+MCP konfigurace sdílené s repozitářem. Bez konfigurace, při neshodě projektu
+nebo pro jiný typ workflow MCP řízení odmítne bez změny stavu. Volání bez
+`workflow_id` si ponechává původní projektový rozsah pro podporované guided
+workflow.
+
 Při odmítnutí zjednodušení `--smart-gpu` vypíše na stderr JSON s `status=REFUSED`,
 důvodem `SIMPLIFICATION_DEVIATION_TOO_HIGH`, otázkou a limitem počtu ploch. Příkaz
 vrátí kód 2 bez publikace výsledku. REST vrátí stejný důvod v odpovědi HTTP 422

@@ -4215,26 +4215,96 @@ def workflow_get_status(project_id: str) -> dict:
 
 
 @mcp.tool()
-def workflow_pause(project_id: str) -> dict:
-    """Pause persisted running workflows for the project."""
+def workflow_pause(project_id: str, workflow_id: str | None = None) -> dict:
+    """Pause project workflows, or control one SMART GPU job through the running Studio API."""
+    if workflow_id is not None:
+        return _control_smart_workflow(project_id, workflow_id, "pause")
     return _set_workflow_status(project_id, "RUNNING", "PAUSED", "WORKFLOW_PAUSED")
 
 
 @mcp.tool()
-def workflow_resume(project_id: str) -> dict:
-    """Resume persisted paused workflows for the project."""
+def workflow_resume(project_id: str, workflow_id: str | None = None) -> dict:
+    """Resume project workflows, or control one SMART GPU job through the running Studio API."""
+    if workflow_id is not None:
+        return _control_smart_workflow(project_id, workflow_id, "resume")
     return _set_workflow_status(project_id, "PAUSED", "RUNNING", "WORKFLOW_RESUMED")
 
 
 @mcp.tool()
-def workflow_cancel(project_id: str) -> dict:
-    """Cancel persisted non-terminal workflows for the project."""
+def workflow_cancel(project_id: str, workflow_id: str | None = None) -> dict:
+    """Cancel project workflows, or control one SMART GPU job through the running Studio API."""
+    if workflow_id is not None:
+        return _control_smart_workflow(project_id, workflow_id, "cancel")
     return _set_workflow_status(
         project_id,
         ("RUNNING", "PAUSED", "WAITING_FOR_INPUT"),
         "CANCELLED",
         "WORKFLOW_CANCELLED",
     )
+
+
+def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> dict:
+    """Use the API-owned worker lifecycle; never mutate SMART job state in MCP."""
+    if not project_id or not workflow_id:
+        return {
+            "status": "INVALID_REQUEST",
+            "code": "PROJECT_AND_WORKFLOW_ID_REQUIRED",
+        }
+    endpoint = os.environ.get("SCAN2CAD_API_ENDPOINT")
+    token = os.environ.get("SCAN2CAD_SESSION_TOKEN")
+    if not endpoint or not token or "\r" in token or "\n" in token:
+        return {
+            "status": "API_CONTROL_UNAVAILABLE",
+            "code": "API_CREDENTIALS_REQUIRED",
+        }
+    try:
+        token.encode("latin-1")
+        from scan2cad_recovery.workflow_cli import _endpoint, _redact, _request
+
+        endpoint = _endpoint(endpoint)
+    except (UnicodeEncodeError, ValueError):
+        return {
+            "status": "API_CONTROL_UNAVAILABLE",
+            "code": "API_CONFIGURATION_INVALID",
+        }
+
+    status_code, status_response = _request(
+        endpoint, token, workflow_id, "status", project_id, method="GET"
+    )
+    if status_code != 0:
+        if (
+            isinstance(status_response, dict)
+            and status_response.get("http_status") == 404
+        ):
+            return {
+                "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
+                "project_id": project_id,
+            }
+        return {"status": "API_CONTROL_FAILED", **_redact(status_response, token)}
+    status_body = status_response.get("body") if isinstance(status_response, dict) else None
+    if not isinstance(status_body, dict) or status_body.get("project_id") != project_id:
+        return {"status": "PROJECT_OR_WORKFLOW_NOT_FOUND", "project_id": project_id}
+    if status_body.get("workflow_id") != workflow_id:
+        return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
+    if status_body.get("type") != "SMART_GPU_RECONSTRUCTION":
+        return {
+            "status": "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE",
+            "project_id": project_id,
+            "workflow_id": workflow_id,
+            "type": _redact(status_body.get("type"), token),
+        }
+
+    result_code, response = _request(endpoint, token, workflow_id, action)
+    if result_code != 0:
+        return {
+            "status": "API_CONTROL_FAILED",
+            "project_id": project_id,
+            **_redact(response, token),
+        }
+    body = response.get("body") if isinstance(response, dict) else None
+    if not isinstance(body, dict) or body.get("id") != workflow_id or not body.get("status"):
+        return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
+    return {**_redact(body, token), "project_id": project_id}
 
 
 def _set_workflow_status(
