@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 
@@ -38,7 +40,7 @@ namespace Scan2CAD.PCVR
             nextPoint = next;
         }
 
-        public static PointCloudSpatialIndex TryCreate(float[] xyzMm, float cellSizeMm)
+        public static PointCloudSpatialIndex? TryCreate(float[]? xyzMm, float cellSizeMm)
         {
             if (xyzMm == null || xyzMm.Length == 0 || xyzMm.Length % 3 != 0 ||
                 !IsFinite(cellSizeMm) || cellSizeMm <= 0f)
@@ -147,7 +149,7 @@ namespace Scan2CAD.PCVR
             return x == other.x && y == other.y && z == other.z;
         }
 
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
         {
             return obj is PointCloudCell other && Equals(other);
         }
