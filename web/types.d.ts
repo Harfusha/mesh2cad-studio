@@ -1,15 +1,16 @@
 export interface Scan2CADViewer {
   setPreview(data: unknown): void;
   setCadPreview(data: unknown): void;
+  clearCadPreview(): void;
   setProposalPreview(data: unknown, description?: string | (() => string)): void;
   setUncertaintyPreview(data: unknown): void;
   setBoundaryPreview(data: unknown): void;
   setAxisGizmo(gizmo: Scan2CADAxisGizmoSpec, onMove?: (origin: [number, number, number]) => void): void;
-  clearAxisGizmo?(): void;
-  clearProposalPreview?(): void;
-  clear?(mode?: string): void;
+  clearAxisGizmo(): void;
+  clearProposalPreview(message?: string | (() => string)): void;
+  clear(): void;
   setFixtureComparison(comp: unknown): void;
-  showFixtureComparison(mode: unknown): boolean;
+  showFixtureComparison(mode: string): boolean;
   setSymmetryHeatmap(heatmap: unknown): void;
   clearSymmetryHeatmap(): void;
   setDeviationHeatmap(heatmap: unknown): void;
@@ -17,26 +18,40 @@ export interface Scan2CADViewer {
   clearDeviationHeatmap(): void;
   setGhostWireframe(wireframe: Scan2CADGhostWireframeSpec): void;
   clearGhostWireframe(): void;
+  setNbvOverlay(data: unknown): void;
+  clearNbvOverlay(): void;
   setView(name: 'isometric' | 'top' | 'front' | 'right' | 'reset', smooth?: boolean): void;
   setDeviationTolerance(tolMm: number): void;
   startCadFeatureSelection(callback: (picked: unknown) => boolean): boolean;
   cancelCadFeatureSelection(): void;
   selectCadFeature(featureId: string): boolean;
   getFeatureScanSelectionCount(): number;
-  startAreaSelection(mode: string, callback: (selected: unknown) => void, limit?: number): boolean;
+  startAreaSelection(mode: 'rectangle' | 'lasso', callback: (selected: Scan2CADPoint3[]) => void, limit?: number): boolean;
   cancelAreaSelection(): void;
   setProtectedRegions(regions: unknown): void;
   setUnknownRegions(regions: unknown): void;
-  setObservedOpenBoundaries?(boundaries: unknown): void;
+  setObservedOpenBoundaries(boundaries: unknown): void;
   setGeometryEvidence(evidence: unknown): void;
-  startPointSelection?(callback: (point: unknown) => boolean): boolean;
-  startMultiPointSelection?(callback: (point: unknown) => boolean): boolean;
+  startPointSelection(callback: (point: Scan2CADPoint3) => boolean): boolean;
+  startMultiPointSelection(callback: (point: Scan2CADPoint3) => boolean): boolean;
   cancelPointSelection(): void;
-  displayedCount?: number;
-  scanUnits?: string;
-  scanSamplingResolution?: number;
-  symmetryAxis?: unknown;
-  [key: string]: unknown;
+  displayedCount: number;
+  cadCount: number;
+  proposalCount: number;
+  uncertaintyCount: number;
+  unknownRegionCount: number;
+  scanUnits: string;
+  scanSamplingResolution: number | null;
+  symmetryAxis: Scan2CADSymmetryAxisState | null;
+}
+
+export type Scan2CADPoint3 = [number, number, number];
+
+export interface Scan2CADSymmetryAxisState {
+  origin: Scan2CADPoint3;
+  direction: Scan2CADPoint3;
+  gizmo: 'line' | 'cross';
+  directions: [Scan2CADPoint3, Scan2CADPoint3] | null;
 }
 
 export interface Scan2CADAxisGizmoSpec {
@@ -132,21 +147,6 @@ declare global {
   interface ViewerTriangleOptions {
     preferFrontFacing?: boolean;
     frontFacingOnly?: boolean;
-  }
-  interface HTMLElement {
-    [key: string]: unknown;
-  }
-  interface Element {
-    [key: string]: unknown;
-  }
-  interface EventTarget {
-    [key: string]: unknown;
-  }
-  interface Event {
-    [key: string]: unknown;
-  }
-  interface Error {
-    [key: string]: unknown;
   }
   interface Window {
     AudioContext?: typeof AudioContext;
@@ -371,8 +371,6 @@ declare global {
         legend: { unit: 'mm'; minMm: number | null; maxMm: number | null };
       };
     };
-    state?: unknown;
-    [key: string]: unknown;
   }
 }
 
