@@ -11,7 +11,12 @@ def entrypoint_args(argv=None, *, frozen: bool = False):
 
 
 def run(argv=None, *, frozen: bool = False):
-    return main(entrypoint_args(argv, frozen=frozen))
+    args = entrypoint_args(argv, frozen=frozen)
+    if args and args[0] == "--internal-smart-solid-worker":
+        from scan2cad_recovery.smart_solid_worker import main as worker_main
+
+        return worker_main(args[1:])
+    return main(args)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import stat
 from types import SimpleNamespace
 
 import pytest
@@ -205,6 +206,11 @@ def test_open_confined_rejects_handle_redirected_after_path_check(tmp_path, monk
             return real_open(path, flags, mode, dir_fd=dir_fd)
 
         monkeypatch.setattr(path_policy.os, "open", raced_open)
+        monkeypatch.setattr(
+            path_policy.os,
+            "supports_dir_fd",
+            set(os.supports_dir_fd) | {raced_open},
+        )
 
     with pytest.raises(OSError, match="escaped its approved root"):
         path_policy.open_confined(target, approved, os.O_RDONLY)
@@ -252,7 +258,7 @@ def test_verify_open_handle_rejects_non_regular_and_reparse_objects(monkeypatch,
     import stat
 
     monkeypatch.setattr(path_policy, "os", SimpleNamespace(
-        name=os.name, fstat=lambda fd: SimpleNamespace(st_mode=0),
+        name="nt", fstat=lambda fd: SimpleNamespace(st_mode=0),
     ))
     with pytest.raises(OSError, match="not a regular file"):
         path_policy._verify_open_handle(-1, tmp_path)
@@ -264,6 +270,7 @@ def test_verify_open_handle_rejects_non_regular_and_reparse_objects(monkeypatch,
         path_policy._verify_open_handle(-1, tmp_path)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle semantics")
 def test_windows_handle_path_normalizes_extended_and_unc_prefixes(monkeypatch):
     import ctypes
     import msvcrt
@@ -293,6 +300,7 @@ def test_windows_handle_path_normalizes_extended_and_unc_prefixes(monkeypatch):
 
 
 @pytest.mark.parametrize("fail_initial_query", [True, False])
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle semantics")
 def test_windows_handle_path_reports_failed_win32_queries(monkeypatch, fail_initial_query):
     import ctypes
     import msvcrt
@@ -346,30 +354,57 @@ def test_open_confined_uses_descriptor_relative_posix_path_walk(tmp_path, monkey
     real_os = path_policy.os
     opened = []
     closed = []
+    descriptors = {}
 
     def open_fd(path, flags, mode=0o777, *, dir_fd=None):
         opened.append((path, flags, dir_fd))
-        return 10 + len(opened)
+        fd = 10 + len(opened)
+        if flags & fake_os.O_DIRECTORY:
+            parent = Path(path) if dir_fd is None else descriptors[dir_fd]
+            descriptors[fd] = parent if dir_fd is None else parent / path
+        else:
+            descriptors[fd] = target
+        return fd
+
+    def fake_fstat(fd):
+        mode = stat.S_IFDIR | 0o700 if fd in directory_fds else stat.S_IFREG | 0o600
+        return SimpleNamespace(st_mode=mode)
+
+    def fake_realpath(fd_link):
+        fd = int(str(fd_link).rsplit("/", 1)[-1])
+        return str(descriptors[fd])
 
     fake_os = SimpleNamespace(
         name="posix", open=open_fd, supports_dir_fd={open_fd},
         O_RDONLY=real_os.O_RDONLY, O_CREAT=real_os.O_CREAT,
-        O_DIRECTORY=getattr(real_os, "O_DIRECTORY", 0), O_NOFOLLOW=getattr(real_os, "O_NOFOLLOW", 0),
-        close=closed.append, fstat=lambda fd: SimpleNamespace(st_mode=0o100600),
-        path=SimpleNamespace(exists=lambda path: True, realpath=lambda path: str(target)),
+        O_DIRECTORY=0x10000000, O_NOFOLLOW=0x20000000,
+        close=closed.append, fstat=fake_fstat,
+        path=SimpleNamespace(
+            exists=lambda path: str(path) == "/proc/self/fd",
+            realpath=fake_realpath,
+        ),
     )
+    root_chain = [10 + index for index in range(1, len(root.parts) + 1)]
+    directory_fds = set(root_chain) | {root_chain[-1] + 1}
     monkeypatch.setattr(path_policy, "os", fake_os)
 
     fd = path_policy.open_confined(target, root, real_os.O_RDONLY)
 
-    directory_flags = real_os.O_RDONLY | fake_os.O_DIRECTORY | fake_os.O_NOFOLLOW
-    assert fd == 13
-    assert opened == [
-        (root, directory_flags, None),
-        ("nested", directory_flags, 11),
-        ("part.ply", real_os.O_RDONLY | fake_os.O_NOFOLLOW, 12),
-    ]
-    assert closed == [11, 12]
+    directory_flags = fake_os.O_DIRECTORY | fake_os.O_NOFOLLOW
+    expected_opened = [(root.anchor, directory_flags, None)]
+    parent_fd = 11
+    for component in root.parts[1:]:
+        expected_opened.append((component, directory_flags, parent_fd))
+        parent_fd += 1
+    expected_opened.extend(
+        [
+            ("nested", directory_flags, parent_fd),
+            ("part.ply", real_os.O_RDONLY | fake_os.O_NOFOLLOW, parent_fd + 1),
+        ]
+    )
+    assert fd == 10 + len(expected_opened)
+    assert opened == expected_opened
+    assert closed == sorted(directory_fds, reverse=True)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows handle semantics")

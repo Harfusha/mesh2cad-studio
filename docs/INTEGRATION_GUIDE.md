@@ -86,6 +86,13 @@ proces MCP; více kořenů na Windows oddělujte středníkem. Soubor musí být
 na stejném počítači. Příklad a přesné hranice najdete v
 [MCP referenci](MCP_CAPABILITY_MATRIX.md#start-and-connect).
 
+Přímý MCP nástroj `smart_gpu_reconstruct_scan` uzamkne schválený výstupní
+adresář po dobu celého výpočtu. Současný pokus do stejného adresáře vrátí
+`status=ERROR`, `error=OUTPUT_BUSY`; po skončení prvního pokusu lze požadavek
+zopakovat. Pomocný adresář `.scan2cad-workflow-locks` zůstává ve výstupu.
+Chyba `OUTPUT_LOCK_RELEASE_FAILED` znamená, že odemčení neproběhlo bez chyby;
+výsledek takového volání nepovažujte za potvrzený úspěch.
+
 Pokračování workflow uchovává `project_id`, `asset_id`, `workflow_id`,
 `question_id` a aktuální revizi podle odpovědi nástroje. Při neúplných údajích
 vyřešte vrácenou otázku a pokračujte ve stejném workflow. Přidání dalšího skenu

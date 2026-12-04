@@ -3,7 +3,13 @@
 from __future__ import annotations
 import json
 import math
+import os
+import stat
+import subprocess
+import sys
+import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Any, Tuple
 import numpy as np
@@ -177,8 +183,7 @@ def _closed_solid_compound(sewed_shape, expected_count: int):
     explorer = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
     solids = []
     while explorer.More():
-        shell = TopoDS.Shell_s(explorer.Current())
-        maker = BRepBuilderAPI_MakeSolid(shell)
+        maker = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(explorer.Current()))
         if not maker.IsDone():
             return None
         candidate = maker.Solid()
@@ -201,6 +206,386 @@ def _closed_solid_compound(sewed_shape, expected_count: int):
     if not shape.isValid() or len(shape.Solids()) != expected_count:
         return None
     return shape, expected_count
+
+
+def _wait_for_smart_worker(
+    process: subprocess.Popen,
+    control_callback: Callable[[], None] | None,
+) -> int:
+    if control_callback is None:
+        return process.wait()
+    while True:
+        try:
+            return process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            control_callback()
+
+
+def _smart_solid_file_status(path: Path) -> bool:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
+        raise RuntimeError(f"SMART_SOLID_PUBLISH_RECOVERY_UNSAFE_PATH:{path}")
+    return True
+
+
+def _write_smart_solid_publish_journal(path: Path, journal: dict) -> None:
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(journal, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _read_smart_solid_publish_journal(
+    path: Path, step_path: Path, stl_path: Path
+) -> dict:
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("journal is not a regular file")
+        journal = json.loads(path.read_text(encoding="utf-8"))
+        if type(journal) is not dict or set(journal) != {
+            "version",
+            "transaction",
+            "state",
+            "targets",
+        }:
+            raise ValueError("journal fields are invalid")
+        transaction = journal["transaction"]
+        if (
+            type(transaction) is not str
+            or len(transaction) != 32
+            or uuid.UUID(hex=transaction).hex != transaction
+            or path.name != f".{step_path.name}.smart-solid-publish-{transaction}.json"
+            or type(journal.get("version")) is not int
+            or journal.get("version") != 1
+            or journal.get("state") not in ("prepared", "publishing", "recovering", "committed")
+        ):
+            raise ValueError("journal identity or state is invalid")
+        targets = journal["targets"]
+        if (
+            type(targets) is not list
+            or len(targets) != 2
+            or any(type(item) is not dict for item in targets)
+            or any(set(item) != {"name", "existed"} for item in targets)
+            or [item.get("name") for item in targets]
+            != [step_path.name, stl_path.name]
+            or any(type(item.get("existed")) is not bool for item in targets)
+        ):
+            raise ValueError("journal targets are invalid")
+        return journal
+    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"SMART_SOLID_PUBLISH_JOURNAL_INVALID:{path}") from exc
+
+
+def _recover_smart_solid_publication(
+    journal_path: Path, step_path: Path, stl_path: Path
+) -> None:
+    journal = _read_smart_solid_publish_journal(journal_path, step_path, stl_path)
+    transaction = journal["transaction"]
+    targets = (step_path, stl_path)
+    backups = tuple(
+        target.with_name(f".{target.name}.rollback-{transaction}")
+        for target in targets
+    )
+
+    if journal["state"] == "committed":
+        if not all(_smart_solid_file_status(target) for target in targets):
+            raise RuntimeError(f"SMART_SOLID_PUBLISH_RECOVERY_INCOMPLETE:{journal_path}")
+        cleanup_errors = []
+        for target, backup, entry in zip(targets, backups, journal["targets"]):
+            if not entry["existed"] and _smart_solid_file_status(backup):
+                cleanup_errors.append(str(backup))
+                continue
+            if _smart_solid_file_status(backup):
+                try:
+                    backup.unlink()
+                except OSError:
+                    cleanup_errors.append(str(backup))
+        if cleanup_errors:
+            raise RuntimeError(
+                "SMART_SOLID_BACKUP_CLEANUP_FAILED:" + ",".join(cleanup_errors)
+            )
+        journal_path.unlink()
+        return
+
+    if journal["state"] != "recovering":
+        journal["state"] = "recovering"
+        _write_smart_solid_publish_journal(journal_path, journal)
+
+    actions = []
+    for target, backup, entry in zip(targets, backups, journal["targets"]):
+        backup_exists = _smart_solid_file_status(backup)
+        target_exists = _smart_solid_file_status(target)
+        if entry["existed"]:
+            if backup_exists:
+                actions.append((backup, target))
+            elif not target_exists:
+                raise RuntimeError(
+                    f"SMART_SOLID_PUBLISH_RECOVERY_FAILED:{backup}"
+                )
+        elif backup_exists:
+            raise RuntimeError(f"SMART_SOLID_PUBLISH_RECOVERY_FAILED:{backup}")
+        elif target_exists:
+            actions.append((None, target))
+
+    recovery_errors = []
+    for backup, target in actions:
+        try:
+            if backup is None:
+                target.unlink(missing_ok=True)
+            else:
+                os.replace(backup, target)
+        except OSError:
+            recovery_errors.append(str(backup or target))
+
+    if recovery_errors:
+        raise RuntimeError(
+            "SMART_SOLID_PUBLISH_RECOVERY_FAILED:" + ",".join(recovery_errors)
+        )
+    journal_path.unlink()
+
+
+def _recover_pending_smart_solid_publications(
+    step_path: Path, stl_path: Path
+) -> None:
+    journals = sorted(
+        step_path.parent.glob(f".{step_path.name}.smart-solid-publish-*.json")
+    )
+    for journal_path in journals:
+        _recover_smart_solid_publication(journal_path, step_path, stl_path)
+    for target in (step_path, stl_path):
+        orphaned = list(target.parent.glob(f".{target.name}.rollback-*"))
+        if orphaned:
+            raise RuntimeError(
+                "SMART_SOLID_PUBLISH_ORPHAN_BACKUP:" + ",".join(map(str, orphaned))
+            )
+
+
+def _run_smart_solid_worker(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    topology: dict,
+    step_path: Path,
+    stl_path: Path,
+    *,
+    control_callback: Callable[[], None] | None = None,
+) -> dict:
+    """Build and export the OCP solid outside the request-serving process."""
+    from .job_objects import JobObjectGuard
+
+    step_path = Path(step_path).absolute()
+    stl_path = Path(stl_path).absolute()
+    step_path.parent.mkdir(parents=True, exist_ok=True)
+    _recover_pending_smart_solid_publications(step_path, stl_path)
+    with tempfile.TemporaryDirectory(
+        prefix=".smart-solid-", dir=step_path.parent
+    ) as temporary:
+        staging = Path(temporary)
+        input_path = staging / "mesh.npz"
+        request_path = staging / "request.json"
+        result_path = staging / "result.json"
+        np.savez(
+            input_path,
+            vertices=np.asarray(vertices, dtype=np.float64),
+            faces=np.asarray(faces, dtype=np.int64),
+        )
+        request_path.write_text(json.dumps({"topology": topology}), encoding="utf-8")
+        command = [sys.executable]
+        if getattr(sys, "frozen", False):
+            command.append("--internal-smart-solid-worker")
+        else:
+            command.append(str(Path(__file__).with_name("smart_solid_worker.py")))
+        command.extend([
+            "--build-solid",
+            "--input",
+            str(input_path),
+            "--request",
+            str(request_path),
+            "--output",
+            str(staging),
+        ])
+        guard = JobObjectGuard(memory_budget_mb=0)
+        process = None
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=step_path.parent,
+            )
+            if not guard.assign_process(process):
+                process.kill()
+                process.wait()
+                raise RuntimeError("SMART_SOLID_WORKER_PROCESS_GUARD_FAILED")
+            process.stdin.write(b"GO\n")
+            process.stdin.flush()
+            process.stdin.close()
+            return_code = _wait_for_smart_worker(process, control_callback)
+            if return_code != 0:
+                try:
+                    error = json.loads(
+                        (staging / "error.json").read_text(encoding="utf-8")
+                    )
+                except (OSError, json.JSONDecodeError):
+                    error = {}
+                raise RuntimeError(
+                    f"SMART_SOLID_WORKER_FAILED:{return_code}:{error.get('error', '')}"
+                )
+            metadata = json.loads(result_path.read_text(encoding="utf-8"))
+            status = metadata.get("solid_status")
+            count = metadata.get("solid_count")
+            volume = metadata.get("volume_mm3")
+            if (
+                status not in ("SOLID_WATERTIGHT", "OPEN_SURFACE", "INVALID_GEOMETRY")
+                or type(count) is not int
+                or count < 0
+                or type(volume) not in (int, float)
+                or not math.isfinite(volume)
+                or not (staging / "model.step").is_file()
+                or (staging / "model.step").stat().st_size == 0
+                or not (staging / "model.stl").is_file()
+                or (staging / "model.stl").stat().st_size == 0
+            ):
+                raise RuntimeError("SMART_SOLID_WORKER_RESULT_INVALID")
+            targets = (
+                (staging / "model.step", step_path),
+                (staging / "model.stl", stl_path),
+            )
+            transaction = uuid.uuid4().hex
+            journal_path = step_path.parent / f".{step_path.name}.smart-solid-publish-{transaction}.json"
+            journal = {
+                "version": 1,
+                "transaction": transaction,
+                "state": "prepared",
+                "targets": [
+                    {"name": target.name, "existed": _smart_solid_file_status(target)}
+                    for _, target in targets
+                ],
+            }
+            for target in (step_path, stl_path):
+                backup = target.with_name(f".{target.name}.rollback-{transaction}")
+                if _smart_solid_file_status(backup):
+                    raise RuntimeError(f"SMART_SOLID_PUBLISH_BACKUP_COLLISION:{backup}")
+            _write_smart_solid_publish_journal(journal_path, journal)
+            try:
+                for (_, target), entry in zip(targets, journal["targets"]):
+                    if entry["existed"]:
+                        backup = target.with_name(f".{target.name}.rollback-{transaction}")
+                        os.replace(target, backup)
+                journal["state"] = "publishing"
+                _write_smart_solid_publish_journal(journal_path, journal)
+                for source, target in targets:
+                    os.replace(source, target)
+            except OSError as publish_error:
+                try:
+                    _recover_smart_solid_publication(
+                        journal_path, step_path, stl_path
+                    )
+                except (OSError, RuntimeError) as recovery_error:
+                    detail = str(recovery_error).partition(":")[2]
+                    raise RuntimeError(
+                        "SMART_SOLID_PUBLISH_ROLLBACK_FAILED:"
+                        + (detail or str(recovery_error))
+                    ) from publish_error
+                raise
+            journal["state"] = "committed"
+            _write_smart_solid_publish_journal(journal_path, journal)
+            _recover_smart_solid_publication(journal_path, step_path, stl_path)
+            return {
+                "topology": topology,
+                "solid_status": status,
+                "solid_count": count,
+                "volume_mm3": float(volume),
+            }
+        finally:
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait()
+            guard.close()
+
+
+def _run_isolated_step_validation(
+    path: Path,
+    *,
+    control_callback: Callable[[], None] | None = None,
+) -> bool:
+    """Freshly validate the current STEP artifact outside the API process."""
+    if not HAS_OCP:
+        return False
+    callback_failure = None
+
+    def invoke_control_callback() -> None:
+        nonlocal callback_failure
+        try:
+            control_callback()
+        except Exception as exc:
+            callback_failure = (exc, exc.__traceback__)
+            raise
+
+    try:
+        step_path = Path(path).resolve(strict=True)
+        if not step_path.is_file() or step_path.stat().st_size == 0:
+            return False
+        from .job_objects import JobObjectGuard
+
+        with tempfile.TemporaryDirectory(
+            prefix=".smart-step-validation-", dir=step_path.parent
+        ) as temporary:
+            result_path = Path(temporary) / "result.json"
+            command = [sys.executable]
+            if getattr(sys, "frozen", False):
+                command.append("--internal-smart-solid-worker")
+            else:
+                command.append(str(Path(__file__).with_name("smart_solid_worker.py")))
+            command.extend(
+                ["--validate-step", str(step_path), "--result", str(result_path)]
+            )
+            guard = JobObjectGuard(memory_budget_mb=0)
+            process = None
+            try:
+                process = subprocess.Popen(
+                    command,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    cwd=step_path.parent,
+                )
+                if not guard.assign_process(process):
+                    process.kill()
+                    process.wait()
+                    return False
+                process.stdin.write(b"GO\n")
+                process.stdin.flush()
+                process.stdin.close()
+                callback = (
+                    invoke_control_callback if control_callback is not None else None
+                )
+                if _wait_for_smart_worker(process, callback) != 0:
+                    return False
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+                valid = result.get("valid")
+                return valid if type(valid) is bool else False
+            finally:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait()
+                guard.close()
+    except Exception:
+        if callback_failure is not None:
+            error, traceback = callback_failure
+            raise error.with_traceback(traceback)
+        return False
 
 
 def _validated_volume_mm3(
@@ -284,6 +669,7 @@ class SmartGPUEngine:
         *,
         checkpoint_store: ReconstructionCheckpointStore | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
+        control_callback: Callable[[], None] | None = None,
     ) -> Dict[str, Any]:
         """Execute the full Smart GPU-accelerated Reverse Engineering Pipeline."""
         start_time = time.perf_counter()
@@ -670,63 +1056,18 @@ class SmartGPUEngine:
             report("solid_exported", "STARTED")
             topology = mesh_surface_topology(clean_vertices, clean_faces)
             if HAS_OCP:
-                # OpenCASCADE sewing into TopoDS_Solid.
-                from OCP.gp import gp_Pnt
-
-                sewing = BRepBuilderAPI_Sewing(1e-2)
-                for tri in clean_faces:
-                    p1 = gp_Pnt(
-                        float(clean_vertices[tri[0], 0]),
-                        float(clean_vertices[tri[0], 1]),
-                        float(clean_vertices[tri[0], 2]),
-                    )
-                    p2 = gp_Pnt(
-                        float(clean_vertices[tri[1], 0]),
-                        float(clean_vertices[tri[1], 1]),
-                        float(clean_vertices[tri[1], 2]),
-                    )
-                    p3 = gp_Pnt(
-                        float(clean_vertices[tri[2], 0]),
-                        float(clean_vertices[tri[2], 1]),
-                        float(clean_vertices[tri[2], 2]),
-                    )
-                    poly = BRepBuilderAPI_MakePolygon(p1, p2, p3, True)
-                    if poly.IsDone():
-                        face_maker = BRepBuilderAPI_MakeFace(poly.Wire())
-                        if face_maker.IsDone():
-                            sewing.Add(face_maker.Face())
-
-                sewing.Perform()
-                sewed_shape = sewing.SewedShape()
-
-                solid_result = None
-                if topology["all_components_watertight"]:
-                    solid_result = _closed_solid_compound(
-                        sewed_shape, expected_count=topology["closed_component_count"]
-                    )
-
-                if solid_result is not None:
-                    solid, solid_count = solid_result
-                    solid_status = "SOLID_WATERTIGHT"
-                else:
-                    solid = cq.Shape(sewed_shape)
-                    if topology["nonmanifold_edges"] > 0:
-                        solid_status = "INVALID_GEOMETRY"
-                    elif topology["boundary_edges"] > 0:
-                        solid_status = "OPEN_SURFACE"
-                    else:
-                        solid_status = "INVALID_GEOMETRY"
-
-                from OCP.GProp import GProp_GProps
-                from OCP.BRepGProp import BRepGProp
-
-                props = GProp_GProps()
-                BRepGProp.VolumeProperties_s(solid.wrapped, props)
-                volume_mm3 = float(props.Mass())
-
-                # Export STEP & STL via CadQuery Shape exporters.
-                solid.exportStep(str(step_path))
-                solid.exportStl(str(stl_path))
+                solid_result = _run_smart_solid_worker(
+                    clean_vertices,
+                    clean_faces,
+                    topology,
+                    step_path,
+                    stl_path,
+                    control_callback=control_callback,
+                )
+                topology = solid_result["topology"]
+                solid_status = solid_result["solid_status"]
+                solid_count = solid_result["solid_count"]
+                volume_mm3 = solid_result["volume_mm3"]
             save_checkpoint(
                 "solid_exported",
                 {},
@@ -825,7 +1166,9 @@ class SmartGPUEngine:
             json.dumps(cad_ir, indent=2), encoding="utf-8"
         )
 
-        step_roundtrip = validate_step_roundtrip(step_path)
+        step_roundtrip = _run_isolated_step_validation(
+            step_path, control_callback=control_callback
+        )
         if not step_roundtrip and solid_status != "OPEN_SURFACE":
             solid_status = "INVALID_GEOMETRY"
         result_quality = classify_reconstruction_result(

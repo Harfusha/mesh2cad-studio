@@ -99,6 +99,11 @@ uvádí použitý backend a důvod přechodu. Výsledný STEP stále vyžaduje k
 
 ## CPU, CUDA a lokální modely
 
+SMART úlohu lze pozastavit nebo zrušit během tvorby tělesa i STEP validace;
+ostatní fáze zastaví na bezpečné hranici. **Resume job** použije poslední
+platný checkpoint, pokud je dostupný, jinak začne ze zdroje. Přerušená fáze
+se při pokračování provede znovu a sama o sobě nepublikuje kandidáta.
+
 Windows GPU extra používá PyTorch/CUDA. CadQuery/OpenCASCADE pracuje na CPU;
 Rust geometry core zrychluje vybrané výpočty na CPU. Aktuální distribuční lock je
 Windows/Python 3.11 s volitelným zdrojovým extra `gpu` a PyTorch CUDA 13.0.

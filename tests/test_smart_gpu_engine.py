@@ -578,15 +578,29 @@ def test_only_roundtripped_watertight_solid_reports_volume():
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
-def test_smart_gpu_pipeline_fandisk(tmp_path):
+def test_smart_gpu_pipeline_fandisk(tmp_path, monkeypatch):
     if not FANDISK.is_file():
         pytest.skip("Fandisk scan fixture not downloaded")
 
+    from scan2cad_recovery import smart_cad_engine
+
+    worker_results = []
+    run_worker = smart_cad_engine._run_smart_solid_worker
+
+    def observe_worker(*args, **kwargs):
+        result = run_worker(*args, **kwargs)
+        worker_results.append(result)
+        return result
+
+    monkeypatch.setattr(smart_cad_engine, "_run_smart_solid_worker", observe_worker)
     engine = SmartGPUEngine()
     out = tmp_path / "smart_fandisk_out"
     res = engine.process_and_reconstruct(FANDISK, out, scale_mm=1.0)
 
     assert res["status"] == "SUCCESS"
+    assert len(worker_results) == 1
+    assert worker_results[0]["solid_status"] == "SOLID_WATERTIGHT"
+    assert worker_results[0]["solid_count"] > 0
     assert res["volume_mm3"] > 0
     assert (out / "model.step").is_file()
     assert (out / "model.step").stat().st_size > 1000

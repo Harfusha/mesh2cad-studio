@@ -74,9 +74,9 @@ důvod a pomocí **Retry build** spusťte nový pokus.
 Pokud zjednodušení změnilo hranici, strukturu sítě nebo mezeru mezi jejími
 částmi, zkuste ověřenou síť s menším počtem ploch a zachovanými detaily.
 
-**Pause after this stage** čeká na bezpečné dokončení aktuální fáze.
-**Restart from source data** spouští zpracování znovu ze zdrojových dat; není to
-příslib pokračování ve stejném rozběhnutém výpočtu. Před opakováním po chybě
+Pozastavení nebo zrušení může chvíli trvat. Úloha se zastaví bezpečně.
+**Resume job** pokračuje z posledního uloženého kroku, pokud je dostupný;
+jinak zpracování začne znovu ze zdrojových dat. Před opakováním po chybě
 zkontrolujte zobrazený důvod a aktuální zdroje projektu.
 
 ## 4. Review & export — zkontrolujte a exportujte
