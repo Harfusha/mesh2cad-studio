@@ -93,3 +93,20 @@ A focused profile of the same test on the `7f3b11e` working tree recorded 35,367
 On the candidate working tree based on `7f3b11e`, Windows/Python 3.11, the new native DLL passed 39 focused Python tests and 65 Rust tests; the adaptive resume test passed once in 12.30 seconds. The selected Python checks used `tests/test_triangle_distance_rust_sensitivity.py tests/test_closest_surface_precision.py tests/test_validation_surface_distance_precision.py tests/test_reviewed_mesh_reduction.py` with `SCAN2CAD_TEST_RUST_DLL` pointing to the newly built DLL. Rust formatting, focused Ruff, and standard `cargo clippy -- -D warnings` passed. An additional `cargo clippy --all-targets -- -D warnings` did not pass: two existing test-only `chunks_exact_to_as_chunks` warnings occur outside the changed kernel. A complete suite and frozen build for this candidate have not been verified.
 
 The checked-in Windows runtime DLL was subsequently replaced by the locally built library with SHA-256 `f1958f1f87ff2784a3bb893877409689bee61ab06af02368e8a99068876a4a5f`. On the `e94b6c6` working tree with this DLL staged at its normal package path, the same 39 focused Python tests passed without overriding the loader. Two existing tests were updated to exercise both the combined ABI and the previous fallback explicitly. These checks do not substitute for rebuilding or validating a release package.
+
+## Focused checks on consolidated source
+
+On commit `3b2d1cf27c014d5ec72ce1d1fe8fb07f0be0b9b3`, Windows x64/Python 3.11, with OMP and OpenBLAS limited to one thread, the following local checks passed. The checked-in DLL was loaded from its normal package path. Each run emitted the existing Starlette/httpx deprecation warning.
+
+```text
+uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_triangle_distance_rust_sensitivity.py tests/test_closest_surface_precision.py tests/test_validation_surface_distance_precision.py tests/test_reviewed_mesh_reduction.py tests/test_guided_gui.py tests/test_mcp_tool_contract.py tests/test_studio_locale_packaging.py
+# 42 passed; TypeScript build first used the checkout's compiler and the existing node type definitions from the master checkout.
+uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_api_scan_upload_concurrency.py::test_disk_full_during_upload_publication_preserves_previous_scan tests/test_workflow_lifecycle_contract.py
+# 22 passed; disk-full errors are simulated.
+uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_multiscan_workflow.py tests/test_multiscan_registration.py
+# 67 passed.
+uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_cross_symmetry_mcp.py
+# 5 passed, including a real stdio MCP exchange.
+```
+
+These commands additionally used distinct `--basetemp` directories under `D:\CodexScratch`. They are focused checks, not a complete suite. A full non-browser run on the earlier `adb51e2` revision collected 3,609 selected tests but did not start: the process timed out after 15 minutes without the 10 GiB free-memory safety reserve. Its receipt is `D:\CodexScratch\scan2cad-release-2e18acc\pytest-sharded-adb51e2-all-native-receipt.json`. A complete run on `3b2d1cf` remains outstanding.
