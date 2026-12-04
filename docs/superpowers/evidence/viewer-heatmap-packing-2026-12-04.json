@@ -1,0 +1,32 @@
+{
+  "captured_at_utc": "2026-12-04T07:54:33Z",
+  "revision": "8fde1af2b7c27f240a0001c537eac9a64a6d9232",
+  "command": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/benchmark_viewer_heatmap.mts",
+  "runtime": "Node v22.14.0",
+  "platform": "Windows 11 Pro 10.0.26300",
+  "processor": "AMD Ryzen 7 7800X3D 8-Core Processor",
+  "input_groups": 5000,
+  "output_float_values": 15000,
+  "warmup_calls_per_variant": 30,
+  "paired_samples": 11,
+  "calls_per_sample": 40,
+  "exact_parity": true,
+  "samples_ms_per_call": {
+    "baseline": [0.754365, 0.6722425000000005, 0.5066099999999999, 0.4565624999999997, 0.5347999999999999, 0.5809925, 0.5647124999999995, 0.56631, 0.5383200000000002, 0.5618499999999997, 0.5569174999999987],
+    "candidate": [0.06175749999999987, 0.06800999999999995, 0.048904999999999886, 0.04849749999999986, 0.060932499999999834, 0.06350249999999988, 0.06000000000000085, 0.06047250000000019, 0.04862750000000062, 0.059704999999999585, 0.05799750000000046]
+  },
+  "median_ms_per_call": {
+    "baseline": 0.5618499999999997,
+    "candidate": 0.06000000000000085,
+    "speedup": 9.364
+  },
+  "sha256": {
+    "benchmark_script": "71E2703D0974E5DA17A0827C52C4567157956633D895D4754A627D055EE69A18",
+    "typescript_source": "C14B3887347213C6855808201C6AC2EA61FAAF2659177B811E3E38091465651B",
+    "compiled_asset": "436B11D2764640B10AEEA57D7E368ABE0DED0473E0FDBA39120BD99BC29C9087"
+  },
+  "scope_limitations": [
+    "Measures only CPU point-packing helper, not full viewer, GPU upload, browser frame time or end-to-end workflow.",
+    "Input is synthetic; this is not physical scan or headset evidence."
+  ]
+}
