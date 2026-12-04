@@ -12,7 +12,7 @@ export interface Scan2CADViewer {
   showFixtureComparison(visible: boolean): void;
   setSymmetryHeatmap(heatmap: any): void;
   clearSymmetryHeatmap(): void;
-  setDeviationHeatmap(heatmap: any): void;
+  setDeviationHeatmap(heatmap: unknown): void;
   setDeviationAvailable(available: boolean): void;
   clearDeviationHeatmap(): void;
   setGhostWireframe(wireframe: Scan2CADGhostWireframeSpec): void;
@@ -141,6 +141,26 @@ declare global {
   }
   interface Window {
     scan2cadViewer?: Scan2CADViewer;
+    Scan2CADViewerDeviationController: {
+      create(dependencies: {
+        modeSelect: HTMLSelectElement | null;
+        legend: HTMLElement | null;
+        getHeatmap(): DeviationHeatmap | null;
+        setHeatmap(value: DeviationHeatmap | null): void;
+        setSymmetryEnabled(value: boolean): void;
+        localizedError(message: () => string): Error;
+        translate(key: string, values?: Record<string, string | number>): string;
+        bindText(element: Element | null, render: () => string): unknown;
+        draw(): void;
+        rebin(value: DeviationHeatmap, toleranceMm: number): unknown;
+      }): {
+        set(data: unknown): void;
+        clear(): void;
+        setAvailable(available: boolean): void;
+        setTolerance(toleranceMm: number): void;
+        renderLegend(): void;
+      };
+    };
     Scan2CADGhostWireframe?: {
       buildGhostWireframe(type: string, params: unknown): number[];
     };

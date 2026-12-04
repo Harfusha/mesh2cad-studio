@@ -48,7 +48,8 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
                          "dist/viewer-picking.js", "dist/viewer-lifecycle.js", "dist/unknown-region-geometry.js",
                          "dist/camera-projection.js", "dist/symmetry-heatmap.js", "dist/deviation-heatmap.js",
                          "dist/audio-inspection.js", "dist/viewer-layers.js", "dist/viewer-evidence.js",
-                         "dist/viewer-fit.js", "dist/ghost-wireframe.js", "viewer.js"):
+                         "dist/viewer-fit.js", "dist/viewer-deviation-controller.js",
+                         "dist/ghost-wireframe.js", "viewer.js"):
                 page.add_script_tag(path=str(ROOT / "web" / name))
             result = page.evaluate('''async () => {
               const viewer = window.scan2cadViewer;

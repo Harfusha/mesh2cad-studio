@@ -35,6 +35,14 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  let symmetryHeatmap=null,deviationHeatmap=null,symmetryHeatmapEnabled=false;
  const heatmapModeSelect=document.getElementById('viewer-heatmap-mode');
  const heatmapLegend=document.getElementById('viewer-heatmap-legend');
+ const deviationController=window.Scan2CADViewerDeviationController.create({
+   modeSelect:heatmapModeSelect,legend:heatmapLegend,getHeatmap:()=>deviationHeatmap,
+   setHeatmap:value=>{deviationHeatmap=value},setSymmetryEnabled:value=>{symmetryHeatmapEnabled=value},
+   localizedError,translate:(key,values)=>t(key,values),bindText,draw,
+   rebin:(heatmap,tolerance)=>window.Scan2CADDeviationHeatmap?.rebinDeviation(heatmap,tolerance)
+ });
+ const {clear:clearDeviationHeatmap,set:setDeviationHeatmap,setAvailable:setDeviationAvailable,
+   setTolerance:setDeviationTolerance,renderLegend:renderDeviationLegend}=deviationController;
  const heatmapBuffers=[];
  let axisGizmo=null,axisGizmoMove=null,axisPointer=null;
  let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
@@ -579,26 +587,6 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    if(heatmapLegend){heatmapLegend.hidden=true;bindText(heatmapLegend,()=>'');}
    draw();
  }
- function clearDeviationHeatmap(){
-   deviationHeatmap=null;
-   if(heatmapModeSelect){heatmapModeSelect.value=heatmapModeSelect.value==='deviation'?'scan':heatmapModeSelect.value;heatmapModeSelect.querySelector('option[value="deviation"]')?.setAttribute('disabled','');}
-   if(heatmapLegend&&heatmapModeSelect?.value==='scan'){heatmapLegend.hidden=true;bindText(heatmapLegend,()=>'');}
-   draw();
- }
- function setDeviationHeatmap(data){
-   if(!data||!Array.isArray(data.points)||data.points.length>5000||data.points.some(point=>!Array.isArray(point)||point.length!==3||point.some(value=>!Number.isFinite(value)))||!Array.isArray(data.groups)||data.groups.length!==5||!Number.isSafeInteger(data.totalCount)||
-      !Number.isFinite(data.maxDeviationMm)||data.groups.some(group=>!Array.isArray(group)||group.length>5000||group.some(point=>!Array.isArray(point)||point.length!==3||point.some(value=>!Number.isFinite(value)))))
-     throw localizedError(()=>(t("viewer.setDeviationHeatmap.invalid.ply.deviation.map")));
-   deviationHeatmap=data;
-   heatmapModeSelect?.querySelector('option[value="deviation"]')?.removeAttribute('disabled');
-   if(heatmapModeSelect){heatmapModeSelect.value='deviation';symmetryHeatmapEnabled=false;}
-   if(heatmapLegend){heatmapLegend.hidden=false;bindText(heatmapLegend,()=>t("viewer.setDeviationHeatmap.cad.scan.mm.0.to.sample.approximate.map",{p1:data.maxDeviationMm.toFixed(3),p2:data.points.length,p3:data.totalCount}));}
-   draw();
- }
- function setDeviationAvailable(available){
-   clearDeviationHeatmap();
-   if(available)heatmapModeSelect?.querySelector('option[value="deviation"]')?.removeAttribute('disabled');
- }
  function setSymmetryHeatmap(options){
    if(scanUnits!=='mm'||!Number.isFinite(scanSamplingResolution)||scanSamplingResolution<=0)
      throw localizedError(()=>(t("viewer.setSymmetryHeatmap.a.symmetry.map.requires.confirmed.mm.scale.and")));
@@ -622,7 +610,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  heatmapModeSelect?.addEventListener('change',()=>{
    symmetryHeatmapEnabled=heatmapModeSelect.value==='symmetry'&&Boolean(symmetryHeatmap);
    if(heatmapLegend)heatmapLegend.hidden=!symmetryHeatmapEnabled;
-   if(heatmapModeSelect.value==='deviation'&&deviationHeatmap&&heatmapLegend){heatmapLegend.hidden=false;bindText(heatmapLegend,()=>t("viewer.setDeviationHeatmap.cad.scan.mm.0.to.sample.approximate.map",{p1:deviationHeatmap.maxDeviationMm.toFixed(3),p2:deviationHeatmap.points.length,p3:deviationHeatmap.totalCount}));}
+   renderDeviationLegend();
    window.dispatchEvent(new CustomEvent('scan2cad-heatmap-change',{detail:{mode:heatmapModeSelect.value}}));
    draw();
  });
@@ -1062,15 +1050,6 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     else if(name==='isometric'||name==='reset'){tYaw=.65;tPitch=.38;}
     tZoom=fitVisibleGeometryZoom(tYaw,tPitch);
     animateView(tYaw,tPitch,tZoom);
-  }
-  function setDeviationTolerance(tolMm){
-    if(!deviationHeatmap||!window.Scan2CADDeviationHeatmap?.rebinDeviation)return;
-    deviationHeatmap=window.Scan2CADDeviationHeatmap.rebinDeviation(deviationHeatmap,tolMm);
-    if(heatmapLegend){
-      heatmapLegend.hidden=false;
-      bindText(heatmapLegend,()=>t("viewer.setDeviationTolerance.cad.scan.tolerance.mm.green.within.tolerance.red",{p1:Number(tolMm).toFixed(3),p2:deviationHeatmap.points.length}));
-    }
-    draw();
   }
   document.querySelectorAll('[data-cad-view]').forEach(btn=>{
     btn.addEventListener('click',()=>setView(btn.dataset.cadView));

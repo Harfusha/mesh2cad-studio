@@ -25,6 +25,7 @@ interface ViewerApi {
   setCadPreview(data: unknown): void;
   setDeviationHeatmap(data: unknown): void;
   clearDeviationHeatmap(): void;
+  setDeviationTolerance(toleranceMm: number): void;
   setView(view: string): void;
   selectCadFeature(featureId: string): boolean;
 }
@@ -175,6 +176,8 @@ const cameraSource = readFileSync(path.resolve('web/dist/camera-projection.js'),
 vm.runInNewContext(cameraSource, { window: viewerWindow, globalThis: viewerWindow });
 const fitSource = readFileSync(path.resolve('web/dist/viewer-fit.js'), 'utf8');
 vm.runInNewContext(fitSource, { window: viewerWindow, globalThis: viewerWindow });
+const deviationControllerSource = readFileSync(path.resolve('web/dist/viewer-deviation-controller.js'), 'utf8');
+vm.runInNewContext(deviationControllerSource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
   ' window.scan2cadViewer={',
@@ -236,6 +239,8 @@ viewerWindow.scan2cadViewer.setDeviationHeatmap({
   points: sparse, groups: [sparse, [], [], [], []], totalCount: 1, maxDeviationMm: 1,
 });
 assert.deepEqual(uploadedValues.at(-1), Array.from(new Float32Array(sparse.flat())), 'sparse data preserves existing flattening');
+viewerWindow.scan2cadViewer.setDeviationTolerance(0.25);
+assert.deepEqual(uploadedValues.at(-1), Array.from(new Float32Array(sparse.flat())), 'tolerance update preserves the loaded heatmap points');
 glLost = true;
 viewerCanvas.dispatch('webglcontextlost', {preventDefault() {}});
 glLost = false;
