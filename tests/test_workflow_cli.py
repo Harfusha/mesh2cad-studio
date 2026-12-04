@@ -722,3 +722,296 @@ def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
         thread.join(timeout=10)
         listener.close()
         assert not thread.is_alive()
+
+
+@pytest.mark.integration
+def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
+    import asyncio
+    import os
+    import sys
+    from datetime import timedelta
+
+    import httpx
+    import numpy as np
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    from conftest import PLY, ROOT
+    from scan2cad_recovery import api
+
+    checkpoint_saved = threading.Event()
+    checkpoint_resumed = threading.Event()
+    stop_test_engine = threading.Event()
+    engine_stops = []
+    checkpoints_seen = []
+
+    class BlockedCheckpointEngine:
+        def process_and_reconstruct(
+            self,
+            _source,
+            _output,
+            *,
+            checkpoint_store,
+            progress_callback,
+            control_callback,
+            **_kwargs,
+        ):
+            latest = checkpoint_store.load_latest()
+            stage = latest[0] if latest else None
+            checkpoints_seen.append(stage)
+            if stage is None:
+                checkpoint_store.save(
+                    "scan_loaded", {"points": np.zeros((1, 3))}, {"kind": "ply"}
+                )
+                progress_callback(
+                    {
+                        "type": "STAGE_COMPLETED",
+                        "stage": "scan_loaded",
+                        "completed_stages": 1,
+                        "total_stages": 7,
+                    }
+                )
+                checkpoint_saved.set()
+            else:
+                progress_callback(
+                    {
+                        "type": "STAGE_STARTED",
+                        "stage": "point_cloud_analyzed",
+                        "completed_stages": 1,
+                        "total_stages": 7,
+                    }
+                )
+                checkpoint_resumed.set()
+            try:
+                while not stop_test_engine.wait(0.01):
+                    control_callback()
+                raise RuntimeError("Test cleanup stopped the simulated engine")
+            except api.ReconstructionPauseRequested:
+                engine_stops.append(stage)
+                raise
+
+    monkeypatch.setattr(api, "SMART_RECONSTRUCTION_AVAILABLE", True)
+    monkeypatch.setattr(api, "_new_smart_gpu_engine", BlockedCheckpointEngine)
+    data_dir = tmp_path / "smart-mcp-api-store"
+    token = "smart-mcp-stdio-integration-token-123456"
+    app = create_app(data_dir, token)
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(16)
+    endpoint = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+    thread.start()
+
+    child_pid_file = tmp_path / "smart-mcp-child.pid"
+    sitecustomize_dir = tmp_path / "smart-mcp-child-instrument"
+    sitecustomize_dir.mkdir()
+    (sitecustomize_dir / "sitecustomize.py").write_text(
+        "import os\n"
+        "from pathlib import Path\n"
+        f"Path({json.dumps(str(child_pid_file))}).write_text(str(os.getpid()), encoding='ascii')\n",
+        encoding="utf-8",
+    )
+    child_env = {
+        "PYTHONPATH": os.pathsep.join((str(sitecustomize_dir), str(ROOT))),
+        "SCAN2CAD_API_ENDPOINT": endpoint,
+        "SCAN2CAD_SESSION_TOKEN": token,
+    }
+    child_handle = None
+    kernel = None
+    child_pid = None
+
+    def wait_for_status(client, status_url, expected, timeout=10):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            response = client.get(status_url)
+            assert response.status_code == 200, response.text
+            state = response.json()
+            if state["status"] == expected:
+                return state
+            time.sleep(0.02)
+        raise AssertionError(f"Workflow did not reach {expected}: {state}")
+
+    def wait_for_worker_exit(workflow_id, timeout=5):
+        name = f"scan2cad-reconstruction-{workflow_id}"
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not any(t.name == name and t.is_alive() for t in threading.enumerate()):
+                return
+            time.sleep(0.02)
+        pytest.fail(f"Reconstruction worker {workflow_id} did not exit")
+
+    async def exercise_mcp(workflow_id, project_id, status_url):
+        nonlocal child_handle, child_pid, kernel
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)],
+            cwd=ROOT,
+            env=child_env,
+        )
+        try:
+            async with stdio_client(params) as (read_stream, write_stream):
+                async with ClientSession(
+                    read_stream,
+                    write_stream,
+                    read_timeout_seconds=timedelta(seconds=45),
+                ) as session:
+                    await session.initialize()
+                    assert child_pid_file.is_file(), "MCP stdio child did not report its PID"
+                    child_pid = int(child_pid_file.read_text(encoding="ascii"))
+                    if os.name == "nt":
+                        import ctypes
+                        from ctypes import wintypes
+
+                        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+                        kernel.OpenProcess.restype = wintypes.HANDLE
+                        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+                        kernel.WaitForSingleObject.restype = wintypes.DWORD
+                        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+                        kernel.CloseHandle.restype = wintypes.BOOL
+                        child_handle = kernel.OpenProcess(0x00100000, False, child_pid)
+                        assert child_handle, "Could not open MCP child for exit verification"
+
+                    async def control(action):
+                        result = await session.call_tool(
+                            f"workflow_{action}",
+                            {"project_id": project_id, "workflow_id": workflow_id},
+                        )
+                        assert not result.isError and result.content, result
+                        return json.loads(result.content[0].text)
+
+                    assert checkpoint_saved.wait(10), "Engine did not save its first checkpoint"
+                    checkpoint_file = (
+                        data_dir
+                        / "reconstruction-jobs"
+                        / project_id
+                        / workflow_id
+                        / "checkpoints"
+                        / "scan_loaded.s2ccp"
+                    )
+                    assert checkpoint_file.is_file()
+                    first_pause = await control("pause")
+                    assert first_pause["status"] == "PAUSE_REQUESTED"
+                    first_state = wait_for_status(client, status_url, "PAUSED")
+                    wait_for_worker_exit(workflow_id)
+                    assert first_state["last_saved_stage"] == "scan_loaded"
+                    assert first_state["result"] is None and first_state["error"] is None
+
+                    resumed = await control("resume")
+                    assert resumed["status"] == "RUNNING"
+                    assert resumed["resumed_from_saved_stage"] is True
+                    assert checkpoint_resumed.wait(10), "Engine did not resume from checkpoint"
+                    running = wait_for_status(client, status_url, "RUNNING")
+                    assert running["last_saved_stage"] == "scan_loaded"
+                    assert running["result"] is None and running["error"] is None
+
+                    second_pause = await control("pause")
+                    assert second_pause["status"] == "PAUSE_REQUESTED"
+                    final_state = wait_for_status(client, status_url, "PAUSED")
+                    wait_for_worker_exit(workflow_id)
+                    assert final_state["last_saved_stage"] == "scan_loaded"
+                    assert final_state["result"] is None and final_state["error"] is None
+        finally:
+            if child_handle:
+                try:
+                    assert kernel.WaitForSingleObject(child_handle, 5000) == 0, (
+                        f"MCP stdio child process {child_pid} survived transport shutdown"
+                    )
+                finally:
+                    kernel.CloseHandle(child_handle)
+            elif os.name != "nt" and child_pid is not None:
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(child_pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(0.05)
+                else:
+                    pytest.fail(f"MCP stdio child process {child_pid} survived transport shutdown")
+
+    workflow_id = None
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert server.started
+        with httpx.Client(
+            base_url=endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        ) as client:
+            project = client.post("/api/v1/projects", json={"name": "MCP SMART checkpoint"})
+            assert project.status_code == 201, project.text
+            project_id = project.json()["id"]
+            upload = client.post(
+                f"/api/v1/projects/{project_id}/upload?expected_revision=0&filename=fixture.ply",
+                content=PLY.read_bytes(),
+                headers={"Content-Type": "application/octet-stream"},
+            )
+            assert upload.status_code == 201, upload.text
+            asset_id = upload.json()["asset_id"]
+            calibrated = client.post(
+                f"/api/v1/projects/{project_id}/calibrate",
+                json={
+                    "expected_revision": 1,
+                    "asset_id": asset_id,
+                    "scale_mm_per_source_unit": 1.0,
+                    "reference_id": "test physical reference",
+                    "user_confirmed": True,
+                },
+            )
+            assert calibrated.status_code == 200, calibrated.text
+            created = client.post(
+                f"/api/v1/projects/{project_id}/smart-gpu/reconstruction-jobs",
+                json={
+                    "expected_revision": 2,
+                    "asset_id": asset_id,
+                    "user_confirmed": True,
+                    "enable_design_intent": False,
+                },
+            )
+            assert created.status_code == 202, created.text
+            workflow_id = created.json()["id"]
+            status_url = (
+                f"/api/v1/projects/{project_id}/smart-gpu/reconstruction-jobs/{workflow_id}"
+            )
+            assert checkpoint_saved.wait(10), "Engine did not save its first checkpoint"
+            asyncio.run(exercise_mcp(workflow_id, project_id, status_url))
+
+            state = client.get(status_url).json()
+            assert state["status"] == "PAUSED"
+            assert state["result"] is None and state["error"] is None
+            assert checkpoints_seen == [None, "scan_loaded"]
+            assert engine_stops == [None, "scan_loaded"]
+            with app.state.project_store.connect() as connection:
+                events = []
+                for row in connection.execute(
+                    "SELECT type,payload FROM events WHERE project_id=?",
+                    (project_id,),
+                ):
+                    if json.loads(row["payload"]).get("workflow_id") == workflow_id:
+                        events.append(row["type"])
+                candidate_id = json.loads(
+                    connection.execute(
+                        "SELECT payload FROM workflows WHERE id=?", (workflow_id,)
+                    ).fetchone()[0]
+                )["candidate_id"]
+                artifact_count = connection.execute(
+                    "SELECT COUNT(*) FROM artifacts WHERE candidate_id=?", (candidate_id,)
+                ).fetchone()[0]
+            assert events.count("RECONSTRUCTION_PAUSED") == 2
+            assert "RECONSTRUCTION_RESUME_REQUESTED" in events
+            assert "RECONSTRUCTION_COMPLETED" not in events
+            assert artifact_count == 0
+    finally:
+        stop_test_engine.set()
+        try:
+            if workflow_id is not None:
+                wait_for_worker_exit(workflow_id)
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+            listener.close()
+            assert not thread.is_alive()
