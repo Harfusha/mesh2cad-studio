@@ -36,5 +36,5 @@ test('loads cleaning transforms before app code and removes the JavaScript helpe
   assert.ok(transformIndex >= 0 && appIndex > transformIndex);
   const app = readFileSync(path.resolve('web/app.js'), 'utf8');
   assert.doesNotMatch(app, /function\s+rotateCleanVector\s*\(/);
-  assert.equal((app.match(/Scan2CADCleanMath\.rotateVector/g) ?? []).length, 5);
+  assert.equal((app.match(/Scan2CADCleanMath\.rotateVector/g) ?? []).length, 4);
 });

@@ -3353,35 +3353,27 @@ function renderCleaningReview(result){
  $('clean-mask-controls').hidden=true;
  $('clean-confirm-wrap').hidden=['MIRROR_CROSS','ROTATIONAL_AXIS'].includes(result.kind)&&!(result.mesh_review?.status==='REVIEW_REQUIRED'&&result.mesh_review?.mask_sha256&&result.mesh_review?.after_preview);$('clean-accept').disabled=true;
 }
+const cleaningGizmoController=window.Scan2CADCleaningGizmos.create({
+ translate:(key,values)=>t(key,values),formatVector:vector=>fmtCleanVector(vector),
+ getManualCut:()=>({active:$('cleaning-kind')?.value==='manual',fields:['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim())}),
+ clearAxisGizmo:()=>window.scan2cadViewer?.clearAxisGizmo(),
+ setAxisGizmo:(spec,moved)=>window.scan2cadViewer?.setAxisGizmo(spec,moved),
+ setManualCutOrigin:values=>['px','py','pz'].forEach((key,index)=>$('clean-cut-'+key).value=values[index]),
+ markManualChanged:()=>markCleaningChanged(),updateManual:()=>updateManualCutGizmo(),
+ getAxisEdit:()=>({
+  base:cleanState.axisOrigin||null,direction:cleanState.axisDirection||null,normals:cleanState.crossNormals||null,
+  mode:$('clean-symmetry-mode')?.value||'',translation:['tx','ty','tz'].map(key=>Number($('clean-axis-'+key).value||0)),
+  rotation:['x','y','z'].map(key=>Number($('clean-axis-r'+key).value||0)),gizmo:$('clean-axis-gizmo').value,
+ }),
+ rotateVector:(vector,angles)=>window.Scan2CADCleanMath.rotateVector(vector,angles),
+ setAxisTranslation:values=>['tx','ty','tz'].forEach((key,index)=>$('clean-axis-'+key).value=values[index]),
+ markAxisChanged:()=>markAxisChanged(),bindAxisCenter:message=>bindText($('clean-axis-center'),message),
+});
 function updateManualCutGizmo(){
- if($('cleaning-kind')?.value!=='manual')return;
- const fields=['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim());
- if(fields.some(value=>value==='')){window.scan2cadViewer?.clearAxisGizmo();return;}
- const values=fields.map(Number),origin=values.slice(0,3),normal=values.slice(3);
- const normSquared=normal.reduce((sum,value)=>sum+value*value,0);
- if(!values.every(Number.isFinite)||normSquared<1e-18){window.scan2cadViewer?.clearAxisGizmo();return;}
- window.scan2cadViewer?.setAxisGizmo({origin,direction:normal,gizmo:'cross',
-  get label(){return t("app.updateManualCutGizmo.drag.the.removal.boundary")},get description(){return t("app.updateManualCutGizmo.adjustable.removal.boundary.in.the.scan.preview")}},moved=>{
-   const distance=moved.reduce((sum,value,i)=>sum+(value-origin[i])*normal[i],0)/normSquared;
-   ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=(origin[i]+distance*normal[i]).toFixed(4));
-   markCleaningChanged();updateManualCutGizmo();
-  });
+ cleaningGizmoController.updateManual();
 }
 function updateAxisGizmoPreview(){
- const base=cleanState.axisOrigin,direction=cleanState.axisDirection;
- const mode=$('clean-symmetry-mode')?.value;
- if(!base||!direction||!['ROTATIONAL_AXIS','MIRROR_CROSS'].includes(mode))return;
- const translation=['tx','ty','tz'].map(k=>Number($('clean-axis-'+k).value||0));
- const rotation=['x','y','z'].map(k=>Number($('clean-axis-r'+k).value||0));
- const origin=base.map((value,i)=>value+translation[i]);
- const rotated=window.Scan2CADCleanMath.rotateVector(direction,rotation);
- const directions=mode==='MIRROR_CROSS'?cleanState.crossNormals?.map(v=>window.Scan2CADCleanMath.rotateVector(v,rotation)):undefined;
- if(mode==='MIRROR_CROSS'&&!directions)return;
- window.scan2cadViewer?.setAxisGizmo({origin,direction:rotated,gizmo:mode==='MIRROR_CROSS'?'cross':$('clean-axis-gizmo').value,directions},moved=>{
-  markAxisChanged();
-  ['tx','ty','tz'].forEach((key,i)=>$('clean-axis-'+key).value=(moved[i]-base[i]).toFixed(4));
-  bindText($('clean-axis-center'),()=>t("app.updateAxisGizmoPreview.axis.center.dragging.adjusts.the.proposal.recalculate.before",{p1:fmtCleanVector(moved)}));
- });
+ cleaningGizmoController.updateAxis();
 }
 function markCrossPreviewStale(){
  if(state.cleanWorkflow?.kind!=='MIRROR_CROSS')return;
