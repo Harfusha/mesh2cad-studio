@@ -793,6 +793,9 @@ def test_tauri_and_unity_share_project_asset_revision_handoff():
         assert f'.env("{name}"' in environment
         assert f'GetEnvironmentVariable("{name}")' in bootstrap
 
+    assert 'IsPcvrIdentifier(project, "project-")' in bootstrap
+    assert 'IsPcvrIdentifier(asset, "asset-")' in bootstrap
+    assert "NumberStyles.None" in bootstrap
     assert "pcvr_environment_removes_unselected_project_handoff" in tauri
     assert "pcvr_environment_sets_the_validated_project_handoff" in tauri
 

@@ -2,6 +2,7 @@
 // Keeps the bearer secret OUT of serialized Unity scenes and Git repository.
 #nullable enable
 using System;
+using System.Globalization;
 using UnityEngine;
 
 namespace Scan2CAD.PCVR
@@ -32,17 +33,32 @@ namespace Scan2CAD.PCVR
                 bridge.ConfigureConnection(token);
                 // All project/source variables are OPTIONAL when the headset
                 // includes QuestVrWorkspace: project selection occurs in VR.
-                if (!string.IsNullOrEmpty(pid) && !string.IsNullOrEmpty(aid) &&
-                    int.TryParse(rawRevision, out int revision))
+                if (pid is { } project && aid is { } asset &&
+                    IsPcvrIdentifier(project, "project-") && IsPcvrIdentifier(asset, "asset-") &&
+                    int.TryParse(rawRevision, NumberStyles.None, CultureInfo.InvariantCulture, out int revision))
                 {
-                    bridge.SelectProject(pid, revision);
-                    bridge.SelectCaptureSource(aid, revision);
+                    bridge.SelectProject(project, revision);
+                    bridge.SelectCaptureSource(asset, revision);
                 }
             }
             catch (Exception error)
             {
                 Debug.LogError("Scan2CAD PCVR bootstrap failed: " + error.GetType().Name);
             }
+        }
+
+        private static bool IsPcvrIdentifier(string? value, string prefix)
+        {
+            if (value is null || value.Length != prefix.Length + 24 ||
+                !value.StartsWith(prefix, StringComparison.Ordinal)) return false;
+
+            for (var index = prefix.Length; index < value.Length; index++)
+            {
+                var character = value[index];
+                if (!(character >= '0' && character <= '9') && !(character >= 'a' && character <= 'f'))
+                    return false;
+            }
+            return true;
         }
     }
 }

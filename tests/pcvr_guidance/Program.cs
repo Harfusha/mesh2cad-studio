@@ -183,6 +183,34 @@ try
     Check(linkedCapture.AssetId == "asset-0123456789abcdef01234567" &&
         linkedCapture.AssetRevision == 13, "Bootstrap must bind the selected source to that revision");
 
+    var validProject = "project-0123456789abcdef01234567";
+    var validAsset = "asset-0123456789abcdef01234567";
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", validProject);
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", validAsset);
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", "0");
+    var zeroRevisionCapture = new QuestCaptureBridge();
+    StartSession(zeroRevisionCapture);
+    Check(zeroRevisionCapture.ProjectId == validProject && zeroRevisionCapture.ProjectRevision == 0 &&
+        zeroRevisionCapture.AssetId == validAsset && zeroRevisionCapture.AssetRevision == 0,
+        "Zero revision remains valid under the shared unsigned Tauri contract");
+
+    foreach (var invalidHandoff in new[]
+    {
+        (Project: "project-invalid", Asset: validAsset, Revision: "13"),
+        (Project: validProject, Asset: "asset-0123456789ABCDEF01234567", Revision: "13"),
+        (Project: validProject, Asset: validAsset, Revision: "-1"),
+        (Project: validProject, Asset: validAsset, Revision: "2147483648")
+    })
+    {
+        Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", invalidHandoff.Project);
+        Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", invalidHandoff.Asset);
+        Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", invalidHandoff.Revision);
+        var rejectedCapture = new QuestCaptureBridge();
+        StartSession(rejectedCapture);
+        Check(rejectedCapture.Token == "session-token" && rejectedCapture.ProjectId == null &&
+            rejectedCapture.AssetId == null, "Invalid desktop handoff must leave project selection to VR");
+    }
+
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", null);
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", null);
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", null);
