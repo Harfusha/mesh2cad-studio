@@ -30,7 +30,7 @@ import { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalSc
  confirmedCommonScanScale, confirmedMultiscanCandidateReadiness } from './dist/app/multiscan-review.mjs';
 import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './dist/app/i18n.mjs';
 import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './dist/app/backend-copy.mjs';
-import { derivePhotoPoseControlState } from './dist/app/photo-pose-controls.mjs';
+import { updatePhotoPoseControls as applyPhotoPoseControls } from './dist/app/photo-pose-controls.mjs';
 import { createPhotoResultsRenderer } from './dist/app/photo-results.mjs';
 import { createPhotoPoseEstimator } from './dist/app/photo-pose-estimator.mjs';
 import { createPhotoPoseConfirmer } from './dist/app/photo-pose-confirmer.mjs';
@@ -427,23 +427,13 @@ function renderReferencePhotos(result,projectId){
 let photoScanPointPicked=false;
 function setPhotoAnnotationStatus(message){const status=$('photo-annotation-status');if(status)bindText(status,()=>message)}
 function updatePhotoPoseControls(){
- const button=$('photo-camera-pose-estimate');if(!button)return;
+ const estimateButton=$('photo-camera-pose-estimate');if(!estimateButton)return;
  const registration=$('photo-camera-pose-registration'),registrationLabel=$('photo-camera-pose-registration-label');
- const model=derivePhotoPoseControlState(photoAnnotationState,$('photo-correspondence-asset')?.value||'',
-  registration?.value||'',registration?._registrations||[]);
- if(registrationLabel)registrationLabel.hidden=model.registrationHidden;
- if(registration)registration.value=model.registrationValue;
- button.hidden=model.estimateHidden;button.disabled=model.estimateDisabled;
- const confirmButton=$('photo-camera-pose-confirm');
- if(confirmButton){
-  confirmButton.hidden=model.confirmationHidden;
-  confirmButton.disabled=model.confirmationDisabled;
- }
- const projectionButton=$('photo-region-project');
- if(projectionButton){
-  projectionButton.hidden=model.projectionHidden;
-  projectionButton.disabled=model.projectionDisabled;
- }
+ applyPhotoPoseControls(photoAnnotationState,{
+  assetSelect:$('photo-correspondence-asset'),registration,registrationLabel,
+  estimateButton,confirmButton:$('photo-camera-pose-confirm'),
+  projectionButton:$('photo-region-project')
+ });
 }
 function drawPhotoAnnotationCanvas(){
  renderPhotoAnnotationCanvas({canvas:$('photo-annotation-canvas'),image:photoAnnotationState.image,

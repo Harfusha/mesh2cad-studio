@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { derivePhotoPoseControlState, type PhotoPoseControlState } from '../web/dist/app/photo-pose-controls.mjs';
+import { derivePhotoPoseControlState, updatePhotoPoseControls, type PhotoPoseControlElements, type PhotoPoseControlState } from '../web/dist/app/photo-pose-controls.mjs';
 
 const annotation = (assetId: string, count: number) => ({
   geometry_link: { asset_id: assetId },
@@ -72,4 +72,48 @@ test('missing or unapproved pose keeps approval actions hidden', () => {
   assert.equal(result.confirmationDisabled, true);
   assert.equal(result.projectionHidden, true);
   assert.equal(result.projectionDisabled, true);
+});
+
+test('applies registration and approval state to the photo pose controls', () => {
+  const estimate = { hidden: true, disabled: true } as HTMLButtonElement;
+  const confirm = { hidden: true, disabled: true } as HTMLButtonElement;
+  const projection = { hidden: true, disabled: true } as HTMLButtonElement;
+  const registration = Object.assign({ value: 'covering' }, {
+    _registrations: [{ workflow_id: 'covering', source_asset_ids: ['asset-a', 'asset-b'] }],
+  }) as HTMLSelectElement & { _registrations: { workflow_id: string; source_asset_ids: string[] }[] };
+  const label = { hidden: true } as HTMLLabelElement;
+  const elements: PhotoPoseControlElements = {
+    assetSelect: { value: 'asset-a' } as HTMLSelectElement,
+    registration, registrationLabel: label, estimateButton: estimate,
+    confirmButton: confirm, projectionButton: projection,
+  };
+  const state: PhotoPoseControlState = {
+    annotations: [annotation('asset-a', 3), annotation('asset-b', 3)],
+    cameraPoseProposal: { status: 'READY_FOR_REVIEW', pose_review_sha256: 'digest' },
+  };
+
+  updatePhotoPoseControls(state, elements);
+  assert.equal(label.hidden, false);
+  assert.equal(registration.value, 'covering');
+  assert.equal(estimate.hidden, false);
+  assert.equal(estimate.disabled, false);
+  assert.equal(confirm.hidden, false);
+  assert.equal(confirm.disabled, false);
+  assert.equal(projection.hidden, true);
+
+  updatePhotoPoseControls({ ...state, confirmedPoseWorkflowId: 'approved' }, elements);
+  assert.equal(confirm.hidden, true);
+  assert.equal(confirm.disabled, true);
+  assert.equal(projection.hidden, false);
+  assert.equal(projection.disabled, false);
+});
+
+test('does not mutate pose controls when the estimate button is missing', () => {
+  const confirm = { hidden: false, disabled: false } as HTMLButtonElement;
+  const elements: PhotoPoseControlElements = {
+    assetSelect: null, registration: null, registrationLabel: null, estimateButton: null,
+    confirmButton: confirm, projectionButton: null,
+  };
+  updatePhotoPoseControls({ annotations: [] }, elements);
+  assert.deepEqual(confirm, { hidden: false, disabled: false });
 });

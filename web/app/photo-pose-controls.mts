@@ -25,6 +25,15 @@ export interface PhotoPoseControlModel {
   projectionDisabled: boolean;
 }
 
+export interface PhotoPoseControlElements {
+  assetSelect: Pick<HTMLSelectElement, 'value'> | null;
+  registration: (Pick<HTMLSelectElement, 'value'> & { _registrations?: readonly PhotoPoseRegistration[] }) | null;
+  registrationLabel: Pick<HTMLElement, 'hidden'> | null;
+  estimateButton: Pick<HTMLButtonElement, 'hidden' | 'disabled'> | null;
+  confirmButton: Pick<HTMLButtonElement, 'hidden' | 'disabled'> | null;
+  projectionButton: Pick<HTMLButtonElement, 'hidden' | 'disabled'> | null;
+}
+
 export function derivePhotoPoseControlState(
   state: PhotoPoseControlState,
   assetId: string,
@@ -63,4 +72,22 @@ export function derivePhotoPoseControlState(
     projectionHidden: !ready || !approved,
     projectionDisabled: !ready || !approved || !assetId || state.annotations.length === 0,
   };
+}
+
+export function updatePhotoPoseControls(state: PhotoPoseControlState, elements: PhotoPoseControlElements): void {
+  const { estimateButton, assetSelect, registration, registrationLabel, confirmButton, projectionButton } = elements;
+  if (!estimateButton) return;
+  const model = derivePhotoPoseControlState(state, assetSelect?.value || '', registration?.value || '', registration?._registrations || []);
+  if (registrationLabel) registrationLabel.hidden = model.registrationHidden;
+  if (registration) registration.value = model.registrationValue;
+  estimateButton.hidden = model.estimateHidden;
+  estimateButton.disabled = model.estimateDisabled;
+  if (confirmButton) {
+    confirmButton.hidden = model.confirmationHidden;
+    confirmButton.disabled = model.confirmationDisabled;
+  }
+  if (projectionButton) {
+    projectionButton.hidden = model.projectionHidden;
+    projectionButton.disabled = model.projectionDisabled;
+  }
 }
