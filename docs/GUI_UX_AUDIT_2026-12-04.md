@@ -19,6 +19,12 @@ OCP vlastník mezitím oznámil zelené shard běhy 16–18 (119 + 117 + 69) na 
 
 `git ls-files` na tomto checkpointu našel dva sledované JavaScript zdrojové soubory: `web/app.js` a `web/viewer.js`. Ověřený build výstup `web/dist` je generovaný a ignorovaný; nepočítá se jako ručně udržovaný JavaScript zdroj. Přísná diagnostika bez emitování (`node node_modules/typescript/bin/tsc --allowJs --checkJs --strict --noEmit --target ES2022 --module ESNext --moduleResolution bundler --lib ES2022,DOM,DOM.Iterable --skipLibCheck web/types.d.ts web/app.js web/viewer.js`) hlásí 2 147 chyb: app 1 627, viewer 520. Tato diagnostika je sizing, nikoli úspěšný statický gate. Migrace zdrojů do `.ts`/`.mts` a odstranění těchto chyb zůstává otevřené; bez `any` či vypnutí strict checks.
 
+### Fit view TypeScript slice
+
+Strict helper `web/viewer-fit.ts` now selects visible scan/CAD/proposal/uncertainty/unknown-region points and delegates zoom math to the existing camera projection. `web/viewer.js` remains the runtime shell; compiled `/studio/dist/viewer-fit.js` loads before it. Direct-viewer benchmark/browser fixtures now load that required helper. The fit fixture in `test_viewer_heatmap_browser.py` computes the expected projection with the viewer's fitted zoom instead of assuming zoom 1.
+
+Verification on the candidate tree: `npm run build`, `npm run typecheck`, `npm run test:typescript` (**330 passed**), and browser suites `tests/test_browser_gui.py tests/test_guided_studio_browser.py tests/test_open_surface_draft.py tests/test_tool_finder_browser.py tests/test_viewer_heatmap_browser.py` (**85 passed**, one Starlette deprecation warning, 426.25 s). Fit-specific unit and clipping checks passed. This slice changes no Rust and makes no performance claim.
+
 # Scan2CAD Studio – nezávislý GUI/UX audit (4. 12. 2026)
 
 Základ: čistý master f17930bb1e7ad0ae524bbfe15a3b29834341f0e4, samostatný již existující neaktivní ověřovací checkout. V živých checkoutech agentů nebyly změněny žádné soubory, žádný push/merge/deploy. Patch v3: `GUI patch v3`, SHA256 57F2222556F9B3AE99F55DB4F31E7E2F502F4B192A78E2FA4D9DC43648CFF591; reverse apply check proti ověřovacímu checkoutu prošel. Patch nelze bez předchozí integrace masteru aplikovat do zastaralé aktivní audit větve: chybějí jí moduly oddělené na masteru.

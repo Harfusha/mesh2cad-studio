@@ -10,6 +10,7 @@ interface ViewerLifecycleApi {
   attachViewerLifecycle(canvas: HTMLCanvasElement, redraw: () => void, onContextLost?: (() => void) | null,
     onContextRestored?: (() => void) | null, windowObject?: Window): () => void;
 }
+interface ViewerFitApi { fitVisibleGeometryZoom(options: ViewerFitOptions): number }
 const { attachViewerLifecycle } = loadClassicScript<ViewerLifecycleApi>("viewer-lifecycle.js", "Scan2CADViewerLifecycle");
 type Listener = (event: Event) => void;
 interface FakeTarget {
@@ -31,6 +32,7 @@ interface ViewerWindow extends FakeTarget {
   devicePixelRatio: number;
   ResizeObserver: typeof FakeResizeObserver;
   Scan2CADViewerLifecycle: ViewerLifecycleApi;
+  Scan2CADViewerFit?: ViewerFitApi;
   scan2cadViewer: ViewerApi;
   __testSelectFace(index: number): void;
   Scan2CADViewerPicking?: {
@@ -169,6 +171,10 @@ const evidenceSource = readFileSync(path.resolve('web/dist/viewer-evidence.js'),
 vm.runInNewContext(evidenceSource, { globalThis: viewerWindow });
 const heatmapSource = readFileSync(path.resolve('web/dist/deviation-heatmap.js'), 'utf8');
 vm.runInNewContext(heatmapSource, { window: viewerWindow, globalThis: viewerWindow });
+const cameraSource = readFileSync(path.resolve('web/dist/camera-projection.js'), 'utf8');
+vm.runInNewContext(cameraSource, { window: viewerWindow, globalThis: viewerWindow });
+const fitSource = readFileSync(path.resolve('web/dist/viewer-fit.js'), 'utf8');
+vm.runInNewContext(fitSource, { window: viewerWindow, globalThis: viewerWindow });
 const viewerSource = readFileSync(path.resolve('web/viewer.js'), 'utf8');
 const exposedViewerSource = viewerSource.replace(
   ' window.scan2cadViewer={',

@@ -114,15 +114,11 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    return { center, extent, yaw, pitch, zoom, nearClip: 0.1, farClip: 100.0 };
  }
  function fitVisibleGeometryZoom(targetYaw=yaw,targetPitch=pitch,pointSets=null){
-   const sets=pointSets||[
-     ...(layerVisibility.scan?[points]:[]),
-     ...(layerVisibility.cad?[cadMeshVertices.length?cadMeshVertices:cadPoints]:[]),
-     ...(layerVisibility.proposal?[proposalPoints]:[]),
-     ...(layerVisibility.uncertainty?[uncertaintyPoints]:[]),
-     ...(layerVisibility.unknown?[...unknownRegions,...observedOpenBoundaries].map(region=>
-       window.Scan2CADUnknownRegionGeometry.boxEdges(region).flatMap(([start,end])=>[start,end])):[]),
-   ];
-   return window.Scan2CADCameraProjection?.fitZoomForPointSets?.(sets,{...currentCamera(),yaw:targetYaw,pitch:targetPitch},canvas.clientWidth,canvas.clientHeight)||1;
+   return window.Scan2CADViewerFit.fitVisibleGeometryZoom({
+     layerVisibility,points,cadMeshVertices,cadPoints,proposalPoints,uncertaintyPoints,
+     unknownRegions,observedOpenBoundaries,camera:currentCamera(),canvas,targetYaw,targetPitch,
+     ...(pointSets ? {pointSets} : {}),
+   })||1;
  }
  function projection(p, width, height){
    if (window.Scan2CADCameraProjection) {

@@ -72,6 +72,24 @@ export interface CameraProjectionApi {
 }
 
 declare global {
+  interface ViewerFitOptions {
+    layerVisibility: Record<'scan' | 'cad' | 'proposal' | 'uncertainty' | 'unknown', boolean>;
+    points: readonly ViewerPickingPoint3[];
+    cadMeshVertices: readonly ViewerPickingPoint3[];
+    cadPoints: readonly ViewerPickingPoint3[];
+    proposalPoints: readonly ViewerPickingPoint3[];
+    uncertaintyPoints: readonly ViewerPickingPoint3[];
+    unknownRegions: readonly unknown[];
+    observedOpenBoundaries: readonly unknown[];
+    camera: CameraProjectionState;
+    canvas: Pick<HTMLCanvasElement, 'clientWidth' | 'clientHeight'>;
+    targetYaw?: number;
+    targetPitch?: number;
+    pointSets?: readonly (readonly ViewerPickingPoint3[])[];
+  }
+  interface ViewerFitApi {
+    fitVisibleGeometryZoom(options: ViewerFitOptions): number;
+  }
   interface CleaningRegionStroke {
     center: [number, number, number];
     radius: number;
@@ -212,6 +230,7 @@ declare global {
       candidateUnknownRegions(document: unknown): unknown[];
       candidateObservedOpenBoundaries(document: unknown): unknown[];
     };
+    Scan2CADViewerFit: ViewerFitApi;
     Scan2CADViewerPicking?: {
       validatePointCloud(points: unknown, maxPoints?: number): ViewerPickingPoint3[];
       pickProjectedPoint(points: ViewerPickingPoint3[], project: (point: ViewerPickingPoint3) => ViewerProjectedPoint, x: number, y: number, radius: number): ViewerPickingPoint3 | null;

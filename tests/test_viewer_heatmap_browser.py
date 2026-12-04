@@ -47,7 +47,8 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
             for name in ("dist/app/locales/messages.js", "dist/app/i18n-core.js", "dist/symmetry-gizmo.js",
                          "dist/viewer-picking.js", "dist/viewer-lifecycle.js", "dist/unknown-region-geometry.js",
                          "dist/camera-projection.js", "dist/symmetry-heatmap.js", "dist/deviation-heatmap.js",
-                         "dist/audio-inspection.js", "dist/viewer-layers.js", "dist/viewer-evidence.js", "viewer.js"):
+                         "dist/audio-inspection.js", "dist/viewer-layers.js", "dist/viewer-evidence.js",
+                         "dist/viewer-fit.js", "viewer.js"):
                 page.add_script_tag(path=str(ROOT / "web" / name))
             result = page.evaluate('''async () => {
               const viewer = window.scan2cadViewer;
@@ -192,12 +193,14 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
             }
             protected_overlay = page.evaluate('''() => {
               const viewer=window.scan2cadViewer,canvas=document.getElementById('scan-viewport');
-              viewer.setPreview({status:'PREVIEW_ONLY',display_points:Array.from({length:5000},(_,i)=>[i%100,(i%71)-35,(i%43)-21]),
+              const previewPoints=Array.from({length:5000},(_,i)=>[i%100,(i%71)-35,(i%43)-21]);
+              viewer.setPreview({status:'PREVIEW_ONLY',display_points:previewPoints,
                 units:'mm',bounds:{min:[-100,-100,-100],max:[100,100,100],extents:[200,200,200]}});
               const regions=Array.from({length:32},(_,i)=>({center:[i-16,0,0],radius:10}));
               viewer.setProtectedRegions(regions);
               const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
               const camera=window.Scan2CADCameraProjection.createCamera({center:[0,0,0],extent:200,yaw:.65,pitch:.38,zoom:1});
+              camera.zoom=window.Scan2CADCameraProjection.fitZoomForPointSets([previewPoints],camera,width,height);
               const expected=Array.from({length:49},(_,i)=>{
                 const angle=i*2*Math.PI/48,point=[-16,0,0];
                 point[0]+=10*Math.cos(angle);point[1]+=10*Math.sin(angle);

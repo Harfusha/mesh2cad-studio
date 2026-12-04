@@ -64,19 +64,21 @@ test("observed open boundaries prefer lineage and fall back to validation", () =
 test("compiled geometry loads before viewer and UI exposes its layer", () => {
   const html = readFileSync("web/index.html", "utf8");
   const viewer = readFileSync("web/viewer.js", "utf8");
+  const fitHelper = readFileSync("web/viewer-fit.ts", "utf8");
   const app = readFileSync("web/app.js", "utf8");
   const candidateResult = readFileSync("web/app/candidate-result.mts", "utf8");
   const geometryScript = html.indexOf("dist/unknown-region-geometry.js");
   const evidenceScript = html.indexOf("dist/viewer-evidence.js");
+  const fitScript = html.indexOf("dist/viewer-fit.js");
   const viewerScript = html.indexOf("viewer.js");
-  assert.ok(geometryScript >= 0 && evidenceScript > geometryScript && viewerScript > evidenceScript);
+  assert.ok(geometryScript >= 0 && evidenceScript > geometryScript && fitScript > evidenceScript && viewerScript > fitScript);
   assert.match(html, /data-view-layer="unknown"/);
   assert.match(html, /scan-unknown-regions/);
   assert.match(viewer, /setUnknownRegions\(regions\)/);
   assert.match(viewer, /renderUnknownRegions\(\)/);
-  const fit = viewer.slice(viewer.indexOf("function fitVisibleGeometryZoom"), viewer.indexOf("function projection"));
-  assert.match(fit, /layerVisibility\.unknown/);
-  assert.match(fit, /boxEdges\(region\)/);
+  assert.match(viewer, /Scan2CADViewerFit\.fitVisibleGeometryZoom/);
+  assert.match(fitHelper, /layerVisibility\.unknown/);
+  assert.match(fitHelper, /boxEdges\(region\)/);
   assert.match(viewer, /setObservedOpenBoundaries\(regions\)/);
   const require = createRequire(import.meta.url);
   const messages = require("../web/dist/app/locales/messages.js") as MessageCatalog;
