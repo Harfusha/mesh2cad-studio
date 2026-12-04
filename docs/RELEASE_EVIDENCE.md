@@ -316,6 +316,18 @@ At the final resource check, 5.48 GiB RAM was free, below the 9 GiB local safety
 - `npm run typecheck` passed; `npm run test:typescript` (build plus `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`) — **403 passed**. The build regenerated ignored `web/dist` outputs; no generated output is release verification.
 - The 500k SMART cancellation test was rerun on this revision and **skipped** at its explicit 10 GiB RAM preflight (5.68 GiB available before the run). It did not start a reconstruction. Local Unity build and Chromium stress thresholds remained unmet; hosted CI was not run by request.
 
+### Additional focused checks — 2026-12-04 (`d9fbf1d0f4ab84921799d9b8b84d8b7300512439`)
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py tests/test_pcvr_static_contracts.py --basetemp D:\CodexScratch\scan2cad-pcvr-contracts-final-d9fbf1d` — **82 passed** in 7.71 s. Build timeout, failure handling and static packaging contracts only; no Unity player or manifest was built.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py tests/test_api_upload_process_recovery.py --basetemp D:\CodexScratch\scan2cad-large-lifecycle-final-d9fbf1d` — **9 passed** in 23.02 s. These exercise synthetic upload concurrency, process restart and injected storage exhaustion. They do not prove full-disk behavior or cancellation during large OCP reconstruction.
+- Both runs emitted the existing Starlette/httpx deprecation warning. At the final resource check, 1.36 GiB RAM was free and Unity was occupied by a separate project's P04 EditMode test; its processes were not stopped.
+
+### Frontend lifecycle follow-up — 2026-12-04 (`13bf0580584c318151e44460143cc7997de9463f`)
+
+- Moved project/active-state visibility updates from `web/app.js` to the typed `web/app/layout.mts` helper, rewired its five callers and added regression cases in `tests/test_studio_layout.mts`.
+- `npm run test:typescript` (build plus `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`) — **404 passed**. `npm run typecheck`, `node --check web/app.js` and `git diff --check` also passed on this candidate before commit. The resulting build regenerated ignored `web/dist` files; they are not release artifacts.
+- This frontend check does not exercise Chromium, native desktop packaging, Unity PCVR, or Quest hardware. The separate Chromium multiscan reload E2E passed earlier on `fa39b1f` and `e1ee321`; no new E2E run was made here.
+
 ## Full Software Completion Evidence — 2026-11-22
 
 1. **PCVR & Real-time Stereo Pipeline**:
