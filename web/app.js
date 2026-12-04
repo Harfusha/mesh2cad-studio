@@ -46,6 +46,7 @@ import { renderPhotoAnnotationList as renderPhotoAnnotationListModule } from './
 import { renderReferencePhotoGallery } from './dist/app/reference-photo-gallery.mjs';
 import { setupPcvrControls } from './dist/app/pcvr-controls.js';
 import { setupTerminalController } from './dist/app/terminal-controller.mjs';
+import { createArtifactDownloader } from './dist/app/artifact-downloader.mjs';
 import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
@@ -1603,31 +1604,16 @@ for(const [button,input] of [['wizard-add-photos-btn','wizard-reference-photo-in
  $(button)?.addEventListener('click',()=>$(input)?.click());
 }
 
-async function downloadFileFromUrl(url, filename, expectedSha256, integrityRequired = false) {
- try {
-  const res = await fetch(url, { credentials: 'same-origin' });
-  if (!res.ok) {
-   const error = Error(`HTTP ${res.status}`);
-   error.status = res.status;
-   throw error;
-  }
-  const blob = await res.blob();
-  if (integrityRequired) {
-   await window.Scan2CADDownloadIntegrity.verifyArtifactDigest(
-    await blob.arrayBuffer(), expectedSha256, window.crypto?.subtle,
-   );
-  }
-  const objUrl = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = objUrl;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(objUrl), 30000);
-  report(()=>t("app.downloadFileFromUrl.file.downloaded",{p1:filename}));
- } catch (err) {
-  report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(err)||t("app.downloadFileFromUrl.the.download.could.not.finish.please.try.again"));
- }
-}
+const downloadFileFromUrl = createArtifactDownloader({
+ fetch:(url,init)=>fetch(url,init),document,
+ url:{createObjectURL:blob=>URL.createObjectURL(blob),revokeObjectURL:objectUrl=>URL.revokeObjectURL(objectUrl)},
+ setTimeout:(callback,delay)=>window.setTimeout(callback,delay),
+ verifyArtifactDigest:(bytes,expected,subtle)=>window.Scan2CADDownloadIntegrity.verifyArtifactDigest(bytes,expected,subtle),
+ getSubtleCrypto:()=>window.crypto?.subtle,
+ translate:(key,values)=>t(key,values),
+ friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||'',
+ report,
+});
 
 const dropzone = $('wizard-dropzone');
 const wizardFileInput = $('wizard-file-input');

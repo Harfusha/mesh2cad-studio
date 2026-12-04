@@ -56,6 +56,8 @@
 
 **Progress (2026-12-04, terminal controller):** Moved the browser terminal's same-host WebSocket lifecycle, text rendering, send/clear handlers and disconnect/error state into strict `web/app/terminal-controller.mts`; `app.js` now supplies the localized UI dependencies and validated elements. Unit coverage exercises `ws:`/`wss:`, line framing, output append/scroll, connection refusal, explicit disconnect and not-connected reporting. `npm run build`, `npm run typecheck`, the TypeScript suite (332 passed), and `tests/test_guided_studio_browser.py::test_terminal_shows_when_the_server_refuses_the_connection` (1 passed) passed. No backend terminal capability or authentication contract changed.
 
+**Progress (2026-12-04, artifact downloads):** Moved fetch, same-origin credentials, optional SHA-256 verification, download-link creation, URL revocation and localized errors into strict `web/app/artifact-downloader.mts`; all five `app.js` call sites use the same controller. Tests cover verified success, digest failure blocking, unverified DXF and HTTP failure. `npm run build`, `npm run typecheck`, TypeScript suite (**335 passed**), and two Chromium workflows covering STEP export plus real CPU build/download/reopen (**2 passed**) passed. Verification still depends on the existing `download-integrity` helper and browser `crypto.subtle`; failure remains surfaced through localized error copy.
+
 ### Task 3: Convert frontend tests and tooling
 
 **Files:** the current 25 `.cjs`/`.js` tests and one `.cjs` benchmark under `tests/` and `scripts/`; package scripts and CI.
