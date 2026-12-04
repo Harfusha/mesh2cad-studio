@@ -1000,50 +1000,9 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     }
   });
 
-  function buildGhostWireframe(type,params){
-    const lines=[];
-    const p=params||{};
-    if(type==='lines'||type==='LINES'){
-      return Array.isArray(p.segments)?p.segments:(Array.isArray(p.lines)?p.lines:[]);
-    }
-    if(type==='cylinder'||type==='sleeve'){
-      const r=Number(p.radius||p.outer_radius||20),h=Number(p.height||40);
-      const z0=-h/2,z1=h/2,segs=24;
-      for(let i=0;i<segs;i++){
-        const a1=(i*2*Math.PI)/segs,a2=((i+1)*2*Math.PI)/segs;
-        lines.push(r*Math.cos(a1),r*Math.sin(a1),z0, r*Math.cos(a2),r*Math.sin(a2),z0);
-        lines.push(r*Math.cos(a1),r*Math.sin(a1),z1, r*Math.cos(a2),r*Math.sin(a2),z1);
-      }
-      for(let i=0;i<4;i++){
-        const a=(i*Math.PI)/2;
-        lines.push(r*Math.cos(a),r*Math.sin(a),z0, r*Math.cos(a),r*Math.sin(a),z1);
-      }
-      if(type==='sleeve'&&p.bore_radius){
-        const br=Number(p.bore_radius);
-        for(let i=0;i<segs;i++){
-          const a1=(i*2*Math.PI)/segs,a2=((i+1)*2*Math.PI)/segs;
-          lines.push(br*Math.cos(a1),br*Math.sin(a1),z0, br*Math.cos(a2),br*Math.sin(a2),z0);
-          lines.push(br*Math.cos(a1),br*Math.sin(a1),z1, br*Math.cos(a2),br*Math.sin(a2),z1);
-        }
-        for(let i=0;i<4;i++){
-          const a=(i*Math.PI)/2;
-          lines.push(br*Math.cos(a),br*Math.sin(a),z0, br*Math.cos(a),br*Math.sin(a),z1);
-        }
-      }
-    }else if(type==='box'){
-      const lx=Number(p.length||p.x||30)/2,ly=Number(p.width||p.y||30)/2,lz=Number(p.height||p.z||20)/2;
-      const edges=[
-        [-lx,-ly,-lz, lx,-ly,-lz], [lx,-ly,-lz, lx,ly,-lz], [lx,ly,-lz, -lx,ly,-lz], [-lx,ly,-lz, -lx,-ly,-lz],
-        [-lx,-ly,lz, lx,-ly,lz], [lx,-ly,lz, lx,ly,lz], [lx,ly,lz, -lx,ly,lz], [-lx,ly,lz, -lx,-ly,lz],
-        [-lx,-ly,-lz, -lx,-ly,lz], [lx,-ly,-lz, lx,-ly,lz], [lx,ly,-lz, lx,ly,lz], [-lx,ly,-lz, -lx,ly,lz]
-      ];
-      for(const e of edges)lines.push(...e);
-    }
-    return lines;
-  }
   function setGhostWireframe(spec){
     if(!spec){ghostLines=[];draw();return;}
-    ghostLines=buildGhostWireframe(spec.type,spec.params);
+    ghostLines=window.Scan2CADGhostWireframe?.buildGhostWireframe(spec.type,spec.params)||[];
     if(gl&&ghostBuffer){
       gl.bindBuffer(gl.ARRAY_BUFFER,ghostBuffer);
       gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(ghostLines),gl.DYNAMIC_DRAW);

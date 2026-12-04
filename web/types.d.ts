@@ -15,7 +15,7 @@ export interface Scan2CADViewer {
   setDeviationHeatmap(heatmap: any): void;
   setDeviationAvailable(available: boolean): void;
   clearDeviationHeatmap(): void;
-  setGhostWireframe(wireframe: any): void;
+  setGhostWireframe(wireframe: Scan2CADGhostWireframeSpec): void;
   clearGhostWireframe(): void;
   setView(name: 'isometric' | 'top' | 'front' | 'right' | 'reset', smooth?: boolean): void;
   setDeviationTolerance(tolMm: number): void;
@@ -38,6 +38,10 @@ export interface Scan2CADViewer {
   symmetryAxis?: any;
   [key: string]: any;
 }
+
+export type Scan2CADGhostWireframeSpec =
+  | { type: 'lines' | 'LINES'; params: { segments?: readonly number[]; lines?: readonly number[] } }
+  | { type: 'cylinder' | 'sleeve' | 'box'; params?: Readonly<Record<string, number>> };
 
 export interface DeviationHeatmap {
   points: [number, number, number][];
@@ -137,6 +141,9 @@ declare global {
   }
   interface Window {
     scan2cadViewer?: Scan2CADViewer;
+    Scan2CADGhostWireframe?: {
+      buildGhostWireframe(type: string, params: unknown): number[];
+    };
     Scan2CADViewerEvidence: {
       createPreviewController(dependencies: {
         status: Element | null;
