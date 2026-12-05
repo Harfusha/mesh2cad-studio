@@ -7,6 +7,12 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Current local master verification — 2026-12-05 (`894a45f25511753090fa52686b61a5265f3a39db`)
+
+- On Windows, Node.js `v22.14.0`, `npm run typecheck` passed; `npm run test:typescript` ran the configured TypeScript build and full Node suite — **422 passed, 0 failed, 0 skipped**. `node --check web/app.js` passed. The focused migration suite (`test_multiscan_capability.mts`, `test_studio_stage_sync.mts`, `test_wizard_download_options.mts`, `test_studio_copy.mts`) separately passed **42/42**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_static_contracts.py` — **72 passed**. `uv run --locked --no-sync pytest -q --no-testmon tests/test_studio_stage_api.py tests/test_pcvr_guided_presentation.py` — **23 passed**, one Starlette/httpx deprecation warning. These verify source/API contracts, not Unity compilation or runtime.
+- `master` HEAD was clean at `894a45f`; remote `origin/master` remained `34eec441543a98d33bb5c89903566ddce73318c3` (10 local commits ahead). Available RAM was **6.72 GiB** at the final check. No Chromium E2E, Unity Windows player/manifest build, 500k SMART run, hosted CI, or hardware acceptance was performed; the documented local thresholds are 9 GiB for Unity/browser and 10 GiB for the large scan. Quest/headset and physical calibration remain separate external acceptance.
+
 ## Focused master recheck — 2026-12-05 (`d2b9bdb5958c6a9383e3fa3bc52492df66cc56a9`)
 
 - On local `master` `9c36c99` (tracked application source matches `origin/master` `34eec44`), `uv run --locked --no-sync pytest -q --no-testmon tests/test_reconstruction_jobs.py::test_app_restart_recovers_queued_job_and_interrupts_running_job` — **1 passed** in 1.76 s. It exercises API startup with one persisted running job and one queued job using a controlled engine; it does not prove a production geometry worker survives process loss.
