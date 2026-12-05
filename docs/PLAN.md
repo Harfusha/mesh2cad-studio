@@ -46,7 +46,7 @@ This section lists only open work; dated commands, counts and limitations stay i
 - [ ] Profile representative CPU/Rust/CUDA workloads with repeated timing and exact output parity. Use Rust only for a measured hotspot; existing fixture benchmarks do not prove a large-scan speedup. Keep Rust ICP disabled until deterministic tie parity and useful speedup are demonstrated.
 - [ ] Complete Quest 3/Meta Link, hand/marker, camera calibration and physical CMM acceptance separately; software tests do not certify hardware accuracy.
 
-**Latest local source checkpoint:** `894a45f25511753090fa52686b61a5265f3a39db` passed TypeScript build/tests (**422/422**), PCVR static contracts (**72/72**) and stage API/presentation tests (**23/23**). The focused browser/Unity/large-scan gates remain open because the last measured free RAM was below their 9/10 GiB thresholds. Hosted CI was intentionally omitted. See [exact current-source evidence](RELEASE_EVIDENCE.md#current-local-master-verification--2026-12-05-894a45f25511753090fa52686b61a5265f3a39db).
+**Latest local source checkpoint:** `18f34f6` fixes the reproduced desktop stage retry race; focused stage-sync tests passed **6/6**, `npm run typecheck` passed, and full TypeScript build/tests passed **423/423**. PCVR static contracts (**72/72**) and stage API/presentation tests (**23/23**) passed on parent source `894a45f`. Browser/Unity/large-scan gates remain open below their 9/10 GiB thresholds. Hosted CI was intentionally omitted. See [stage retry evidence](RELEASE_EVIDENCE.md#desktop-stage-retry-serialization--2026-12-05-18f34f6).
 
 ## Doklady
 

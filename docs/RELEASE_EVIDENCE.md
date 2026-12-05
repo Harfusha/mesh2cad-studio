@@ -7,6 +7,12 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Desktop stage retry serialization — 2026-12-05 (`18f34f6`)
+
+- Regression test first reproduced concurrent writes: a failed stage POST was retried outside the desktop write queue while a newer local stage change started another POST. The retry could complete last and leave the persisted project on the older stage. `createStudioStageSynchronizer.poll()` now sends retries through the same queue as local stage changes.
+- On the committed source, `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_studio_stage_sync.mts` — **6 passed**; `npm run typecheck` passed; `npm run test:typescript` ran the strict build plus full Node suite — **423 passed, 0 failed, 0 skipped**. Windows, Node.js `v22.14.0`.
+- This verifies the synchronizer and TypeScript contracts, not cross-client browser/Unity runtime. Chromium E2E, actual PCVR player/manifest build, 500k scan stress and hardware acceptance remain separate; hosted CI was omitted.
+
 ## Current local master verification — 2026-12-05 (`894a45f25511753090fa52686b61a5265f3a39db`)
 
 - On Windows, Node.js `v22.14.0`, `npm run typecheck` passed; `npm run test:typescript` ran the configured TypeScript build and full Node suite — **422 passed, 0 failed, 0 skipped**. `node --check web/app.js` passed. The focused migration suite (`test_multiscan_capability.mts`, `test_studio_stage_sync.mts`, `test_wizard_download_options.mts`, `test_studio_copy.mts`) separately passed **42/42**.
