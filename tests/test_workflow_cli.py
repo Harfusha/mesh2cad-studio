@@ -397,6 +397,7 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                 ("wf-normal", "REVERSE_ENGINEERING"),
                 ("wf-adaptive", "ADAPTIVE_RECONSTRUCTION"),
                 ("wf-smart", "SMART_GPU_RECONSTRUCTION"),
+                ("wf-smart-cli", "SMART_GPU_RECONSTRUCTION"),
             ):
                 connection.execute(
                     "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
@@ -406,7 +407,7 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                         "project-cli",
                         workflow_type,
                         "PAUSED"
-                        if workflow_id in ("wf-adaptive", "wf-smart")
+                        if workflow_id in ("wf-adaptive", "wf-smart", "wf-smart-cli")
                         else "RUNNING",
                         "step",
                         "{}",
@@ -470,6 +471,13 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
             "id": "wf-smart",
             "status": "CANCELLED",
             "project_id": "project-cli",
+        }
+        assert workflow_cli.main(
+            ["cancel", "wf-smart-cli", "--endpoint", endpoint]
+        ) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "http_status": 200,
+            "body": {"id": "wf-smart-cli", "status": "CANCELLED"},
         }
         assert mcp_server.workflow_cancel("project-cli", "wf-smart-other") == {
             "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
@@ -540,6 +548,7 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
             "wf-normal": "CANCELLED",
             "wf-adaptive": "PAUSED",
             "wf-smart": "CANCELLED",
+            "wf-smart-cli": "CANCELLED",
             "wf-resume": "RUNNING",
             "wf-foreign": "INTERRUPTED",
             "wf-smart-other": "PAUSED",
@@ -608,6 +617,9 @@ def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
         "SCAN2CAD_API_ENDPOINT": endpoint,
         "SCAN2CAD_SESSION_TOKEN": token,
     }
+    child_errlog = (tmp_path / "mcp-cancel-child.stderr.log").open(
+        "w", encoding="utf-8"
+    )
 
     async def exercise_stdio():
         child_handle = None
@@ -619,7 +631,10 @@ def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
             env=child_env,
         )
         try:
-            async with stdio_client(params) as (read_stream, write_stream):
+            async with stdio_client(params, errlog=child_errlog) as (
+                read_stream,
+                write_stream,
+            ):
                 async with ClientSession(
                     read_stream,
                     write_stream,
@@ -718,10 +733,13 @@ def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
             )
         ]
     finally:
-        server.should_exit = True
-        thread.join(timeout=10)
-        listener.close()
-        assert not thread.is_alive()
+        try:
+            server.should_exit = True
+            thread.join(timeout=10)
+            listener.close()
+            assert not thread.is_alive()
+        finally:
+            child_errlog.close()
 
 
 @pytest.mark.integration

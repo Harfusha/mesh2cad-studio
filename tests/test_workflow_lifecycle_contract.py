@@ -22,6 +22,49 @@ def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path):
     assert "/api/v1/projects/{pid}/workflows/{wid}/cancel" not in paths
 
 
+def test_app_startup_interrupts_running_smart_reconstruction(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    payload = {
+        "pause_requested": True,
+        "cancel_requested": True,
+        "last_saved_stage": "mesh_cleanup",
+    }
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET payload=? WHERE id=?",
+            (json.dumps(payload), "wf-smart"),
+        )
+
+    app = create_app(data_dir, "lifecycle-contract-token-0123456789abcdef")
+    with TestClient(app):
+        pass
+
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", ("wf-smart",)
+        ).fetchone()
+    assert row["status"] == "INTERRUPTED"
+    recovered_payload = json.loads(row["payload"])
+    assert "pause_requested" not in recovered_payload
+    assert "cancel_requested" not in recovered_payload
+    assert recovered_payload["last_saved_stage"] == "mesh_cleanup"
+
+    _, events = _lifecycle_state(store, project_id)
+    assert (
+        "RECONSTRUCTION_INTERRUPTED",
+        {
+            "workflow_id": "wf-smart",
+            "reason": "SERVER_RESTARTED",
+            "last_saved_stage": "mesh_cleanup",
+        },
+    ) in events
+
+
 def test_rest_lifecycle_invalidates_scan_to_cad_claim_and_preserves_payload(tmp_path):
     from fastapi.testclient import TestClient
 
