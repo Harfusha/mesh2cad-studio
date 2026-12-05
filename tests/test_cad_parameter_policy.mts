@@ -3,12 +3,14 @@ import test from "node:test";
 import type {
   candidateHasEditableParameters as CandidateHasEditableParameters,
   createParameterLabels as CreateParameterLabels,
+  createCandidateEditableParameterCheck as CreateCandidateEditableParameterCheck,
   parameterKeys as ParameterKeys,
   usesStoredProposalIr as UsesStoredProposalIr,
 } from "../web/app/cad-parameter-policy.mts";
 
 const policy = await import(new URL("../web/dist/app/cad-parameter-policy.mjs", import.meta.url).href) as {
   candidateHasEditableParameters: typeof CandidateHasEditableParameters;
+  createCandidateEditableParameterCheck: typeof CreateCandidateEditableParameterCheck;
   createParameterLabels: typeof CreateParameterLabels;
   parameterKeys: typeof ParameterKeys;
   usesStoredProposalIr: typeof UsesStoredProposalIr;
@@ -48,4 +50,14 @@ test("editable candidate policy rejects malformed, unsupported and compiler cand
   assert.equal(policy.candidateHasEditableParameters(null), false);
   assert.equal(policy.candidateHasEditableParameters({ cad_ir: { family: "unsupported", parameters: {} } }), false);
   assert.equal(policy.candidateHasEditableParameters({ cad_ir: { family: "PLATE_FOUR_HOLES", parameters: {} } }), false);
+});
+
+test("editable parameter check binds compiler-candidate policy", () => {
+  const candidate = { cad_ir: { family: "PLATE_FOUR_HOLES", parameters: Object.fromEntries(
+    policy.parameterKeys("PLATE_FOUR_HOLES").map((key) => [key, { value: 1 }]),
+  ) } };
+  const isCompilerCandidate = (value: unknown) => value === candidate;
+
+  assert.equal(policy.createCandidateEditableParameterCheck(isCompilerCandidate)(candidate), false);
+  assert.equal(policy.createCandidateEditableParameterCheck(() => false)(candidate), true);
 });

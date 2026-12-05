@@ -82,3 +82,9 @@ export function candidateHasEditableParameters(
     return Number.isFinite(Number(parameter?.["value"]));
   });
 }
+
+export function createCandidateEditableParameterCheck(
+  isCompilerCandidate: (candidate: unknown) => boolean,
+): (candidate: unknown) => boolean {
+  return (candidate) => candidateHasEditableParameters(candidate, isCompilerCandidate);
+}

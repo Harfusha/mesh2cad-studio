@@ -31,7 +31,7 @@ import { createProjectResumeRenderer } from './dist/app/project-resume.mjs';
 import { cleaningHistoryOptions, createSavedItemsRefresher, createSavedItemsRenderer } from './dist/app/saved-items.mjs';
 import { createSavedSurfaceQuestionRenderer } from './dist/app/saved-questions.mjs';
 import { createCandidateListController } from './dist/app/candidate-list.mjs';
-import { candidateHasEditableParameters as hasEditableParameters, createParameterLabels, parameterKeys, usesStoredProposalIr } from './dist/app/cad-parameter-policy.mjs';
+import { createCandidateEditableParameterCheck, createParameterLabels, parameterKeys, usesStoredProposalIr } from './dist/app/cad-parameter-policy.mjs';
 import { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalScanAssetIds,
  confirmedCommonScanScale, confirmedMultiscanCandidateReadiness } from './dist/app/multiscan-review.mjs';
 import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './dist/app/i18n.mjs';
@@ -142,9 +142,9 @@ let scriptBuildPending=false;
 let savedResumeSnapshot=null;
 let savedItemsStatus=null;
 const labels=createParameterLabels(t);
-function candidateHasEditableParameters(doc){
- return hasEditableParameters(doc,candidate=>window.Scan2CADErrorCopy?.isCompilerCandidate(candidate)===true);
-}
+const candidateHasEditableParameters=createCandidateEditableParameterCheck(
+ candidate=>window.Scan2CADErrorCopy?.isCompilerCandidate(candidate)===true
+);
 function controls(){
  const compare=$('reference-compare');
  if(compare&&compare.dataset.projectId!==(state.project?.id||'')){
