@@ -10,6 +10,7 @@ This registry separates source presence, synthetic regression results, live appl
 ## Current master lifecycle verification — 2026-12-06 (`a46e5f4`)
 
 - On Windows, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` — **139 passed**, one existing Starlette/httpx deprecation warning, 126.53 s.
+- Five sequential `uv run --locked --no-sync pytest -q --no-testmon tests/test_cross_symmetry_mcp.py` processes — **5/5 runs, 25/25 tests passed**. `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py` — **11 passed** using fake processes; this checks timeout/cleanup handling, not a Unity build.
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_500k_torus` — **1 skipped** before fixture creation because available RAM was **6.19 GiB**, below the test's 10 GiB requirement. No large reconstruction ran.
 - The targeted test is a synthetic 500k-torus Windows integration test. This skip does not verify a real scan or physical storage pressure. No Chromium E2E, Unity build, headset/CMM run or hosted CI was performed.
 
