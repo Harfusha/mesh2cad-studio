@@ -55,6 +55,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Latest frontend verification (`b725da9`; current docs head `0c44b93`):** Typecheck passed; TypeScript build/test suite **409/409**; CAD candidate editability policy test **4/4**; `node --check web/app.js` passed. No hosted CI or Chromium E2E. [Evidence](RELEASE_EVIDENCE.md#current-master-frontend-verification--2026-12-05-b725da9).
 
+**Current `master` targeted rerun (`f071656`):** Lifecycle/parity **6/6**, PCVR process harness **11/11**, MCP symmetry **5/5**, Chromium multiscan reload **1/1**. RAM **5.05 GiB**; no large scan or Unity build. [Exact evidence](RELEASE_EVIDENCE.md#current-master-targeted-lifecyclebrowser-verification--2026-12-05-f071656).
+
 ## Doklady
 
 - [Datovaný registr požadavků a evidence](SCAN2CAD_COMPLETION_PLAN.md) zachovává historické řádkové odkazy.

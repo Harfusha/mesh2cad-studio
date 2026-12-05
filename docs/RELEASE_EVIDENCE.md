@@ -294,6 +294,17 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
 - These targeted checks and benchmarks ran on the dirty working tree. They do not establish a clean release SHA or change `NOT_RELEASED`; Ferret/CMM inputs and a fresh release preflight remain open.
 - Isolated synthetic CPU cKDTree cache/hash/N×k run (Windows 11, `float32`, seed 42, `k=4`; 3 SHA samples, 2 uncached + 2 cached calls per size): 1M — SHA-256 median 0.028174 s, uncached median 4.223823 s, cold cached 4.534843 s, repeated cached median 3.513236 s (2/2 hits), output 48,000,000 B, process peak RSS 1,114,079,232 B. 2M — SHA-256 median 0.058541 s, uncached median 10.047460 s, cold cached 10.273494 s, repeated cached median 10.166566 s (0/2 hits), output 96,000,000 B, process peak RSS 1,525,510,144 B. Distance tensors passed `allclose(atol=1e-5)` and index tensors passed exact equality assertions for both sizes; the two uncached repetitions matched exactly. At 2M, estimated cache entry exceeds the configured 256 MiB cap, so repeats rebuild the tree. Synthetic CPU-only evidence; small sample count, no tiled-GPU comparison/dense-tie stress/physical input, and no clean release baseline.
 
+## Current master targeted lifecycle/browser verification — 2026-12-05 (`f071656`)
+
+On current clean `master`/`origin/master` `f071656f4e42a1bb72858aa41504fd7f242f15d0`, Windows local environment:
+
+- Lifecycle startup recovery across three SMART active statuses, real-route CLI cancellation, MCP stdio cancellation and checkpoint pause/resume: `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_lifecycle_contract.py::test_app_startup_interrupts_active_smart_reconstruction tests/test_workflow_cli.py::test_cli_uses_real_app_lifecycle_routes tests/test_workflow_cli.py::test_mcp_stdio_smart_workflow_cancel_uses_real_api tests/test_workflow_cli.py::test_mcp_stdio_smart_pause_resume_reuses_checkpoint` — **6 passed**.
+- PCVR build timeout/process harness: `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py` — **11 passed**. Fake processes only; no Unity build.
+- MCP cross-symmetry: `uv run --locked --no-sync pytest -q --no-testmon tests/test_cross_symmetry_mcp.py` — **5 passed**.
+- Chromium multiscan reload: `uv run --locked --no-sync pytest -q -m browser tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload` — **1 passed**. Earlier five-run result remains bound to source `25d2f00`.
+
+Each pytest command reported the existing Starlette/httpx deprecation warning. Free RAM after these focused checks was **5.05 GiB**, below the 10 GiB stress/build gate; no large-scan stress, PCVR player build, hosted CI or physical acceptance ran.
+
 ## Current master frontend verification — 2026-12-05 (`b725da9`)
 
 Current source candidate `b725da99b9b6008e04df7222d68e017ff5b82e83` on Windows; current `master` `0c44b93` adds only documentation above it:
