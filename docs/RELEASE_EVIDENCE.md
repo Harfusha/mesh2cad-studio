@@ -7,6 +7,12 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Current stage-sync and browser gate recheck — 2026-12-06 (`254fff3`)
+
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_studio_stage_sync.mts` — **6 passed**, including serialization of a pending retry before a newer local stage change.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_studio_stage_api.py tests/test_pcvr_guided_presentation.py` — **23 passed**, one existing Starlette/httpx deprecation warning.
+- Available RAM was **6.19 GiB**, below the documented 9 GiB browser gate. `tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload` was not run. These checks do not verify cross-client runtime or a Unity build; hosted CI was omitted.
+
 ## Current master lifecycle verification — 2026-12-06 (`a46e5f4`)
 
 - On Windows, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` — **139 passed**, one existing Starlette/httpx deprecation warning, 126.53 s.
