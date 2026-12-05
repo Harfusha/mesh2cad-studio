@@ -7,6 +7,12 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Current master lifecycle verification — 2026-12-06 (`a46e5f4`)
+
+- On Windows, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` — **139 passed**, one existing Starlette/httpx deprecation warning, 126.53 s.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_500k_torus` — **1 skipped** before fixture creation because available RAM was **6.19 GiB**, below the test's 10 GiB requirement. No large reconstruction ran.
+- The targeted test is a synthetic 500k-torus Windows integration test. This skip does not verify a real scan or physical storage pressure. No Chromium E2E, Unity build, headset/CMM run or hosted CI was performed.
+
 ## Desktop stage retry serialization — 2026-12-05 (`18f34f6`)
 
 - Regression test first reproduced concurrent writes: a failed stage POST was retried outside the desktop write queue while a newer local stage change started another POST. The retry could complete last and leave the persisted project on the older stage. `createStudioStageSynchronizer.poll()` now sends retries through the same queue as local stage changes.
