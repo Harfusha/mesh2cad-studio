@@ -294,6 +294,16 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
 - These targeted checks and benchmarks ran on the dirty working tree. They do not establish a clean release SHA or change `NOT_RELEASED`; Ferret/CMM inputs and a fresh release preflight remain open.
 - Isolated synthetic CPU cKDTree cache/hash/N×k run (Windows 11, `float32`, seed 42, `k=4`; 3 SHA samples, 2 uncached + 2 cached calls per size): 1M — SHA-256 median 0.028174 s, uncached median 4.223823 s, cold cached 4.534843 s, repeated cached median 3.513236 s (2/2 hits), output 48,000,000 B, process peak RSS 1,114,079,232 B. 2M — SHA-256 median 0.058541 s, uncached median 10.047460 s, cold cached 10.273494 s, repeated cached median 10.166566 s (0/2 hits), output 96,000,000 B, process peak RSS 1,525,510,144 B. Distance tensors passed `allclose(atol=1e-5)` and index tensors passed exact equality assertions for both sizes; the two uncached repetitions matched exactly. At 2M, estimated cache entry exceeds the configured 256 MiB cap, so repeats rebuild the tree. Synthetic CPU-only evidence; small sample count, no tiled-GPU comparison/dense-tie stress/physical input, and no clean release baseline.
 
+## Current master frontend verification — 2026-12-05 (`b725da9`)
+
+Current clean `master` and `origin/master` at `b725da99b9b6008e04df7222d68e017ff5b82e83`, Windows local environment:
+
+- `npm run typecheck` — passed.
+- `npm run test:typescript` — **409 passed**, 0 failed/skipped. Includes `npm run build` (`tsc --project tsconfig.build.json`) and `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_cad_parameter_policy.mts` — **4 passed**.
+
+No hosted CI or Chromium browser E2E ran for this frontend change. The full test result is frontend TypeScript/Node coverage, not PCVR or physical acceptance.
+
 ## Web run-error reporting extraction — 2026-12-05 (`b3ddc5f`)
 
 Current `master` after the focused lifecycle checks: `npm run typecheck` passed; `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_run_error_reporting.mts` — **3 passed**. This verifies the new shared TypeScript error reporter and strict source/test typing. The full frontend suite was not rerun here; no hosted CI ran.
