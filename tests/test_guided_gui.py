@@ -48,7 +48,7 @@ def test_guided_pipeline_html_and_js_elements():
     assert 'id="wizard-prepare-btn"' in html
     assert '· SHA:' not in js
     assert "document.createElement('button')" in js
-    assert "bindAttribute(card,'aria-label',()=>it.title)" in js
+    assert "bindAttribute(card,'aria-label',it.title)" in js
 
     # Avoid developer-facing labels in the main scan flow.
     assert 'měřených bodů & CAD modelu [D]' not in html
@@ -72,6 +72,7 @@ def test_guided_pipeline_html_and_js_elements():
     assert 'id="wizard-downloads-grid"' in html
     workflow = (ROOT / "web" / "app" / "workflow.mts").read_text(encoding="utf-8")
     workflow_ui = (ROOT / "web" / "app" / "workflow-ui.mts").read_text(encoding="utf-8")
+    download_options = (ROOT / "web" / "app" / "wizard-download-options.mts").read_text(encoding="utf-8")
     assert 'metrology["calibrated"] === true && metrology["certified"] === true' in err_js
     assert 'error.copy.metrologyStatusLabel.approximate.estimate.no.verified.measurement.report' in err_js
     assert "Orientační odhad · bez ověřeného měřicího protokolu" in messages
@@ -83,4 +84,4 @@ def test_guided_pipeline_html_and_js_elements():
     assert 'createStudioStageSynchronizer' in js
     assert 'localStepChanged(step)' in js
     assert 'renderWizardDownloads' in js
-    assert 'bundle.zip' in js
+    assert 'bundle.zip' in download_options

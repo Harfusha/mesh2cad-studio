@@ -15,6 +15,8 @@ const { createApiClient } = await import(new URL("../web/dist/app/api-client.mjs
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
+const wizardDownloadOptions = readFileSync(path.resolve("web/app/wizard-download-options.mts"), "utf8");
+const studioApplication = `${app}\n${multiscanCapability}\n${wizardDownloadOptions}`;
 const singleScanUploader = readFileSync(path.resolve("web/app/scan-file-uploader.mts"), "utf8");
 const messages = require("../web/dist/app/locales/messages.js") as {
   en: Record<string, string>;
@@ -29,7 +31,7 @@ const symmetryGizmo = loadClassicScript("symmetry-gizmo.js", "Scan2CADSymmetryGi
 
 // Copy checks follow explicit catalog keys so both shipped languages retain the
 // same safety information. Application behavior is checked independently below.
-function localizedCopy(key: string, source: string = app): string {
+function localizedCopy(key: string, source: string = studioApplication): string {
   assert.ok(source.includes(key), `The UI must use ${key}`);
   assert.equal(typeof messages.en[key], "string");
   const copy = messages.cs[key];
@@ -90,7 +92,7 @@ test('manual cut copy explains that thickened geometry does not identify a fixtu
 });
 
 test('startup status tells a beginner what to do instead of exposing server capability', () => {
-  assert.match(localizedCopy('app.checkMultiscanCapability.ready.choose.a.scan.or.project', `${app}\n${multiscanCapability}`), /Vyberte sken nebo projekt/);
+  assert.match(localizedCopy('app.checkMultiscanCapability.ready.choose.a.scan.or.project'), /Vyberte sken nebo projekt/);
   assert.ok(!app.includes("report('Server podporuje zarovnání více skenů.'"));
 });
 
@@ -304,7 +306,7 @@ test('download cards are keyboard-accessible actions', () => {
   const renderer = app.slice(start, end);
   assert.match(renderer, /document\.createElement\('button'\)/);
   assert.match(renderer, /card\.type = 'button'/);
-  assert.match(renderer, /bindAttribute\(card,'aria-label',\(\)=>it\.title\)/);
+  assert.match(renderer, /bindAttribute\(card,'aria-label',it\.title\)/);
 });
 
 test('Studio declares its own favicon instead of requesting a missing file', () => {

@@ -24,6 +24,7 @@ import { createProjectRevisionController } from './dist/app/project-revision.mjs
 import { createApiClient } from './dist/app/api-client.mjs';
 import { createStudioStageSynchronizer } from './dist/app/studio-stage-sync.mjs';
 import { createMultiscanCapabilityChecker } from './dist/app/multiscan-capability.mjs';
+import { createWizardDownloadOptions } from './dist/app/wizard-download-options.mjs';
 import { createProjectListController } from './dist/app/project-list-controller.mjs';
 import { createProjectOverviewRenderer } from './dist/app/project-overview.mjs';
 import { createProjectChoiceLabeler } from './dist/app/project-choice.mjs';
@@ -2205,72 +2206,17 @@ function renderWizardDownloads(recDoc) {
  const formatList = document.createElement('div');
  formatList.className = 'export-format-list';
  otherFormats.append(formatLabel,formatList);
- const pid = state.project.id;
- const cid = recDoc.candidate_id;
- const arts = recDoc.artifacts || {};
- const scriptArt = arts['model.mesh.py'] || arts['model.py'];
-
- const items = [
-  {
-   icon: 'STEP',
-   get title(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.open.surface.step") : t('workflow.downloadModelStep')},
-   get desc(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.the.surface.is.not.a.closed.solid.missing") : t("app.renderWizardDownloads.the.main.file.for.opening.and.editing.in")},
-   url: arts['model.step'] ? `/api/v1/projects/${pid}/artifacts/${arts['model.step'].id}` : '',
-   sha256: arts['model.step']?.sha256,
-   integrityRequired: Boolean(arts['model.step']),
-   filename: 'model.step',
-   primary: true,
-  },
-  {
-   icon: 'ZIP',
-   get title(){return t("app.renderWizardDownloads.all.files.zip")},
-   get desc(){return t("app.renderWizardDownloads.model.additional.exports.and.review.reports")},
-   url: `/api/v1/projects/${pid}/cad/candidates/${cid}/bundle.zip`,
-   filename: `cad-model-${cid}.zip`,
-  },
-  {
-   icon: 'STL',
-   get title(){return t("app.renderWizardDownloads.stl.mesh.stl")},
-   get desc(){return t("app.renderWizardDownloads.triangulated.model.export.check.resolution.and.geometry.before")},
-   url: arts['model.stl'] ? `/api/v1/projects/${pid}/artifacts/${arts['model.stl'].id}` : '',
-   sha256: arts['model.stl']?.sha256,
-   integrityRequired: Boolean(arts['model.stl']),
-   filename: 'model.stl',
-  },
-  {
-   icon: 'DXF',
-   get title(){return t("app.renderWizardDownloads.2d.dxf.drawing.dxf")},
-   get desc(){return t("app.renderWizardDownloads.2d.dxf.projection.check.scale.views.and.dimensions")},
-   url: `/api/v1/projects/${pid}/cad/candidates/${cid}/dxf`,
-   filename: 'model.dxf',
-  },
-  {
-   icon: 'PLY',
-   get title(){return t("copy.ply.deviation.map.ply")},
-   get desc(){return t("app.renderWizardDownloads.engine.generated.difference.map.this.is.not.a")},
-   url: arts['deviation_heatmap.ply'] ? `/api/v1/projects/${pid}/artifacts/${arts['deviation_heatmap.ply'].id}` : '',
-   sha256: arts['deviation_heatmap.ply']?.sha256,
-   integrityRequired: Boolean(arts['deviation_heatmap.ply']),
-   filename: 'deviation_heatmap.ply',
-  },
-  {
-   icon: 'PY',
-   get title(){return arts['model.mesh.py'] ? t("app.renderWizardDownloads.python.mesh.loader.py") : t("copy.cadquery.script.py")},
-   get desc(){return arts['model.mesh.py'] ? t("app.renderWizardDownloads.loads.the.tessellated.mesh.it.has.no.parametric") : isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.example.step.loader.for.cadquery.this.is.not") : t("app.renderWizardDownloads.python.file.saved.with.this.candidate")},
-   url: scriptArt ? `/api/v1/projects/${pid}/artifacts/${scriptArt.id}` : '',
-   sha256: scriptArt?.sha256,
-   integrityRequired: Boolean(scriptArt),
-   filename: arts['model.mesh.py'] ? 'model.mesh.py' : 'model.py',
-  },
- ];
+ const items=createWizardDownloadOptions({
+  projectId:state.project.id,candidateId:recDoc.candidate_id,artifacts:recDoc.artifacts,
+  openSurface:isOpenSurfaceCandidate(recDoc),translate:key=>t(key),
+ });
 
  for (const it of items) {
   if (!it.url) continue;
-  if (isOpenSurfaceCandidate(recDoc)&&it.title===t("app.renderWizardDownloads.2d.dxf.drawing.dxf")) continue;
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'dl-card';
-  bindAttribute(card,'aria-label',()=>it.title);
+  bindAttribute(card,'aria-label',it.title);
   if (it.primary) {
    card.classList.add('is-primary');
   }
@@ -2281,10 +2227,10 @@ function renderWizardDownloads(recDoc) {
   const content = document.createElement('div');
   const title = document.createElement('div');
   title.className = 'dl-title';
-  bindText(title,()=>it.title);
+  bindText(title,it.title);
   const description = document.createElement('div');
   description.className = 'dl-desc';
-  bindText(description,()=>it.desc);
+  bindText(description,it.desc);
   content.append(title, description);
   card.append(icon, content);
   card.onclick = () => downloadFileFromUrl(it.url, it.filename, it.sha256, it.integrityRequired);
