@@ -42,6 +42,9 @@ namespace Scan2CAD
         [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private QuestWristMenu wristMenu;
         private int stageSyncGeneration;
+        private int pendingStageWrites;
+        private string lastRejectedStageProject;
+        private StudioStage? lastRejectedStage;
         public string? LastBlockedReason { get; private set; }
         public string? StageBlockedReason(StudioStage stage) => workspace == null
             ? "project_first" : QuestGuidedWorkflow.BlockedReason((int)stage, (int)currentStage, workspace.Readiness);
@@ -53,6 +56,7 @@ namespace Scan2CAD
         private void Start()
         {
             ApplyStageSubsystems(currentStage);
+            StartCoroutine(PollStageFromBackend());
         }
 
         public void SetStage(StudioStage newStage, bool notifyBackend = true)
@@ -64,6 +68,11 @@ namespace Scan2CAD
                 return;
             }
             if (newStage == currentStage) return;
+            if (notifyBackend)
+            {
+                lastRejectedStageProject = null;
+                lastRejectedStage = null;
+            }
             StudioStage previousStage = currentStage;
             int generation = ++stageSyncGeneration;
             currentStage = newStage;
@@ -112,6 +121,7 @@ namespace Scan2CAD
         private IEnumerator PostStageToBackend(StudioStage stage, StudioStage previousStage, int generation)
         {
             if (captureBridge == null || string.IsNullOrEmpty(captureBridge.ProjectId)) yield break;
+            pendingStageWrites++;
             string requestedProject = captureBridge.ProjectId;
             string stageName = stage switch
             {
@@ -143,6 +153,84 @@ namespace Scan2CAD
                     OnStageChanged?.Invoke(previousStage);
                 }
             }
+            pendingStageWrites--;
+        }
+
+        private IEnumerator PollStageFromBackend()
+        {
+            string observedProject = null;
+            while (enabled)
+            {
+                yield return new WaitForSecondsRealtime(2f);
+                if (captureBridge == null || string.IsNullOrEmpty(captureBridge.ProjectId) || pendingStageWrites > 0) continue;
+
+                string requestedProject = captureBridge.ProjectId;
+                if (requestedProject != observedProject)
+                {
+                    observedProject = requestedProject;
+                    lastRejectedStageProject = null;
+                    lastRejectedStage = null;
+                }
+                int generation = stageSyncGeneration;
+                string url = captureBridge.LoopbackBackend.TrimEnd('/') + "/api/v1/projects/" +
+                             UnityWebRequest.EscapeURL(requestedProject) + "/studio/stage";
+                using (var req = UnityWebRequest.Get(url))
+                {
+                    req.downloadHandler = new DownloadHandlerBuffer();
+                    req.SetRequestHeader("Authorization", "Bearer " + captureBridge.BearerToken);
+                    req.timeout = 5;
+                    yield return req.SendWebRequest();
+                    if (req.result != UnityWebRequest.Result.Success || captureBridge == null ||
+                        captureBridge.ProjectId != requestedProject || generation != stageSyncGeneration || pendingStageWrites > 0)
+                    {
+                        continue;
+                    }
+
+                    StudioStageSnapshot snapshot = JsonUtility.FromJson<StudioStageSnapshot>(req.downloadHandler.text);
+                    if (snapshot == null || snapshot.project_id != requestedProject ||
+                        !TryParseStage(snapshot, out StudioStage stage) || stage == currentStage)
+                    {
+                        continue;
+                    }
+
+                    if (StageBlockedReason(stage) != null)
+                    {
+                        if (lastRejectedStageProject != requestedProject || lastRejectedStage != stage)
+                        {
+                            SetStage(stage, notifyBackend: false);
+                            lastRejectedStageProject = requestedProject;
+                            lastRejectedStage = stage;
+                        }
+                        continue;
+                    }
+
+                    lastRejectedStageProject = null;
+                    lastRejectedStage = null;
+                    SetStage(stage, notifyBackend: false);
+                }
+            }
+        }
+
+        private static bool TryParseStage(StudioStageSnapshot snapshot, out StudioStage stage)
+        {
+            stage = (StudioStage)snapshot.stage_index;
+            string expectedName = stage switch
+            {
+                StudioStage.Scan => "scan",
+                StudioStage.Clean => "clean",
+                StudioStage.Cad => "cad",
+                StudioStage.InspectExport => "inspect_export",
+                _ => null
+            };
+            return expectedName != null && snapshot.stage == expectedName;
+        }
+
+        [Serializable]
+        private sealed class StudioStageSnapshot
+        {
+            public string project_id;
+            public string stage;
+            public int stage_index;
         }
     }
 }

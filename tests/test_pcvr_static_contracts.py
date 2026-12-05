@@ -673,6 +673,9 @@ def test_quest_studio_orchestrator_and_stepper_ribbon_contracts():
     assert "PrevStage()" in orch
     assert "ApplyStageSubsystems" in orch
     assert "PostStageToBackend" in orch
+    assert "PollStageFromBackend" in orch
+    assert "UnityWebRequest.Get(url)" in orch
+    assert "notifyBackend: false" in orch
 
     hud = _cs_source("QuestCaptureHud.cs")
     assert "orchestrator" in hud

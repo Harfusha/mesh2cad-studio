@@ -158,6 +158,10 @@ Back and Next stop at the workflow ends. Required project, source, scale or CAD
 candidate must exist before a stage becomes available. Visiting a stage does not
 complete its work.
 
+When desktop Studio and PCVR use the same project and local backend, stage
+selection is shared. Each client reads remote stage changes within about two
+seconds; this shares workflow position, not every native control or capability.
+
 ### First model
 
 1. Create/open a project and import PLY, OBJ or STL in desktop Studio, then select

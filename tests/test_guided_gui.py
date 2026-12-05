@@ -80,5 +80,7 @@ def test_guided_pipeline_html_and_js_elements():
 
     # 5. Check existing application interactions
     assert 'createWorkflowStepNavigator' in workflow_ui
+    assert 'createStudioStageSynchronizer' in js
+    assert 'localStepChanged(step)' in js
     assert 'renderWizardDownloads' in js
     assert 'bundle.zip' in js

@@ -22,6 +22,7 @@ import { createProjectCreator, createProjectOpener } from './dist/app/project-co
 import { createSavedScanOpener } from './dist/app/saved-scan-opener.mjs';
 import { createProjectRevisionController } from './dist/app/project-revision.mjs';
 import { createApiClient } from './dist/app/api-client.mjs';
+import { createStudioStageSynchronizer } from './dist/app/studio-stage-sync.mjs';
 import { createProjectListController } from './dist/app/project-list-controller.mjs';
 import { createProjectOverviewRenderer } from './dist/app/project-overview.mjs';
 import { createProjectChoiceLabeler } from './dist/app/project-choice.mjs';
@@ -114,12 +115,13 @@ const refreshCandidates=candidateListController.refresh;
 const renderCandidates=candidateListController.render;
 const updateModelIdentity=candidateListController.updateModelIdentity;
 let currentWizardStep = 1;
+let studioStageSync = null;
 const reconstructionCommands = new Set();
 const workflowFeedbackController=createWorkflowFeedbackController({element:id=>$(id),getLocale,bindText});
 const {render:renderWorkflowFeedback,report,clear:clearWorkflowFeedback}=workflowFeedbackController;
 const setWizardStep=createWorkflowStepNavigator({
  currentStep:()=>currentWizardStep,setCurrentStep:step=>{currentWizardStep=step;},document,element:id=>$(id),
- setWorkspaceStage:step=>setWorkspaceStage(document,step),renderWorkflowState,renderWorkflowFeedback
+ setWorkspaceStage:step=>{setWorkspaceStage(document,step);void studioStageSync?.localStepChanged(step);},renderWorkflowState,renderWorkflowFeedback
 });
 syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
 let projectSelectionGeneration=0;
@@ -217,6 +219,13 @@ const projectRevision=createProjectRevisionController({
 });
 const {revision,updateRevision}=projectRevision;
 const api=createApiClient();
+studioStageSync=createStudioStageSynchronizer({
+ projectId:()=>state.project?.id||null,currentStep:()=>currentWizardStep,setStep:setWizardStep,
+ isActive:()=>document.body.dataset.studioView==='workspace',
+ request:(path,method,body)=>api(path,method,body,false,5000),
+ onError:error=>report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t('workflow.failure'),'error'),
+});
+studioStageSync.start();
 const uploadReferencePhotos=createReferencePhotoUploader({
  api,current:()=>({projectId:state.project?.id||null,projectSelectionGeneration,revision:state.project?.revision??-1}),
  isCurrent:snapshot=>state.project?.id===snapshot.projectId&&projectSelectionGeneration===snapshot.projectSelectionGeneration,
