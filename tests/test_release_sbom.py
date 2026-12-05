@@ -50,6 +50,41 @@ class ReleaseSbomTests(unittest.TestCase):
         self.sidecar.write_bytes(b"frozen sidecar")
         self.installer.write_bytes(b"fresh installer")
         self.lock.write_text("version = 1\n", encoding="utf-8")
+        root_id = "path+file:///repo/src-tauri#scan2cad-studio@1.0.0"
+        runtime_id = "registry+https://example.invalid#index#runtime-lib@1.2.0"
+        build_id = "registry+https://example.invalid#index#build-tool@2.0.0"
+        dev_id = "registry+https://example.invalid#index#dev-tool@3.0.0"
+        dev_build_id = "registry+https://example.invalid#index#dev-build-tool@4.0.0"
+        self.cargo_metadata = {
+            "src-tauri": {
+                "packages": [
+                    {"id": root_id, "name": "scan2cad-studio", "version": "1.0.0", "source": None, "targets": [{"kind": ["bin"]}]},
+                    {"id": runtime_id, "name": "runtime-lib", "version": "1.2.0", "source": "registry+https://example.invalid#index"},
+                    {"id": build_id, "name": "build-tool", "version": "2.0.0", "source": "registry+https://example.invalid#index"},
+                    {"id": dev_id, "name": "dev-tool", "version": "3.0.0", "source": "registry+https://example.invalid#index"},
+                    {"id": dev_build_id, "name": "dev-build-tool", "version": "4.0.0", "source": "registry+https://example.invalid#index"},
+                    {"id": "locked-only", "name": "locked-only", "version": "9.9.9", "source": "registry+https://example.invalid#index"},
+                ],
+                "resolve": {
+                    "root": root_id,
+                    "nodes": [
+                        {"id": root_id, "deps": [
+                            {"pkg": runtime_id, "dep_kinds": [{"kind": None}]},
+                            {"pkg": build_id, "dep_kinds": [{"kind": "build"}]},
+                            {"pkg": dev_id, "dep_kinds": [{"kind": "dev"}]},
+                        ]},
+                        {"id": runtime_id, "deps": []},
+                        {"id": build_id, "deps": []},
+                        {"id": dev_id, "deps": [{"pkg": dev_build_id, "dep_kinds": [{"kind": "build"}]}]},
+                        {"id": dev_build_id, "deps": []},
+                    ],
+                },
+            },
+            "geometry": {
+                "packages": [{"id": "geometry-root", "name": "scan2cad-geometry-core", "version": "0.1.0", "source": None, "targets": [{"kind": ["cdylib", "rlib"]}]}],
+                "resolve": {"root": "geometry-root", "nodes": [{"id": "geometry-root", "deps": []}]},
+            },
+        }
 
     def tearDown(self) -> None:
         temp_root = Path(tempfile.gettempdir()).resolve()
@@ -65,7 +100,8 @@ class ReleaseSbomTests(unittest.TestCase):
 
     def test_binds_dependency_bom_to_locked_sidecar_and_installer_hashes(self) -> None:
         build_release_sbom(
-            self.input_bom, self.sidecar, self.installer, self.lock, self.output_bom
+            self.input_bom, self.sidecar, self.installer, self.lock, self.output_bom,
+            cargo_metadata=self.cargo_metadata,
         )
 
         bom = json.loads(self.output_bom.read_text(encoding="utf-8"))
@@ -86,6 +122,29 @@ class ReleaseSbomTests(unittest.TestCase):
         )
         self.assertIn(components[self.sidecar.name]["bom-ref"], root_dependencies)
         self.assertIn(components[self.installer.name]["bom-ref"], root_dependencies)
+        self.assertIn(components["scan2cad-studio"]["bom-ref"], root_dependencies)
+        self.assertIn(components["scan2cad-geometry-core"]["bom-ref"], root_dependencies)
+        self.assertEqual(components["scan2cad-studio"]["type"], "application")
+        self.assertEqual(components["scan2cad-geometry-core"]["type"], "library")
+        tauri_edges = next(
+            item["dependsOn"] for item in bom["dependencies"]
+            if item["ref"] == components["scan2cad-studio"]["bom-ref"]
+        )
+        self.assertIn(components["runtime-lib"]["bom-ref"], tauri_edges)
+        self.assertIn(components["build-tool"]["bom-ref"], tauri_edges)
+        self.assertNotIn("locked-only", components)
+        self.assertEqual(components["runtime-lib"]["properties"][0]["value"], "runtime")
+        self.assertEqual(components["build-tool"]["properties"][0]["value"], "build")
+        self.assertEqual(components["dev-tool"]["properties"][0]["value"], "dev")
+        self.assertEqual(components["dev-build-tool"]["properties"][0]["value"], "build,dev")
+        self.assertEqual(components["runtime-lib"]["properties"][2]["value"], "UNVERIFIED")
+        self.assertEqual(props["scan2cad:cargo-graph-status"], "complete")
+        self.assertEqual(props["scan2cad:cargo-src-tauri-features"], "default,custom-protocol")
+        self.assertEqual(props["scan2cad:cargo-src-tauri-target"], "x86_64-pc-windows-msvc")
+        self.assertEqual(
+            props["scan2cad:cargo-src-tauri-lock-sha256"],
+            hashlib.sha256((ROOT / "src-tauri" / "Cargo.lock").read_bytes()).hexdigest(),
+        )
         self.assertNotIn(str(self.temp_root), self.output_bom.read_text(encoding="utf-8"))
 
     def test_refuses_non_cyclonedx_input(self) -> None:
@@ -94,6 +153,19 @@ class ReleaseSbomTests(unittest.TestCase):
             build_release_sbom(
                 self.input_bom, self.sidecar, self.installer, self.lock, self.output_bom
             )
+
+    def test_missing_cargo_metadata_marks_graph_incomplete_without_using_lock_packages(self) -> None:
+        build_release_sbom(
+            self.input_bom, self.sidecar, self.installer, self.lock, self.output_bom,
+            cargo_metadata={"src-tauri": None, "geometry": self.cargo_metadata["geometry"]},
+        )
+        bom = json.loads(self.output_bom.read_text(encoding="utf-8"))
+        root = bom["metadata"]["component"]
+        props = {item["name"]: item["value"] for item in root["properties"]}
+        self.assertEqual(props["scan2cad:cargo-graph-status"], "incomplete")
+        self.assertEqual(props["scan2cad:cargo-src-tauri-graph-status"], "incomplete")
+        self.assertEqual(props["scan2cad:cargo-src-tauri-graph-error"], "cargo-metadata-unavailable")
+        self.assertFalse(any(item.get("name") == "locked-only" for item in bom["components"]))
 
 
 if __name__ == "__main__":

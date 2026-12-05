@@ -222,6 +222,11 @@ def test_official_release_uses_locked_python_dependencies_and_hash_bound_sbom():
     assert '"--installer"' in sbom_script
     assert '"--lock"' in sbom_script
     assert "sha256" in sbom_script
+    assert '"metadata", "--format-version", "1", "--frozen"' in sbom_script
+    assert 'Path("src-tauri/Cargo.toml")' in sbom_script
+    assert 'Path("crates/scan2cad-geometry-core/Cargo.toml")' in sbom_script
+    assert '"scan2cad:dependency-kinds"' in sbom_script
+    assert '"scan2cad:license-review", "value": "UNVERIFIED"' in sbom_script
     assert "C:\\Users\\" not in build_script
 
 
