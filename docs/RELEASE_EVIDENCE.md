@@ -593,4 +593,17 @@ At this source revision, desktop Studio persists local stage transitions and pol
 
 Browser E2E and Unity compilation/runtime were not run because available RAM was below the existing 9 GiB desktop/Unity threshold. The change is not browser, Unity, headset, or complete desktop/VR acceptance evidence.
 
+## Multiscan capability UI moved to strict TypeScript — 2026-12-05 (`42d9f8ab5db1829537c692f3420f050a4222d5ae`)
+
+Moved the Studio server-capability check from `web/app.js` into `web/app/multiscan-capability.mts`. The controller preserves ready, unsupported, unknown/error, and missing-notice behavior. Its four tests cover those paths. The only remaining tracked authored JavaScript application file is still `web/app.js`.
+
+- Worktree: `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad`, branch `master`.
+- Environment: Windows, Node.js `v22.14.0`, Python `3.11.9`.
+- `npm run typecheck`: passed; `npm run build`: passed.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test --test-reporter=dot tests/*.mts tests/regression/*.mts`: **418 passed**, exit 0.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_guided_gui.py::test_guided_pipeline_html_and_js_elements tests/test_studio_locale_packaging.py`: **2 passed**, one Starlette deprecation warning.
+- `node --check web/app.js` and staged `git diff --check`: passed.
+
+The focused Chromium reload E2E was not run; available RAM remained below the existing 9 GiB desktop/browser threshold. No Unity or large OCP run was performed.
+
 
