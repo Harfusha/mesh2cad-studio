@@ -3,6 +3,7 @@ import { appendCopilotMessage } from './dist/safe-render.js';
 import { loadPhotoAnnotationImage } from './dist/app/photo-annotation-image.mjs';
 import { savedPhotoAssetIds } from './dist/app/photo-annotation-assets.mjs';
 import { waitForViewer } from './dist/app/viewer-readiness.mjs';
+import { createRunErrorReporting } from './dist/app/run-error-reporting.mjs';
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
@@ -374,10 +375,11 @@ for(const action of ['pause','resume','cancel']){
   },sameProject);
  };
 }
-async function run(action,shouldReport=()=>true){try{await action()}catch(e){
- if(!shouldReport())return;
- report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(e)||t('workflow.failure'),'error')
-}}
+const run=createRunErrorReporting({
+ report,
+ friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error),
+ fallbackMessage:()=>t('workflow.failure')
+});
 function projectErrorMessage(error){return window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t('workflow.failure')}
 const renderProjectsOverview=createProjectOverviewRenderer({
  document,list:()=>$('projects-overview-list'),status:()=>$('projects-overview-status'),
