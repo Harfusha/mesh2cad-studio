@@ -35,6 +35,8 @@ Sources: [release manifest](../scan2cad_recovery/release_manifest.py), [Python p
 
 The [2026-12-03 design](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) and [implementation plan](https://github.com/Harfusha/mesh2cad-studio/blob/3d3105e48587472d38ddb6c67c6afc9be902bbc1/docs/superpowers/plans/2026-12-03-unified-studio-strict-quality.md) track unified desktop/PCVR lifecycle, strict TypeScript source migration, stronger static/test gates and measured optimization. Tauri can manage an optionally bundled Unity Windows companion through the existing local backend, with project handoff and bounded process cleanup. Desktop and VR remain separate native clients. Hardware/runtime acceptance is pending.
 
+**Stage synchronization remains partial.** The backend exposes persisted stage GET/POST routes. `QuestStudioOrchestrator.SetStage` posts VR transitions; desktop `setWorkspaceStage` only updates local panel visibility, and neither client currently reads the persisted stage. The historical release-evidence heading describing bidirectional synchronization overstates current client behavior. Completing the shared workflow requires desktop stage writes and remote-stage hydration in both clients, followed by browser and Unity verification.
+
 ## Capability map
 
 “Present in source” below means that the implementation or entry point exists. Runtime availability and evidence requirements remain specific to each row.
