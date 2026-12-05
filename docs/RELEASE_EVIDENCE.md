@@ -293,6 +293,29 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
 - Worker lifecycle: `uv run pytest -m unit --no-testmon -q tests/test_worker_lifecycle.py --tb=short` — **32 passed**, 1 warning (19.44 s, Windows). Covers timeout, cancellation, bounded events, pipe draining and Windows process-tree guard. Pause/resume, persistent checkpoint and restart/recovery are not implemented or tested; the completion plan keeps them open pending a defined contract.
 - These targeted checks and benchmarks ran on the dirty working tree. They do not establish a clean release SHA or change `NOT_RELEASED`; Ferret/CMM inputs and a fresh release preflight remain open.
 - Isolated synthetic CPU cKDTree cache/hash/N×k run (Windows 11, `float32`, seed 42, `k=4`; 3 SHA samples, 2 uncached + 2 cached calls per size): 1M — SHA-256 median 0.028174 s, uncached median 4.223823 s, cold cached 4.534843 s, repeated cached median 3.513236 s (2/2 hits), output 48,000,000 B, process peak RSS 1,114,079,232 B. 2M — SHA-256 median 0.058541 s, uncached median 10.047460 s, cold cached 10.273494 s, repeated cached median 10.166566 s (0/2 hits), output 96,000,000 B, process peak RSS 1,525,510,144 B. Distance tensors passed `allclose(atol=1e-5)` and index tensors passed exact equality assertions for both sizes; the two uncached repetitions matched exactly. At 2M, estimated cache entry exceeds the configured 256 MiB cap, so repeats rebuild the tree. Synthetic CPU-only evidence; small sample count, no tiled-GPU comparison/dense-tie stress/physical input, and no clean release baseline.
+
+## Web run-error reporting extraction — 2026-12-05 (`b3ddc5f`)
+
+Current `master` after the focused lifecycle checks: `npm run typecheck` passed; `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_run_error_reporting.mts` — **3 passed**. This verifies the new shared TypeScript error reporter and strict source/test typing. The full frontend suite was not rerun here; no hosted CI ran.
+
+## SMART restart status matrix — 2026-12-05 (`9280f44`)
+
+On `master` `9280f4445132c53dceeb28e666e78449d7cb24ed`, the focused matrix passed **6/6** after adding startup recovery cases for all three active statuses (`RUNNING`, `PAUSE_REQUESTED`, `CANCEL_REQUESTED`):
+
+`uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_lifecycle_contract.py::test_app_startup_interrupts_active_smart_reconstruction tests/test_workflow_cli.py::test_cli_uses_real_app_lifecycle_routes tests/test_workflow_cli.py::test_mcp_stdio_smart_workflow_cancel_uses_real_api tests/test_workflow_cli.py::test_mcp_stdio_smart_pause_resume_reuses_checkpoint`
+
+The other three test functions cover authenticated CLI cancellation of paused SMART work, MCP stdio cancellation and pause/resume with a controlled engine. The file-backed stderr fix prevents the earlier pytest-capture `fileno` failure. One Starlette/httpx deprecation warning remains. No production geometry worker ran; this does not verify actual SMART reclaim after process death. Free RAM after the focused run was **6.43 GiB**, below the 10 GiB stress gate; no large-scan stress or Unity build ran.
+
+## API restart recovery and CLI/MCP parity — 2026-12-05 (`772243c`)
+
+On `master` `772243c` (Windows, locked local environment), the four focused tests passed **4/4** using seeded stores, the actual FastAPI lifespan/API routes, MCP stdio, and a controlled adaptive test engine:
+
+`uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_lifecycle_contract.py::test_app_startup_interrupts_active_smart_reconstruction tests/test_workflow_cli.py::test_cli_uses_real_app_lifecycle_routes tests/test_workflow_cli.py::test_mcp_stdio_smart_workflow_cancel_uses_real_api tests/test_workflow_cli.py::test_mcp_stdio_smart_pause_resume_reuses_checkpoint`
+
+The new startup test checks `RUNNING` SMART recovery to `INTERRUPTED`, removal of transient pause/cancel flags, preserved `last_saved_stage` and the `SERVER_RESTARTED` event. CLI integration now also checks cancel of a paused SMART job through authenticated REST; MCP stdio covers SMART cancel and controlled pause/resume checkpoint reuse. One initial grouped run exposed a Windows test-harness issue: MCP stdio inherited pytest’s stderr capture, whose stream has no `fileno` (`io.UnsupportedOperation`). Passing the test a file-backed `errlog` fixed it; the same four-test command then passed. One Starlette/httpx deprecation warning remains. No production geometry worker or real scan ran.
+
+The lifecycle map now links these routes and tests. The evidence still does not prove a running production SMART job is reclaimed or resumed after abrupt process death. Free RAM was **5.29 GiB** at the subsequent check, below the 10 GiB gate; large-scan stress and Unity build remain unrun.
+
 - S2C-035 full proposal load smoke (Windows 11, synthetic): `propose_photo_region_projection` processed 1M faces in 16.176 s (peak working set 317,890,560 B) and 2M in 31.834 s (492,056,576 B). Each input had one face in the 1000×1000 ROI and all remaining faces outside the image; both returned `READY_FOR_REVIEW`, one visible face, one unknown region, `geometry_changed=false`. This covers full face-count traversal with bounded input, not dense occlusion/raster or realistic/physical geometry.
 
 ## Focused stability and lifecycle recheck — 2026-12-05 (`2229c29680a82465f116dd1b6a058945fdd6ba64`)
