@@ -606,4 +606,17 @@ Moved the Studio server-capability check from `web/app.js` into `web/app/multisc
 
 The focused Chromium reload E2E was not run; available RAM remained below the existing 9 GiB desktop/browser threshold. No Unity or large OCP run was performed.
 
+## Wizard download options moved to strict TypeScript — 2026-12-05 (`d695548`)
+
+Moved wizard download-option construction out of `web/app.js` into `web/app/wizard-download-options.mts`. Artifact URLs and integrity metadata, mesh-loader precedence, lazy localized labels, and the open-surface DXF omission are covered by focused tests. Updated source-based UI contracts to follow the new module boundary.
+
+- Worktree: `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad`, branch `master`.
+- `npm run typecheck`: passed; `npm run build`: passed.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test --test-reporter=spec tests/*.mts tests/regression/*.mts`: **422 passed**, exit 0.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test --test-reporter=spec tests/test_wizard_download_options.mts tests/test_studio_copy.mts`: **33 passed**, exit 0.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_guided_gui.py tests/test_studio_locale_packaging.py`: **2 passed**, one Starlette deprecation warning.
+- `node --check web/app.js` and `git diff --check`: passed.
+
+Browser E2E, Unity build/runtime, headset acceptance, and the large OCP cancel/load test were not run; available RAM remained below their existing thresholds. This source checkpoint does not complete JavaScript migration or desktop/VR acceptance.
+
 
