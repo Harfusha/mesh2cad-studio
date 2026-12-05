@@ -14,6 +14,7 @@ const { createApiClient } = await import(new URL("../web/dist/app/api-client.mjs
 
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
+const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
 const singleScanUploader = readFileSync(path.resolve("web/app/scan-file-uploader.mts"), "utf8");
 const messages = require("../web/dist/app/locales/messages.js") as {
   en: Record<string, string>;
@@ -89,7 +90,7 @@ test('manual cut copy explains that thickened geometry does not identify a fixtu
 });
 
 test('startup status tells a beginner what to do instead of exposing server capability', () => {
-  assert.match(localizedCopy('app.checkMultiscanCapability.ready.choose.a.scan.or.project'), /Vyberte sken nebo projekt/);
+  assert.match(localizedCopy('app.checkMultiscanCapability.ready.choose.a.scan.or.project', `${app}\n${multiscanCapability}`), /Vyberte sken nebo projekt/);
   assert.ok(!app.includes("report('Server podporuje zarovnání více skenů.'"));
 });
 

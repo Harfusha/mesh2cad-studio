@@ -23,6 +23,7 @@ import { createSavedScanOpener } from './dist/app/saved-scan-opener.mjs';
 import { createProjectRevisionController } from './dist/app/project-revision.mjs';
 import { createApiClient } from './dist/app/api-client.mjs';
 import { createStudioStageSynchronizer } from './dist/app/studio-stage-sync.mjs';
+import { createMultiscanCapabilityChecker } from './dist/app/multiscan-capability.mjs';
 import { createProjectListController } from './dist/app/project-list-controller.mjs';
 import { createProjectOverviewRenderer } from './dist/app/project-overview.mjs';
 import { createProjectChoiceLabeler } from './dist/app/project-choice.mjs';
@@ -2053,44 +2054,10 @@ if(additionalScansInput)additionalScansInput.onchange=()=>{
  if(files.length)uploadMultipleScans(files);
 };
 
-async function checkMultiscanCapability(){
- const notice=$('wizard-multiscan-capability');
- const cadNotice=$('wizard-cad-capability');
- if(!notice&&!cadNotice)return;
- try{
-  const server=await api('/version');
-  state.cadReconstructionAvailable=server.capabilities?.cad_reconstruction===true;
-  state.smartReconstructionAvailable=server.capabilities?.smart_reconstruction===true;
-  state.smartGpuReconstructionAvailable=server.capabilities?.smart_gpu_reconstruction===true;
-  if(cadNotice){
-   if(state.cadReconstructionAvailable){cadNotice.hidden=true;}
-   else if(server.capabilities?.cad_reconstruction===false){
-    bindText(cadNotice,()=>t("app.checkMultiscanCapability.model.creation.is.unavailable.you.can.save.and"));
-    cadNotice.hidden=false;
-   }else{
-    bindText(cadNotice,()=>t("app.checkMultiscanCapability.model.creation.availability.could.not.be.verified.you"));
-    cadNotice.hidden=false;
-   }
-  }
-  if(server.capabilities?.multiscan_registration===true){
-   notice.hidden=true;
-   if(!state.project)report(()=>t("app.checkMultiscanCapability.ready.choose.a.scan.or.project"));
-   updateWizardRunAvailability();
-   return;
-  }
-  bindText(notice,()=>t("app.checkMultiscanCapability.this.server.cannot.merge.multiple.scans.you.can"));
-  report(()=>t("app.checkMultiscanCapability.the.server.does.not.support.multiple.scan.alignment"));
- }catch(_error){
-  state.cadReconstructionAvailable=null;
-  state.smartReconstructionAvailable=null;
-  state.smartGpuReconstructionAvailable=null;
-  if(cadNotice){bindText(cadNotice,()=>t("app.checkMultiscanCapability.model.creation.availability.could.not.be.verified.you"));cadNotice.hidden=false;}
-  bindText(notice,()=>t("app.checkMultiscanCapability.multiple.scan.support.could.not.be.verified.check"));
-  report(()=>t("app.checkMultiscanCapability.multiple.scan.support.could.not.be.verified"));
- }
- if(notice)notice.hidden=false;
- updateWizardRunAvailability();
-}
+const checkMultiscanCapability=createMultiscanCapabilityChecker({
+ getVersion:()=>api('/version'),state,element:$,bindText,translate:key=>t(key),report,
+ updateWizardRunAvailability,
+});
 checkMultiscanCapability();
 
 function resetWizardProgress(){
