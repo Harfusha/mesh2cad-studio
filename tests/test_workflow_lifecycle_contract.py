@@ -22,7 +22,10 @@ def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path):
     assert "/api/v1/projects/{pid}/workflows/{wid}/cancel" not in paths
 
 
-def test_app_startup_interrupts_running_smart_reconstruction(tmp_path):
+@pytest.mark.parametrize(
+    "initial_status", ("RUNNING", "PAUSE_REQUESTED", "CANCEL_REQUESTED")
+)
+def test_app_startup_interrupts_active_smart_reconstruction(tmp_path, initial_status):
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -36,8 +39,8 @@ def test_app_startup_interrupts_running_smart_reconstruction(tmp_path):
     }
     with store.transaction() as connection:
         connection.execute(
-            "UPDATE workflows SET payload=? WHERE id=?",
-            (json.dumps(payload), "wf-smart"),
+            "UPDATE workflows SET status=?,payload=? WHERE id=?",
+            (initial_status, json.dumps(payload), "wf-smart"),
         )
 
     app = create_app(data_dir, "lifecycle-contract-token-0123456789abcdef")
