@@ -7,6 +7,12 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Focused master recheck — 2026-12-05 (`d2b9bdb5958c6a9383e3fa3bc52492df66cc56a9`)
+
+- Clean local `master` matched `origin/master`. `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_lifecycle_contract.py::test_app_startup_interrupts_active_smart_reconstruction tests/test_pcvr_static_contracts.py tests/test_pcvr_build_process.py` — **86 passed** in 6.03 s; one existing Starlette/httpx deprecation warning. This includes seeded SMART restart-state cases and static/fake-process PCVR contracts; it does not compile or launch a Unity player.
+- Free RAM before stress work was **3.87 GiB**. `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_500k_torus` — **1 skipped** at its 10 GiB preflight before writing the 500k fixture or starting a reconstruction. The documented local 9 GiB safety threshold for Unity was also unmet; no PCVR build was attempted. The build script configures a 120-minute Unity process timeout, not a memory guard.
+- No Chromium repetition, hosted CI, Unity build, real large-scan run, or hardware acceptance was performed in this check. Quest/headset and physical camera calibration remain separate external acceptance.
+
 ## Current full validation — 2026-11-18
 
 - Complete non-browser selector: `uv run pytest -m "not browser" --no-testmon -q --tb=short` — **1,757 passed, 6 skipped, 88 browser tests deselected, 44 subtests passed** (1,278.12 s).
