@@ -296,11 +296,12 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
 
 ## Current master frontend verification — 2026-12-05 (`b725da9`)
 
-Current clean `master` and `origin/master` at `b725da99b9b6008e04df7222d68e017ff5b82e83`, Windows local environment:
+Current source candidate `b725da99b9b6008e04df7222d68e017ff5b82e83` on Windows; current `master` `0c44b93` adds only documentation above it:
 
 - `npm run typecheck` — passed.
 - `npm run test:typescript` — **409 passed**, 0 failed/skipped. Includes `npm run build` (`tsc --project tsconfig.build.json`) and `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`.
 - `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_cad_parameter_policy.mts` — **4 passed**.
+- `node --check web/app.js` — passed on current `master` source.
 
 No hosted CI or Chromium browser E2E ran for this frontend change. The full test result is frontend TypeScript/Node coverage, not PCVR or physical acceptance.
 
