@@ -23,6 +23,26 @@ def _cs_source(name: str) -> str:
     return (UNITY / name).read_text(encoding="utf-8")
 
 
+def test_quest_localization_catalog_has_two_nonempty_translations_per_key():
+    source = _cs_source("QuestUiText.cs")
+    catalog = source.split(
+        "private static readonly Dictionary<string, string[]> Catalog = new Dictionary<string, string[]>",
+        1,
+    )[1].split("};", 1)[0]
+    entries = re.findall(
+        r'^\s*\{\s*"((?:\\.|[^"\\])*)"\s*,\s*new\[\]\s*\{\s*'
+        r'"((?:\\.|[^"\\])*)"\s*,\s*"((?:\\.|[^"\\])*)"\s*\}\s*\}\s*,?\s*$',
+        catalog,
+        re.MULTILINE,
+    )
+
+    assert entries
+    assert len(entries) == len(re.findall(r"new\[\]\s*\{", catalog))
+    keys = [key for key, _, _ in entries]
+    assert len(keys) == len(set(keys))
+    assert all(english.strip() and czech.strip() for _, english, czech in entries)
+
+
 def test_guidance_harness_enforces_nullable_and_analyzers():
     project_path = ROOT / "tests" / "pcvr_guidance" / "GuidanceChecks.csproj"
     project = project_path.read_text(encoding="utf-8")
