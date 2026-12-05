@@ -69,34 +69,16 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
     return writeQueue;
   };
 
-  const retryPendingStage = async (projectId: string): Promise<void> => {
-    const stage = pendingStage;
-    if (!stage || stage.projectId !== projectId) return;
-    pendingWrites += 1;
-    try {
-      await dependencies.request(route(projectId), "POST", {
-        stage: stages[stage.step - 1],
-        stage_index: stage.step - 1,
-        source: "desktop",
-      });
-      if (pendingStage === stage) pendingStage = null;
-      lastErrorProjectId = null;
-    } catch (error: unknown) {
-      reportError(projectId, error);
-    } finally {
-      pendingWrites -= 1;
-    }
-  };
-
   const poll = async (): Promise<void> => {
     const projectId = dependencies.projectId() || null;
     observeProject(projectId);
     if (!projectId || !dependencies.isActive() || requestInFlight || pendingWrites > 0) return;
 
-    if (pendingStage?.projectId === projectId) {
+    const retryStage = pendingStage;
+    if (retryStage?.projectId === projectId) {
       requestInFlight = true;
       try {
-        await retryPendingStage(projectId);
+        await enqueueWrite(projectId, retryStage.step);
       } finally {
         requestInFlight = false;
       }

@@ -95,3 +95,41 @@ test("ignores a response that does not identify the requested project", async ()
 
   assert.equal(step, 1);
 });
+
+test("serializes a pending-stage retry before a newer local stage", async () => {
+  let step = 1;
+  const postedStages: number[] = [];
+  let resolveRetry!: (value: unknown) => void;
+  let resolveLatest!: (value: unknown) => void;
+  const sync = createStudioStageSynchronizer({
+    projectId: () => "project-a",
+    currentStep: () => step,
+    setStep: (next) => { step = next; },
+    isActive: () => true,
+    request: async (_path, method, body) => {
+      if (method === "GET") return { project_id: "project-a", stage: "scan", stage_index: 0 };
+      const stage = (body as { stage_index: number }).stage_index + 1;
+      postedStages.push(stage);
+      if (postedStages.length === 1) throw new Error("offline");
+      return await new Promise((resolve) => {
+        if (postedStages.length === 2) resolveRetry = resolve;
+        else resolveLatest = resolve;
+      });
+    },
+    onError: (error) => assert.equal((error as Error).message, "offline"),
+  });
+
+  await sync.localStepChanged(2);
+  const retry = sync.poll();
+  await Promise.resolve();
+  const newer = sync.localStepChanged(3);
+  await Promise.resolve();
+
+  assert.deepEqual(postedStages, [2, 2]);
+  resolveRetry({});
+  await retry;
+  await Promise.resolve();
+  assert.deepEqual(postedStages, [2, 2, 3]);
+  resolveLatest({});
+  await newer;
+});
