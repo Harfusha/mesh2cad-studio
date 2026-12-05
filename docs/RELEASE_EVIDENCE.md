@@ -578,4 +578,19 @@ Read-only inspection of the local ignored `dist/` tree and the existing dependen
 
 Inspection used PowerShell/.NET `ZipFile` for archive paths and metadata, `Get-FileHash` for the wheel and tracked DLL, and read-only checks of `pyproject.toml`, Cargo manifests, `docs/DEPENDENCY_MANIFEST.json`, and `fixtures/dataset_registry.json`. No build, installation, public-release lookup, or runtime test of the wheel was performed. Documentation/inventory checks on this worktree used `uv run --locked --no-sync pytest -q --no-testmon tests/test_release_evidence_truth.py tests/test_dataset_registry.py tests/test_dependency_manifest.py`: **18 passed**, one Starlette deprecation warning; `git diff --check` passed. Those tests check repository contracts, not the contents or provenance of the wheel.
 
+## Shared desktop/PCVR workflow-stage source verification — 2026-12-05 (`ee44d22381f4c0a140f2cdb8e1c151f374ad7c4f`)
+
+At this source revision, desktop Studio persists local stage transitions and polls the authenticated project stage route while the workspace is active. PCVR keeps its existing POST and polls the same route every two seconds. Both clients validate the project identity and supported stage/index pair. This synchronizes workflow position only; native controls remain separate.
+
+- Worktree: `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad`, branch `master`.
+- Environment: Windows, Node.js `v22.14.0`, Python `3.11.9`.
+- `npm run typecheck`: passed.
+- `npm run build`: passed; generated ignored `web/dist/app/studio-stage-sync.mjs` and declaration/source-map outputs.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts`: **414 passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_static_contracts.py tests/test_studio_stage_api.py tests/test_studio_locale_packaging.py`: **76 passed**, one Starlette deprecation warning.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_guided_gui.py::test_guided_pipeline_html_and_js_elements`: **1 passed**, one Starlette deprecation warning.
+- `node --check web/app.js` and staged `git diff --check`: passed.
+
+Browser E2E and Unity compilation/runtime were not run because available RAM was below the existing 9 GiB desktop/Unity threshold. The change is not browser, Unity, headset, or complete desktop/VR acceptance evidence.
+
 
