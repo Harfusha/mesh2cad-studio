@@ -23,6 +23,7 @@ import { createReconstructionJobStarter } from './dist/app/reconstruction-start.
 import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
 import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
 import { ArtifactByteLimitError, createDeviationHeatmapLoader } from './dist/app/deviation-heatmap-loader.mjs';
+import { createMultiscanReviewRenderer } from './dist/app/multiscan-review-view.mjs';
 import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
 import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
@@ -1536,93 +1537,12 @@ async function uploadScanFile(file) {
   else report(()=>t(previewBounds?'workflow.scanReady':'workflow.previewUnavailable'));
  },stillSelected).finally(()=>clearScanUploadProgress(generation));
 }
-function renderMultiscanAdjustmentControls(proposal) {
- const host=$('wizard-multiscan-adjust-controls');
- host.replaceChildren();
- const sources=Array.isArray(proposal.sources)?proposal.sources:[];
- const unresolved=new Set(Array.isArray(proposal.unresolved_asset_ids)?proposal.unresolved_asset_ids:[]);
- const unit=()=>(proposal.preview?.units==='mm'?'mm':t("copy.scan.units"));
- for(const source of sources.slice(1)){
-  const fieldset=document.createElement('fieldset');fieldset.className='multiscan-adjust-fieldset';fieldset.dataset.assetId=source.asset_id||'';
-  const legend=document.createElement('legend');bindText(legend,()=>source.original_name||t("app.renderMultiscanAdjustmentControls.another.scan"));fieldset.append(legend);
-  if(unresolved.has(source.asset_id)){
-   const acceptLabel=document.createElement('label');acceptLabel.className='multiscan-accept-label';
-   const accept=document.createElement('input');accept.type='checkbox';accept.dataset.acceptCurrent='true';
-   const acceptText=document.createElement('span');bindText(acceptText,()=>t("app.renderMultiscanAdjustmentControls.keep.the.proposed.position.of.this.scan"));acceptLabel.append(accept,acceptText);
-   fieldset.append(acceptLabel);
-  }
-  const reset=document.createElement('button');reset.type='button';bindText(reset,()=>t("app.renderMultiscanAdjustmentControls.restore.proposed.position"));
-  reset.dataset.resetMultiscanAsset=source.asset_id||'';fieldset.append(reset);
-  const grid=document.createElement('div');grid.className='multiscan-adjust-grid';
-  for(const [kind,axes,labels,step] of [
-   ['translation',['x','y','z'],['copy.x.translation','copy.y.translation','copy.z.translation'],'0.1'],
-   ['rotation',['x','y','z'],['app.renderMultiscanAdjustmentControls.x.rotation','app.renderMultiscanAdjustmentControls.y.rotation','app.renderMultiscanAdjustmentControls.z.rotation'],'0.1'],
-  ])for(let i=0;i<axes.length;i++){
-   const label=document.createElement('label');bindText(label,()=>`${t(labels[i])} (${kind==='translation'?unit():'°'})`);
-   const input=document.createElement('input');input.type='number';input.step=step;input.value='0';
-   input.dataset.kind=kind;input.dataset.axis=axes[i];label.append(input);grid.append(label);
-  }
-  fieldset.append(grid);host.append(fieldset);
- }
-}
-
-function renderMultiscanReview(proposal) {
- if(proposal.status!=='REVIEW_REQUIRED')throw localizedError(()=>(t("app.renderMultiscanReview.the.alignment.proposal.is.no.longer.ready.for")));
- if(!proposal.preview||proposal.preview.status!=='PREVIEW_ONLY'||!Number.isInteger(proposal.revision))
-  throw localizedError(()=>(t("app.renderMultiscanReview.the.review.preview.could.not.be.restored.safely")));
- setWizardStep(1);
- const workflowId=proposal.workflow_id||proposal.id;
- if(!workflowId)throw localizedError(()=>(t("app.renderMultiscanReview.the.alignment.proposal.identifier.is.missing")));
- const previous=state.multiscan;
- const baselinePreview=proposal.initial_preview||previous?.baselinePreview||proposal.preview;
- window.scan2cadViewer?.setPreview(proposal.preview);
- state.multiscan={workflowId,revision:proposal.revision,sources:proposal.sources||[],proposal,baselinePreview,showingBaseline:false};
- const sources=Array.isArray(proposal.sources)?proposal.sources:[];
- const names=new Map(sources.map(item=>[item.asset_id,item.original_name]));
- const pairs=Array.isArray(proposal.pairwise)?proposal.pairwise:[];
- const pairText=()=>(pairs.map(item=>{
-  const overlap=()=>(Number.isFinite(item.overlap_fraction)?t("app.renderMultiscanReview.overlap",{p1:Math.round(item.overlap_fraction*100)}):t("app.renderMultiscanReview.overlap.not.measured"));
-  const rms=()=>(Number.isFinite(item.rms_mm_estimate)?t("copy.mm.deviation.estimated",{p1:item.rms_mm_estimate.toFixed(2)}):
-   Number.isFinite(item.rms_source_units_estimate)?t("copy.scan.units.deviation.estimated",{p1:item.rms_source_units_estimate.toFixed(3)}):t("app.renderMultiscanReview.deviation.unknown"));
-  const state=()=>(item.status==='ALIGNED'?t("app.renderMultiscanReview.automatic.alignment.proposal"):t("app.renderMultiscanReview.uncertain.alignment"));
-  const limits=item.limits||{};
-  const method=()=>(item.method==='PCA_INITIALIZED_MUTUAL_NEAREST_NEIGHBOR_ICP'?t("app.renderMultiscanReview.pca.mutual.nearest.points.icp"):t("app.renderMultiscanReview.method.unknown"));
-  const limitText=()=>(Number.isFinite(limits.minimum_overlap_fraction)&&Number.isFinite(limits.maximum_rms_fraction_of_pair_diagonal)
-   ?t("app.renderMultiscanReview.threshold.overlap.rms.of.the.pair.diagonal",{p1:Math.round(limits.minimum_overlap_fraction*100),p2:(limits.maximum_rms_fraction_of_pair_diagonal*100).toFixed(1)}):t("copy.registration.threshold.unavailable"));
-  return `${names.get(item.reference_asset_id)||t("copy.scan.95c574")} ↔ ${names.get(item.moving_asset_id)||t("copy.scan.95c574")}: ${state()}, ${overlap()}, ${rms()}; ${method()}; ${limitText()}`;
- }).join(' · '));
- const certainty=()=>(Number.isFinite(proposal.confidence_estimate)?t("app.renderMultiscanReview.estimated.alignment.confidence",{p1:Math.round(proposal.confidence_estimate*100)}):'');
- const sourceText=sources.map(item=>item.original_name).filter(Boolean).join(', ');
- bindText($('wizard-multiscan-summary'),()=>t("app.renderMultiscanReview.scans.this.is.a.point.preview.not.a",{p1:sources.length,p2:sourceText?`: ${sourceText}`:'',p3:certainty()}));
- bindText($('wizard-multiscan-pairs'),()=>pairText()||t("app.renderMultiscanReview.no.reliable.overlap.was.found.between.neighboring.views"));
- const surface=proposal.surface_mesh||{};
- const faceCount=Number.isFinite(surface.source_face_count)?surface.source_face_count:0;
- const surfaceNote=()=>(surface.status==='READY'
-  ?t("app.renderMultiscanReview.all.scans.contain.a.surface.mesh.triangles.the",{p1:surface.source_scan_count,p2:faceCount.toLocaleString(getIntlLocale())})
-  :surface.status==='MIXED_INPUTS'
-   ?t("app.renderMultiscanReview.some.scans.contain.only.points.you.can.review")
-   :t("app.renderMultiscanReview.the.scans.contain.points.without.a.triangle.mesh"));
- bindText($('wizard-multiscan-unknown'),()=>`${t("app.renderMultiscanReview.occluded.or.unscanned.surfaces.remain.unknown")} ${surfaceNote()}`);
- const needsUserInput=proposal.needs_user_input===true||proposal.alignment_state==='NEEDS_USER_INPUT';
- const question=$('wizard-multiscan-question');
- bindText(question,()=>needsUserInput?t('workflow.alignUncertain'):'');
- question.hidden=!needsUserInput;
- let details=$('multiscan-backend-details');
- if(!details){details=document.createElement('details');details.id='multiscan-backend-details';$('wizard-multiscan-review').append(details);}
- backendDetails(proposal,details);
- const adjust=$('wizard-multiscan-adjust');adjust.hidden=sources.length<2;adjust.open=needsUserInput;
- if($('wizard-multiscan-adjust-help'))bindText($('wizard-multiscan-adjust-help'),()=>t("app.renderMultiscanReview.translation.uses.rotation.uses.degrees.edits.affect.only",{p1:proposal.preview.units==='mm'?'mm':t("app.renderMultiscanReview.scan.units")}));
- renderMultiscanAdjustmentControls(proposal);
- const compare=$('wizard-multiscan-preview-toggle');
- compare.hidden=!baselinePreview||proposal.alignment_state!=='USER_ADJUSTED';
- bindText(compare,()=>t("app.renderMultiscanReview.compare.with.the.previous.position"));
- $('wizard-multiscan-confirm').disabled=needsUserInput;
- $('wizard-multiscan-review').hidden=false;
- if($('wizard-upload-bar'))$('wizard-upload-bar').value=100;
- if($('wizard-upload-percent'))bindText($('wizard-upload-percent'),()=>'100%');
- report(()=>needsUserInput?t("app.renderMultiscanReview.alignment.is.uncertain.adjust.positions.or.add.an"):
-  t("app.renderMultiscanReview.review.the.preview.confirmation.creates.a.new.source"));
-}
+const renderMultiscanReview=createMultiscanReviewRenderer({
+ document,element:id=>$(id),intlLocale:getIntlLocale,setWizardStep,
+ current:()=>state.multiscan||null,setCurrent:review=>{state.multiscan=review;},
+ setPreview:preview=>window.scan2cadViewer?.setPreview(preview),backendDetails,
+ report:render=>report(render),
+});
 
 function uploadScanFiles(files) {
  if (files.length > 1) return uploadMultipleScans(files);

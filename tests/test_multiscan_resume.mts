@@ -18,6 +18,7 @@ const messages = require("../web/dist/app/locales/messages.js") as { cs: Record<
 i18nCore.setLocale("cs");
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
+const multiscanView = readFileSync(path.resolve("web/app/multiscan-review-view.mts"), "utf8");
 const scansRouteSource = readFileSync(path.resolve("scan2cad_recovery/routes/scans.py"), "utf8");
 const mcpSource = readFileSync(path.resolve("scan2cad_recovery/mcp_server.py"), "utf8");
 
@@ -116,7 +117,8 @@ test("saved multiscan reviews have UI resume, preview and revision-bound confirm
   assert.match(studio, /id="wizard-open-multiscan"/);
   assert.doesNotMatch(studio, /multiscan-review\.js/);
   assert.match(app, /from '.\/dist\/app\/multiscan-review\.mjs'/);
-  assert.match(app, /function renderMultiscanReview\(/);
+  assert.match(app, /createMultiscanReviewRenderer/);
+  assert.match(multiscanView, /export function createMultiscanReviewRenderer/);
   assert.match(app, /\/multiscan\/\$\{[^}]+\}\/preview/);
   assert.match(app, /expected_revision:current\.revision/);
   assert.match(app, /listPendingMultiscanReviews\(workflows\)/);
@@ -126,7 +128,7 @@ test("saved multiscan reviews have UI resume, preview and revision-bound confirm
 test("uncertain review offers rigid adjustment before explicit confirmation", () => {
   assert.match(studio, /id="wizard-multiscan-adjust-controls"/);
   assert.match(studio, /id="wizard-multiscan-adjust-apply"/);
-  assert.match(app, /needs_user_input/);
+  assert.match(multiscanView, /needs_user_input/);
   assert.match(app, /\/multiscan\/\$\{[^}]+\}\/adjust/);
   assert.match(studio, /data-i18n="ui.wizard-multiscan-confirm.confirm.alignment.and.continue"/);
   assert.equal(messages.cs["ui.wizard-multiscan-confirm.confirm.alignment.and.continue"], "Potvrdit zarovnání a pokračovat");

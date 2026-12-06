@@ -268,7 +268,7 @@ test('single and multiple scan uploads pass a sliced file without copying it int
   const multiStart = app.indexOf('async function uploadMultipleScans(files) {');
   assert.notEqual(singleStart, -1);
   assert.notEqual(multiStart, -1);
-  const single = app.slice(singleStart, app.indexOf('\nfunction renderMultiscanAdjustmentControls', singleStart));
+  const single = app.slice(singleStart, app.indexOf('\nfunction uploadScanFiles', singleStart));
   const multiple = app.slice(multiStart, app.indexOf('\nfunction ', multiStart + 10));
   assert.match(singleScanUploader, /'POST',\s*input\.file\.slice\(\),\s*true/);
   assert.match(multiple, /'POST',\s*file\.slice\(\),\s*true/);
