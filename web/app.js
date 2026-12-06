@@ -8,6 +8,7 @@ import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
+import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2417,24 +2418,12 @@ function confirmSymmetryMap(){
  const control=$('clean-symmetry-map-confirm');
  if(!control.checked){resetSymmetryMap();return;}
  const workflow=state.cleanWorkflow,viewer=window.scan2cadViewer;
- try{
-  if(!workflow||!viewer||viewer.scanUnits!=='mm'||!Number.isFinite(viewer.scanSamplingResolution))
-   throw localizedError(()=>(t("app.confirmSymmetryMap.confirm.scale.in.mm.and.load.a.scan")));
-  const options={mode:workflow.kind,exclusions:selectedCleaningExclusions()};
-  if(workflow.kind==='MIRROR_PLANE')options.plane={point:cleanState.basePlanePoint,normal:cleanState.basePlaneNormal};
-  else if(workflow.kind==='MIRROR_CROSS'){
-   const axis=viewer.symmetryAxis;
-   if(!axis?.directions)throw localizedError(()=>(t("app.confirmSymmetryMap.the.symmetry.cross.is.not.ready")));
-   options.cross={origin:axis.origin,normals:axis.directions};
-  }else if(workflow.kind==='ROTATIONAL_AXIS'){
-   const axis=viewer.symmetryAxis;
-   if(!axis)throw localizedError(()=>(t("app.confirmSymmetryMap.the.symmetry.axis.is.not.ready")));
-   options.axis={origin:axis.origin,direction:axis.direction};
-  }
-  viewer.setSymmetryHeatmap(options);
- }catch(error){
+ const error=confirmSymmetryHeatmap(workflow,viewer,selectedCleaningExclusions(),{
+  point:cleanState.basePlanePoint,normal:cleanState.basePlaneNormal,
+ });
+ if(error){
   control.checked=false;resetSymmetryMap();
-  bindText($('clean-review'),()=>error.message||t("app.confirmSymmetryMap.the.symmetry.map.could.not.be.created"));
+  bindText($('clean-review'),()=>t(error));
  }
 }
 $('clean-symmetry-map-confirm')?.addEventListener('change',confirmSymmetryMap);
