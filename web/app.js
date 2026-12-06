@@ -21,6 +21,7 @@ import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES, RECO
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
 import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
+import { createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
 import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
 import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
@@ -733,35 +734,13 @@ async function loadModelPreview(projectId,candidateId,stillSelected=()=>true){
   return null;
  }
 }
-async function loadCandidatePreviews(doc,projectId,id,isCurrent){
- const generation=beginCandidatePreview(true);
- const current=()=>generation===candidatePreviewGeneration&&isCurrent();
- const sourceAssetId=errorCopy.candidateSourceAssetId(doc,state.project?.assets);
- const results=await Promise.allSettled([
-  sourceAssetId?api(`/projects/${projectId}/assets/${sourceAssetId}/preview?max_points=3000`,'GET',null,false,20_000):Promise.resolve(null),
-  api(`/projects/${projectId}/cad/candidates/${id}/preview`,'GET',null,false,20_000),
- ]);
- if(!current())return;
- let viewer;
- try{viewer=await waitForViewer(window);}catch{
-  if(current())setCandidatePreviewFeedback('viewer.previewFailed',()=>{
-   if(current())return loadCandidatePreviews(doc,projectId,id,isCurrent);
-  });
-  return;
- }
- if(!current())return;
- let scanMissing=!!sourceAssetId&&results[0].status!=='fulfilled';
- let cadMissing=results[1].status!=='fulfilled';
- try{if(results[0].status==='fulfilled'&&results[0].value)viewer.setPreview(results[0].value);}catch{scanMissing=true;}
- try{if(results[1].status==='fulfilled')viewer.setCadPreview(results[1].value);}catch{cadMissing=true;viewer.clearCadPreview?.();}
- restoreCandidatePreviewEvidence(doc);
- if(scanMissing||cadMissing){
-  setCandidatePreviewFeedback(cadMissing?'viewer.previewFailed':'viewer.scanPreviewFailed',()=>{
-   if(current())return loadCandidatePreviews(doc,projectId,id,isCurrent);
-  });
-  bindText($('wizard-saved-status'),()=>t('app.loadSavedCandidatePreviews.model.loaded.for.review',{p1:scanMissing?t('app.loadSavedCandidatePreviews.the.original.scan.could.not.be.loaded'):'',p2:cadMissing?t('app.loadSavedCandidatePreviews.the.model.s.3d.preview.could.not.be'):''}));
- }else setCandidatePreviewFeedback();
-}
+const loadCandidatePreviews=createCandidatePreviewLoader({
+ generation:()=>candidatePreviewGeneration,beginPreview:beginCandidatePreview,
+ sourceAssetId:(candidate,assets)=>errorCopy.candidateSourceAssetId(candidate,assets),
+ assets:()=>state.project?.assets,requestPreview:path=>api(path,'GET',null,false,20_000),
+ waitForViewer:()=>waitForViewer(window),restoreEvidence:restoreCandidatePreviewEvidence,
+ setFeedback:setCandidatePreviewFeedback,bindText,element:id=>$(id),translate:(key,values)=>t(key,values)
+});
 function renderCandidate(doc){
  state.candidate=doc;
  renderCandidateView({document,element:id=>$(id),input:id=>$(id),button:id=>$(id),bindText,

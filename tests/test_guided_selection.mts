@@ -4,6 +4,10 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { createCandidateResultController, type CandidateResultDependencies } from "../web/dist/app/candidate-result.mjs";
+import {
+  createCandidatePreviewLoader,
+  type CandidatePreviewViewer,
+} from "../web/dist/app/candidate-preview.mjs";
 
 interface Candidate {
   candidate_id: string;
@@ -45,7 +49,7 @@ interface GuidedContext {
   candidatePreviewGeneration: number;
   errorCopy: CandidateErrorCopy;
   window: {
-    scan2cadViewer: Record<string, (value?: unknown) => void>;
+    scan2cadViewer: Record<string, (value?: unknown) => void> & CandidatePreviewViewer;
     Scan2CADErrorCopy: CandidateErrorCopy;
     Scan2CADUnknownRegionGeometry: {
       candidateUnknownRegions(doc: Candidate): unknown[];
@@ -83,9 +87,8 @@ function section(start: string, end: string): string {
 }
 
 const production = [
-  section("async function loadCandidatePreviews(", "function renderCandidate("),
   section("if($('wizard-model-select'))", "if($('wizard-scan-select'))"),
-  section("if($('wizard-open-model'))", "async function loadCandidatePreviews("),
+  section("if($('wizard-open-model'))", "const loadCandidatePreviews="),
 ].join("\n");
 
 function deferred<T = unknown>(): Deferred<T> {
@@ -148,7 +151,7 @@ function fixture(api: Api): Fixture {
     window: {
       scan2cadViewer: Object.fromEntries([
         "setPreview", "setCadPreview", "setUnknownRegions", "setObservedOpenBoundaries", "setGeometryEvidence", "clear", "clearCadPreview",
-      ].map(method => [method, (value?: unknown) => record("viewer", method, value)])) as Record<string, (value?: unknown) => void>,
+      ].map(method => [method, (value?: unknown) => record("viewer", method, value)])) as GuidedContext['window']['scan2cadViewer'],
       Scan2CADErrorCopy: errorCopy,
       Scan2CADUnknownRegionGeometry: {
         candidateUnknownRegions: (doc: Candidate) => [{ candidate: doc.candidate_id }],
@@ -156,6 +159,36 @@ function fixture(api: Api): Fixture {
       },
     },
   } as unknown as GuidedContext;
+
+  context.loadCandidatePreviews = createCandidatePreviewLoader({
+    generation: () => context.candidatePreviewGeneration,
+    beginPreview: clearSource => {
+      const generation = ++context.candidatePreviewGeneration;
+      if (clearSource) context.window.scan2cadViewer["clear"]?.();
+      context.bindText($("viewer-preview-feedback"), () => "viewer.loadingModel");
+      return generation;
+    },
+    sourceAssetId: doc => context.errorCopy.candidateSourceAssetId(doc as unknown as Candidate),
+    assets: () => context.state.project.assets,
+    requestPreview: api,
+    waitForViewer: () => context.waitForViewer(context.window),
+    restoreEvidence: doc => {
+      const candidate = doc as Candidate;
+      context.window.scan2cadViewer["setUnknownRegions"]?.(
+        context.window.Scan2CADUnknownRegionGeometry.candidateUnknownRegions(candidate),
+      );
+      context.window.scan2cadViewer["setObservedOpenBoundaries"]?.(
+        context.window.Scan2CADUnknownRegionGeometry.candidateObservedOpenBoundaries(candidate),
+      );
+      context.window.scan2cadViewer["setGeometryEvidence"]?.(
+        candidate.validation?.geometry_evidence ?? null,
+      );
+    },
+    setFeedback: key => context.bindText($("viewer-preview-feedback"), () => key ?? ""),
+    bindText: (node, render) => context.bindText(node as unknown as MockNode, render),
+    element: id => $(id) as unknown as Element,
+    translate: key => key,
+  });
 
   vm.runInNewContext(production, context as unknown as vm.Context, { filename: "app-guided-selection.js" });
   const deps: CandidateResultDependencies = {
