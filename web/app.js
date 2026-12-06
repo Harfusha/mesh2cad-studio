@@ -18,6 +18,7 @@ import { applyCopilotResponse } from './dist/app/copilot-message-actions.mjs';
 import { createCopilotMessageHandler } from './dist/app/copilot-message.mjs';
 import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
 import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
+import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2663,19 +2664,15 @@ if($('clean-history-refresh'))$('clean-history-refresh').onclick=()=>run(async()
  for(const item of cleaningHistoryOptions(items,(key)=>t(key),getIntlLocale()))menu.add(translatedOption(()=>item.label,item.id));
  report(()=>menu.options.length>1?t("app.module.choose.an.unfinished.proposal"):t("app.module.this.project.has.no.unfinished.proposals"));
 });
+const loadCleaningWorkflow=createCleaningWorkflowLoader({
+ projectId:()=>state.project?.id,generation:()=>cleanGeneration,
+ invalidateReview:invalidateCleaningReview,clearExclusions:clearCleaningExclusions,
+ readWorkflow:(projectId,workflowId)=>api(`/projects/${projectId}/scan-cleaning/${workflowId}`),refreshAssets,
+ isOriginalRawAsset:isOriginalRawCleaningAsset,localizedError,translate:key=>t(key),
+});
 async function openCleaningWorkflow(workflowId){
- const projectId=state.project?.id;
- if(!projectId||!workflowId)throw localizedError(()=>(t("app.openCleaningWorkflow.choose.an.unfinished.proposal.first")));
- invalidateCleaningReview();clearCleaningExclusions();const generation=cleanGeneration;
- const stored=await api(`/projects/${projectId}/scan-cleaning/${workflowId}`);
- if(generation!==cleanGeneration||state.project?.id!==projectId)return;
- const payload=stored.proposal||{},kind=payload.kind;
- if(payload.candidate_id||!['MANUAL_FIXTURE_CUT','MANUAL_FIXTURE_REGION','FIXTURE_REMOVAL','STATISTICAL_OUTLIER_REMOVAL','MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS'].includes(kind))
-  throw localizedError(()=>(t("app.openCleaningWorkflow.this.proposal.can.no.longer.be.opened.for")));
- const assetId=kind==='FIXTURE_REMOVAL'?payload.part_asset_id:payload.asset_id;
- const assets=await refreshAssets();if(generation!==cleanGeneration||state.project?.id!==projectId)return;
- const asset=assets.find(a=>a.asset_id===assetId);if(!asset)throw localizedError(()=>(t("app.openCleaningWorkflow.the.proposal.s.source.scan.is.unavailable")));
- if(kind==='MANUAL_FIXTURE_REGION'&&!isOriginalRawCleaningAsset(asset))throw localizedError(()=>(t("app.openCleaningWorkflow.regions.can.only.be.edited.on.an.original")));
+ const plan=await loadCleaningWorkflow(workflowId);if(!plan)return;
+ const {projectId,payload,kind,asset}=plan,assetId=asset.asset_id,stored=plan.stored;
  $('asset-list').value=assetId;selectAsset(asset);resetCleaningRegionsForAsset();const loadGeneration=cleanGeneration;
  bindText($('wizard-stat-name'),()=>t("copy.scan")+asset.original_name);
  bindText($('wizard-stat-details'),()=>asset.source_kind==='DERIVED_CAD'?t("app.module.derived.model.in.mm.this.is.not.a"):asset.calibrated?t("app.selectAsset.scale.is.saved.in.the.project"):t("app.module.scale.is.not.confirmed.yet"));setWizardStep(2);
