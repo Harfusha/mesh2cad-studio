@@ -19,6 +19,7 @@ import { createCopilotMessageHandler } from './dist/app/copilot-message.mjs';
 import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
 import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
+import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -604,7 +605,7 @@ if($('wizard-open-cleaning'))$('wizard-open-cleaning').onclick=()=>run(async()=>
  const id=$('wizard-cleaning-select').value;if(!state.project||!id)throw localizedError(()=>(t("app.module.choose.an.unfinished.edit")));
  const projectId=state.project.id,generation=++savedProjectGeneration;
  $('advanced-tools-section').open=true;$('scan-cleaning-panel').open=true;
- await openCleaningWorkflow(id);
+ await restoreCleaningWorkflow(id);
  if(generation===savedProjectGeneration&&state.project?.id===projectId)$('scan-cleaning-panel').scrollIntoView({block:'start'});
 });
 if($('wizard-open-scan'))$('wizard-open-scan').onclick=()=>openSavedScan($('wizard-scan-select').value);
@@ -2670,57 +2671,40 @@ const loadCleaningWorkflow=createCleaningWorkflowLoader({
  readWorkflow:(projectId,workflowId)=>api(`/projects/${projectId}/scan-cleaning/${workflowId}`),refreshAssets,
  isOriginalRawAsset:isOriginalRawCleaningAsset,localizedError,translate:key=>t(key),
 });
-async function openCleaningWorkflow(workflowId){
- const plan=await loadCleaningWorkflow(workflowId);if(!plan)return;
- const {projectId,payload,kind,asset}=plan,assetId=asset.asset_id,stored=plan.stored;
- $('asset-list').value=assetId;selectAsset(asset);resetCleaningRegionsForAsset();const loadGeneration=cleanGeneration;
- bindText($('wizard-stat-name'),()=>t("copy.scan")+asset.original_name);
- bindText($('wizard-stat-details'),()=>asset.source_kind==='DERIVED_CAD'?t("app.module.derived.model.in.mm.this.is.not.a"):asset.calibrated?t("app.selectAsset.scale.is.saved.in.the.project"):t("app.module.scale.is.not.confirmed.yet"));setWizardStep(2);
- $('cleaning-kind').value=kind==='MANUAL_FIXTURE_CUT'?'manual':kind==='MANUAL_FIXTURE_REGION'?'region':kind==='FIXTURE_REMOVAL'?'fixture':kind==='STATISTICAL_OUTLIER_REMOVAL'?'outlier':'symmetry';
- if(kind==='FIXTURE_REMOVAL'){$('clean-part').value=assetId;$('clean-fixture').value=payload.fixture_asset_id||'';}
- if(['MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS'].includes(kind))$('clean-symmetry-mode').value=kind;
- if(kind==='ROTATIONAL_AXIS'&&['line','cross'].includes(payload.gizmo))$('clean-axis-gizmo').value=payload.gizmo;
- cleaningModeChanged();
- if(kind==='MANUAL_FIXTURE_CUT'){
-  ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(payload.plane_point?.[i],3));
-  ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(payload.plane_normal?.[i],4));
-  $('clean-cut-side').value=String(payload.removed_side);$('clean-cut-margin').value=cleaningUnits.formatInputValue(payload.margin??0,3);
-  updateManualCutGizmo();
- }
- if(kind==='MANUAL_FIXTURE_REGION'){
-  cleanRegionState.remove=Array.isArray(payload.remove_strokes)?payload.remove_strokes.map(x=>({center:[...x.center],radius:x.radius})):[];
-  cleanRegionState.keep=Array.isArray(payload.keep_strokes)?payload.keep_strokes.map(x=>({center:[...x.center],radius:x.radius})):[];
+const restoreCleaningWorkflow=createCleaningWorkflowRestorer({
+ loadPlan:loadCleaningWorkflow,projectMatches:projectId=>state.project?.id===projectId,generation:()=>cleanGeneration,
+ selectAsset:(assetId,asset)=>{$('asset-list').value=assetId;selectAsset(asset);},resetRegions:resetCleaningRegionsForAsset,
+ showAssetStatistics:asset=>{
+  bindText($('wizard-stat-name'),()=>t("copy.scan")+asset.original_name);
+  bindText($('wizard-stat-details'),()=>asset.source_kind==='DERIVED_CAD'?t("app.module.derived.model.in.mm.this.is.not.a"):asset.calibrated?t("app.selectAsset.scale.is.saved.in.the.project"):t("app.module.scale.is.not.confirmed.yet"));setWizardStep(2);
+ },
+ setCleaningMode:mode=>{$('cleaning-kind').value=mode;},
+ setFixtureAssets:(assetId,fixtureAssetId)=>{$('clean-part').value=assetId;$('clean-fixture').value=String(fixtureAssetId||'');},
+ setSymmetryMode:kind=>{$('clean-symmetry-mode').value=kind;},
+ setAxisGizmo:gizmo=>{$('clean-axis-gizmo').value=gizmo;},
+ cleaningModeChanged,
+ restoreManualCut:payload=>{
+  ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(payload['plane_point']?.[i],3));
+  ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(payload['plane_normal']?.[i],4));
+  $('clean-cut-side').value=String(payload['removed_side']);$('clean-cut-margin').value=cleaningUnits.formatInputValue(payload['margin']??0,3);updateManualCutGizmo();
+ },
+ restoreManualRegions:payload=>{
+  cleanRegionState.remove=Array.isArray(payload['remove_strokes'])?payload['remove_strokes'].map(x=>({center:[...x.center],radius:x.radius})):[];
+  cleanRegionState.keep=Array.isArray(payload['keep_strokes'])?payload['keep_strokes'].map(x=>({center:[...x.center],radius:x.radius})):[];
   renderCleaningRegionStrokes();
- }
- if(kind==='STATISTICAL_OUTLIER_REMOVAL'){
-  $('clean-outlier-neighbors').value=String(payload.nb_neighbors??20);
-  $('clean-outlier-ratio').value=String(payload.std_ratio??2);
-  cleaningModeChanged();
-  if(!await loadAssetPreview(assetId,{cleaning:true,generation:loadGeneration}))throw localizedError(()=>(t("app.openCleaningWorkflow.the.source.scan.s.3d.preview.is.unavailable")));
-  const result={...payload,...stored,kind,status:stored.status,revision:stored.revision};
-  renderCleaningReview(result);
-  return;
- }
- cleanState.exclusions=Array.isArray(payload.excluded_regions)?payload.excluded_regions.map(x=>({center:[...x.center],radius:x.radius})):[];
- renderCleaningExclusions();bindText($('clean-review'),()=>t("app.openCleaningWorkflow.checking.the.proposal.against.the.current.scan.again"));
- const resumed=await api(`/projects/${projectId}/scan-cleaning/${workflowId}/resume`,'POST',{expected_revision:revision()});
- if(state.project?.id!==projectId)return;
- const result=mergeCleaningResumeResult(resumed,payload);
- if(result.revision!==undefined)updateRevision(result.revision);
- if(loadGeneration!==cleanGeneration)return;
- result.kind=kind;
- if(!await loadAssetPreview(assetId,{cleaning:true,generation:loadGeneration})){
-  if(loadGeneration!==cleanGeneration||state.project?.id!==projectId)return;
-  $('clean-confirm-wrap').hidden=true;$('clean-confirm').checked=false;
-  $('clean-confirm-faces').checked=false;$('clean-accept').disabled=true;
-  appendText($('clean-review'),()=>t("app.openCleaningWorkflow.the.3d.preview.could.not.be.loaded.so"));
-  return;
- }
- if(loadGeneration!==cleanGeneration)return;
- renderCleaningReview(result);
- if(kind==='MANUAL_FIXTURE_CUT')updateManualCutGizmo();
-}
-if($('clean-history-load'))$('clean-history-load').onclick=()=>run(()=>openCleaningWorkflow($('clean-history').value));
+ },
+ setOutlierParameters:(neighbors,standardRatio)=>{$('clean-outlier-neighbors').value=String(neighbors);$('clean-outlier-ratio').value=String(standardRatio);},
+ loadPreview:(assetId,generation)=>loadAssetPreview(assetId,{cleaning:true,generation}),
+ previewUnavailableError:()=>localizedError(()=>(t("app.openCleaningWorkflow.the.source.scan.s.3d.preview.is.unavailable"))),
+ resume:(projectId,workflowId,expectedRevision)=>api(`/projects/${projectId}/scan-cleaning/${workflowId}/resume`,'POST',{expected_revision:expectedRevision}),
+ mergeResume:mergeCleaningResumeResult,updateRevision,
+ setExclusions:payload=>{cleanState.exclusions=Array.isArray(payload['excluded_regions'])?payload['excluded_regions'].map(x=>({center:[...x.center],radius:x.radius})):[];},
+ showRechecking:()=>{renderCleaningExclusions();bindText($('clean-review'),()=>t("app.openCleaningWorkflow.checking.the.proposal.against.the.current.scan.again"));},
+ clearReviewConfirmation:()=>{$('clean-confirm-wrap').hidden=true;$('clean-confirm').checked=false;$('clean-confirm-faces').checked=false;$('clean-accept').disabled=true;},
+ appendPreviewUnavailable:()=>appendText($('clean-review'),()=>t("app.openCleaningWorkflow.the.3d.preview.could.not.be.loaded.so")),
+ renderReview:renderCleaningReview,updateManualCutGizmo,revision,
+});
+if($('clean-history-load'))$('clean-history-load').onclick=()=>run(()=>restoreCleaningWorkflow($('clean-history').value));
 if($('clean-symmetry-mode'))$('clean-symmetry-mode').onchange=()=>{invalidateCleaningReview();cleaningSymmetryChanged()};
 if($('clean-axis-gizmo'))$('clean-axis-gizmo').onchange=()=>{invalidateCleaningReview();cleaningSymmetryChanged()};
 for(const id of ['clean-part','clean-fixture'])if($(id))$(id).onchange=()=>{invalidateCleaningReview();clearCleaningExclusions()};

@@ -12,6 +12,9 @@ export type CleaningWorkflowKind = typeof RESTORABLE_CLEANING_KINDS[number];
 
 export interface CleaningWorkflowAsset {
   asset_id: string;
+  original_name?: string;
+  source_kind?: string;
+  calibrated?: boolean;
 }
 
 export interface CleaningWorkflowRestorePlan {
