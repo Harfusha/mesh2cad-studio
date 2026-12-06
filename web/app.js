@@ -47,7 +47,9 @@ import { createSavedSurfaceQuestionRenderer } from './dist/app/saved-questions.m
 import { createCandidateListController } from './dist/app/candidate-list.mjs';
 import { createCandidateEditableParameterCheck, createParameterLabels, parameterKeys, usesStoredProposalIr } from './dist/app/cad-parameter-policy.mjs';
 import { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalScanAssetIds,
- confirmedCommonScanScale, confirmedMultiscanCandidateReadiness } from './dist/app/multiscan-review.mjs';
+ confirmedCommonScanScale, confirmedMultiscanCandidateReadiness,
+ refreshPendingMultiscanReview as refreshPendingMultiscanReviewModule,
+ resetMultiscanSource as resetMultiscanSourceModule } from './dist/app/multiscan-review.mjs';
 import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './dist/app/i18n.mjs';
 import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './dist/app/backend-copy.mjs';
 import { updatePhotoPoseControls as applyPhotoPoseControls } from './dist/app/photo-pose-controls.mjs';
@@ -1551,29 +1553,12 @@ function uploadScanFiles(files) {
  if (files.length === 1) return uploadScanFile(files[0]);
 }
 
-async function refreshPendingMultiscanReview(current,projectId){
- const [saved,preview,initial]=await Promise.all([
-  api(`/projects/${projectId}/multiscan/${current.workflowId}`),
-  api(`/projects/${projectId}/multiscan/${current.workflowId}/preview`),
-  api(`/projects/${projectId}/multiscan/${current.workflowId}/preview?mode=initial`),
- ]);
- if(saved.status!=='REVIEW_REQUIRED'||preview.status!=='REVIEW_REQUIRED'||
-    !preview.preview||!initial.preview||!Number.isInteger(preview.revision))
-  throw localizedError(()=>(t("app.refreshPendingMultiscanReview.the.current.alignment.preview.could.not.be.restored")));
- renderMultiscanReview({...saved,...preview,initial_preview:initial.preview,workflow_id:current.workflowId});
+function refreshPendingMultiscanReview(current,projectId){
+ return refreshPendingMultiscanReviewModule({api,renderReview:renderMultiscanReview},current,projectId);
 }
-
-async function resetMultiscanSource(assetId){
- const current=state.multiscan,projectId=state.project?.id;
- if(!current||!projectId)throw localizedError(()=>(t("app.resetMultiscanSource.the.alignment.proposal.is.no.longer.available")));
- if(revision()!==current.revision)throw localizedError(()=>(t("app.resetMultiscanSource.the.project.changed.reload.the.pending.proposal.before")));
- const result=await api(`/projects/${projectId}/multiscan/${current.workflowId}/adjust`,'POST',{
-  expected_revision:current.revision,asset_id:assetId,reset_to_proposal:true,
- });
- if(result.status==='REFUSED'||!Number.isInteger(result.revision))throw localizedError(()=>(result.error||t("copy.the.server.did.not.restore.the.position")));
- updateRevision(result.revision);
- renderMultiscanReview({...current.proposal,...result,sources:current.sources,
-  pairwise:current.proposal.pairwise,workflow_id:current.workflowId});
+function resetMultiscanSource(assetId){
+ return resetMultiscanSourceModule({api,renderReview:renderMultiscanReview,updateRevision},
+  state.multiscan,state.project?.id,assetId,revision());
 }
 
 document.addEventListener('click',event=>{

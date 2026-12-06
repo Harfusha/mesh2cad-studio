@@ -1321,6 +1321,11 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
                     assert any('Posun X (mm)' in label for label in labels), labels
                     assert any('Otočení X (°)' in label for label in labels), labels
                     assert fields.nth(0).locator('[data-reset-multiscan-asset]').is_visible()
+                    with page.expect_response(lambda response:response.url.endswith('/adjust'),timeout=30_000) as reset:
+                        fields.nth(0).locator('[data-reset-multiscan-asset]').click()
+                    reset_result=reset.value.json()
+                    assert reset_result['status']=='REVIEW_REQUIRED'
+                    assert reset_result['alignment_state']!='USER_ADJUSTED'
                     fields.nth(0).locator('input[data-kind="translation"][data-axis="x"]').fill('0.1')
                     with page.expect_response(lambda response:response.url.endswith('/adjust'),timeout=30_000) as adjusted:
                         page.locator('#wizard-multiscan-adjust-apply').click()

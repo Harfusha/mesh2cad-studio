@@ -110,3 +110,72 @@ export function originalScanAssetIds(assetsValue: unknown, workflows: unknown): 
     .filter(asset => asset['source_kind'] !== 'DERIVED_CAD' && !derivedIds.has(asset['asset_id']))
     .map(asset => asset['asset_id']);
 }
+
+export interface MultiscanReviewContext {
+  workflowId: string;
+  revision: number;
+  sources: unknown[];
+  proposal: DataRecord;
+}
+
+export interface MultiscanReviewOperationDependencies {
+  api(path: string, method?: string, body?: unknown): Promise<unknown>;
+  renderReview(value: unknown): void;
+  updateRevision?(revision: number): void;
+}
+
+export async function refreshPendingMultiscanReview(
+  deps: MultiscanReviewOperationDependencies,
+  current: Pick<MultiscanReviewContext, 'workflowId'>,
+  projectId: string,
+): Promise<void> {
+  const [savedValue, previewValue, initialValue] = await Promise.all([
+    deps.api(`/projects/${projectId}/multiscan/${current.workflowId}`),
+    deps.api(`/projects/${projectId}/multiscan/${current.workflowId}/preview`),
+    deps.api(`/projects/${projectId}/multiscan/${current.workflowId}/preview?mode=initial`),
+  ]);
+  const saved = isRecord(savedValue) ? savedValue : null;
+  const preview = isRecord(previewValue) ? previewValue : null;
+  const initial = isRecord(initialValue) ? initialValue : null;
+  if (saved?.['status'] !== 'REVIEW_REQUIRED' || preview?.['status'] !== 'REVIEW_REQUIRED'
+      || !preview['preview'] || !initial?.['preview'] || !Number.isInteger(preview['revision'])) {
+    throw localizedError(() => t('app.refreshPendingMultiscanReview.the.current.alignment.preview.could.not.be.restored'));
+  }
+  deps.renderReview({ ...saved, ...preview, initial_preview: initial['preview'], workflow_id: current.workflowId });
+}
+
+export async function resetMultiscanSource(
+  deps: MultiscanReviewOperationDependencies,
+  current: MultiscanReviewContext | null,
+  projectId: string | null,
+  assetId: string,
+  projectRevision: number,
+): Promise<void> {
+  if (!current || !projectId) {
+    throw localizedError(() => t('app.resetMultiscanSource.the.alignment.proposal.is.no.longer.available'));
+  }
+  if (projectRevision !== current.revision) {
+    throw localizedError(() => t('app.resetMultiscanSource.the.project.changed.reload.the.pending.proposal.before'));
+  }
+
+  const value = await deps.api(`/projects/${projectId}/multiscan/${current.workflowId}/adjust`, 'POST', {
+    expected_revision: current.revision,
+    asset_id: assetId,
+    reset_to_proposal: true,
+  });
+  const result = isRecord(value) ? value : null;
+  if (!result || result['status'] === 'REFUSED' || !Number.isInteger(result['revision'])) {
+    throw localizedError(() => typeof result?.['error'] === 'string'
+      ? result['error']
+      : t('copy.the.server.did.not.restore.the.position'));
+  }
+  const revision = result['revision'] as number;
+  deps.updateRevision?.(revision);
+  deps.renderReview({
+    ...current.proposal,
+    ...result,
+    sources: current.sources,
+    pairwise: current.proposal['pairwise'],
+    workflow_id: current.workflowId,
+  });
+}
