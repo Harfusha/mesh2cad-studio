@@ -17,6 +17,27 @@ POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_hash_cmdlet_is_loaded_when_module_autoload_is_disabled(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    import_line = next(line for line in source.splitlines() if line.startswith('Import-Module "$PSHOME\\Modules\\Microsoft.PowerShell.Utility'))
+    runner = tmp_path / "load-utility-module.ps1"
+    runner.write_text(
+        "$PSModuleAutoLoadingPreference = 'None'\n"
+        + import_line
+        + "\nif (-not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)) { throw 'Get-FileHash is unavailable' }\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
 @pytest.mark.parametrize(
     ("mode", "expected", "killed"),
     [

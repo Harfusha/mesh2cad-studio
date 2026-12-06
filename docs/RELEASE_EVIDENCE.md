@@ -2,6 +2,14 @@
 
 > **Evidence scope:** This is a cumulative record of dated runs, not a live release manifest. Each status, test count, installer hash and reference to a “current” build applies to its recorded revision and environment. The [implementation map](IMPLEMENTATION_STATUS.md) describes current source boundaries; the [documentation index](README.md) points to current operating instructions. Evaluate a new binary against its own manifest and receipts instead of inheriting an older PASS.
 
+## Windows PCVR build and manifest — 2026-12-06 (`fe38999`, local working tree)
+
+- On Windows x64 with Unity `6000.5.4f1`, a successful run of `uv run --locked --no-sync powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1 -UnityEditorPath 'C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe' -UnityTimeoutMinutes 30 -SkipBackendSmoke` completed both scene generation and player build with exit code 0. Source HEAD was `fe3899960c92b3941ede6102995afb31474e5a0f`; the worktree was dirty, so the manifest does not bind this artifact to a clean commit.
+- The first run completed Unity compilation but failed when PowerShell could not auto-load `Get-FileHash` under the `uv run` environment. The wrapper now explicitly imports its host PowerShell Utility module; the new regression disables module auto-loading and verifies the hash command remains available. The first run's stage was retained at `dist/.pcvr-build-0cf93b0d0dd34d9b96d16f71af669848` (**197 files, 142,247,256 bytes**); no cleanup was performed.
+- The successful run published `dist/pcvr/Scan2CAD_VR.exe` (**667,648 bytes**, PE machine `0x8664`, SHA-256 `f8c7c930b54dcba30223488ac4dcb6e4827f3145e2dfe0fec36c20e048725a14`) and manifest `pcvr/BuildLogs/20261206T152615Z-d9bd9efdbe6b47d19155328dda912bf0-build-manifest.json`. Manifest hash matched the executable; archived and distribution manifests matched byte-for-byte; both scene/build log markers were present. Product metadata is `Scan2CAD VR` version `0.6.0.0`, with 170 data files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py tests/test_pcvr_static_contracts.py` passed **84/84** before the successful build (one existing Starlette/httpx deprecation warning). After Unity generated the scene, `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_static_contracts.py` passed **72/72** (same warning).
+- Unity left generated tracked scene and project-setting changes in the worktree; they remain uncommitted for review. The build used `-SkipBackendSmoke` and did not launch the player. Manifest fields `actual_quest_device_tested`, `camera_calibration_verified`, and `geometric_accuracy_certified` are all `false`. No headset, camera calibration, physical measurement or hosted CI was run.
+
 Audit date: 2026-11-12; current-candidate follow-up: 2026-11-13  
 Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
