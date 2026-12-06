@@ -13,6 +13,7 @@ import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCle
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
+import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -211,32 +212,14 @@ function controls(){
  applyCleaningCoordinateSpace(state.asset?.calibrated?'MM':'SOURCE_UNITS');
  updateWizardRunAvailability();renderProjectResume();
 }
-function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=null;state.candidate=null;state.designProposal=null;state.cleanWorkflow=null;
- if($('wizard-model-identity'))$('wizard-model-identity').hidden=true;
- bindText($('da-report'),()=>t("app.clearDraft.no.proposal.loaded.yet"));$('da-mounts').value='';
- $('da-build-confirm').checked=false;$('da-unknown-ack').checked=false;
- bindText($('da-validation'),()=>t("app.clearDraft.confirm.the.proposal.before.creating.cad"));$('da-downloads').replaceChildren();
- $('candidate-list').replaceChildren(translatedOption(()=>t("app.clearDraft.choose.a.saved.model"),''));
- $('rebuild-params').replaceChildren();bindText($('lineage'),()=>t("app.clearDraft.history.has.not.been.loaded"));
- $('unlock-edited').checked=false;$('rebuild-confirm').checked=false;bindText($('proposal'),()=>t("app.clearDraft.no.proposal.loaded"));$('params').replaceChildren();
- if($('clean-review'))bindText($('clean-review'),()=>t("app.clearDraft.choose.a.project.and.scans.first"));
- if($('clean-backend-details'))$('clean-backend-details').hidden=true;
- if($('clean-comparison'))$('clean-comparison').hidden=true;
- if($('clean-confirm-faces'))$('clean-confirm-faces').checked=false;
- if($('clean-mask-controls')){$('clean-mask-controls').hidden=true;$('clean-mask-controls').replaceChildren()}
- if($('clean-confirm-wrap'))$('clean-confirm-wrap').hidden=true;
- if($('clean-confirm'))$('clean-confirm').checked=false;
- if($('clean-download'))$('clean-download').replaceChildren();
- cleanState.axisOrigin=null;cleanState.axisDirection=null;cleanState.crossNormals=null;cleanState.basePlanePoint=null;cleanState.basePlaneNormal=null;cleanState.exclusions=[];
- bindText($('validation'),()=>t("app.clearDraft.validation.has.not.run.yet"));$('downloads').replaceChildren();
- if($('pro-export-hub'))$('pro-export-hub').hidden=true;
- if($('hub-code-editor'))$('hub-code-editor').value='';
- if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
- if($('hub-code-status'))bindText($('hub-code-status'),()=>'');
- if($('hub-code-deviation-badge')){bindText($('hub-code-deviation-badge'),()=>'');$('hub-code-deviation-badge').className='hub-code-deviation-badge';$('hub-code-deviation-badge').hidden=true;}
- for(const id of ['hub-export-step','hub-export-stl','hub-export-dxf','hub-export-script','hub-copy-script'])if($(id))$(id).disabled=true;
- for(const id of ['metric-extents','metric-volume'])if($(id))bindText($(id),()=>'—');
- controls()}
+function clearDraft(){
+ clearDraftModule({
+  state,cleaning:cleanState,
+  incrementDesignGeneration:()=>{designGeneration++},incrementExportHubGeneration:()=>{exportHubGeneration++},
+  element:id=>$(id),valueControl:id=>$(id),checkbox:id=>$(id),disabledControl:id=>$(id),
+  bindText,translate:key=>t(key),translatedOption,controls,
+ });
+}
 const projectRevision=createProjectRevisionController({
  currentProject:()=>state.project,element:id=>$(id),translate:key=>t(key),localizedError,bindText,
  projectChoiceLabel:projectChoiceLabels.projectChoiceLabel,
