@@ -11,6 +11,7 @@ This registry separates source presence, synthetic regression results, live appl
 
 - `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_studio_stage_sync.mts` — **6 passed**, including serialization of a pending retry before a newer local stage change.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_studio_stage_api.py tests/test_pcvr_guided_presentation.py` — **23 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_lifecycle_contract.py::test_app_startup_interrupts_active_smart_reconstruction tests/test_reconstruction_jobs.py::test_app_restart_recovers_queued_job_and_interrupts_running_job` — **4 passed**. SMART status rows were seeded; geometry uses a controlled test engine, not a live production-worker restart.
 - Available RAM was **6.19 GiB**, below the documented 9 GiB browser gate. `tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload` was not run. These checks do not verify cross-client runtime or a Unity build; hosted CI was omitted.
 
 ## Current master lifecycle verification — 2026-12-06 (`a46e5f4`)

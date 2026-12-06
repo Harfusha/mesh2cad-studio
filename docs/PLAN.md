@@ -46,7 +46,7 @@ This section lists only open work; dated commands, counts and limitations stay i
 - [ ] Profile representative CPU/Rust/CUDA workloads with repeated timing and exact output parity. Use Rust only for a measured hotspot; existing fixture benchmarks do not prove a large-scan speedup. Keep Rust ICP disabled until deterministic tie parity and useful speedup are demonstrated.
 - [ ] Complete Quest 3/Meta Link, hand/marker, camera calibration and physical CMM acceptance separately; software tests do not certify hardware accuracy.
 
-**Latest local source checkpoint:** Master `254fff3` passed stage-sync (**6/6**) and stage API/PCVR presentation (**23/23**). Chromium reload E2E was deferred at **6.19 GiB** RAM (9 GiB gate). At `a46e5f4`, CLI/MCP/lifecycle passed **139/139**, cross-symmetry **25/25** across five processes and fake-process PCVR harness **11/11**. The 500k scan gate requires 10 GiB; actual Unity build and physical acceptance remain open. Hosted CI was omitted. See [exact local evidence](RELEASE_EVIDENCE.md#current-stage-sync-and-browser-gate-recheck--2026-12-06-254fff3).
+**Latest local source checkpoint:** Master `c4379a1` passed stage-sync (**6/6**), stage API/PCVR presentation (**23/23**) and seeded/controlled restart recovery (**4/4**). Chromium reload E2E was deferred at **6.19 GiB** RAM (9 GiB gate). At `a46e5f4`, CLI/MCP/lifecycle passed **139/139**, cross-symmetry **25/25** across five processes and fake-process PCVR harness **11/11**. The 500k scan gate requires 10 GiB; actual Unity build, production-worker recovery and physical acceptance remain open. Hosted CI was omitted. See [exact local evidence](RELEASE_EVIDENCE.md#current-stage-sync-and-browser-gate-recheck--2026-12-06-254fff3).
 
 ## Doklady
 
