@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createCandidateResultController,
+  renderCandidateView,
   type CandidateResultDependencies,
 } from '../web/dist/app/candidate-result.mjs';
 
@@ -115,4 +116,99 @@ test('candidate result rejects malformed identity, revision and metrology geomet
     await assert.rejects(harness.controller(invalid, () => ''), TypeError);
   }
   assert.equal(harness.calls.length, 0);
+});
+
+class RenderElement {
+  parentElement: RenderElement | null = null;
+  children: RenderElement[] = [];
+  readonly listeners = new Map<string, (() => void)[]>();
+  checked = true;
+  className = '';
+  disabled = false;
+  hidden = false;
+  id = '';
+  max = '';
+  min = '';
+  step = '';
+  textContent = '';
+  type = '';
+  value = '';
+  onclick: (() => void) | null = null;
+  append(...children: RenderElement[]): void {
+    for (const child of children) child.parentElement = this;
+    this.children.push(...children);
+  }
+  replaceChildren(...children: RenderElement[]): void { this.children = []; this.append(...children); }
+  addEventListener(type: string, listener: () => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  dispatch(type: string): void { for (const listener of this.listeners.get(type) ?? []) listener(); }
+}
+
+function makeCandidateRenderer() {
+  const elements = new Map<string, RenderElement>();
+  const created: RenderElement[] = [];
+  const ghostSpecs: unknown[] = [];
+  const text = (id: string): string => element(id).textContent;
+  function element(id: string): RenderElement {
+    let found = elements.get(id) ?? created.find(candidate => candidate.id === id);
+    if (!found) { found = new RenderElement(); elements.set(id, found); }
+    return found;
+  }
+  renderCandidateView({
+    document: { createElement: () => {
+      const createdElement = new RenderElement();
+      created.push(createdElement);
+      return createdElement;
+    } } as unknown as Document,
+    element: (id: string) => element(id) as unknown as HTMLElement,
+    input: (id: string) => element(id) as unknown as HTMLInputElement,
+    button: (id: string) => element(id) as unknown as HTMLButtonElement,
+    bindText: (target: Element | null | undefined, render: () => string) => {
+      if (target) (target as unknown as RenderElement).textContent = render();
+    },
+    translate: (key: string) => key,
+    intlLocale: () => 'en-US',
+    isCompilerCandidate: () => false,
+    isOpenSurfaceCandidate: () => false,
+    candidateCannotConfirmReason: () => '',
+    hasEditableParameters: () => true,
+    parameterKeys: () => ['outer_radius'],
+    labels: { outer_radius: 'Outer radius' },
+    updateModelIdentity: () => {},
+    viewer: () => ({ setGhostWireframe: (spec: unknown) => ghostSpecs.push(spec) }),
+    candidateUnknownRegions: () => [],
+    candidateObservedOpenBoundaries: () => [],
+    updateProExportHub: () => {},
+    controls: () => {},
+  }, {
+    candidate_id: 'candidate-1',
+    cad_ir: { family: 'COAXIAL_THROUGH_BORE_SLEEVE', parameters: { outer_radius: { value: 8 } } },
+    result_assessment: {
+      geometry_status: 'VALID_BREP', validation_status: 'VALID',
+      transport_status: 'STEP_ROUNDTRIP_VALID', user_confirmed: false,
+    },
+    validation: { planar_patch_aggregation: { max_projection_mm: 0.2 } },
+  });
+  return { elements, ghostSpecs, text };
+}
+
+test('candidate renderer exposes editable CAD controls and keeps ghost geometry in sync', () => {
+  const renderer = makeCandidateRenderer();
+  const rebuild = renderer.elements.get('rebuild-params');
+  const label = rebuild?.children[0];
+  const input = label?.children[0];
+  const slider = label?.children[1];
+
+  assert.equal(renderer.elements.get('candidate-confirm')?.hidden, false);
+  assert.equal(renderer.text('lineage').includes('app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not'), true);
+  assert.equal(input?.id, 'edit-outer_radius');
+  assert.equal(input?.value, '8');
+  assert.equal(slider?.min, '1.60');
+  assert.equal(slider?.max, '20.00');
+  if (!input || !slider) assert.fail('editable parameter controls were not rendered');
+  slider.value = '9';
+  slider.dispatch('input');
+  assert.equal(input.value, '9');
+  assert.deepEqual(renderer.ghostSpecs, [{ type: 'sleeve', params: { outer_radius: 9 } }]);
 });

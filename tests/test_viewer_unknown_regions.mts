@@ -90,8 +90,10 @@ test("compiled geometry loads before viewer and UI exposes its layer", () => {
   const require = createRequire(import.meta.url);
   const messages = require("../web/dist/app/locales/messages.js") as MessageCatalog;
   assert.ok(Object.values(messages.cs).some(value => value.includes("Pozorovaný okraj skenu")));
-  assert.equal((app.match(/setUnknownRegions\(window\.Scan2CADUnknownRegionGeometry\?\.candidateUnknownRegions\(doc\)\|\|\[\]\)/g) ?? []).length, 2);
-  assert.equal((app.match(/setObservedOpenBoundaries\(window\.Scan2CADUnknownRegionGeometry\?\.candidateObservedOpenBoundaries\(doc\)\|\|\[\]\)/g) ?? []).length, 2);
+  assert.equal((app.match(/candidateUnknownRegions\(doc\)/g) ?? []).length, 1);
+  assert.equal((app.match(/candidateObservedOpenBoundaries\(doc\)/g) ?? []).length, 1);
+  assert.equal((candidateResult.match(/candidateUnknownRegions\(candidate\)/g) ?? []).length, 2);
+  assert.equal((candidateResult.match(/candidateObservedOpenBoundaries\(candidate\)/g) ?? []).length, 2);
   assert.match(app, /setUnknownRegions\(result\.unknown_regions/);
   assert.match(app, /createCandidateResultController/);
   assert.match(candidateResult, /deps\.setUnknownRegions\(deps\.candidateUnknownRegions\(candidate\)\)/);

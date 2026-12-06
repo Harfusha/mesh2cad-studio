@@ -1,6 +1,16 @@
 interface CandidateValidation extends Record<string, unknown> {
   volume_mm3?: number | null;
   simplification_deviation?: (Record<string, unknown> & { max_mm?: number | null }) | null;
+  planar_patch_aggregation?: (Record<string, unknown> & { max_projection_mm?: number | null }) | null;
+  simplification_quality_review?: (Record<string, unknown> & { status?: string | null }) | null;
+  geometry_evidence?: unknown;
+}
+
+export interface CandidateResultAssessment extends Record<string, unknown> {
+  geometry_status?: string;
+  validation_status?: string;
+  transport_status?: string;
+  user_confirmed?: boolean;
 }
 
 export interface CandidateResultDocument extends Record<string, unknown> {
@@ -11,7 +21,12 @@ export interface CandidateResultDocument extends Record<string, unknown> {
   validation?: CandidateValidation | null;
   metrology?: Record<string, unknown> | null;
   artifacts?: Record<string, unknown> | null;
+  cad_ir?: Record<string, unknown> | null;
+  lineage?: Record<string, unknown> | null;
+  result_assessment?: CandidateResultAssessment | null;
 }
+
+type CandidateRenderDocument = Omit<CandidateResultDocument, 'revision'> & { revision?: number };
 
 export interface CandidateResultState {
   candidate: CandidateResultDocument | null;
@@ -90,6 +105,9 @@ function readCandidateResult(value: unknown): CandidateResultDocument {
   }
   const metrology = optionalRecord(value['metrology'], 'metrology');
   const artifacts = optionalRecord(value['artifacts'], 'artifacts');
+  const cadIr = optionalRecord(value['cad_ir'], 'CAD IR');
+  const lineage = optionalRecord(value['lineage'], 'lineage');
+  const resultAssessment = optionalRecord(value['result_assessment'], 'result assessment');
   const primitives = value['primitives'];
   if (primitives !== undefined && primitives !== null && !Array.isArray(primitives)) {
     throw new TypeError('Invalid reconstruction candidate primitives');
@@ -108,6 +126,9 @@ function readCandidateResult(value: unknown): CandidateResultDocument {
     ...(parsedValidation !== undefined ? { validation: parsedValidation } : {}),
     ...(metrology !== undefined ? { metrology } : {}),
     ...(artifacts !== undefined ? { artifacts } : {}),
+    ...(cadIr !== undefined ? { cad_ir: cadIr } : {}),
+    ...(lineage !== undefined ? { lineage } : {}),
+    ...(resultAssessment !== undefined ? { result_assessment: resultAssessment } : {}),
   };
 }
 
@@ -184,4 +205,203 @@ export function createCandidateResultController(deps: CandidateResultDependencie
     deps.setWizardStep(4);
     deps.report(reportMessage);
   };
+}
+
+export interface CandidateRenderDependencies {
+  document: Pick<Document, 'createElement'>;
+  element(id: string): HTMLElement | null;
+  input(id: string): HTMLInputElement | null;
+  button(id: string): HTMLButtonElement | null;
+  bindText(element: Element | null | undefined, render: () => string): unknown;
+  translate(key: string, values?: Record<string, string | number>): string;
+  intlLocale(): string;
+  isCompilerCandidate(candidate: unknown): boolean;
+  isOpenSurfaceCandidate(candidate: CandidateRenderDocument): boolean;
+  candidateCannotConfirmReason(candidate: CandidateRenderDocument): string;
+  hasEditableParameters(candidate: CandidateRenderDocument): boolean;
+  parameterKeys(family: string): readonly string[];
+  labels: Readonly<Record<string, string>>;
+  updateModelIdentity(candidate: CandidateRenderDocument): void;
+  viewer(): {
+    cancelCadFeatureSelection?(): void;
+    setUnknownRegions?(regions: unknown[]): void;
+    setObservedOpenBoundaries?(boundaries: unknown[]): void;
+    setGeometryEvidence?(evidence: unknown): void;
+    setGhostWireframe?(spec: { type: 'sleeve' | 'cylinder'; params: Record<string, number> }): void;
+  } | null;
+  candidateUnknownRegions(candidate: CandidateRenderDocument): unknown[];
+  candidateObservedOpenBoundaries(candidate: CandidateRenderDocument): unknown[];
+  updateProExportHub(candidate: CandidateRenderDocument): void;
+  controls(): void;
+}
+
+type DataRecord = Record<string, unknown>;
+
+function record(value: unknown): DataRecord | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as DataRecord
+    : null;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+export function renderCandidateView(deps: CandidateRenderDependencies, value: unknown): void {
+  if (!isRecord(value) || typeof value['candidate_id'] !== 'string' || value['candidate_id'].length === 0) {
+    throw new TypeError('Invalid reconstruction candidate view');
+  }
+  const candidate = value as CandidateRenderDocument;
+  const compiled = deps.isCompilerCandidate(candidate);
+  deps.updateModelIdentity(candidate);
+  const reviewResult = deps.button('hub-review-script-result');
+  if (reviewResult) { reviewResult.hidden = true; reviewResult.onclick = null; }
+  const cadIr = record(candidate['cad_ir']);
+  const family = cadIr?.['family'];
+  const familyName = typeof family === 'string' ? family : '';
+  const autotune = deps.element('cad-autotune');
+  if (autotune) autotune.hidden = compiled || familyName !== 'PLATE_FOUR_HOLES';
+  const viewer = deps.viewer();
+  viewer?.cancelCadFeatureSelection?.();
+  const selection = deps.button('cad-feature-select');
+  if (selection) selection.disabled = true;
+  deps.bindText(deps.element('cad-feature-select-status'), () =>
+    deps.translate('app.renderCandidate.load.the.cad.surface.preview.to.select.a'));
+  const featureTree = deps.element('cad-feature-tree');
+  featureTree?.replaceChildren();
+  if (featureTree) featureTree.hidden = true;
+  viewer?.setUnknownRegions?.(deps.candidateUnknownRegions(candidate));
+  viewer?.setObservedOpenBoundaries?.(deps.candidateObservedOpenBoundaries(candidate));
+
+  const validation = record(candidate['validation']);
+  const lineage = record(candidate['lineage']);
+  viewer?.setGeometryEvidence?.(validation?.['geometry_evidence'] || lineage?.['geometry_evidence'] || null);
+  const rawAssessment = Object.prototype.hasOwnProperty.call(candidate, 'result_assessment')
+    ? candidate['result_assessment'] : lineage?.['result_assessment'];
+  const assessment = record(rawAssessment);
+  const geometryLabels: Readonly<Record<string, string>> = {
+    VALID_BREP: 'app.renderCandidate.closed.brep.solid',
+    OPEN_SURFACE: 'app.renderCandidate.open.surface',
+    INSUFFICIENT_DATA: 'copy.not.enough.data',
+    AMBIGUOUS: 'app.renderCandidate.ambiguous.result',
+    FAILED: 'app.renderCandidate.invalid.geometry',
+    REVIEW_REQUIRED: 'app.renderCandidate.awaiting.review',
+  };
+  const validationLabels: Readonly<Record<string, string>> = {
+    VALID: 'app.renderCandidate.valid',
+    INVALID: 'app.renderCandidate.invalid',
+    INSUFFICIENT_DATA: 'copy.not.enough.data',
+    REVIEW_REQUIRED: 'app.renderCandidate.awaiting.review',
+  };
+  const geometryLabel = (): string => deps.translate(
+    geometryLabels[String(assessment?.['geometry_status'])] ?? 'app.module.not.verified');
+  const validationLabel = (): string => deps.translate(
+    validationLabels[String(assessment?.['validation_status'])] ?? 'app.module.not.verified');
+  const confirmable = assessment?.['geometry_status'] === 'VALID_BREP'
+    && assessment['validation_status'] === 'VALID'
+    && assessment['transport_status'] === 'STEP_ROUNDTRIP_VALID';
+  const approvalLabel = (): string => deps.translate(assessment?.['user_confirmed'] === true
+    ? 'app.renderCandidate.confirmed.by.you'
+    : confirmable ? 'app.renderCandidate.waiting.for.your.confirmation'
+      : 'app.renderCandidate.cannot.be.approved.as.a.brep.solid');
+  const assessmentCopy = (): string => assessment
+    ? deps.translate('app.renderCandidate.geometry.validation.step.transfer.candidate', {
+      p1: geometryLabel(), p2: validationLabel(),
+      p3: assessment['transport_status'] === 'STEP_ROUNDTRIP_VALID'
+        ? deps.translate('app.renderCandidate.verified') : deps.translate('app.renderCandidate.not.verified'),
+      p4: approvalLabel(),
+    })
+    : '';
+  const confirm = deps.element('candidate-confirm');
+  if (confirm) confirm.hidden = !(confirmable && assessment?.['user_confirmed'] !== true
+    && Object.prototype.hasOwnProperty.call(candidate, 'result_assessment'));
+
+  const open = deps.isOpenSurfaceCandidate(candidate);
+  const cannotConfirmReason = (): string => deps.candidateCannotConfirmReason(candidate);
+  const cannotConfirm = deps.element('candidate-cannot-confirm-reason');
+  if (cannotConfirm) {
+    const reasonContainer = deps.element(open ? 'wizard-open-surface-help' : 'candidate-approval');
+    if (reasonContainer && cannotConfirm.parentElement !== reasonContainer) reasonContainer.append(cannotConfirm);
+    if (!confirmable && cannotConfirmReason()) {
+      deps.bindText(cannotConfirm, cannotConfirmReason);
+      cannotConfirm.hidden = false;
+      cannotConfirm.className = 'candidate-cannot-confirm';
+    } else {
+      cannotConfirm.hidden = true;
+      deps.bindText(cannotConfirm, () => '');
+    }
+  }
+
+  const simplification = record(validation?.['simplification_deviation']);
+  const planarFit = record(validation?.['planar_patch_aggregation']);
+  const qualityReview = record(validation?.['simplification_quality_review'])?.['status'] === 'REVIEW_REQUIRED';
+  const deviation = finiteNumber(simplification?.['max_mm']);
+  const planarFitDeviation = finiteNumber(planarFit?.['max_projection_mm']);
+  const editable = deps.hasEditableParameters(candidate);
+  deps.bindText(deps.element('lineage'), () => assessmentCopy()
+    + deps.translate('app.renderCandidate.the.model.is.saved.as.a.candidate.for')
+    + (compiled ? deps.translate('compiler.originHelp') : lineage?.['parent_candidate_id']
+      ? deps.translate('app.renderCandidate.created.by.editing.an.earlier.model')
+      : deps.translate('app.renderCandidate.the.original.scan.is.preserved'))
+    + (deviation !== undefined ? deps.translate(
+      'app.renderCandidate.estimated.maximum.simplification.deviation.from.samples.mm.this', {
+        p1: deviation.toLocaleString(deps.intlLocale(), { maximumSignificantDigits: 4 }),
+      }) : '')
+    + (planarFitDeviation !== undefined && planarFitDeviation > 0 ? deps.translate(
+      'app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not', {
+        p1: planarFitDeviation.toLocaleString(deps.intlLocale(), { maximumSignificantDigits: 4 }),
+      }) : '')
+    + (qualityReview ? deps.translate('app.renderCandidate.estimated.deviation.exceeded.the.simplification.limit.check.the') : '')
+    + (!compiled && !editable ? deps.translate(
+      'app.renderCandidate.this.mesh.cannot.be.edited.through.dimensions.continue') : ''));
+
+  const rebuildParams = deps.element('rebuild-params');
+  rebuildParams?.replaceChildren();
+  const parameters = record(cadIr?.['parameters']);
+  const editableKeys = editable && familyName ? deps.parameterKeys(familyName) : [];
+  const updateGhost = (): void => {
+    const liveParams: Record<string, number> = {};
+    for (const key of editableKeys) {
+      const input = deps.input(`edit-${key}`);
+      if (input) liveParams[key] = Number(input.value);
+    }
+    viewer?.setGhostWireframe?.({
+      type: familyName === 'COAXIAL_THROUGH_BORE_SLEEVE' ? 'sleeve' : 'cylinder',
+      params: liveParams,
+    });
+  };
+  if (rebuildParams) {
+    for (const key of editableKeys) {
+      const parameter = record(parameters?.[key]);
+      if (!parameter) continue;
+      const value = parameter['value'];
+      const label = deps.document.createElement('label');
+      deps.bindText(label, () => `${deps.labels[key] || key}${deps.translate('app.renderCandidate.locked')}`);
+      const input = deps.document.createElement('input');
+      input.id = `edit-${key}`;
+      input.type = 'number';
+      input.step = 'any';
+      input.min = '0.000001';
+      input.value = String(value);
+      const currentValue = Number(value) || 10;
+      const slider = deps.document.createElement('input');
+      slider.id = `slider-${key}`;
+      slider.type = 'range';
+      slider.min = String(Math.max(0.1, currentValue * 0.2).toFixed(2));
+      slider.max = String((currentValue * 2.5).toFixed(2));
+      slider.step = String(Math.max(0.01, currentValue * 0.01).toFixed(3));
+      slider.value = String(currentValue);
+      slider.className = 'rebuild-range-slider';
+      slider.addEventListener('input', () => { input.value = slider.value; updateGhost(); });
+      input.addEventListener('input', () => { slider.value = input.value; updateGhost(); });
+      label.append(input, slider);
+      rebuildParams.append(label);
+    }
+  }
+  const unlockEdited = deps.input('unlock-edited');
+  const rebuildConfirm = deps.input('rebuild-confirm');
+  if (unlockEdited) unlockEdited.checked = false;
+  if (rebuildConfirm) rebuildConfirm.checked = false;
+  deps.controls();
+  deps.updateProExportHub(candidate);
 }

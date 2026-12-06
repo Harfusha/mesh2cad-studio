@@ -17,6 +17,7 @@ const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
 const wizardDownloadOptions = readFileSync(path.resolve("web/app/wizard-download-options.mts"), "utf8");
+const candidateResultRenderer = readFileSync(path.resolve("web/app/candidate-result.mts"), "utf8");
 const studioApplication = `${app}\n${multiscanCapability}\n${wizardDownloadOptions}`;
 const singleScanUploader = readFileSync(path.resolve("web/app/scan-file-uploader.mts"), "utf8");
 const messages = require("../web/dist/app/locales/messages.js") as {
@@ -232,10 +233,10 @@ test('viewer does not present a missing scan as a valid zero point comparison', 
 // against the production functions in test_guided_selection.cjs.
 
 test('candidate review shows planar fit deviation separately from mesh simplification', () => {
-  const start = app.indexOf('function renderCandidate(doc)');
-  const end = app.indexOf('function showDownloads', start);
-  const render = app.slice(start, end);
-  assert.match(render, /planar_patch_aggregation\?\.max_projection_mm/);
+  const render = candidateResultRenderer;
+  assert.match(render, /planar_patch_aggregation/);
+  assert.match(render, /simplification_deviation/);
+  assert.match(render, /planarFitDeviation/);
   assert.match(localizedCopy('app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not', render), /Odhad odchylky proložení ploch/);
 });
 

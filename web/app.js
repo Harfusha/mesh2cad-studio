@@ -20,7 +20,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES, RECONSTRUCTION_STAGE_KEYS } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
-import { createCandidateResultController } from './dist/app/candidate-result.mjs';
+import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
 import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
 import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
@@ -753,88 +753,17 @@ async function loadCandidatePreviews(doc,projectId,id,isCurrent){
  }else setCandidatePreviewFeedback();
 }
 function renderCandidate(doc){
- const compiled=errorCopy.isCompilerCandidate(doc)===true;
  state.candidate=doc;
- updateModelIdentity(doc);
- if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
- $('cad-autotune').hidden=compiled||doc.cad_ir?.family!=='PLATE_FOUR_HOLES';
- window.scan2cadViewer?.cancelCadFeatureSelection?.();
- $('cad-feature-select').disabled=true;bindText($('cad-feature-select-status'),()=>t("app.renderCandidate.load.the.cad.surface.preview.to.select.a"));
- $('cad-feature-tree').replaceChildren();$('cad-feature-tree').hidden=true;
- window.scan2cadViewer?.setUnknownRegions(window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(doc)||[]);
- window.scan2cadViewer?.setObservedOpenBoundaries(window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(doc)||[]);
- window.scan2cadViewer?.setGeometryEvidence(doc.validation?.geometry_evidence||doc.lineage?.geometry_evidence||null);
-  const assessment=Object.prototype.hasOwnProperty.call(doc,'result_assessment')
-   ?doc.result_assessment:doc.lineage?.result_assessment;
- const open=isOpenSurfaceCandidate(doc);
- const geometryLabel=()=>({get VALID_BREP(){return t("app.renderCandidate.closed.brep.solid")},get OPEN_SURFACE(){return t("app.renderCandidate.open.surface")},INSUFFICIENT_DATA:t("copy.not.enough.data"),get AMBIGUOUS(){return t("app.renderCandidate.ambiguous.result")},get FAILED(){return t("app.renderCandidate.invalid.geometry")},get REVIEW_REQUIRED(){return t("app.renderCandidate.awaiting.review")}}[assessment?.geometry_status]||t("app.module.not.verified"));
- const validationLabel=()=>({get VALID(){return t("app.renderCandidate.valid")},get INVALID(){return t("app.renderCandidate.invalid")},INSUFFICIENT_DATA:t("copy.not.enough.data"),get REVIEW_REQUIRED(){return t("app.renderCandidate.awaiting.review")}}[assessment?.validation_status]||t("app.module.not.verified"));
- const confirmable=assessment?.geometry_status==='VALID_BREP'&&assessment.validation_status==='VALID'&&assessment.transport_status==='STEP_ROUNDTRIP_VALID';
- const approvalLabel=()=>(assessment?.user_confirmed?t("app.renderCandidate.confirmed.by.you"):confirmable?t("app.renderCandidate.waiting.for.your.confirmation"):t("app.renderCandidate.cannot.be.approved.as.a.brep.solid"));
- const assessmentCopy=()=>(assessment?t("app.renderCandidate.geometry.validation.step.transfer.candidate",{p1:geometryLabel(),p2:validationLabel(),p3:assessment.transport_status==='STEP_ROUNDTRIP_VALID'?t("app.renderCandidate.verified"):t("app.renderCandidate.not.verified"),p4:approvalLabel()}):'');
- if($('candidate-confirm'))$('candidate-confirm').hidden=!(confirmable&&assessment.user_confirmed!==true&&
-  Object.prototype.hasOwnProperty.call(doc,'result_assessment'));
- const cannotConfirmReason=()=>(errorCopy.candidateCannotConfirmReason?errorCopy.candidateCannotConfirmReason(doc):'');
- const cannotConfirmEl=$('candidate-cannot-confirm-reason');
- if(cannotConfirmEl){
-  const reasonContainer=$(open?'wizard-open-surface-help':'candidate-approval');
-  if(reasonContainer&&cannotConfirmEl.parentElement!==reasonContainer)reasonContainer.append(cannotConfirmEl);
-  if(!confirmable&&cannotConfirmReason()){
-   bindText(cannotConfirmEl,()=>cannotConfirmReason());
-   cannotConfirmEl.hidden=false;
-   cannotConfirmEl.className='candidate-cannot-confirm';
-  } else {
-   cannotConfirmEl.hidden=true;
-   bindText(cannotConfirmEl,()=>'');
-  }
- }
- const deviation=doc.validation?.simplification_deviation?.max_mm;
- const planarFitDeviation=doc.validation?.planar_patch_aggregation?.max_projection_mm;
- const qualityReview=doc.validation?.simplification_quality_review?.status==='REVIEW_REQUIRED';
- bindText($('lineage'),()=>assessmentCopy()+t("app.renderCandidate.the.model.is.saved.as.a.candidate.for")+
-  (compiled?t('compiler.originHelp'):doc.lineage?.parent_candidate_id?t("app.renderCandidate.created.by.editing.an.earlier.model"):t("app.renderCandidate.the.original.scan.is.preserved"))+
-  (Number.isFinite(deviation)?t("app.renderCandidate.estimated.maximum.simplification.deviation.from.samples.mm.this",{p1:deviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'')+
-  (Number.isFinite(planarFitDeviation)&&planarFitDeviation>0?t("app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not",{p1:planarFitDeviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'')+
-  (qualityReview?t("app.renderCandidate.estimated.deviation.exceeded.the.simplification.limit.check.the"):'')+
-  (!compiled&&!candidateHasEditableParameters(doc)?t("app.renderCandidate.this.mesh.cannot.be.edited.through.dimensions.continue"):''));
- $('rebuild-params').replaceChildren();
- for(const key of candidateHasEditableParameters(doc)?parameterKeys(doc.cad_ir.family):[]){
-  const label=document.createElement('label');bindText(label,()=>labels[key]+t("app.renderCandidate.locked"));
-  const input=document.createElement('input');input.id='edit-'+key;input.type='number';input.step='any';
-  input.min='0.000001';input.value=String(doc.cad_ir.parameters[key].value);
-  const curVal=Number(doc.cad_ir.parameters[key].value)||10;
-  const slider=document.createElement('input');slider.id='slider-'+key;slider.type='range';
-  slider.min=String(Math.max(0.1,curVal*0.2).toFixed(2));
-  slider.max=String((curVal*2.5).toFixed(2));
-  slider.step=String(Math.max(0.01,curVal*0.01).toFixed(3));
-  slider.value=String(curVal);
-  slider.className='rebuild-range-slider';
-  slider.addEventListener('input',()=>{
-   input.value=slider.value;
-   const liveParams={};
-   for(const k of parameterKeys(doc.cad_ir.family)){
-    const el=$('edit-'+k);if(el)liveParams[k]=Number(el.value);
-   }
-   window.scan2cadViewer?.setGhostWireframe?.({
-    type:doc.cad_ir.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'sleeve':'cylinder',
-    params:liveParams
-   });
-  });
-  input.addEventListener('input',()=>{
-   slider.value=input.value;
-   const liveParams={};
-   for(const k of parameterKeys(doc.cad_ir.family)){
-    const el=$('edit-'+k);if(el)liveParams[k]=Number(el.value);
-   }
-   window.scan2cadViewer?.setGhostWireframe?.({
-    type:doc.cad_ir.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'sleeve':'cylinder',
-    params:liveParams
-   });
-  });
-  label.append(input,slider);$('rebuild-params').append(label);
- }
- $('unlock-edited').checked=false;$('rebuild-confirm').checked=false;controls();
- updateProExportHub(doc);
+ renderCandidateView({document,element:id=>$(id),input:id=>$(id),button:id=>$(id),bindText,
+  translate:(key,values)=>t(key,values),intlLocale:getIntlLocale,
+  isCompilerCandidate:candidate=>errorCopy.isCompilerCandidate(candidate)===true,
+  isOpenSurfaceCandidate,candidateCannotConfirmReason:candidate=>errorCopy.candidateCannotConfirmReason?.(candidate)||'',
+  hasEditableParameters:candidate=>candidateHasEditableParameters(candidate),parameterKeys,labels,updateModelIdentity,
+  viewer:()=>window.scan2cadViewer,
+  candidateUnknownRegions:candidate=>window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(candidate)||[],
+  candidateObservedOpenBoundaries:candidate=>window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(candidate)||[],
+  updateProExportHub,controls
+ },doc);
 }
 function renderCadFeatureTree(preview,candidateId){
  return renderCadFeatureTreeModule({document,tree:$('cad-feature-tree'),status:$('cad-feature-select-status'),
