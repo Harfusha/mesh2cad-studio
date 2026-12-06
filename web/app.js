@@ -11,6 +11,7 @@ import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as 
 import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
+import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -1110,22 +1111,10 @@ for(const id of ['da-clearance','da-wall','da-height','da-hole','da-travel','da-
 $('da-mounts').addEventListener('input',()=>{designGeneration++;$('da-build-confirm').checked=false});
 function renderDesignProposal(doc){
  state.designProposal=doc;
- const collision=doc.collision_result==='POSSIBLE_COLLISION';
- const geometry=doc.geometry||{};
- const values={'da-clearance':doc.constraints?.clearance_mm,'da-wall':geometry.wall_mm,
-  'da-height':geometry.guard_height_mm,'da-hole':geometry.hole_diameter_mm,'da-travel':geometry.assembly_travel_mm};
- for(const [id,value] of Object.entries(values))if(Number.isFinite(value))$(id).value=String(value);
- if(Array.isArray(doc.constraints?.forbidden_volumes))$('da-forbidden').value=JSON.stringify(doc.constraints.forbidden_volumes);
- const size=[geometry.outer_length_mm,geometry.outer_width_mm,geometry.guard_height_mm];
- const dimensions=()=>(size.every(Number.isFinite)?t("app.renderDesignProposal.proposed.outer.dimension.mm",{p1:size.map(v=>Number(v.toFixed(2))).join(' × ')}):'');
- const path=doc.assembly_sweep?.path_start_offset_z_mm;
- const travel=()=>(Number.isFinite(path)?t("app.renderDesignProposal.checked.assembly.path.length.mm",{p1:Number(path.toFixed(2))}):'');
- bindText($('da-report'),()=>(collision?t("app.renderDesignProposal.the.proposed.assembly.path.may.collide.with.the"):t("app.renderDesignProposal.the.proposal.is.ready.for.review"))+
-  t("app.renderDesignProposal.incomplete.scan.coverage.prevents.checking.the.entire.clearance")+dimensions()+travel()+
-  t("app.renderDesignProposal.this.check.assumes.straight.insertion.from.above.and"));
- $('da-mounts').value=doc.suggested_mounting_points.map(p=>p.x_mm+','+p.y_mm).join('\n');
- $('da-unknown-ack').checked=false;$('da-build-confirm').checked=false;
- controls();
+ renderDesignProposalModule({
+  valueControl:id=>$(id),checkbox:id=>$(id),element:id=>$(id),bindText,
+  translate:(key,values)=>t(key,values),controls,
+ },doc);
 }
 $('da-propose').onclick=()=>run(async()=>{
  if(!state.asset||!state.asset.calibrated)throw localizedError(()=>(t("app.module.a.calibrated.scan.is.required")));
