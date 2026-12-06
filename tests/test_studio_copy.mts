@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { loadClassicScript } from "./helpers/load_classic_script.mts";
+import { createCleaningUnits } from "../web/app/cleaning-units.mts";
 import type { createApiClient as CreateApiClient } from "../web/app/api-client.mts";
 
 const require = createRequire(import.meta.url);
@@ -22,8 +23,12 @@ const messages = require("../web/dist/app/locales/messages.js") as {
   en: Record<string, string>;
   cs: Record<string, string>;
 };
-const i18n = require("../web/dist/app/i18n-core.js") as { setLocale(locale: "en" | "cs"): string };
-const cleaningUnits = loadClassicScript<{ formatInputValue(value: unknown, digits?: number): string }>("cleaning-units.js", "Scan2CADCleaningUnits");
+const i18n = require("../web/dist/app/i18n-core.js") as {
+  setLocale(locale: "en" | "cs"): string;
+  t(key: string, values?: Record<string, string | number>): string;
+  localizedError(message: () => string): Error;
+};
+const cleaningUnits = createCleaningUnits(i18n);
 const symmetryGizmo = loadClassicScript("symmetry-gizmo.js", "Scan2CADSymmetryGizmo") as {
   buildAxisGizmoSegments(origin: unknown, direction: unknown, gizmo: string, radius: number, directions?: unknown):
     [[number, number, number], [number, number, number]][];
@@ -40,7 +45,7 @@ function localizedCopy(key: string, source: string = studioApplication): string 
 }
 
 test('cleaning coordinate labels distinguish confirmed millimeters from raw scan units', () => {
-  const units = loadClassicScript<{ coordinateUnitLabel(unit: string | null): string }>("cleaning-units.js");
+  const units = createCleaningUnits(i18n);
   i18n.setLocale('en');
   assert.equal(units.coordinateUnitLabel('MM'), 'mm');
   assert.equal(units.coordinateUnitLabel('SOURCE_UNITS'), 'scan units');

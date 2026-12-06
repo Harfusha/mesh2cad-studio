@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { loadClassicScript } from "./helpers/load_classic_script.mts";
+import { createCleaningUnits } from "../web/app/cleaning-units.mts";
 
 type Locale = "en" | "cs";
 type Catalog = Record<Locale, Record<string, string>>;
@@ -240,7 +241,7 @@ test("shared error and unit helpers follow the desktop language", () => {
     friendlyErrorMessage(value: unknown): string;
     cleaningConfirmationOutcome(value: { question?: string; reason?: string; status?: string }): { message: string };
   };
-  const units = loadClassicScript<{ coordinateUnitLabel(unit: string): string }>("cleaning-units.js");
+  const units = createCleaningUnits(service);
   service.setLocale("en");
   const candidate = copy.candidateResultCopy({ validation: { status: "OPEN_SURFACE", solid_count: 0 }, lineage: { unknown_regions: [{ reason: "REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN" }] } });
   assert.match(candidate.title, /Open surface/);

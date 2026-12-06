@@ -6,6 +6,7 @@ import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
+import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -73,6 +74,9 @@ setupStudioNavigation(document,window);
 setupDiagnosticsDrawer(document,window);
 setupPcvrControls(document,window);
 const state={project:null,projects:[],asset:null,proposal:null,candidate:null,designProposal:null,frame:null,cleanWorkflow:null,cadReconstructionAvailable:null,smartReconstructionAvailable:null,smartGpuReconstructionAvailable:null,pendingMultiscanAssetIds:null,pendingMultiscanCalibratedIds:null,reconstructionJobId:null,reconstructionPrompt:null,reconstructionJob:null,workflowBusy:false};
+const cleaningUnits=createCleaningUnits({t,localizedError});
+// shortcut: viewer still consumes this global; remove when viewer becomes an ES module.
+window.Scan2CADCleaningUnits=cleaningUnits;
 const projectErrorMessage=createFriendlyErrorMessage({
  friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error),
  fallbackMessage:()=>t('workflow.failure')
@@ -2880,7 +2884,7 @@ function cleaningSymmetryChanged(){
 }
 function fmtCleanVector(vector){return formatCleanVector(vector,getIntlLocale,()=>t("app.fmtCleanVector.unknown"))}
 function applyCleaningCoordinateSpace(space){
- const unit=()=>(window.Scan2CADCleaningUnits.coordinateUnitLabel(space));
+ const unit=()=>(cleaningUnits.coordinateUnitLabel(space));
  document.querySelectorAll('[data-clean-unit]').forEach(node=>bindText(node,()=>unit()));
  if($('clean-coordinate-space'))bindText($('clean-coordinate-space'),()=>space==='MM'
   ?t("app.applyCleaningCoordinateSpace.scale.confirmed.proposal.coordinates.are.in.millimeters")
@@ -2893,7 +2897,7 @@ function renderAxisProposal(result){
  cleanState.axisOrigin=initial.origin;cleanState.axisDirection=initial.direction;cleanState.crossNormals=null;
  const coordinateSpace=result.coordinate_space||'SOURCE_UNITS';
  applyCleaningCoordinateSpace(coordinateSpace);
- const unit=()=>window.Scan2CADCleaningUnits.coordinateUnitLabel(coordinateSpace);
+ const unit=()=>cleaningUnits.coordinateUnitLabel(coordinateSpace);
  bindText($('clean-axis-center'),()=>`${result.gizmo==='line'?t("copy.axis.point"):t("app.renderAxisProposal.cross.center")} (${unit()}): ${fmtCleanVector(initial.origin)}. `+
   t("app.renderAxisProposal.adjusted.proposal",{p1:fmtCleanVector(result.axis?.origin||initial.origin)}));
  const adjustment=result.suggested_adjustment||{};
@@ -2918,7 +2922,7 @@ function renderCrossProposal(result){
  cleanState.axisOrigin=cross.origin;cleanState.axisDirection=cross.axis;cleanState.crossNormals=cross.normals;
  const coordinateSpace=result.coordinate_space||'SOURCE_UNITS';
  applyCleaningCoordinateSpace(coordinateSpace);
- const unit=()=>window.Scan2CADCleaningUnits.coordinateUnitLabel(coordinateSpace);
+ const unit=()=>cleaningUnits.coordinateUnitLabel(coordinateSpace);
  bindText($('clean-axis-center'),()=>t("app.renderCrossProposal.cross.center.perpendicular.directions.and",{p1:unit(),p2:fmtCleanVector(cross.origin),p3:fmtCleanVector(cross.normals[0]),p4:fmtCleanVector(cross.normals[1])}));
  ['tx','ty','tz','rx','ry','rz'].forEach(k=>$('clean-axis-'+k).value='0');
  renderFourPartReview(result.quadrant_counts||[],result.quadrant_similarity||[]);
@@ -3235,9 +3239,9 @@ async function openCleaningWorkflow(workflowId){
  if(kind==='ROTATIONAL_AXIS'&&['line','cross'].includes(payload.gizmo))$('clean-axis-gizmo').value=payload.gizmo;
  cleaningModeChanged();
  if(kind==='MANUAL_FIXTURE_CUT'){
-  ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(payload.plane_point?.[i],3));
-  ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(payload.plane_normal?.[i],4));
-  $('clean-cut-side').value=String(payload.removed_side);$('clean-cut-margin').value=window.Scan2CADCleaningUnits.formatInputValue(payload.margin??0,3);
+  ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(payload.plane_point?.[i],3));
+  ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(payload.plane_normal?.[i],4));
+  $('clean-cut-side').value=String(payload.removed_side);$('clean-cut-margin').value=cleaningUnits.formatInputValue(payload.margin??0,3);
   updateManualCutGizmo();
  }
  if(kind==='MANUAL_FIXTURE_REGION'){
@@ -3288,9 +3292,9 @@ if($('clean-cut-suggest'))$('clean-cut-suggest').onclick=()=>run(async()=>{
  if(result.status!=='REVIEW_REQUIRED'){
   bindText($('clean-review'),()=>cleaningGuidance(result,{boundary:true}));return;
  }
- ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(result.point[i],3));
- ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=window.Scan2CADCleaningUnits.formatInputValue(result.normal[i],4));
- $('clean-cut-side').value=String(result.removed_side);$('clean-cut-margin').value=window.Scan2CADCleaningUnits.formatInputValue(result.margin,3);
+ ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(result.point[i],3));
+ ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(result.normal[i],4));
+ $('clean-cut-side').value=String(result.removed_side);$('clean-cut-margin').value=cleaningUnits.formatInputValue(result.margin,3);
  bindText($('clean-review'),()=>t("app.module.comparing.the.proposed.boundary.with.the.scan"));
  $('clean-propose').click();
 });

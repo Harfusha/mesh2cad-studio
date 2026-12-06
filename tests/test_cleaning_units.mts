@@ -1,15 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
-import vm from "node:vm";
-
-interface CleaningUnits {
-  coordinateUnitLabel(coordinateSpace: string | null | undefined): string;
-  formatInputValue(value: unknown, digits?: number): string;
-  formatCaliperResult(distance: number, deltas: readonly [number, number, number], units: string): string;
-  boundaryPointsForPreview(points: unknown, previewUnits: string, scale: number): [number, number, number][];
-}
+import { createCleaningUnits } from "../web/app/cleaning-units.mts";
 
 let locale = "en";
 const translations: Record<string, Record<string, string>> = {
@@ -34,12 +25,7 @@ const i18n = {
   },
   localizedError(message: () => string): Error { return new Error(message()); },
 };
-const context = { Scan2CADI18n: i18n } as vm.Context & { Scan2CADCleaningUnits?: CleaningUnits };
-context["globalThis"] = context;
-context["window"] = context;
-vm.runInNewContext(readFileSync(path.resolve("web/dist/cleaning-units.js"), "utf8"), context);
-const units = context.Scan2CADCleaningUnits;
-assert.ok(units);
+const units = createCleaningUnits(i18n);
 
 test("keeps scan units distinct from calibrated millimeters", () => {
   assert.equal(units.coordinateUnitLabel("MM"), "mm");
