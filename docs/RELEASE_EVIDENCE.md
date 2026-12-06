@@ -11,6 +11,7 @@ This registry separates source presence, synthetic regression results, live appl
 
 - `uv run --locked --no-sync python -m scripts.benchmark_large_scan_http --points 100000 --runs 3` completed on Windows 10, Python 3.11.9, NumPy 2.4.6. It generated a **2,400,174-byte** binary PLY; source SHA256 `36ee68bda3bba139b546878a13e02c41fa446c8bc9dcd4b9bb56cf55efb71180`. Three measured runs followed one warmup; preview point hash stayed `950a5110cbbd4a95cfb6bfd8060d2fc730617d3e7234bafc19ab4aa8e2ccf0d7`.
 - Median / P95: upload **125.28 / 144.17 ms**; health request while upload validation ran **2.93 / 3.47 ms**; preview subprocess **1,681.29 / 1,968.90 ms**. Parent peak RSS reported **1,051,287,552 bytes**.
+- One separate cProfile run of the worker on the same 100k payload completed with `preview()` cumulative **0.773 s**, `viewer_preview` module import **0.655 s**, and `sample_point_cloud_feature_aware` **0.109 s**. These cumulative values overlap; the single instrumented run includes imports and is not a paired timing baseline. Evidence points to fresh-process/import overhead as a candidate, but does not isolate it from scan loading, sampling or serialization.
 - Scope is synthetic upload plus production preview subprocess through ASGI TestClient; no reconstruction, real scan, camera, independent baseline or physical measurement. This does not identify a Rust-worthy geometry hotspot or prove a speedup. The 500k SMART cancellation test still requires at least 10 GiB available RAM.
 
 ## Current upload storage recovery checks — 2026-12-06 (`21bdb3e`)
