@@ -19,6 +19,12 @@
 - A separate regression test, `test_process_handle_accepts_wmi_creation_time_precision`, passed **1/1** on the dirty test snapshot. It verifies that a live process handle is accepted despite the sub-microsecond precision difference between `Win32_Process.CreationDate` and kernel FILETIME, while a 1 ms mismatch is rejected. This validates only PID creation-time matching, not scan cancellation.
 - No hosted CI or Unity build was run. The paired browser acceptance process later exited, but its test output or receipt was unavailable to this checkout; its result remains unknown. Available RAM fell to 6.83 GiB afterward.
 
+## Chromium multiscan reload regression attempt — 2026-12-06 (`9b5db53`)
+
+- `uv run --locked --no-sync pytest -q -m browser tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload` failed **1/1** in 44.92 s. After the first `page.reload()`, the helper timed out waiting for the persisted project option in `#wizard-project-select`; the test did not reach the multiscan proposal reopen/cancel flow. Pytest left its fixture at `C:\Users\Adam\AppData\Local\Temp\pytest-of-Adam\pytest-16390\test_chromium_multiscan_review0`; it was not removed.
+- A second run with failure-only diagnostics passed **1/1** in 14.75 s and completed the full scenario; because it passed, no diagnostic payload was emitted. The target test now records project-list response status/IDs, page errors, failed requests and overview feedback only when the initial post-reload selection fails.
+- Source inspection shows project-list loading is asynchronous and generation-guarded. A failed newest request or a stale response followed by request failure could leave the selector empty, but neither was captured. The intermittence's cause is unconfirmed and no product fix is claimed. Further reruns were deferred because a separate paired browser acceptance process is active and free RAM is 6.06 GiB. Hosted CI was omitted.
+
 ## REST/MCP/CLI lifecycle parity on current local master — 2026-12-06 (`8f362c9`)
 
 - On local `master` HEAD `8f362c924c3f717edae1d76855fc6dd9aa5c217d`, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` passed **139/139** in 133.17 s. Windows host, locked Python environment; one existing Starlette/httpx deprecation warning.

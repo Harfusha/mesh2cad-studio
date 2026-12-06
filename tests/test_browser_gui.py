@@ -1594,6 +1594,22 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(viewport={'width':1280,'height':960})
                 uploads=[];proposals=[]
+                project_list_responses=[];page_errors=[];request_failures=[]
+                def capture_project_list_response(response):
+                    if response.request.method!='GET' or urlsplit(response.url).path!='/api/v1/projects':return
+                    event={'status':response.status}
+                    try: payload=response.json()
+                    except Exception as error:event['json_error']=type(error).__name__
+                    else:
+                        if isinstance(payload,list):
+                            event['project_ids']=[item.get('id') for item in payload if isinstance(item,dict) and isinstance(item.get('id'),str)]
+                        else:event['json_type']=type(payload).__name__
+                    project_list_responses.append(event)
+                page.on('response',capture_project_list_response)
+                page.on('pageerror',lambda error:page_errors.append(str(error)[:500]) if len(page_errors)<20 else None)
+                page.on('requestfailed',lambda request:request_failures.append({
+                    'method':request.method,'path':urlsplit(request.url).path,'failure':str(request.failure or '')[:300]
+                }) if len(request_failures)<20 else None)
                 page.on('response',lambda response:uploads.append(response.json())
                     if response.request.method=='POST' and '/upload?' in response.url else None)
                 page.on('response',lambda response:proposals.append(response.json())
@@ -1613,7 +1629,16 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
                     })
                 assert calibrated.status_code==200,calibrated.text
                 page.reload()
-                select_saved_project_in_browser(page,project_id)
+                try:select_saved_project_in_browser(page,project_id)
+                except Exception as error:
+                    diagnostics={
+                        'project_list_responses':project_list_responses,
+                        'page_errors':page_errors,
+                        'request_failures':request_failures,
+                        'overview_status':page.locator('#projects-overview-status').text_content(),
+                        'overview_feedback':page.locator('#projects-overview-feedback').text_content(),
+                    }
+                    raise AssertionError(f'{error}\nReload diagnostics: {diagnostics}') from error
                 page.locator('#wizard-scan-select').select_option(uploads[0]['asset_id'])
                 page.locator('#wizard-open-scan').click()
                 wait_for_browser_condition(page,"document.querySelector('#wizard-step-2').style.display!=='none'")
