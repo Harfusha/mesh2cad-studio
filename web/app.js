@@ -9,6 +9,7 @@ import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cle
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
 import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
+import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2805,19 +2806,11 @@ function markAxisChanged(){
  cleanGeneration++;cleanState.axisDirty=true;$('clean-confirm').checked=false;$('clean-accept').disabled=true;
  markCrossPreviewStale();
 }
-function selectedCleaningExclusions(){return cleanState.exclusions.map(x=>({center:[...x.center],radius:x.radius}))}
+function selectedCleaningExclusions(){return selectedCleaningExclusionsModule(cleanState.exclusions)}
 function renderCleaningExclusions(){
- const regions=selectedCleaningExclusions(),list=$('clean-exclusions-list');
- bindText($('clean-exclusions'),()=>regions.length?t("app.renderCleaningExclusions.excluded.regions.purple.outlines.are.approximate",{p1:regions.length}):t("app.renderCleaningExclusions.no.regions.are.excluded"));
- list.replaceChildren();
- regions.forEach((region,index)=>{
-  const item=document.createElement('li'),label=document.createElement('span'),button=document.createElement('button');
-  bindText(label,()=>t("app.renderCleaningExclusions.region.center.radius",{p1:index+1,p2:fmtCleanVector(region.center),p3:region.radius}));
-  button.type='button';bindText(button,()=>t("ui.option.remove"));bindAttribute(button,'aria-label',()=>t("app.renderCleaningExclusions.remove.protected.region",{p1:index+1}));
-  button.onclick=()=>{cleanState.exclusions.splice(index,1);renderCleaningExclusions();markCleaningChanged()};
-  item.append(label,button);list.append(item);
- });
- window.scan2cadViewer?.setProtectedRegions?.(regions);
+ return renderCleaningExclusionsModule({document,list:$('clean-exclusions-list'),summary:$('clean-exclusions'),
+  bindText,bindAttribute,translate:(key,values)=>t(key,values),formatVector:fmtCleanVector,
+  setProtectedRegions:regions=>window.scan2cadViewer?.setProtectedRegions?.(regions),markChanged:markCleaningChanged},cleanState.exclusions);
 }
 function clearCleaningExclusions(){cleanState.exclusions=[];renderCleaningExclusions()}
 function markCleaningChanged(){
