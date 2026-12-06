@@ -27,6 +27,8 @@ This registry separates source presence, synthetic regression results, live appl
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py::test_interrupted_upload_does_not_publish_and_retry_works_after_restart tests/test_api_scan_upload_concurrency.py::test_disk_full_during_upload_publication_preserves_previous_scan` — **4 passed** in 3.11 s.
 - Covers synthetic 500k-point upload concurrency, retry, injected disk-full publication, and controlled restart recovery (including a 100k-point upload fixture). These exercise intake/storage publication, not 500k SMART reconstruction, production-worker cancellation/restart, or physical disk exhaustion. One existing Starlette/httpx deprecation warning per command; hosted CI omitted.
 
+- On `master` `cb96396068323ebf188900976a631beb193f81c3`, `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_500k_torus` skipped at its preflight: **“Large SMART cancellation test requires at least 10 GiB available RAM.”** The 500k fixture and worker were not started; this confirms the current resource gate, not a cancellation pass.
+
 ## Synthetic 100k scan upload and preview benchmark — 2026-12-06 (`a038c33`)
 
 - `uv run --locked --no-sync python -m scripts.benchmark_large_scan_http --points 100000 --runs 3` completed on Windows 10, Python 3.11.9, NumPy 2.4.6. It generated a **2,400,174-byte** binary PLY; source SHA256 `36ee68bda3bba139b546878a13e02c41fa446c8bc9dcd4b9bb56cf55efb71180`. Three measured runs followed one warmup; preview point hash stayed `950a5110cbbd4a95cfb6bfd8060d2fc730617d3e7234bafc19ab4aa8e2ccf0d7`.
