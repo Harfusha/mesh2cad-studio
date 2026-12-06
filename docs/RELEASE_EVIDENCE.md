@@ -15,6 +15,7 @@
 ## 100k SMART cancellation preflight — 2026-12-06 (`6a6b6e1`)
 
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_100k_torus` returned **1 skipped**. Preflight found SMART and OCP available, but `_available_ram_mb()` reported **8,100.57 MB**, below the test's **8,192 MB** threshold. The test stopped before creating its workspace/PLY or starting a worker; this is not a pass or geometry stress result.
+- The same command was retried on local `master` HEAD `aa03338603bda2248449af09aa27e63381763a04` with the worker-PID diagnostic edits in `tests/test_large_reconstruction_cancel.py` still uncommitted. Windows reported 9.43 GiB free before launch, but the test's own RAM preflight remained below **8,192 MB** and returned **1 skipped** before creating the fixture or starting a worker. No 100k geometry/cancellation behavior was exercised.
 - The 500k SMART cancellation variant requires 10,240 MB and was not started. Hosted CI was omitted.
 
 ## REST/MCP/CLI lifecycle parity on current local master — 2026-12-06 (`8f362c9`)
