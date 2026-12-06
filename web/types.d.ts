@@ -487,7 +487,6 @@ declare global {
         windowObject?: Window,
       ): () => void;
     };
-    Scan2CadCleaningSource?: { isOriginalRawAsset(asset: unknown): boolean };
     Scan2CADSymmetryHeatmap: {
       buildSymmetryHeatmap(points: unknown, options: unknown): {
         mode: 'MIRROR_PLANE' | 'MIRROR_CROSS' | 'ROTATIONAL_AXIS';
