@@ -7,6 +7,11 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Current upload storage recovery checks — 2026-12-06 (`21bdb3e`)
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py::test_interrupted_upload_does_not_publish_and_retry_works_after_restart tests/test_api_scan_upload_concurrency.py::test_disk_full_during_upload_publication_preserves_previous_scan tests/test_api_scan_upload_concurrency.py::test_restart_recovers_interrupted_upload_publication tests/test_smart_solid_publish_crash_recovery.py::test_solid_publication_process_exit_recovers_in_fresh_process` — **7 passed**, one existing Starlette/httpx deprecation warning, 20.43 s.
+- These use injected storage failure and controlled process exit. They do not fill a physical disk or exercise large production geometry.
+
 ## Windows PCVR build readiness — 2026-12-06 (`1c792da`)
 
 - The project requires Unity `6000.5.4f1`; the installed editor at `C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe` reports the matching product version. No Unity process was running at inspection.
