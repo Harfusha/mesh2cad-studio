@@ -16,6 +16,9 @@ export interface PendingCopilotChange {
   proposalRevision: number;
   candidateId: string;
   intent: string | null;
+  stale?: boolean;
+  rebaseReady?: boolean;
+  rebaseCandidateId?: string | null;
 }
 
 export interface CopilotChangePreviewDependencies {

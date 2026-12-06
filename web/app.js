@@ -60,6 +60,7 @@ import { createClearAsset } from './dist/app/clear-asset.mjs';
 import { createPhotoAnnotationEditor } from './dist/app/photo-annotation-editor.mjs';
 import { createLocalizedCopilotMessageAppender } from './dist/app/localized-copilot-message.mjs';
 import { createCopilotChangePreviewRenderer } from './dist/app/copilot-change-preview.mjs';
+import { createCopilotChangeActions } from './dist/app/copilot-change-actions.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
 const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText,appendText,
@@ -2552,101 +2553,33 @@ const showCopilotChangePreview = createCopilotChangePreviewRenderer({
  formatValue: copilotDisplayValue, currentProjectId: () => state.project.id,
  setPending: proposal => { pendingCopilotChange = proposal; },
 });
-
-async function confirmCopilotChange() {
- const pending = pendingCopilotChange;
- const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
- const isCurrent=()=>pendingCopilotChange===pending&&state.project?.id===pending?.projectId&&
-  projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration;
- if (!pending || pending.projectId !== state.project?.id) {
-  report(()=>t("app.confirmCopilotChange.the.proposal.is.no.longer.available.for.the"));
-  return;
- }
- run(async () => {
-  try {
-   const result = await api(`/projects/${pending.projectId}/candidate-changes/${pending.proposalId}/confirm`, 'POST', {
-    candidate_id: pending.candidateId,
-    expected_revision: revision(),
-    proposal_sha256: pending.proposalSha256,
-    confirmed: true,
-   });
-   if(!isCurrent())return;
-   updateRevision(result.revision);
-   const candidate=await readCandidateForReview(pending.projectId,result.candidate_id);
-   if(!isCurrent())return;
-   renderCandidate(candidate);setWizardResultCopy(candidate);renderWizardDownloads(candidate);setWizardStep(4);
-   void loadCandidatePreviews(candidate,pending.projectId,result.candidate_id,isCurrent);
-   pendingCopilotChange = null;
-   $('copilot-change-review').hidden = true;
-   const candidates = await refreshCandidates();
-   if (candidates.some(candidate => candidate.candidate_id === result.candidate_id)) {
-    $('candidate-list').value = result.candidate_id;
-   }
-   report(()=>t("app.confirmCopilotChange.new.cad.candidate.created.the.original.candidate.is"));
-  } catch (error) {
-   const code = error.data?.detail?.code || error.data?.detail || '';
-   if (['CANDIDATE_CHANGE_PROPOSAL_STALE', 'CANDIDATE_CHANGE_PARENT_STALE', 'PROJECT_REVISION_CONFLICT']
-    .some(staleCode => String(code).includes(staleCode))) {
-    pending.stale = true;
-    pending.rebaseReady = false;
-    bindText($('copilot-change-warning'),()=>t("app.confirmCopilotChange.the.proposal.is.out.of.date.refresh.the"));
-    $('copilot-change-confirm').disabled = true;
-    $('copilot-change-reject').disabled = true;
-    $('copilot-change-refresh').hidden = false;
-   }
-   report(()=>t("app.confirmCopilotChange.proposal.confirmation.failed",{p1:error.message}));
-  }
- });
-}
-
-async function rejectCopilotChange() {
- const pending = pendingCopilotChange;
- if (!pending || pending.projectId !== state.project?.id) {
-  report(()=>t("app.confirmCopilotChange.the.proposal.is.no.longer.available.for.the"));
-  return;
- }
- run(async () => {
-  try {
-   const result = await api(`/projects/${pending.projectId}/candidate-changes/${pending.proposalId}/reject`, 'POST', {
-    expected_revision: revision(),
-    proposal_sha256: pending.proposalSha256,
-   });
-   updateRevision(result.revision);
-   pendingCopilotChange = null;
-   $('copilot-change-review').hidden = true;
-   report(()=>t("app.rejectCopilotChange.change.proposal.rejected"));
-  } catch (error) {
-   report(()=>t("app.rejectCopilotChange.proposal.rejection.failed",{p1:error.message}));
-  }
- });
-}
-
-async function refreshCopilotChangeForRebase() {
- const pending = pendingCopilotChange;
- if (!pending?.stale || pending.projectId !== state.project?.id) return;
- run(async () => {
-  const project = await api(`/projects/${pending.projectId}`);
-  if (pendingCopilotChange !== pending || state.project?.id !== pending.projectId) return;
-   state.project = project;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
-  updateRevision(project.revision);
-  state.candidate = null;
-  await refreshCandidates();
-  $('candidate-list').value = '';
-  pending.rebaseReady = true;
-  pending.rebaseCandidateId = null;
-  $('copilot-change-rebase').disabled = true;
-  $('copilot-change-rebase').hidden = false;
-  report(()=>t("app.refreshCopilotChangeForRebase.current.state.loaded.choose.a.model.from.history"));
- });
-}
-
-function rebaseCopilotChange() {
- const pending = pendingCopilotChange;
- const candidateId = $('candidate-list')?.value;
- if (!pending?.stale || !pending.rebaseReady || !candidateId || pending.rebaseCandidateId !== candidateId) return;
- $('copilot-input').value = pending.intent;
- sendCopilotMessage();
-}
+const copilotChangeActions = createCopilotChangeActions({
+ getPending: () => pendingCopilotChange,
+ setPending: proposal => { pendingCopilotChange = proposal; },
+ currentProjectId: () => state.project?.id ?? null,
+ projectGeneration: () => projectSelectionGeneration,
+ candidateGeneration: () => candidateSelectionGeneration,
+ run,
+ get: path => api(path),
+ post: (path, body) => api(path, 'POST', body),
+ revision, updateRevision,
+ readCandidateForReview,
+ renderCandidate, setWizardResultCopy, renderWizardDownloads, setWizardStep,
+ loadCandidatePreviews,
+ refreshCandidates,
+ element: id => $(id),
+ button: id => $(id),
+ setStaleWarning: render => { bindText($('copilot-change-warning'), render); },
+ selectedCandidateId: () => $('candidate-list')?.value ?? null,
+ setSelectedCandidateId: candidateId => { $('candidate-list').value = candidateId; },
+ setCopilotInput: value => { $('copilot-input').value = value ?? ''; },
+ setProject: project => { state.project = project; },
+ setCandidate: candidate => { state.candidate = candidate; },
+ syncProjectVisibility: project => syncWorkspaceProjectVisibility(document, project, bindText, key => t(key)),
+ report,
+ translate: (key, values) => t(key, values),
+ sendCopilotMessage: () => { void sendCopilotMessage(); },
+});
 
 async function sendCopilotMessage() {
  const inp = $('copilot-input');
@@ -2788,10 +2721,10 @@ document.querySelectorAll('.copilot-quick-btn').forEach(btn => {
 });
 
 if ($('copilot-send-btn')) $('copilot-send-btn').onclick = sendCopilotMessage;
-if ($('copilot-change-confirm')) $('copilot-change-confirm').onclick = confirmCopilotChange;
-if ($('copilot-change-reject')) $('copilot-change-reject').onclick = rejectCopilotChange;
-if ($('copilot-change-refresh')) $('copilot-change-refresh').onclick = refreshCopilotChangeForRebase;
-if ($('copilot-change-rebase')) $('copilot-change-rebase').onclick = rebaseCopilotChange;
+if ($('copilot-change-confirm')) $('copilot-change-confirm').onclick = copilotChangeActions.confirm;
+if ($('copilot-change-reject')) $('copilot-change-reject').onclick = copilotChangeActions.reject;
+if ($('copilot-change-refresh')) $('copilot-change-refresh').onclick = copilotChangeActions.refreshForRebase;
+if ($('copilot-change-rebase')) $('copilot-change-rebase').onclick = copilotChangeActions.rebase;
 if ($('copilot-input')) $('copilot-input').onkeydown = (e) => {
  if (e.key === 'Enter') sendCopilotMessage();
 };
