@@ -12,6 +12,7 @@ import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
+import { getControlAvailability } from './dist/app/control-availability.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -194,36 +195,20 @@ function controls(){
   compare.hidden=true;compare.open=false;compare.dataset.projectId='';
   $('reference-compare-choices').replaceChildren();$('reference-compare-image').removeAttribute('src');
  }
- const derived=state.asset?.source_kind==='DERIVED_CAD';
- $('upload').disabled=!state.project;
- $('scan-view-load').disabled=!state.project||!state.asset;
- $('calibrate').disabled=!state.asset||!!state.asset.calibrated;
- $('calibrate-multi').disabled=!state.asset||!!state.asset.calibrated;
- $('load-calibration').disabled=!state.asset||derived;
- $('frame-register').disabled=!state.asset||derived||!state.asset.calibrated||!!state.frame;
- $('frame-load').disabled=!state.asset||derived||!state.asset.calibrated;
- $('analyze').disabled=!state.asset||derived;
- $('load-proposal').disabled=!state.asset||derived;
- $('build').disabled=!state.proposal;
- $('load-exports').disabled=!state.project||!$('candidate-list').value;
- $('refresh-candidates').disabled=!state.project;
- $('load-candidate').disabled=!state.project||!$('candidate-list').value;
- $('continue-candidate').disabled=!state.project||!$('candidate-list').value;
- $('rebuild').disabled=!candidateHasEditableParameters(state.candidate);
- $('da-propose').disabled=!state.asset||derived||!state.asset.calibrated;
- $('da-load-proposal').disabled=!state.asset||derived;
- $('da-build').disabled=!state.designProposal||state.designProposal.collision_result==='POSSIBLE_COLLISION';
- $('da-load-exports').disabled=!state.project;
- $('cad-view-load').disabled=!state.project||(!state.candidate&&!$('candidate-list').value);
- if($('cad-dxf-export'))$('cad-dxf-export').disabled=!state.project||(!state.candidate&&!$('candidate-list').value)||isOpenSurfaceCandidate(state.candidate);
- if($('metrology-cert-view'))$('metrology-cert-view').disabled=!state.project||(!state.candidate&&!$('candidate-list').value)||isOpenSurfaceCandidate(state.candidate);
- if($('const-add'))$('const-add').disabled=!state.project;
+ const availability=getControlAvailability({
+  hasProject:Boolean(state.project),hasAsset:Boolean(state.asset),derivedAsset:state.asset?.source_kind==='DERIVED_CAD',
+  calibratedAsset:Boolean(state.asset?.calibrated),hasFrame:Boolean(state.frame),hasProposal:Boolean(state.proposal),
+  hasCandidate:Boolean(state.candidate),candidateSelected:Boolean($('candidate-list').value),
+  editableCandidate:candidateHasEditableParameters(state.candidate),openSurfaceCandidate:isOpenSurfaceCandidate(state.candidate),
+  hasDesignProposal:Boolean(state.designProposal),designCollision:state.designProposal?.collision_result==='POSSIBLE_COLLISION',
+  compilerBuildPending,scriptBuildPending,candidateHasScript:Boolean(state.candidate?.artifacts?.['model.py']),
+  candidateHasMeshScript:Boolean(state.candidate?.artifacts?.['model.mesh.py']),
+ });
+ for(const [id,disabled] of Object.entries(availability.disabled)){
+  const control=$(id);if(control)control.disabled=disabled;
+ }
+ const codeEditor=$('hub-code-editor');if(codeEditor)codeEditor.readOnly=availability.scriptEditorReadOnly;
  applyCleaningCoordinateSpace(state.asset?.calibrated?'MM':'SOURCE_UNITS');
- if($('const-list'))$('const-list').disabled=!state.project;
- if($('const-solve'))$('const-solve').disabled=!state.project;
- if($('compiler-build'))$('compiler-build').disabled=!state.project||compilerBuildPending;
- if($('hub-compile-script'))$('hub-compile-script').disabled=scriptBuildPending||!state.project||!state.candidate?.artifacts?.['model.py']||!!state.candidate?.artifacts?.['model.mesh.py'];
- if($('hub-code-editor'))$('hub-code-editor').readOnly=scriptBuildPending;
  updateWizardRunAvailability();renderProjectResume();
 }
 function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=null;state.candidate=null;state.designProposal=null;state.cleanWorkflow=null;
