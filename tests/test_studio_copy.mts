@@ -17,9 +17,10 @@ const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
 const multiscanUploader = readFileSync(path.resolve("web/app/multiscan-uploader.mts"), "utf8");
+const cleaningSectorReview = readFileSync(path.resolve("web/app/cleaning-sector-review.mts"), "utf8");
 const wizardDownloadOptions = readFileSync(path.resolve("web/app/wizard-download-options.mts"), "utf8");
 const candidateResultRenderer = readFileSync(path.resolve("web/app/candidate-result.mts"), "utf8");
-const studioApplication = `${app}\n${multiscanCapability}\n${wizardDownloadOptions}`;
+const studioApplication = `${app}\n${multiscanCapability}\n${cleaningSectorReview}\n${wizardDownloadOptions}`;
 const singleScanUploader = readFileSync(path.resolve("web/app/scan-file-uploader.mts"), "utf8");
 const messages = require("../web/dist/app/locales/messages.js") as {
   en: Record<string, string>;
@@ -60,7 +61,7 @@ test('symmetry review labels coordinates from calibration and proposal metadata'
   assert.match(studio, /id="clean-coordinate-space"/);
   assert.match(studio, /data-clean-unit/);
   assert.match(app, /applyCleaningCoordinateSpace\(state\.asset\?\.calibrated\?'MM':'SOURCE_UNITS'\)/);
-  assert.match(app, /result\.coordinate_space\|\|'SOURCE_UNITS'/);
+  assert.match(cleaningSectorReview, /result\.coordinate_space \|\| 'SOURCE_UNITS'/);
   assert.match(localizedCopy('app.applyCleaningCoordinateSpace.scale.is.not.confirmed.coordinates.use.scan.units'), /nejde o rozměry v mm/);
 });
 

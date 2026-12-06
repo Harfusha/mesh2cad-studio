@@ -141,6 +141,25 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert page.locator('#clean-accept').is_enabled()
             assert page.locator('#clean-confirm-wrap').is_visible()
             assert page.locator('#clean-accept').is_enabled()
+            reveal_studio_control(page, '#cleaning-kind')
+            page.locator('#cleaning-kind').select_option('symmetry')
+            reveal_studio_control(page, '#clean-symmetry-mode')
+            page.locator('#clean-symmetry-mode').select_option('MIRROR_CROSS')
+            page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
+              kind:'MIRROR_CROSS', status:'REVIEW_REQUIRED', workflow_id:'cross-ui',
+              revision:window.__scan2cadTestModule.state.project.revision, coordinate_space:'MM', confidence:.8,
+              cross:{origin:[1,2,3],axis:[0,0,1],normals:[[1,0,0],[0,1,0]]},
+              quadrant_counts:[4,3,2,1], quadrant_similarity:[.9,.8,.7,.6],
+              consensus:{group_count:2,unknown_source_count:3,partial_group_count:1,partial_preview_points:[[4,5,6]]},
+              mesh_review:{status:'REVIEW_REQUIRED',added_face_count:4,added_preview:[[7,8,9]],mask_sha256:'d'.repeat(64),
+                after_preview:{display_points:[[0,0,0]],new_boundary_preview:[]}}
+            })""")
+            reveal_studio_control(page, '#scan-cleaning-panel > summary')
+            assert page.locator('#clean-sector-review .wizard-card').count() == 4
+            assert page.locator('#clean-consensus-review').is_visible()
+            assert '2' in page.locator('#clean-consensus-review').inner_text()
+            assert page.locator('#clean-axis-cross-view').is_visible()
+            assert page.locator('#clean-axis-line-view').is_hidden()
             browser.close()
     finally:
         server.terminate()

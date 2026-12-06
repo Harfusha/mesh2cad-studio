@@ -7,7 +7,7 @@ import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
-import { renderAxisProposal as renderAxisProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
+import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2579,7 +2579,8 @@ function renderAxisProposal(result){
  return renderAxisProposalModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
   translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>$(id),
-  axisState:cleanState,applyCoordinateSpace:applyCleaningCoordinateSpace,formatVector:fmtCleanVector,
+  axisState:cleanState,applyCoordinateSpace:applyCleaningCoordinateSpace,
+  coordinateUnitLabel:space=>cleaningUnits.coordinateUnitLabel(space),formatVector:fmtCleanVector,
   updateAxisGizmoPreview
  },result);
 }
@@ -2590,31 +2591,14 @@ function renderFourPartReview(counts,similarities){
  },counts,similarities);
 }
 function renderCrossProposal(result){
- const cross=result.cross;if(!cross)return false;
- cleanState.axisOrigin=cross.origin;cleanState.axisDirection=cross.axis;cleanState.crossNormals=cross.normals;
- const coordinateSpace=result.coordinate_space||'SOURCE_UNITS';
- applyCleaningCoordinateSpace(coordinateSpace);
- const unit=()=>cleaningUnits.coordinateUnitLabel(coordinateSpace);
- bindText($('clean-axis-center'),()=>t("app.renderCrossProposal.cross.center.perpendicular.directions.and",{p1:unit(),p2:fmtCleanVector(cross.origin),p3:fmtCleanVector(cross.normals[0]),p4:fmtCleanVector(cross.normals[1])}));
- ['tx','ty','tz','rx','ry','rz'].forEach(k=>$('clean-axis-'+k).value='0');
- renderFourPartReview(result.quadrant_counts||[],result.quadrant_similarity||[]);
- let consensus=$('clean-consensus-review');
- if(!consensus){consensus=document.createElement('p');consensus.id='clean-consensus-review';$('clean-sector-review').after(consensus);}
- const groups=result.consensus?.group_count??0, unknown=result.consensus?.unknown_source_count??0;
- const partial=result.consensus?.partial_group_count??0;
- bindText(consensus,()=>t("app.renderCrossProposal.found.matching.groups.of.four.points.points.do",{p1:groups,p2:unknown,p3:partial}));
- const mesh=result.mesh_review;
- if(['PREVIEW_ONLY','REVIEW_REQUIRED'].includes(mesh?.status))appendText(consensus,()=>t("app.renderCrossProposal.triangle.matching.suggests.possible.faces.this.is.an",{p1:mesh.added_face_count}));
- else if(mesh?.status==='UNAVAILABLE')appendText(consensus,()=>t("app.renderCrossProposal.faces.cannot.be.compared.reliably.from.this.scan"));
- consensus.hidden=false;
- const faceEstimates=['PREVIEW_ONLY','REVIEW_REQUIRED'].includes(mesh?.status)&&mesh.added_face_count>0;
- const estimates=faceEstimates?mesh.added_preview:(result.consensus?.partial_preview_points||[]);
- window.scan2cadViewer?.setProposalPreview(estimates,()=>faceEstimates
-  ?t("app.renderCrossProposal.orange.estimated.centers.of.possible.faces.from.three",{p1:estimates.length})
-  :t("app.renderCrossProposal.orange.estimated.locations.of.points.from.three.parts",{p1:estimates.length}));
- $('clean-axis-cross-view').hidden=false;$('clean-axis-line-view').hidden=true;
- bindText($('clean-axis-heading'),()=>t("app.cleaningSymmetryChanged.adjust.cross.position.and.rotation"));
- updateAxisGizmoPreview();return true;
+ return renderCrossProposalModule({
+  container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
+  translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>$(id),
+  axisState:cleanState,applyCoordinateSpace:applyCleaningCoordinateSpace,
+  coordinateUnitLabel:space=>cleaningUnits.coordinateUnitLabel(space),formatVector:fmtCleanVector,
+  updateAxisGizmoPreview,createConsensus:()=>document.createElement('p'),appendText,
+  setProposalPreview:(points,describe)=>window.scan2cadViewer?.setProposalPreview(points,describe)
+ },result);
 }
 function renderCleaningReview(result){
  let details=$('clean-backend-details');

@@ -28,9 +28,40 @@ export interface AxisProposalDependencies extends FourPartReviewDependencies {
   element(id: string): HTMLElement | null;
   input(id: string): HTMLInputElement;
   axisState: { axisOrigin: unknown; axisDirection: unknown; crossNormals: unknown };
-  applyCoordinateSpace(space: string): () => string;
+  applyCoordinateSpace(space: string): void;
+  coordinateUnitLabel(space: string): string;
   formatVector(vector: unknown): string;
   updateAxisGizmoPreview(): void;
+}
+
+interface CrossValue {
+  origin: unknown;
+  axis: unknown;
+  normals: readonly unknown[];
+}
+
+export interface CrossProposalResult {
+  cross?: CrossValue | null;
+  coordinate_space?: string | null;
+  quadrant_counts?: readonly unknown[] | null;
+  quadrant_similarity?: readonly unknown[] | null;
+  consensus?: {
+    group_count?: number | null;
+    unknown_source_count?: number | null;
+    partial_group_count?: number | null;
+    partial_preview_points?: readonly unknown[] | null;
+  } | null;
+  mesh_review?: {
+    status?: string | null;
+    added_face_count?: number | null;
+    added_preview?: readonly unknown[] | null;
+  } | null;
+}
+
+export interface CrossProposalDependencies extends AxisProposalDependencies {
+  createConsensus(): HTMLParagraphElement;
+  appendText(element: Element, render: () => string): void;
+  setProposalPreview(points: unknown, describe: () => string): void;
 }
 
 const partLabels = [
@@ -68,7 +99,8 @@ export function renderAxisProposal(deps: AxisProposalDependencies, result: AxisP
   deps.axisState.axisDirection = initial.direction;
   deps.axisState.crossNormals = null;
   const coordinateSpace = result.coordinate_space || 'SOURCE_UNITS';
-  const unit = deps.applyCoordinateSpace(coordinateSpace);
+  deps.applyCoordinateSpace(coordinateSpace);
+  const unit = () => deps.coordinateUnitLabel(coordinateSpace);
   deps.bindText(deps.element('clean-axis-center'), () =>
     `${result.gizmo === 'line' ? deps.translate('copy.axis.point') : deps.translate('app.renderAxisProposal.cross.center')}`
     + ` (${unit()}): ${deps.formatVector(initial.origin)}. `
@@ -87,5 +119,75 @@ export function renderAxisProposal(deps: AxisProposalDependencies, result: AxisP
   });
   deps.updateAxisGizmoPreview();
   renderFourPartReview(deps, result.sector_point_counts || [], result.sector_profile_similarity || []);
+  return true;
+}
+
+export function renderCrossProposal(deps: CrossProposalDependencies, result: CrossProposalResult): boolean {
+  const cross = result.cross;
+  if (!cross) return false;
+
+  deps.axisState.axisOrigin = cross.origin;
+  deps.axisState.axisDirection = cross.axis;
+  deps.axisState.crossNormals = cross.normals;
+  const coordinateSpace = result.coordinate_space || 'SOURCE_UNITS';
+  deps.applyCoordinateSpace(coordinateSpace);
+  const unit = deps.coordinateUnitLabel(coordinateSpace);
+  deps.bindText(deps.element('clean-axis-center'), () => deps.translate(
+    'app.renderCrossProposal.cross.center.perpendicular.directions.and', {
+      p1: unit,
+      p2: deps.formatVector(cross.origin),
+      p3: deps.formatVector(cross.normals[0]),
+      p4: deps.formatVector(cross.normals[1]),
+    }));
+  ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'].forEach((key) => {
+    deps.input(`clean-axis-${key}`).value = '0';
+  });
+  renderFourPartReview(deps, result.quadrant_counts || [], result.quadrant_similarity || []);
+
+  let consensus = deps.element('clean-consensus-review') as HTMLParagraphElement | null;
+  if (!consensus) {
+    consensus = deps.createConsensus();
+    consensus.id = 'clean-consensus-review';
+    deps.container.after(consensus);
+  }
+  const groups = result.consensus?.group_count ?? 0;
+  const unknown = result.consensus?.unknown_source_count ?? 0;
+  const partial = result.consensus?.partial_group_count ?? 0;
+  deps.bindText(consensus, () => deps.translate(
+    'app.renderCrossProposal.found.matching.groups.of.four.points.points.do', {
+      p1: groups, p2: unknown, p3: partial,
+    }));
+
+  const mesh = result.mesh_review;
+  const previewable = mesh?.status === 'PREVIEW_ONLY' || mesh?.status === 'REVIEW_REQUIRED';
+  if (previewable) {
+    deps.appendText(consensus, () => deps.translate(
+      'app.renderCrossProposal.triangle.matching.suggests.possible.faces.this.is.an', {
+        p1: mesh.added_face_count ?? 0,
+      }));
+  } else if (mesh?.status === 'UNAVAILABLE') {
+    deps.appendText(consensus, () => deps.translate(
+      'app.renderCrossProposal.faces.cannot.be.compared.reliably.from.this.scan'));
+  }
+  consensus.hidden = false;
+
+  const faceEstimates = previewable && (mesh.added_face_count ?? 0) > 0;
+  const estimates = faceEstimates ? mesh.added_preview || []
+    : result.consensus?.partial_preview_points || [];
+  const estimateCount = estimates.length;
+  deps.setProposalPreview(estimates, () => faceEstimates
+    ? deps.translate('app.renderCrossProposal.orange.estimated.centers.of.possible.faces.from.three', {
+      p1: estimateCount,
+    })
+    : deps.translate('app.renderCrossProposal.orange.estimated.locations.of.points.from.three.parts', {
+      p1: estimateCount,
+    }));
+  const crossView = deps.element('clean-axis-cross-view');
+  if (crossView) crossView.hidden = false;
+  const lineView = deps.element('clean-axis-line-view');
+  if (lineView) lineView.hidden = true;
+  deps.bindText(deps.element('clean-axis-heading'), () => deps.translate(
+    'app.cleaningSymmetryChanged.adjust.cross.position.and.rotation'));
+  deps.updateAxisGizmoPreview();
   return true;
 }
