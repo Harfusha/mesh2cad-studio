@@ -22,6 +22,7 @@ const wizardDownloadOptions = readFileSync(path.resolve("web/app/wizard-download
 const candidateResultRenderer = readFileSync(path.resolve("web/app/candidate-result.mts"), "utf8");
 const studioApplication = `${app}\n${multiscanCapability}\n${cleaningSectorReview}\n${wizardDownloadOptions}`;
 const singleScanUploader = readFileSync(path.resolve("web/app/scan-file-uploader.mts"), "utf8");
+const singleScanWorkflow = readFileSync(path.resolve("web/app/scan-upload-workflow.mts"), "utf8");
 const messages = require("../web/dist/app/locales/messages.js") as {
   en: Record<string, string>;
   cs: Record<string, string>;
@@ -159,7 +160,9 @@ test('parametric shaft flange and elbow use the stored proposal IR build route',
 });
 
 test('upload and code compilation guard every awaited result with the captured selection', () => {
-  assert.match(app, /const generation=\+\+savedProjectGeneration;\s*let projectGeneration=projectSelectionGeneration/);
+  assert.match(singleScanWorkflow, /generation === dependencies\.currentGeneration\(\)/);
+  assert.match(singleScanWorkflow, /projectGeneration === dependencies\.projectSelectionGeneration\(\)/);
+  assert.match(singleScanWorkflow, /dependencies\.currentAssetId\(\) !== result\.asset\.asset_id/);
   assert.match(singleScanUploader, /`\/projects\/\$\{projectSnapshot\.id\}\/upload\?expected_revision=\$\{expectedRevision\}/);
   assert.match(singleScanUploader, /if \(!input\.isCurrent\(\)\) return null;/);
   assert.match(app, /candidateSelectionGeneration===candidateGeneration/);
@@ -263,13 +266,12 @@ test('scan upload control is a native keyboard-accessible button', () => {
 });
 
 test('single and multiple scan uploads pass a sliced file without copying it into an ArrayBuffer', async () => {
-  const singleStart = app.indexOf('async function uploadScanFile(file) {');
-  assert.notEqual(singleStart, -1);
-  const single = app.slice(singleStart, app.indexOf('\nfunction uploadScanFiles', singleStart));
+  assert.match(app, /createSingleScanUploadHandler/);
+  assert.match(app, /upload:\(file,isCurrent,onProjectCreated\)=>uploadScanFileData/);
   assert.match(app, /createMultiscanUploader/);
   assert.match(singleScanUploader, /'POST',\s*input\.file\.slice\(\),\s*true/);
   assert.match(multiscanUploader, /'POST', file\.slice\(\), true/);
-  assert.doesNotMatch(single, /file\.arrayBuffer\(\)/);
+  assert.doesNotMatch(singleScanUploader, /file\.arrayBuffer\(\)/);
   assert.doesNotMatch(multiscanUploader, /file\.arrayBuffer\(\)/);
 
   const payload = new Blob(['large scan']);

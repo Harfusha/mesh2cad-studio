@@ -15,6 +15,7 @@ import { renderDesignProposal as renderDesignProposalModule } from './dist/app/d
 import { getControlAvailability } from './dist/app/control-availability.mjs';
 import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
 import { applyCopilotResponse, parseCopilotResponse } from './dist/app/copilot-message-actions.mjs';
+import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -1447,14 +1448,28 @@ if ($('wizard-change-file-btn')) {
  $('wizard-change-file-btn').onclick = () => setWizardStep(1);
 }
 
-async function uploadScanFile(file) {
- const generation=++savedProjectGeneration;
- let projectGeneration=projectSelectionGeneration;
- let projectId=state.project?.id||null;
- const stillSelected=()=>generation===savedProjectGeneration&&
-  projectSelectionGeneration===projectGeneration&&
-  (projectId?state.project?.id===projectId:!state.project?.id);
- run(async()=>{
+const uploadScanFile=createSingleScanUploadHandler({
+ nextGeneration:()=>++savedProjectGeneration,currentGeneration:()=>savedProjectGeneration,
+ currentProjectId:()=>state.project?.id||null,projectSelectionGeneration:()=>projectSelectionGeneration,
+ currentAssetId:()=>state.asset?.asset_id||null,run,
+ upload:(file,isCurrent,onProjectCreated)=>uploadScanFileData({
+   api,file,currentProject:()=>state.project?{id:state.project.id,name:state.project.name,revision:state.project.revision}:null,
+   isCurrent,projectName:fileName=>t("copy.project")+fileName.replace(/\.[^/.]+$/,''),
+   applyCreatedProject:onProjectCreated,
+   applyUploadedAsset:asset=>{updateRevision(asset.revision);selectAsset(asset);},
+   hasReferencePhotoControl:()=>!!$('wizard-reference-photos'),refreshReferencePhotos,
+   uploadComplete:()=>{if($('wizard-upload-bar')){$('wizard-upload-bar').value=100;bindText($('wizard-upload-percent'),()=>'100%');}},
+   previewStarting:()=>report(()=>t("app.uploadScanFile.loading.the.3d.point.cloud.preview")),
+   setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
+   previewFailed:error=>console.warn('Preview error:',error),
+   invalidResponse:()=>localizedError(()=>t("app.uploadScanFile.the.server.returned.invalid.project.or.upload.receipt")),
+  }),
+ onProjectCreated:created=>{
+  state.project=created;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
+  projectSelectionGeneration++;updateRevision(created.revision);
+  bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:created.revision}));
+ },
+ start:(file,generation)=>{
   report(()=>t("app.uploadScanFile.starting.upload.of",{p1:file.name}));
   if ($('wizard-upload-progress')) {
    showScanUploadProgress(generation);
@@ -1462,26 +1477,8 @@ async function uploadScanFile(file) {
    $('wizard-upload-bar').removeAttribute('value');
    bindText($('wizard-upload-percent'),()=>t("app.uploadScanFile.transferring"));
   }
-  const result=await uploadScanFileData({
-   api,file,currentProject:()=>state.project?{id:state.project.id,name:state.project.name,revision:state.project.revision}:null,
-   isCurrent:stillSelected,projectName:fileName=>t("copy.project")+fileName.replace(/\.[^/.]+$/,''),
-   applyCreatedProject:created=>{
-    state.project=created;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
-    projectId=created.id;projectSelectionGeneration++;projectGeneration=projectSelectionGeneration;updateRevision(created.revision);
-    bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:created.revision}));
-   },
-   applyUploadedAsset:async asset=>{
-    updateRevision(asset.revision);selectAsset(asset);
-    if($('wizard-reference-photos'))await refreshReferencePhotos();
-   },
-   hasReferencePhotoControl:()=>!!$('wizard-reference-photos'),refreshReferencePhotos,
-   uploadComplete:()=>{if($('wizard-upload-bar')){$('wizard-upload-bar').value=100;bindText($('wizard-upload-percent'),()=>'100%');}},
-   previewStarting:()=>report(()=>t("app.uploadScanFile.loading.the.3d.point.cloud.preview")),
-   setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
-   previewFailed:error=>console.warn('Preview error:',error),
-   invalidResponse:()=>localizedError(()=>t("app.uploadScanFile.the.server.returned.invalid.project.or.upload.receipt")),
-  });
-  if(!result||!stillSelected()||state.asset?.asset_id!==result.asset.asset_id)return;
+ },
+ render:(file,result)=>{
   const {asset,metadataScaleDetected,previewBounds,previewUnits}=result;
   const extentsStr=()=>previewBounds
    ?previewBounds.map(value=>value.toLocaleString(getIntlLocale(),{minimumFractionDigits:1,maximumFractionDigits:1})).join(' × ')+(previewUnits==='mm'?' mm':t('copy.source.units'))
@@ -1494,8 +1491,9 @@ async function uploadScanFile(file) {
   setWizardStep(2);
   if(metadataScaleDetected){report(()=>t('workflow.scaleSaved'));updateWizardRunAvailability();setWizardStep(3)}
   else report(()=>t(previewBounds?'workflow.scanReady':'workflow.previewUnavailable'));
- },stillSelected).finally(()=>clearScanUploadProgress(generation));
-}
+ },
+ clear:clearScanUploadProgress,
+});
 const renderMultiscanReview=createMultiscanReviewRenderer({
  document,element:id=>$(id),intlLocale:getIntlLocale,setWizardStep,
  current:()=>state.multiscan||null,setCurrent:review=>{state.multiscan=review;},
