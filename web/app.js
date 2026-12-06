@@ -7,6 +7,7 @@ import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
+import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -3148,7 +3149,7 @@ function renderCleaningReview(result){
  $('clean-mask-controls').hidden=true;
  $('clean-confirm-wrap').hidden=['MIRROR_CROSS','ROTATIONAL_AXIS'].includes(result.kind)&&!(result.mesh_review?.status==='REVIEW_REQUIRED'&&result.mesh_review?.mask_sha256&&result.mesh_review?.after_preview);$('clean-accept').disabled=true;
 }
-const cleaningGizmoController=window.Scan2CADCleaningGizmos.create({
+const cleaningGizmoController=createCleaningGizmoController({
  translate:(key,values)=>t(key,values),formatVector:vector=>fmtCleanVector(vector),
  getManualCut:()=>({active:$('cleaning-kind')?.value==='manual',fields:['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim())}),
  clearAxisGizmo:()=>window.scan2cadViewer?.clearAxisGizmo(),

@@ -2,37 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
+import { createCleaningGizmoController } from '../web/app/cleaning-gizmos.mts';
 
 type Point3 = [number, number, number];
 const rounded = (point: Point3 | undefined): number[] | undefined => point?.map(value => Number(value.toFixed(12)));
 type GizmoSpec = { origin: Point3; direction: Point3; gizmo: string; directions?: Point3[]; label?: () => string; description?: () => string };
 type AxisEdit = { base: Point3 | null; direction: Point3 | null; normals: Point3[] | null; mode: string; translation: Point3; rotation: Point3; gizmo: string };
-type Dependencies = {
-  translate(key: string): string;
-  formatVector(vector: Point3): string;
-  getManualCut(): { active: boolean; fields: string[] };
-  clearAxisGizmo(): void;
-  setAxisGizmo(spec: GizmoSpec, onMove: (origin: Point3) => void): void;
-  setManualCutOrigin(values: [string, string, string]): void;
-  markManualChanged(): void;
-  updateManual(): void;
-  getAxisEdit(): AxisEdit;
-  rotateVector(vector: Point3, angles: Point3): Point3;
-  setAxisTranslation(values: [string, string, string]): void;
-  markAxisChanged(): void;
-  bindAxisCenter(message: () => string): void;
-};
-type Controller = { updateManual(): void; updateAxis(): void };
-type Api = { create(dependencies: Dependencies): Controller };
-interface Context extends vm.Context { Scan2CADCleaningGizmos?: Api }
-
-const context = {} as Context;
-context['globalThis'] = context;
-vm.runInNewContext(readFileSync(path.resolve('web/dist/cleaning-gizmos.js'), 'utf8'), context);
-const api = context['Scan2CADCleaningGizmos']
-  ?? (() => { throw new Error('Cleaning gizmo module failed to load'); })();
-
 function fixture() {
   const manual = { active: true, fields: ['0', '0', '0', '0', '0', '2'] };
   const axis: AxisEdit = {
@@ -44,7 +19,7 @@ function fixture() {
     clearCount: 0, manualOrigin: null as [string, string, string] | null, manualChanged: 0,
     axisTranslation: null as [string, string, string] | null, axisChanged: 0, centerMessage: '',
   };
-  const controller = api.create({
+  const controller = createCleaningGizmoController({
     translate: (key: string, values?: Record<string, number | string>) => values ? `${key} ${JSON.stringify(values)}` : key,
     formatVector: (vector: Point3) => vector.join(', '),
     getManualCut: () => manual,
@@ -105,10 +80,9 @@ test('clears malformed manual plane and leaves incomplete cross selection unchan
 
 test('loads strict gizmo controller before app and removes manual and axis calculations from JavaScript', () => {
   const html = readFileSync(path.resolve('web/index.html'), 'utf8');
-  const moduleIndex = html.indexOf('dist/cleaning-gizmos.js');
-  const appIndex = html.indexOf('/studio/app.js');
-  assert.ok(moduleIndex >= 0 && appIndex > moduleIndex);
+  assert.equal(html.includes('dist/cleaning-gizmos.js'), false);
   const app = readFileSync(path.resolve('web/app.js'), 'utf8');
+  assert.match(app, /import \{ createCleaningGizmoController \} from '\.\/dist\/app\/cleaning-gizmos\.mjs'/);
   assert.match(app, /function updateManualCutGizmo\(\)\{\s*cleaningGizmoController\.updateManual\(\);\s*\}/);
   assert.match(app, /function updateAxisGizmoPreview\(\)\{\s*cleaningGizmoController\.updateAxis\(\);\s*\}/);
 });

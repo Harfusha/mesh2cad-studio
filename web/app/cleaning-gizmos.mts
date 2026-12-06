@@ -1,49 +1,48 @@
-(() => {
-  type Point3 = [number, number, number];
-  type GizmoSpec = {
-    origin: Point3;
-    direction: Point3;
-    gizmo: string;
-    directions?: Point3[];
-    label?: () => string;
-    description?: () => string;
-  };
-  interface ManualCutData { active: boolean; fields: readonly string[] }
-  interface AxisEdit {
-    base: Point3 | null;
-    direction: Point3 | null;
-    normals: Point3[] | null;
-    mode: string;
-    translation: Point3;
-    rotation: Point3;
-    gizmo: string;
-  }
-  interface Dependencies {
-    translate(key: string, values?: Record<string, number | string>): string;
-    formatVector(vector: Point3): string;
-    getManualCut(): ManualCutData;
-    clearAxisGizmo(): void;
-    setAxisGizmo(spec: GizmoSpec, onMove: (origin: Point3) => void): void;
-    setManualCutOrigin(values: [string, string, string]): void;
-    markManualChanged(): void;
-    updateManual(): void;
-    getAxisEdit(): AxisEdit;
-    rotateVector(vector: Point3, angles: Point3): Point3;
-    setAxisTranslation(values: [string, string, string]): void;
-    markAxisChanged(): void;
-    bindAxisCenter(message: () => string): void;
-  }
-  interface Controller {
-    updateManual(): void;
-    updateAxis(): void;
-  }
+type Point3 = [number, number, number];
+type GizmoSpec = {
+  origin: Point3;
+  direction: Point3;
+  gizmo: string;
+  directions?: Point3[];
+  label?: () => string;
+  description?: () => string;
+};
+interface ManualCutData { active: boolean; fields: readonly string[] }
+interface AxisEdit {
+  base: Point3 | null;
+  direction: Point3 | null;
+  normals: Point3[] | null;
+  mode: string;
+  translation: Point3;
+  rotation: Point3;
+  gizmo: string;
+}
+export interface GizmoDependencies {
+  translate(key: string, values?: Record<string, number | string>): string;
+  formatVector(vector: Point3): string;
+  getManualCut(): ManualCutData;
+  clearAxisGizmo(): void;
+  setAxisGizmo(spec: GizmoSpec, onMove: (origin: Point3) => void): void;
+  setManualCutOrigin(values: [string, string, string]): void;
+  markManualChanged(): void;
+  updateManual(): void;
+  getAxisEdit(): AxisEdit;
+  rotateVector(vector: Point3, angles: Point3): Point3;
+  setAxisTranslation(values: [string, string, string]): void;
+  markAxisChanged(): void;
+  bindAxisCenter(message: () => string): void;
+}
+export interface CleaningGizmoController {
+  updateManual(): void;
+  updateAxis(): void;
+}
 
-  function isFinitePoint3(value: unknown): value is Point3 {
+function isFinitePoint3(value: unknown): value is Point3 {
     return Array.isArray(value) && value.length === 3
       && value.every(component => typeof component === 'number' && Number.isFinite(component));
   }
 
-  function create(dependencies: Dependencies): Controller {
+export function createCleaningGizmoController(dependencies: GizmoDependencies): CleaningGizmoController {
     function updateManual(): void {
       const manual = dependencies.getManualCut();
       if (!manual.active) return;
@@ -105,10 +104,4 @@
     }
 
     return { updateManual, updateAxis };
-  }
-
-  const root = globalThis as typeof globalThis & {
-    Scan2CADCleaningGizmos?: { create: typeof create };
-  };
-  root.Scan2CADCleaningGizmos = { create };
-})();
+}
