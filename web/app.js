@@ -10,6 +10,7 @@ import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
+import { renderCadFeatureTree as renderCadFeatureTreeModule } from './dist/app/cad-feature-tree.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -858,30 +859,9 @@ function renderCandidate(doc){
  updateProExportHub(doc);
 }
 function renderCadFeatureTree(preview,candidateId){
- const tree=$('cad-feature-tree'),candidate=state.candidate;
- tree.replaceChildren();
- if(!candidate||candidate.candidate_id!==candidateId||!Array.isArray(preview.display_face_bindings)){
-  tree.hidden=true;return false;
- }
- const features=new Map((candidate.cad_ir?.features||[]).map(feature=>[feature.id,feature]));
- const bindings=new Map();
- for(const binding of preview.display_face_bindings){
-  if(binding?.feature_id&&binding.parameter_key&&candidate.cad_ir.parameters?.[binding.parameter_key]&&features.has(binding.feature_id))
-   bindings.set(binding.feature_id,binding);
- }
- for(const [featureId,binding] of bindings){
-  const feature=features.get(featureId),item=document.createElement('li'),button=document.createElement('button');
-  button.type='button';button.dataset.featureId=featureId;button.setAttribute('aria-pressed','false');
-  bindText(button,()=>`${feature.operation} · ${featureId} · ${labels[binding.parameter_key]||binding.parameter_key}`);
-  button.onclick=()=>{
-   window.scan2cadViewer?.selectCadFeature?.(featureId);
-   tree.querySelectorAll('button[data-feature-id]').forEach(node=>node.setAttribute('aria-pressed',String(node===button)));
-   bindText($('cad-feature-select-status'),()=>t("app.renderCadFeatureTree.feature.highlighted.in.cad.nearby.scan.points.are",{p1:featureId}));
-   $('edit-'+binding.parameter_key)?.focus();
-  };
-  item.append(button);tree.append(item);
- }
- tree.hidden=bindings.size===0;return bindings.size>0;
+ return renderCadFeatureTreeModule({document,tree:$('cad-feature-tree'),status:$('cad-feature-select-status'),
+  candidate:state.candidate,candidateId,preview,labels,bindText,translate:(key,values)=>t(key,values),
+  viewer:()=>window.scan2cadViewer,parameterInput:key=>$('edit-'+key)});
 }
 let activeDeviationArtifact=null,deviationLoadedHash=null,deviationLoadRequest=0;
 function showDownloads(artifacts,target='downloads'){
