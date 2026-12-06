@@ -542,6 +542,7 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
 
     data_dir = tmp_path / "mcp-data"
     store, project_id = _seed_lifecycle_workflows(data_dir)
+    errlog = (tmp_path / "mcp-server.stderr.log").open("w", encoding="utf-8")
     args = {"project_id": project_id}
     other_statuses = {
         "wf-adaptive": "RUNNING",
@@ -561,7 +562,7 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
             ],
             cwd=ROOT,
         )
-        async with stdio_client(params) as (read_stream, write_stream):
+        async with stdio_client(params, errlog=errlog) as (read_stream, write_stream):
             async with ClientSession(
                 read_stream,
                 write_stream,
@@ -609,7 +610,10 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
             "expected_status": ["RUNNING", "PAUSED", "WAITING_FOR_INPUT"],
         }
 
-    asyncio.run(asyncio.wait_for(exercise(), timeout=150))
+    try:
+        asyncio.run(asyncio.wait_for(exercise(), timeout=150))
+    finally:
+        errlog.close()
     statuses, events = _lifecycle_state(store, project_id)
     assert statuses == {**other_statuses, "wf-guided": "CANCELLED"}
     assert events == [
