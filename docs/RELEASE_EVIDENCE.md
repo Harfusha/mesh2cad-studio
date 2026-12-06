@@ -20,6 +20,11 @@
 - On local `master` HEAD `8f362c924c3f717edae1d76855fc6dd9aa5c217d`, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` passed **139/139** in 133.17 s. Windows host, locked Python environment; one existing Starlette/httpx deprecation warning.
 - This verifies REST/MCP/CLI lifecycle contracts, cancellation and controlled pause/resume/restart coverage on the resulting local commit. It does not prove abrupt recovery of a production SMART geometry worker, large-scan stress, physical disk exhaustion, browser/Unity runtime, or hardware behavior. Hosted CI was omitted.
 
+## Exact-head backend regression refresh — 2026-12-06 (`5ac732f`, dirty worktree)
+
+- On Windows x64, local `master` HEAD `5ac732f1788aa0910583fb26551cd901ff9f5867` passed `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py`: **139 passed** in 178.34 s. The same HEAD passed `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py`: **8 passed** in 6.37 s. Each run emitted one existing Starlette/httpx deprecation warning; available memory before the lifecycle run was 6,651.60 MB.
+- The worktree contained unrelated UI/browser edits and Unity-generated scene/settings changes; these test results are bound to this dirty working-tree state. The upload suite covers concurrent uploads, retries, restart and injected storage failure; neither suite exercises SMART geometry cancellation at scale or physical storage exhaustion. Hosted CI was omitted.
+
 ## Chromium multiscan reload probe — 2026-12-06
 
 - On the dirty `master` worktree, `uv run --locked --no-sync pytest -q --no-testmon -m browser tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload` passed once; three further independent invocations with `--basetemp %TEMP%\scan2cad-reload-dd4e3d7` passed (**4/4** total at `dd4e3d7`). A fifth invocation passed after a documentation-only commit at `59b8e0c` (**5/5 total**). UI/browser files were dirty throughout; no clean-commit source hash was recorded. Each run emitted the existing Starlette/httpx deprecation warning.
