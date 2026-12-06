@@ -7,6 +7,12 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Windows PCVR build readiness — 2026-12-06 (`1c792da`)
+
+- The project requires Unity `6000.5.4f1`; the installed editor at `C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe` reports the matching product version. No Unity process was running at inspection.
+- `scripts/build_pcvr_windows.ps1` bounds each Unity method process to 120 minutes by default and terminates its owned process tree on timeout. Existing fake-process harness passed **11/11** on source `a46e5f4`; this is process-control coverage, not an actual Unity build.
+- Available RAM was **2.00 GiB**, below the documented 9 GiB Unity gate. No PCVR build was started; no current-candidate executable or manifest was produced. Quest/headset and physical CMM acceptance remain external.
+
 ## Current stage-sync and browser gate recheck — 2026-12-06 (`254fff3`)
 
 - `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_studio_stage_sync.mts` — **6 passed**, including serialization of a pending retry before a newer local stage change.
