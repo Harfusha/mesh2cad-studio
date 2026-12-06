@@ -13,13 +13,21 @@ from pathlib import Path
 import numpy as np
 
 from scan2cad_recovery import preview_worker, rust_geometry, viewer_preview
+from scan2cad_recovery.importers import MAX_POINTS
+
+PREVIEW_POINT_BUDGET = 2500
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dll", type=Path, required=True)
+    parser.add_argument("--points", type=int, default=60_000)
     parser.add_argument("--workers", type=int, choices=(1, 2, 4), default=4)
     args = parser.parse_args()
+    if not PREVIEW_POINT_BUDGET < args.points <= MAX_POINTS:
+        parser.error(
+            f"--points must be between {PREVIEW_POINT_BUDGET + 1} and {MAX_POINTS}"
+        )
     rust_geometry._find_rust_library = lambda: args.dll.resolve(strict=True)
     rust_geometry._RUST_LIB = None
     lib = rust_geometry._get_rust_lib()
@@ -52,17 +60,18 @@ def main():
     viewer_preview.cKDTree = ObservedTree
     preview_worker.load_scan = lambda *a, **k: measure("load_scan", original_load, *a, **k)
     rust_geometry.neighbor_centroid_deltas_rust = lambda *a, **k: measure("native_centroid", original_centroid, *a, **k)
-    points = np.random.default_rng(42).normal(size=(60_000, 3)).astype("<f4")
+    points = np.random.default_rng(42).normal(size=(args.points, 3)).astype("<f4")
     samples = []
     with tempfile.TemporaryDirectory(prefix="scan2cad-profile-") as temp:
         path = Path(temp) / "scan.ply"
-        path.write_bytes(b"ply\nformat binary_little_endian 1.0\nelement vertex 60000\n"
-                         b"property float x\nproperty float y\nproperty float z\nend_header\n" + points.tobytes())
+        header = f"ply\nformat binary_little_endian 1.0\nelement vertex {len(points)}\n"
+        header += "property float x\nproperty float y\nproperty float z\nend_header\n"
+        path.write_bytes(header.encode() + points.tobytes())
         expected = None
         for _ in range(7):
             timings.clear()
             wall, cpu = time.perf_counter(), time.process_time()
-            result = preview_worker.preview(path, "ply", 1.0, 2500)
+            result = preview_worker.preview(path, "ply", 1.0, PREVIEW_POINT_BUDGET)
             total = [(time.perf_counter() - wall) * 1000, (time.process_time() - cpu) * 1000]
             if expected is not None:
                 assert result == expected
