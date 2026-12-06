@@ -1,5 +1,4 @@
-(() => {
-interface LocalizationService {
+export interface ErrorCopyLocalization {
   t(key: string, values?: Record<string, string | number>): string;
   getIntlLocale(): string;
 }
@@ -22,13 +21,7 @@ interface ErrorCopyApi {
   openSurfaceExplanation(): string;
 }
 
-const root = globalThis as typeof globalThis & {
-  Scan2CADI18n?: LocalizationService;
-  Scan2CADErrorCopy?: ErrorCopyApi;
-};
-const localization = root.Scan2CADI18n;
-if (!localization) throw new Error("Scan2CAD localization must load before error copy.");
-const { t, getIntlLocale } = localization;
+export function createErrorCopy({ t, getIntlLocale }: ErrorCopyLocalization): ErrorCopyApi {
 
 const CODE_MESSAGES: Record<string, string> = {
   get UNSAFE_FILENAME(){return t("error.copy.module.this.filename.is.not.supported.rename.the.file")},
@@ -270,7 +263,7 @@ function candidateCannotConfirmReason(candidateValue: unknown): string {
     ? t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.this.model.has.not.been.verified") : "";
 }
 
-const api: ErrorCopyApi = {
+return {
   friendlyErrorMessage,
   cleaningConfirmationOutcome,
   cleaningScoreLabel,
@@ -285,5 +278,4 @@ const api: ErrorCopyApi = {
   scaleContextHelp: () => t("error.copy.scaleContextHelp.scale.converts.scan.units.into.real.millimeters.choose"),
   openSurfaceExplanation: () => t("error.copy.openSurfaceExplanation.an.open.surface.means.the.scan.does.not"),
 };
-root.Scan2CADErrorCopy = api;
-})();
+}

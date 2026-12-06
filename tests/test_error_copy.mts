@@ -2,24 +2,15 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { loadClassicScript } from "./helpers/load_classic_script.mts";
+import { createErrorCopy } from "../web/app/error-copy.mts";
 
 const require = createRequire(import.meta.url);
-const i18n = require("../web/dist/app/i18n-core.js") as { setLocale(locale: "en" | "cs"): string };
-interface ErrorCopyApi {
-  friendlyErrorMessage(error: unknown): string;
-  cleaningConfirmationOutcome(result: unknown): { valid: boolean; message: string };
-  cleaningScoreLabel(score: unknown): string;
-  fixtureMeshReviewLabel(review: unknown): string;
-  metrologyStatusLabel(metrology: unknown): string;
-  candidateResultCopy(candidate: unknown): { state: "candidate" | "open_surface"; title: string; description: string };
-  candidateSourceAssetId(candidate: unknown, projectAssets?: unknown): string;
-  isCompilerCandidate(candidate: unknown): boolean;
-  candidateCannotConfirmReason(candidate: unknown): string;
-  savedCandidateValidation(candidate: unknown): Record<string, unknown> | null;
-  mergeCandidateValidation(storedValidation: unknown, verifiedValidation: unknown): Record<string, unknown>;
-}
-const api = loadClassicScript<ErrorCopyApi>("error-copy.js", "Scan2CADErrorCopy");
+const i18n = require("../web/dist/app/i18n-core.js") as {
+  setLocale(locale: "en" | "cs"): string;
+  t(key: string, values?: Record<string, string | number>): string;
+  getIntlLocale(): string;
+};
+const api = createErrorCopy(i18n);
 const {
   friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel,
   metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, isCompilerCandidate,

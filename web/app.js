@@ -9,6 +9,7 @@ import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cle
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
+import { createErrorCopy } from './dist/app/error-copy.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -76,11 +77,12 @@ setupStudioNavigation(document,window);
 setupDiagnosticsDrawer(document,window);
 setupPcvrControls(document,window);
 const state={project:null,projects:[],asset:null,proposal:null,candidate:null,designProposal:null,frame:null,cleanWorkflow:null,cadReconstructionAvailable:null,smartReconstructionAvailable:null,smartGpuReconstructionAvailable:null,pendingMultiscanAssetIds:null,pendingMultiscanCalibratedIds:null,reconstructionJobId:null,reconstructionPrompt:null,reconstructionJob:null,workflowBusy:false};
+const errorCopy=createErrorCopy({t,getIntlLocale});
 const cleaningUnits=createCleaningUnits({t,localizedError});
 // shortcut: viewer still consumes this global; remove when viewer becomes an ES module.
 window.Scan2CADCleaningUnits=cleaningUnits;
 const projectErrorMessage=createFriendlyErrorMessage({
- friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error),
+ friendlyErrorMessage:error=>errorCopy.friendlyErrorMessage(error),
  fallbackMessage:()=>t('workflow.failure')
 });
 const clearAsset=createClearAsset({
@@ -171,7 +173,7 @@ let savedResumeSnapshot=null;
 let savedItemsStatus=null;
 const labels=createParameterLabels(t);
 const candidateHasEditableParameters=createCandidateEditableParameterCheck(
- candidate=>window.Scan2CADErrorCopy?.isCompilerCandidate(candidate)===true
+ candidate=>errorCopy.isCompilerCandidate(candidate)===true
 );
 function controls(){
  const compare=$('reference-compare');
@@ -247,7 +249,7 @@ studioStageSync=createStudioStageSynchronizer({
  projectId:()=>state.project?.id||null,currentStep:()=>currentWizardStep,setStep:setWizardStep,
  isActive:()=>document.body.dataset.studioView==='workspace',
  request:(path,method,body)=>api(path,method,body,false,5000),
- onError:error=>report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t('workflow.failure'),'error'),
+ onError:error=>report(()=>errorCopy.friendlyErrorMessage(error)||t('workflow.failure'),'error'),
 });
 studioStageSync.start();
 const uploadReferencePhotos=createReferencePhotoUploader({
@@ -385,7 +387,7 @@ const showCandidateResult=createCandidateResultController({
  setObservedOpenBoundaries:boundaries=>window.scan2cadViewer?.setObservedOpenBoundaries?.(boundaries),
  setGeometryEvidence:evidence=>window.scan2cadViewer?.setGeometryEvidence(evidence),
  bindText,translate:(key,values)=>t(key,values),intlLocale:getIntlLocale,
- metrologyStatusLabel:metrology=>window.Scan2CADErrorCopy?.metrologyStatusLabel(metrology),
+ metrologyStatusLabel:metrology=>errorCopy.metrologyStatusLabel(metrology),
  isOpenSurfaceCandidate,setWizardResultCopy,setWizardStep,
  selectCandidate:id=>{$('candidate-list').value=id;},report
 });
@@ -429,7 +431,7 @@ for(const action of ['pause','resume','cancel']){
 }
 const run=createRunErrorReporting({
  report,
- friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error),
+ friendlyErrorMessage:error=>errorCopy.friendlyErrorMessage(error),
  fallbackMessage:()=>t('workflow.failure')
 });
 const renderProjectsOverview=createProjectOverviewRenderer({
@@ -660,7 +662,7 @@ if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(async()=>{
  try{
   const doc=await readCandidateForReview(projectId,id);
   if(generation!==savedProjectGeneration||state.project?.id!==projectId||$('wizard-model-select').value!==id)return;
-  const storedCheck=window.Scan2CADErrorCopy?.savedCandidateValidation(doc);
+  const storedCheck=errorCopy.savedCandidateValidation(doc);
   if(!storedCheck){
     bindText($('wizard-saved-status'),()=>t("app.module.the.model.could.not.be.loaded.or.verified"));return;
   }
@@ -686,7 +688,7 @@ async function readCandidateForReview(projectId,id){
  const doc=await api(`/projects/${projectId}/cad/candidates/${id}`,'GET',null,false,15_000);
  const storedValidation=doc.validation||{};
  const verifiedValidation=await api(`/projects/${projectId}/cad/candidates/${id}/validate`,'GET',null,false,30_000);
- doc.validation=window.Scan2CADErrorCopy?.mergeCandidateValidation(storedValidation,verifiedValidation)
+ doc.validation=errorCopy.mergeCandidateValidation(storedValidation,verifiedValidation)
   ||{...storedValidation,...verifiedValidation};
  doc.result_assessment=doc.validation?.result_assessment??null;
  return doc;
@@ -696,7 +698,7 @@ function renderReviewedCandidate(doc,checked){
  const metrology=doc.lineage?.metrology||{},rms=typeof metrology.rms_deviation_mm==='number'?metrology.rms_deviation_mm:NaN;
  const grade=$('m-stat-grade'),trusted=metrology.calibrated===true&&metrology.certified===true;
  if(grade){
-  bindText(grade,()=>window.Scan2CADErrorCopy?.metrologyStatusLabel(metrology)||t('app.module.not.verified'));
+  bindText(grade,()=>errorCopy.metrologyStatusLabel(metrology)||t('app.module.not.verified'));
   grade.classList.toggle('is-trusted',trusted);grade.classList.toggle('is-estimated',!trusted&&Number.isFinite(rms));
   grade.classList.toggle('is-unknown',!trusted&&!Number.isFinite(rms));
  }
@@ -753,7 +755,7 @@ async function loadModelPreview(projectId,candidateId,stillSelected=()=>true){
 async function loadCandidatePreviews(doc,projectId,id,isCurrent){
  const generation=beginCandidatePreview(true);
  const current=()=>generation===candidatePreviewGeneration&&isCurrent();
- const sourceAssetId=window.Scan2CADErrorCopy?.candidateSourceAssetId(doc,state.project?.assets);
+ const sourceAssetId=errorCopy.candidateSourceAssetId(doc,state.project?.assets);
  const results=await Promise.allSettled([
   sourceAssetId?api(`/projects/${projectId}/assets/${sourceAssetId}/preview?max_points=3000`,'GET',null,false,20_000):Promise.resolve(null),
   api(`/projects/${projectId}/cad/candidates/${id}/preview`,'GET',null,false,20_000),
@@ -772,7 +774,7 @@ async function loadCandidatePreviews(doc,projectId,id,isCurrent){
  }else setCandidatePreviewFeedback();
 }
 function renderCandidate(doc){
- const compiled=window.Scan2CADErrorCopy?.isCompilerCandidate(doc)===true;
+ const compiled=errorCopy.isCompilerCandidate(doc)===true;
  state.candidate=doc;
  updateModelIdentity(doc);
  if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
@@ -793,7 +795,7 @@ function renderCandidate(doc){
  const assessmentCopy=()=>(assessment?t("app.renderCandidate.geometry.validation.step.transfer.candidate",{p1:geometryLabel(),p2:validationLabel(),p3:assessment.transport_status==='STEP_ROUNDTRIP_VALID'?t("app.renderCandidate.verified"):t("app.renderCandidate.not.verified"),p4:approvalLabel()}):'');
  if($('candidate-confirm'))$('candidate-confirm').hidden=!(confirmable&&assessment.user_confirmed!==true&&
   Object.prototype.hasOwnProperty.call(doc,'result_assessment'));
- const cannotConfirmReason=()=>(window.Scan2CADErrorCopy?.candidateCannotConfirmReason?window.Scan2CADErrorCopy.candidateCannotConfirmReason(doc):'');
+ const cannotConfirmReason=()=>(errorCopy.candidateCannotConfirmReason?errorCopy.candidateCannotConfirmReason(doc):'');
  const cannotConfirmEl=$('candidate-cannot-confirm-reason');
  if(cannotConfirmEl){
   const reasonContainer=$(open?'wizard-open-surface-help':'candidate-approval');
@@ -893,7 +895,7 @@ function showDownloads(artifacts,target='downloads'){
   const a=document.createElement('a');a.href='#';bindText(a,()=>name);
   a.onclick=async event=>{event.preventDefault();try{
     await downloadFileFromUrl(artifact.url,name,artifact.sha256,true);
-  }catch(e){report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(e)||t("app.showDownloads.the.download.could.not.be.verified.safely.please"))}};
+  }catch(e){report(()=>errorCopy.friendlyErrorMessage(e)||t("app.showDownloads.the.download.could.not.be.verified.safely.please"))}};
   $(target).append(a);
  }
 }
@@ -1187,7 +1189,7 @@ $('load-candidate').onclick=()=>{
   if(!isCurrent())return;
   const verified=await api(`/projects/${projectId}/cad/candidates/${id}/validate`,'GET',null,false,30_000);
   if(!isCurrent())return;
-  model.validation=window.Scan2CADErrorCopy.mergeCandidateValidation(model.validation,verified);
+  model.validation=errorCopy.mergeCandidateValidation(model.validation,verified);
   model.result_assessment=verified.result_assessment??null;
   renderCandidate(model);setWizardResultCopy(model);renderWizardDownloads(model);setWizardStep(4);
   report(()=>t("app.module.model.loaded.it.remains.unchanged.until.you.confirm"));
@@ -1596,7 +1598,7 @@ const downloadFileFromUrl = createArtifactDownloader({
  verifyArtifactDigest:(bytes,expected,subtle)=>window.Scan2CADDownloadIntegrity.verifyArtifactDigest(bytes,expected,subtle),
  getSubtleCrypto:()=>window.crypto?.subtle,
  translate:(key,values)=>t(key,values),
- friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||'',
+ friendlyErrorMessage:error=>errorCopy.friendlyErrorMessage(error)||'',
  report,
 });
 
@@ -2165,7 +2167,7 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
 
 function setWizardResultCopy(recDoc){
  if(!$('wizard-success-desc'))return;
- const copy=()=>(window.Scan2CADErrorCopy?.candidateResultCopy(recDoc)||{
+ const copy=()=>(errorCopy.candidateResultCopy(recDoc)||{
   state:'candidate',get title(){return t("app.setWizardResultCopy.model.ready.for.review")},
   get description(){return t("app.setWizardResultCopy.this.output.is.a.candidate.check.geometry.and")}});
  if($('wizard-success-title'))bindText($('wizard-success-title'),()=>copy().title);
@@ -2338,7 +2340,7 @@ if ($('hub-compile-script')) {
   const reviewSavedResult=async()=>{
    const doc=await readCandidateForReview(projectId,savedId);
    if(!stillSelected())return;
-   const checked=window.Scan2CADErrorCopy?.savedCandidateValidation(doc);
+   const checked=errorCopy.savedCandidateValidation(doc);
    if(!checked||!['VALID','OPEN_SURFACE'].includes(checked.status))throw localizedError(()=>t('app.module.the.model.could.not.be.verified.try.another'));
    candidateId=doc.candidate_id;
    renderReviewedCandidate(doc,checked);
@@ -2378,7 +2380,7 @@ if ($('hub-compile-script')) {
    } catch (err) {
     if(!stillSelected())return;
     if(savedId){offerSavedReview();return;}
-    if(status)bindText(status,()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(err)||t('copy.compilation.failed',{p1:err.message}));
+    if(status)bindText(status,()=>errorCopy.friendlyErrorMessage(err)||t('copy.compilation.failed',{p1:err.message}));
     throw err;
    }finally{
     scriptBuildPending=false;$('hub-compile-script').setAttribute('aria-busy','false');controls();
@@ -3003,7 +3005,7 @@ function renderCleaningReview(result){
     return;
    }
   window.scan2cadViewer?.clearProposalPreview();
-  const confidence=()=>(' '+window.Scan2CADErrorCopy.cleaningScoreLabel(result.confidence)+'.');
+  const confidence=()=>(' '+errorCopy.cleaningScoreLabel(result.confidence)+'.');
   if(result.reason==='AUTO_FIT_HIDES_MISSING_SECTORS'){
    window.scan2cadViewer?.setProposalPreview(result.added_preview||[]);
    bindText($('clean-review'),()=>t("app.renderCleaningReview.before.original.scan.orange.estimated.added.points.from",{p1:result.added_count||0})+
@@ -3033,7 +3035,7 @@ function renderCleaningReview(result){
   $('clean-confirm-wrap').hidden=true;$('clean-accept').disabled=true;
   $('clean-adjust').hidden=!result.workflow_id||result.reason==='CALIBRATION_CHANGED';return;
  }
- const confidence=()=>(window.Scan2CADErrorCopy.cleaningScoreLabel(result.confidence));
+ const confidence=()=>(errorCopy.cleaningScoreLabel(result.confidence));
  const unknown=(result.unknown_regions||[]).length;
  const unknownBounds=()=>((result.unknown_regions||[]).map(r=>t("app.renderCleaningReview.to",{p1:fmtCleanVector(r.min||[]),p2:fmtCleanVector(r.max||[])})).join('; ')||t("app.renderCleaningReview.unknown"));
  window.scan2cadViewer?.setUnknownRegions(result.unknown_regions||[]);
@@ -3073,7 +3075,7 @@ function renderCleaningReview(result){
   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal"));
   bindText($('clean-review'),()=>t("app.renderCleaningReview.in.the.approximate.sample.points.match.the.stand",{p1:result.removed_count||0,p2:confidence()})+
    t("app.renderCleaningReview.protected.points.a.match.alone.does.not.prove",{p1:result.protected_count||0,p2:unknown})+
-   window.Scan2CADErrorCopy.fixtureMeshReviewLabel(result.mesh_review));
+   errorCopy.fixtureMeshReviewLabel(result.mesh_review));
   const list=$('clean-mask-controls');list.replaceChildren();const preview=result.removed_preview||[];
   window.scan2cadViewer?.setProposalPreview(preview.map(item=>item.point).filter(Array.isArray));
   if(result.mesh_review?.after_preview){
@@ -3537,7 +3539,7 @@ if($('clean-accept'))$('clean-accept').onclick=()=>run(async()=>{
   bindText($('clean-review'),()=>t("app.module.new.cleaned.scan.saved.removed.points.the.original",{p1:cleanedAsset?.original_name||result.derived_asset_id,p2:result.removed_count}));
   report(()=>$('clean-review').textContent);return;
  }
- const outcome=window.Scan2CADErrorCopy.cleaningConfirmationOutcome(result);
+ const outcome=errorCopy.cleaningConfirmationOutcome(result);
  const valid=outcome.valid;
  bindText($('clean-review'),()=>outcome.message);
  if(!valid){

@@ -7,6 +7,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { loadClassicScript } from "./helpers/load_classic_script.mts";
 import { createCleaningUnits } from "../web/app/cleaning-units.mts";
+import { createErrorCopy } from "../web/app/error-copy.mts";
 
 type Locale = "en" | "cs";
 type Catalog = Record<Locale, Record<string, string>>;
@@ -236,11 +237,7 @@ test("explicit desktop translation keys resolve in both languages", async () => 
 });
 
 test("shared error and unit helpers follow the desktop language", () => {
-  const copy = loadClassicScript("error-copy.js", "Scan2CADErrorCopy") as {
-    candidateResultCopy(value: unknown): { title: string; description: string };
-    friendlyErrorMessage(value: unknown): string;
-    cleaningConfirmationOutcome(value: { question?: string; reason?: string; status?: string }): { message: string };
-  };
+  const copy = createErrorCopy(service);
   const units = createCleaningUnits(service);
   service.setLocale("en");
   const candidate = copy.candidateResultCopy({ validation: { status: "OPEN_SURFACE", solid_count: 0 }, lineage: { unknown_regions: [{ reason: "REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN" }] } });

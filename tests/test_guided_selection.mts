@@ -29,6 +29,12 @@ interface MockNode {
   [key: string]: unknown;
 }
 interface Project { id: string; revision: number; assets: unknown[] }
+interface CandidateErrorCopy {
+  candidateSourceAssetId(doc: Candidate): string;
+  mergeCandidateValidation(stored: Candidate, verified: Candidate): Candidate;
+  savedCandidateValidation(doc: Candidate): Candidate["validation"];
+  metrologyStatusLabel(metrology: Candidate): string;
+}
 interface GuidedContext {
   $(id: string): MockNode;
   api(path: string): Promise<unknown>;
@@ -37,14 +43,10 @@ interface GuidedContext {
   candidateSelectionGeneration: number;
   savedProjectGeneration: number;
   candidatePreviewGeneration: number;
+  errorCopy: CandidateErrorCopy;
   window: {
     scan2cadViewer: Record<string, (value?: unknown) => void>;
-    Scan2CADErrorCopy: {
-      candidateSourceAssetId(doc: Candidate): string;
-      mergeCandidateValidation(stored: Candidate, verified: Candidate): Candidate;
-      savedCandidateValidation(doc: Candidate): Candidate["validation"];
-      metrologyStatusLabel(metrology: Candidate): string;
-    };
+    Scan2CADErrorCopy: CandidateErrorCopy;
     Scan2CADUnknownRegionGeometry: {
       candidateUnknownRegions(doc: Candidate): unknown[];
       candidateObservedOpenBoundaries(doc: Candidate): unknown[];
@@ -115,8 +117,14 @@ function fixture(api: Api): Fixture {
     return node;
   };
 
+  const errorCopy: CandidateErrorCopy = {
+    candidateSourceAssetId: doc => doc.asset_id,
+    mergeCandidateValidation: (stored, verified) => ({ ...stored, ...verified }),
+    savedCandidateValidation: doc => doc.validation,
+    metrologyStatusLabel: () => "Unverified",
+  };
   const context = {
-    $, api,
+    $, api, errorCopy,
     state: { project: { id: "project-a", revision: 3, assets: [] }, candidate: null as GuidedContext["state"]["candidate"] },
     projectSelectionGeneration: 1,
     candidateSelectionGeneration: 1,
@@ -139,12 +147,7 @@ function fixture(api: Api): Fixture {
       scan2cadViewer: Object.fromEntries([
         "setPreview", "setCadPreview", "setUnknownRegions", "setObservedOpenBoundaries", "setGeometryEvidence", "clear", "clearCadPreview",
       ].map(method => [method, (value?: unknown) => record("viewer", method, value)])) as Record<string, (value?: unknown) => void>,
-      Scan2CADErrorCopy: {
-        candidateSourceAssetId: (doc: Candidate) => doc.asset_id,
-        mergeCandidateValidation: (stored: Candidate, verified: Candidate) => ({ ...stored, ...verified }),
-        savedCandidateValidation: (doc: Candidate) => doc.validation,
-        metrologyStatusLabel: () => "Unverified",
-      },
+      Scan2CADErrorCopy: errorCopy,
       Scan2CADUnknownRegionGeometry: {
         candidateUnknownRegions: (doc: Candidate) => [{ candidate: doc.candidate_id }],
         candidateObservedOpenBoundaries: () => [],
