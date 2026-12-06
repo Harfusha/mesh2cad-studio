@@ -22,6 +22,7 @@ import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
 import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
 import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
+import { ArtifactByteLimitError, createDeviationHeatmapLoader } from './dist/app/deviation-heatmap-loader.mjs';
 import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
 import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
@@ -745,13 +746,28 @@ function renderCadFeatureTree(preview,candidateId){
   candidate:state.candidate,candidateId,preview,labels,bindText,translate:(key,values)=>t(key,values),
   viewer:()=>window.scan2cadViewer,parameterInput:key=>$('edit-'+key)});
 }
-let activeDeviationArtifact=null,deviationLoadedHash=null,deviationLoadRequest=0;
+const deviationHeatmap=createDeviationHeatmapLoader({
+ fetch:(url,init)=>fetch(url,init),
+ verifyDigest:(bytes,sha256,subtleCrypto)=>{
+  if(!window.Scan2CADDownloadIntegrity)throw new Error('Artifact digest verification is unavailable.');
+  return window.Scan2CADDownloadIntegrity.verifyArtifactDigest(bytes,sha256,subtleCrypto);
+ },
+ subtleCrypto:()=>window.crypto?.subtle,
+ parse:bytes=>{
+  if(!window.Scan2CADDeviationHeatmap)throw new Error('Deviation heatmap parsing is unavailable.');
+  return window.Scan2CADDeviationHeatmap.parseDeviationPly(bytes);
+ },
+ setAvailable:available=>window.scan2cadViewer?.setDeviationAvailable?.(available),
+ setHeatmap:value=>window.scan2cadViewer?.setDeviationHeatmap(value),
+ reportError:error=>{
+  const select=$('viewer-heatmap-mode'),tolRow=$('heatmap-tolerance-row');
+  if(select)select.value='scan';if(tolRow)tolRow.hidden=true;
+  report(()=>t('app.module.the.cad.scan.map.could.not.be.loaded',{p1:error instanceof ArtifactByteLimitError
+   ?t('app.module.the.ply.file.exceeds.the.100.mb.limit'):error instanceof Error?error.message:t('copy.file.error')}));
+ }
+});
 function showDownloads(artifacts,target='downloads'){
- const deviation=artifacts?.['deviation_heatmap.ply'],projectId=$('project-list')?.value||'';
- const deviationUrl=deviation?.url||(deviation?.id&&projectId?`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(deviation.id)}`:'');
- activeDeviationArtifact=deviationUrl&&deviation?.sha256?{url:deviationUrl,sha256:deviation.sha256}:null;
- deviationLoadedHash=null;deviationLoadRequest++;
- window.scan2cadViewer?.setDeviationAvailable?.(Boolean(activeDeviationArtifact));
+ deviationHeatmap.setArtifacts(artifacts,$('project-list')?.value||'');
  $(target).replaceChildren();
  for(const [name,artifact] of Object.entries(artifacts)){
   const a=document.createElement('a');a.href='#';bindText(a,()=>name);
@@ -761,28 +777,10 @@ function showDownloads(artifacts,target='downloads'){
   $(target).append(a);
  }
 }
-window.addEventListener('scan2cad-heatmap-change',async event=>{
+window.addEventListener('scan2cad-heatmap-change',event=>{
  const tolRow=$('heatmap-tolerance-row');
- if(tolRow)tolRow.hidden=(event.detail?.mode!=='deviation');
- if(event.detail?.mode!=='deviation'){deviationLoadRequest++;return;}
- if(!activeDeviationArtifact||deviationLoadedHash===activeDeviationArtifact.sha256)return;
- const request=++deviationLoadRequest,artifact=activeDeviationArtifact;
- try{
-  const response=await fetch(artifact.url,{credentials:'same-origin'});
-  if(!response.ok)throw Error(`HTTP ${response.status}`);
-  const reader=response.body.getReader(),chunks=[];let size=0;
-  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>100_000_000){await reader.cancel();throw localizedError(()=>(t("app.module.the.ply.file.exceeds.the.100.mb.limit")))}chunks.push(value);}
-  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
-  await window.Scan2CADDownloadIntegrity.verifyArtifactDigest(bytes.buffer,artifact.sha256,window.crypto?.subtle);
-  const parsed=window.Scan2CADDeviationHeatmap.parseDeviationPly(bytes);
-  if(request!==deviationLoadRequest||artifact!==activeDeviationArtifact)return;
-  deviationLoadedHash=artifact.sha256;window.scan2cadViewer?.setDeviationHeatmap(parsed);
- }catch(error){
-  if(request!==deviationLoadRequest)return;
-  const select=$('viewer-heatmap-mode');if(select)select.value='scan';
-  if(tolRow)tolRow.hidden=true;
-  report(()=>t("app.module.the.cad.scan.map.could.not.be.loaded",{p1:error.message||t("copy.file.error")}));
- }
+  if(tolRow)tolRow.hidden=(event.detail?.mode!=='deviation');
+  void deviationHeatmap.setMode(event.detail?.mode);
 });
 if($('heatmap-tolerance-slider'))$('heatmap-tolerance-slider').addEventListener('input',e=>{
  const val=Number(e.target.value);
