@@ -4,7 +4,7 @@ import { waitForViewer } from './dist/app/viewer-readiness.mjs';
 import { createFriendlyErrorMessage, createRunErrorReporting } from './dist/app/run-error-reporting.mjs';
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
-import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
+import { createCleaningRegionState } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
@@ -2270,28 +2270,21 @@ function confirmSymmetryMap(){
  }
 }
 $('clean-symmetry-map-confirm')?.addEventListener('change',confirmSymmetryMap);
-const cleanRegionState={remove:[],keep:[]};
-const cleanRegionHistory=createAssetStateStore(50);
-let cleanRegionAssetId='';
+const cleanRegionController=createCleaningRegionState(50);
+const cleanRegionState=cleanRegionController.state;
 let cleanGeneration=0;
 function resetCleaningRegionsForAsset(){
  const assetId=$('asset-list')?.value||'';
- if(assetId===cleanRegionAssetId)return;
- if(cleanRegionAssetId)cleanRegionHistory.save(cleanRegionAssetId,cleanRegionState);
+ if(!cleanRegionController.switchAsset(assetId))return;
  cleanGeneration++;window.scan2cadViewer?.cancelAreaSelection();window.scan2cadViewer?.cancelPointSelection();
- cleanRegionAssetId=assetId;
- const saved=cleanRegionHistory.load(assetId);
- cleanRegionState.remove=saved.remove;cleanRegionState.keep=saved.keep;
  renderCleaningRegionStrokes();
 }
 function rememberCleaningRegionStep(){
- cleanRegionHistory.push(cleanRegionState,$('asset-list')?.value||'');
+ cleanRegionController.remember($('asset-list')?.value||'');
 }
 function undoCleaningRegionStep(){
  resetCleaningRegionsForAsset();
- const previous=cleanRegionHistory.undo($('asset-list')?.value||'');
- if(!previous){renderCleaningRegionStrokes();return;}
- cleanRegionState.remove=previous.remove;cleanRegionState.keep=previous.keep;
+ if(!cleanRegionController.undo($('asset-list')?.value||'')){renderCleaningRegionStrokes();return;}
  invalidateManualRegionReview();renderCleaningRegionStrokes();
 }
 if($('asset-list'))$('asset-list').addEventListener('change',resetCleaningRegionsForAsset);
@@ -2299,7 +2292,7 @@ function renderCleaningRegionStrokes(){
  renderCleaningRegionStrokesModule({
   document,list:$('clean-region-strokes'),status:$('clean-region-status'),undoButton:$('clean-region-undo'),state:cleanRegionState,
   outlierMode:$('cleaning-kind')?.value==='outlier',
-  canUndo:cleanRegionHistory.canUndo($('asset-list')?.value||''),bindText,bindAttribute,
+  canUndo:cleanRegionController.canUndo($('asset-list')?.value||''),bindText,bindAttribute,
   translate:(key,values)=>t(key,values),formatVector:fmtCleanVector,
   removeStroke:(role,index)=>{resetCleaningRegionsForAsset();rememberCleaningRegionStep();cleanRegionState[role].splice(index,1);invalidateManualRegionReview();renderCleaningRegionStrokes()},
   setProposalPreview:points=>window.scan2cadViewer?.setProposalPreview(points),
@@ -2320,8 +2313,7 @@ function invalidateManualRegionReview({keepPicker=false}={}){
 }
 function clearCleaningHistory(){
  cleanGeneration++;window.scan2cadViewer?.cancelAreaSelection();window.scan2cadViewer?.cancelPointSelection();
- cleanRegionHistory.clear();cleanRegionAssetId='';
- cleanRegionState.remove=[];cleanRegionState.keep=[];
+ cleanRegionController.clear();
  $('clean-history')?.replaceChildren(translatedOption(()=>t("app.clearCleaningHistory.choose.a.proposal"),''));
  renderCleaningRegionStrokes();
 }

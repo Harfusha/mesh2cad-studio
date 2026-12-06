@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAssetStateStore, createHistory } from "../web/app/cleaning-history.mts";
+import { createAssetStateStore, createCleaningRegionState, createHistory } from "../web/app/cleaning-history.mts";
 
 interface RegionState {
   remove: { center: [number, number, number]; radius: number }[];
@@ -69,4 +69,32 @@ test("state store clones snapshots, refreshes LRU order, and evicts old assets",
 test("rejects invalid history capacities", () => {
   assert.throws(() => createHistory(0), /INVALID_HISTORY_LIMIT/);
   assert.throws(() => createAssetStateStore(Number.POSITIVE_INFINITY), /INVALID_HISTORY_LIMIT/);
+});
+
+test("cleaning region state saves per asset, restores after switching, and undoes current asset", () => {
+  const regions = createCleaningRegionState(2);
+  regions.switchAsset("asset-a");
+  regions.state.remove.push({ center: [1, 2, 3], radius: 4 });
+  regions.remember("asset-a");
+  regions.state.keep.push({ center: [4, 5, 6], radius: 2 });
+
+  regions.switchAsset("asset-b");
+  assert.deepEqual(normalize(regions.state), { remove: [], keep: [] });
+  regions.state.remove.push({ center: [7, 8, 9], radius: 1 });
+  regions.remember("asset-b");
+  regions.switchAsset("asset-a");
+  assert.deepEqual(normalize(regions.state), {
+    remove: [{ center: [1, 2, 3], radius: 4 }],
+    keep: [{ center: [4, 5, 6], radius: 2 }],
+  });
+
+  assert.equal(regions.undo("asset-a"), true);
+  assert.deepEqual(normalize(regions.state), {
+    remove: [{ center: [1, 2, 3], radius: 4 }],
+    keep: [],
+  });
+  assert.equal(regions.canUndo("asset-b"), true);
+  regions.clear();
+  assert.deepEqual(normalize(regions.state), { remove: [], keep: [] });
+  assert.equal(regions.canUndo("asset-b"), false);
 });

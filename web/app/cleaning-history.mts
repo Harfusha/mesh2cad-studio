@@ -18,6 +18,15 @@ export interface AssetStateStoreApi {
   clear(): void;
 }
 
+export interface CleaningRegionStateApi {
+  state: RegionState;
+  switchAsset(assetId: string): boolean;
+  remember(assetId: string): void;
+  undo(assetId: string): boolean;
+  canUndo(assetId: string): boolean;
+  clear(): void;
+}
+
 interface HistoryEntry {
   assetId: string;
   regions: RegionState;
@@ -103,6 +112,41 @@ export function createAssetStateStore(limit = 50): AssetStateStoreApi {
     clear() {
       history.clear();
       states.clear();
+    },
+  };
+}
+
+export function createCleaningRegionState(limit = 50): CleaningRegionStateApi {
+  const store = createAssetStateStore(limit);
+  const state: RegionState = { remove: [], keep: [] };
+  let activeAssetId = "";
+  return {
+    state,
+    switchAsset(assetId) {
+      if (assetId === activeAssetId) return false;
+      if (activeAssetId) store.save(activeAssetId, state);
+      activeAssetId = assetId;
+      const saved = store.load(assetId);
+      state.remove = saved.remove;
+      state.keep = saved.keep;
+      return true;
+    },
+    remember(assetId) {
+      store.push(state, assetId);
+    },
+    undo(assetId) {
+      const previous = store.undo(assetId);
+      if (!previous) return false;
+      state.remove = previous.remove;
+      state.keep = previous.keep;
+      return true;
+    },
+    canUndo: assetId => store.canUndo(assetId),
+    clear() {
+      store.clear();
+      activeAssetId = "";
+      state.remove = [];
+      state.keep = [];
     },
   };
 }
