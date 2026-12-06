@@ -21,6 +21,12 @@ This registry separates source presence, synthetic regression results, live appl
 - Five sequential fresh `uv run --locked --no-sync pytest -q --no-testmon tests/test_cross_symmetry_mcp.py` processes passed **5/5 runs, 25/25 tests total** on `master` `cbcc878b63aee9f15e00742f47cc485339dcdd72`. Each process emitted one existing Starlette/httpx deprecation warning; combined runtime was 35.0 s.
 - No intermittent failure reproduced in this sample. It covers the MCP synthetic workflow path, not browser/UI symmetry or rare races under production concurrency. Hosted CI was omitted.
 
+## Large scan upload concurrency and recovery — 2026-12-06 (`04c75f1`)
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py::test_concurrent_large_uploads_publish_once_at_the_same_revision tests/test_api_scan_upload_concurrency.py::test_restart_recovers_interrupted_upload_publication` — **3 passed** in 1.98 s.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py::test_interrupted_upload_does_not_publish_and_retry_works_after_restart tests/test_api_scan_upload_concurrency.py::test_disk_full_during_upload_publication_preserves_previous_scan` — **4 passed** in 3.11 s.
+- Covers synthetic 500k-point upload concurrency, retry, injected disk-full publication, and controlled restart recovery (including a 100k-point upload fixture). These exercise intake/storage publication, not 500k SMART reconstruction, production-worker cancellation/restart, or physical disk exhaustion. One existing Starlette/httpx deprecation warning per command; hosted CI omitted.
+
 ## Synthetic 100k scan upload and preview benchmark — 2026-12-06 (`a038c33`)
 
 - `uv run --locked --no-sync python -m scripts.benchmark_large_scan_http --points 100000 --runs 3` completed on Windows 10, Python 3.11.9, NumPy 2.4.6. It generated a **2,400,174-byte** binary PLY; source SHA256 `36ee68bda3bba139b546878a13e02c41fa446c8bc9dcd4b9bb56cf55efb71180`. Three measured runs followed one warmup; preview point hash stayed `950a5110cbbd4a95cfb6bfd8060d2fc730617d3e7234bafc19ab4aa8e2ccf0d7`.
