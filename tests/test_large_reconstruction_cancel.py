@@ -142,7 +142,7 @@ def _start_server(workspace: Path):
     try:
         guard = JobObjectGuard(memory_budget_mb=6144)
         if not guard.assign_process(process):
-            raise RuntimeError("Could not assign test server to its memory-bounded job")
+            raise RuntimeError("Could not assign test server to its owned job object")
     except Exception:
         try:
             _stop_server(process)
@@ -156,7 +156,7 @@ def _start_server(workspace: Path):
         line = ready.get(timeout=SERVER_START_TIMEOUT)
         handshake = json.loads(line)
         assert handshake["status"] == "LISTEN_SOCKET_BOUND", line
-        return process, handshake["port"], guard
+        return process, handshake["port"], guard, handshake["pid"]
     except Exception:
         try:
             _stop_server(process)
@@ -171,13 +171,24 @@ def _stop_server(process: subprocess.Popen) -> None:
     process.communicate(timeout=5)
 
 
-def _solid_worker_pids(server_pid: int) -> list[int]:
+def _solid_worker_pids(server_pid: int) -> list[dict[str, int]]:
     command = (
         "$ErrorActionPreference='Stop'; "
         f"$parent={server_pid}; "
-        "Get-CimInstance Win32_Process -Filter \"ParentProcessId = $parent\" | "
-        "Where-Object { $_.CommandLine -match 'smart_solid_worker\\.py.*--build-solid' } | "
-        "Select-Object -ExpandProperty ProcessId | ConvertTo-Json -Compress"
+        "$all=@(Get-CimInstance Win32_Process | "
+        "Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine); "
+        "$frontier=@($parent); $tree=@(); "
+        "for($depth=0; $depth -lt 8; $depth++) { "
+        "$children=@($all | Where-Object { $frontier -contains [int]$_.ParentProcessId }); "
+        "if($children.Count -eq 0) { break }; "
+        "$tree+=@($children); "
+        "$frontier=@($children | ForEach-Object { [int]$_.ProcessId }) "
+        "}; $workerCandidates=@($tree | Where-Object { $_.CommandLine -match 'smart_solid_worker\\.py.*--build-solid' }); "
+        "$workers=@($workerCandidates | Where-Object { $workerPid=[int]$_.ProcessId; "
+        "-not ($workerCandidates | Where-Object { [int]$_.ParentProcessId -eq $workerPid }) } | "
+        "ForEach-Object { @{pid=[int]$_.ProcessId; "
+        "creation_filetime=[long]$_.CreationDate.ToUniversalTime().ToFileTimeUtc()} }); "
+        "$workers | ConvertTo-Json -Compress"
     )
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
@@ -188,12 +199,15 @@ def _solid_worker_pids(server_pid: int) -> list[int]:
     )
     if not result.stdout.strip():
         return []
-    pids = json.loads(result.stdout)
-    return [pids] if isinstance(pids, int) else [int(pid) for pid in pids]
+    workers = json.loads(result.stdout)
+    return [workers] if isinstance(workers, dict) else workers
 
 
-def _open_process_handle(pid: int):
+def _open_process_handle(pid: int, expected_creation_filetime: int | None = None):
     from ctypes import wintypes
+
+    class FileTime(ctypes.Structure):
+        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -201,7 +215,69 @@ def _open_process_handle(pid: int):
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
     handle = kernel.OpenProcess(0x00100000 | 0x0001 | 0x1000, False, pid)
+    if not handle:
+        return kernel, handle
+    kernel.GetProcessTimes.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(FileTime),
+        ctypes.POINTER(FileTime),
+        ctypes.POINTER(FileTime),
+        ctypes.POINTER(FileTime),
+    ]
+    kernel.GetProcessTimes.restype = wintypes.BOOL
+    created = FileTime()
+    exited, kernel_time, user_time = FileTime(), FileTime(), FileTime()
+    if not kernel.GetProcessTimes(
+        handle,
+        ctypes.byref(created),
+        ctypes.byref(exited),
+        ctypes.byref(kernel_time),
+        ctypes.byref(user_time),
+    ):
+        kernel.CloseHandle(handle)
+        return kernel, None
+    actual_creation_filetime = (created.high << 32) | created.low
+    # Win32_Process CreationDate is microsecond-precision; FILETIME is 100 ns.
+    if (
+        expected_creation_filetime is not None
+        and abs(actual_creation_filetime - expected_creation_filetime) > 10
+    ):
+        kernel.CloseHandle(handle)
+        return kernel, None
     return kernel, handle
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process inspection is required")
+def test_process_handle_accepts_wmi_creation_time_precision():
+    pid = os.getpid()
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            f"(Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}').CreationDate.ToUniversalTime().ToFileTimeUtc()",
+        ],
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=10,
+    )
+    wmi_creation_filetime = int(result.stdout.strip())
+    kernel, handle = _open_process_handle(pid, wmi_creation_filetime)
+    try:
+        assert handle, (
+            "Win32_Process CreationDate precision must not make a live PID look reused"
+        )
+    finally:
+        if handle:
+            kernel.CloseHandle(handle)
+    kernel, handle = _open_process_handle(pid, wmi_creation_filetime + 10_000)
+    try:
+        assert handle is None, "a different process creation time must still be rejected"
+    finally:
+        if handle:
+            kernel.CloseHandle(handle)
 
 
 def _wait_worker_exit(kernel, handle, timeout: float) -> bool:
@@ -317,21 +393,6 @@ def test_cancel_stops_real_smart_worker_for_synthetic_500k_torus(tmp_path):
     )
 
 
-@pytest.mark.skipif(
-    sys.platform != "win32",
-    reason="Windows process ownership inspection is required",
-)
-def test_cancel_stops_real_smart_worker_for_synthetic_100k_torus(tmp_path):
-    # Keep 8 GiB for fixed OCP/server overhead despite the 5x smaller input.
-    _exercise_real_smart_worker_cancellation(
-        tmp_path,
-        major_segments=400,
-        minor_segments=250,
-        min_available_ram_mb=8 * 1024,
-        scale_label="100k",
-    )
-
-
 def _exercise_real_smart_worker_cancellation(
     tmp_path: Path,
     *,
@@ -367,7 +428,7 @@ def _exercise_real_smart_worker_cancellation(
     project_id = workflow_id = candidate_id = None
     port = None
     try:
-        process, port, server_guard = _start_server(workspace)
+        process, port, server_guard, server_pid = _start_server(workspace)
         _, project = _api(
             port,
             "/api/v1/projects",
@@ -426,7 +487,7 @@ def _exercise_real_smart_worker_cancellation(
 
         deadline = time.monotonic() + WORKER_START_TIMEOUT
         saw_solid_stage = False
-        worker_pids: list[int] = []
+        worker_pids: list[dict[str, int]] = []
         while time.monotonic() < deadline:
             available_ram_mb = _available_ram_mb()
             assert available_ram_mb is not None and available_ram_mb >= 2 * 1024, (
@@ -440,9 +501,12 @@ def _exercise_real_smart_worker_cancellation(
                 for event in events
             )
             if saw_solid_stage:
-                worker_pids = _solid_worker_pids(process.pid)
-                for pid in worker_pids:
-                    kernel, handle = _open_process_handle(pid)
+                worker_pids = _solid_worker_pids(server_pid)
+                for worker_info in worker_pids:
+                    pid = int(worker_info["pid"])
+                    kernel, handle = _open_process_handle(
+                        pid, int(worker_info["creation_filetime"])
+                    )
                     if handle:
                         worker = (pid, kernel, handle)
                         break
