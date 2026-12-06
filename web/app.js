@@ -58,6 +58,7 @@ import { renderAssetSelectors } from './dist/app/asset-selectors.mjs';
 import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
 import { createClearAsset } from './dist/app/clear-asset.mjs';
 import { createPhotoAnnotationEditor } from './dist/app/photo-annotation-editor.mjs';
+import { createLocalizedCopilotMessageAppender } from './dist/app/localized-copilot-message.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
 const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText,appendText,
@@ -2542,14 +2543,9 @@ if ($('wizard-inspect-cad-btn')) {
    LOKÁLNÍ AI CAD CO-PILOT & INTERAKTIVNÍ LADĚNÍ (RTX 5070 Ti)
    ======================================================== */
 let pendingCopilotChange = null;
-
-function appendLocalizedCopilotMessage(container, label, message) {
- appendCopilotMessage(container, '', typeof message==='function'?'':message);
- bindText(container.querySelector('strong'),label);
- if(typeof message==='function'){
-  const body=document.createElement('span');bindText(body,message);container.append(body);
- }
-}
+ const appendLocalizedCopilotMessage = createLocalizedCopilotMessageAppender({
+  appendMessage: appendCopilotMessage, bindText, document,
+ });
 
 function showCopilotChangePreview(preview, intent) {
  const review = $('copilot-change-review');
