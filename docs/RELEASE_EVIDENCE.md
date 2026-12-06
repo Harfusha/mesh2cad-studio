@@ -7,6 +7,11 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Current-master upload and PCVR harness rerun — 2026-12-06 (`773c066`)
+
+- On clean `master` `773c0668142d58bbc8b1d06db8f33861a7f72dc9`, Windows x64/Python 3.11 locked environment: `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py` passed **8/8** in 4.60 s; `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py` passed **11/11** in 4.55 s. Each run emitted one existing Starlette/httpx deprecation warning.
+- Upload coverage exercises synthetic upload concurrency/retry, injected storage failure and restart publication; it is not SMART reconstruction, production-worker recovery or physical disk exhaustion. The PCVR harness uses fake processes and does not compile Unity or validate a player manifest. Unity build and Chromium runtime were not run; available RAM was below their 9 GiB gate. Hosted CI was omitted.
+
 ## REST/MCP/CLI lifecycle parity rerun — 2026-12-06 (`2fa6a49`)
 
 - On clean `master` `2fa6a494fcac3734e2531585866a523df731ea44`, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` passed **139 tests** in 144.83 s. Windows host, Python 3.11 locked environment; one existing Starlette/httpx deprecation warning.
