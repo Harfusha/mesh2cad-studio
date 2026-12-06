@@ -1,0 +1,77 @@
+import type { CandidateResultDocument } from "./candidate-result.mjs";
+
+export interface StudioProject extends Record<string, unknown> {
+  id: string;
+  name: string;
+  revision: number;
+  assets?: unknown[];
+}
+
+export interface StudioAsset extends Record<string, unknown> {
+  asset_id: string;
+  original_name: string;
+  calibrated: boolean;
+  source_kind?: string;
+  scale_mm_per_source_unit?: number;
+  sha256?: string;
+}
+
+export interface StudioProposal extends Record<string, unknown> {
+  family: string;
+  proposal_id: string;
+}
+
+export interface StudioDesignProposal extends Record<string, unknown> {
+  design_proposal_id: string;
+  collision_result?: string;
+}
+
+export interface StudioCleaningWorkflow extends Record<string, unknown> {
+  kind: string;
+  status: string;
+  mesh_review: Record<string, unknown> | null;
+}
+
+export interface StudioState {
+  project: StudioProject | null;
+  projects: StudioProject[];
+  asset: StudioAsset | null;
+  proposal: StudioProposal | null;
+  candidate: CandidateResultDocument | null;
+  designProposal: StudioDesignProposal | null;
+  frame: Record<string, unknown> | null;
+  cleanWorkflow: StudioCleaningWorkflow | null;
+  cadReconstructionAvailable: boolean | null;
+  smartReconstructionAvailable: boolean | null;
+  smartGpuReconstructionAvailable: boolean | null;
+  pendingMultiscanAssetIds: string[] | null;
+  pendingMultiscanCalibratedIds: string[] | null;
+  reconstructionJobId: string | null;
+  reconstructionPrompt: (() => string) | null;
+  reconstructionJob: (Record<string, unknown> & { status: string }) | null;
+  multiscan: (Record<string, unknown> & { revision: number }) | null;
+  workflowBusy: boolean;
+}
+
+export function createStudioState(): StudioState {
+  return {
+    project: null,
+    projects: [],
+    asset: null,
+    proposal: null,
+    candidate: null,
+    designProposal: null,
+    frame: null,
+    cleanWorkflow: null,
+    cadReconstructionAvailable: null,
+    smartReconstructionAvailable: null,
+    smartGpuReconstructionAvailable: null,
+    pendingMultiscanAssetIds: null,
+    pendingMultiscanCalibratedIds: null,
+    reconstructionJobId: null,
+    reconstructionPrompt: null,
+    reconstructionJob: null,
+    multiscan: null,
+    workflowBusy: false,
+  };
+}

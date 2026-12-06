@@ -20,6 +20,7 @@ import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.m
 import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
+import { createStudioState } from './dist/app/studio-state.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -97,7 +98,7 @@ setupEditorWorkspace(document);
 setupStudioNavigation(document,window);
 setupDiagnosticsDrawer(document,window);
 setupPcvrControls(document,window);
-const state={project:null,projects:[],asset:null,proposal:null,candidate:null,designProposal:null,frame:null,cleanWorkflow:null,cadReconstructionAvailable:null,smartReconstructionAvailable:null,smartGpuReconstructionAvailable:null,pendingMultiscanAssetIds:null,pendingMultiscanCalibratedIds:null,reconstructionJobId:null,reconstructionPrompt:null,reconstructionJob:null,workflowBusy:false};
+const state=createStudioState();
 const errorCopy=createErrorCopy({t,getIntlLocale});
 const cleaningUnits=createCleaningUnits({t,localizedError});
 // shortcut: viewer still consumes this global; remove when viewer becomes an ES module.
