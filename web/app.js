@@ -17,6 +17,7 @@ import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
 import { applyCopilotResponse } from './dist/app/copilot-message-actions.mjs';
 import { createCopilotMessageHandler } from './dist/app/copilot-message.mjs';
 import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
+import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2807,33 +2808,17 @@ if($('clean-region-pick'))$('clean-region-pick').onclick=()=>run(async()=>{
  $('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'});
  report(()=>t("app.module.click.to.mark.surface.locations.change.mode.to"));
 });
-async function startCleaningAreaSelection(mode){
- const assetId=$('asset-list').value,projectId=state.project?.id;
- const radius=Number($('clean-region-radius').value);
- if(!projectId||!assetId)throw localizedError(()=>(t("app.module.choose.a.project.and.part.scan")));
- if(state.asset?.asset_id!==assetId||!isOriginalRawCleaningAsset(state.asset))throw localizedError(()=>(t("app.module.regions.can.only.be.marked.on.an.original")));
- if(state.asset?.asset_id!==assetId||(!state.asset?.calibrated&&$('cleaning-kind').value!=='outlier'))throw localizedError(()=>(t("app.module.confirm.the.selected.scan.s.scale.first")));
- if(!Number.isFinite(radius)||radius<=0)throw localizedError(()=>(t("app.module.enter.a.positive.brush.radius")));
- resetCleaningRegionsForAsset();
- const generation=cleanGeneration;if(!await loadAssetPreview(assetId,{cleaning:true,generation}))return;
- const role=$('clean-region-role').value==='keep'?'keep':'remove',strokes=cleanRegionState[role];
- const remaining=32-strokes.length;
- if(remaining<=0){bindText($('clean-region-status'),()=>t("app.module.you.can.mark.up.to.32.locations.of"));return;}
- const started=window.scan2cadViewer?.startAreaSelection(mode,points=>{
-  if(state.project?.id!==projectId||$('asset-list').value!==assetId)return;
-  if(!points.length){bindText($('clean-region-status'),()=>t("app.startCleaningAreaSelection.no.visible.scan.points.were.inside.the.selection"));return;}
-  const currentRole=$('clean-region-role').value==='keep'?'keep':'remove';
-  const current=cleanRegionState[currentRole],available=32-current.length;
-  if(available<=0){bindText($('clean-region-status'),()=>t("app.module.you.can.mark.up.to.32.locations.of"));return;}
-  rememberCleaningRegionStep();
-  current.push(...points.slice(0,available).map(center=>({center,radius})));
-  invalidateManualRegionReview();renderCleaningRegionStrokes();
-  report(()=>t("app.startCleaningAreaSelection.selected.visible.locations.review.the.orange.preview.and",{p1:Math.min(points.length,available)}));
- },remaining);
- if(!started)throw localizedError(()=>(t("app.startCleaningAreaSelection.the.scan.preview.is.unavailable.or.its.layer")));
- $('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'});
- report(()=>mode==='rectangle'?t("app.startCleaningAreaSelection.drag.a.rectangle.around.visible.scan.points"):t("app.startCleaningAreaSelection.drag.an.outline.around.visible.scan.points"));
-}
+const startCleaningAreaSelection=createCleaningAreaSelection({
+ projectId:()=>state.project?.id||null,assetId:()=>$('asset-list').value,asset:()=>state.asset||null,
+ isOriginalRawAsset:isOriginalRawCleaningAsset,cleaningKind:()=>$('cleaning-kind').value,
+ radius:()=>Number($('clean-region-radius').value),generation:()=>cleanGeneration,
+ resetRegions:resetCleaningRegionsForAsset,loadPreview:loadAssetPreview,
+ role:()=>$('clean-region-role').value==='keep'?'keep':'remove',strokes:role=>cleanRegionState[role],
+ startAreaSelection:(mode,callback,limit)=>window.scan2cadViewer?.startAreaSelection(mode,callback,limit)||false,
+ rememberStep:rememberCleaningRegionStep,invalidateReview:invalidateManualRegionReview,renderStrokes:renderCleaningRegionStrokes,
+ setStatus:render=>bindText($('clean-region-status'),render),localizedError,translate:(key,values)=>t(key,values),
+ scrollToViewport:()=>$('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'}),report,
+});
 if($('clean-region-rectangle'))$('clean-region-rectangle').onclick=()=>run(()=>startCleaningAreaSelection('rectangle'));
 if($('clean-region-lasso'))$('clean-region-lasso').onclick=()=>run(()=>startCleaningAreaSelection('lasso'));
 if($('clean-region-stop'))$('clean-region-stop').onclick=()=>{window.scan2cadViewer?.cancelPointSelection();window.scan2cadViewer?.cancelAreaSelection();report(()=>t("app.module.marking.finished"));};
