@@ -16,6 +16,23 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+function Get-SourceProvenance {
+    param([Parameter(Mandatory)][string]$RepositoryRoot)
+    $revision = [string](& git -C $RepositoryRoot rev-parse --verify HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+        throw "Could not identify the PCVR source commit: $RepositoryRoot"
+    }
+    $status = @(& git -C $RepositoryRoot status --porcelain --untracked-files=normal 2>$null)
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not determine whether the PCVR source tree is dirty: $RepositoryRoot"
+    }
+    [pscustomobject]@{
+        source_commit = $revision
+        source_dirty = ($status.Count -gt 0)
+    }
+}
+
 $project = Join-Path $root 'pcvr'
 $settings = Join-Path $project 'ProjectSettings\ProjectVersion.txt'
 if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) {
@@ -368,6 +385,7 @@ try {
     if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
         throw 'Scene generator succeeded without creating the PCVR scene.'
     }
+    $sourceProvenance = Get-SourceProvenance -RepositoryRoot $root
     $previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION
     $previousBuildId = $env:SCAN2CAD_PCVR_BUILD_ID
     try {
@@ -415,6 +433,8 @@ try {
         company_name = $versionInfo.CompanyName
         product_name = $versionInfo.ProductName
         product_version = $versionInfo.ProductVersion
+        source_commit = $sourceProvenance.source_commit
+        source_dirty = $sourceProvenance.source_dirty
         data_file_count = $dataFileCount
         timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
         executable = $canonicalExe

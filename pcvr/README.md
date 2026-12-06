@@ -97,7 +97,7 @@ available and reports the staging path for diagnostics.
 Build outputs:
 
 - `dist/pcvr/Scan2CAD_VR.exe` and `dist/pcvr/Scan2CAD_VR_Data/`.
-- `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with the executable SHA-256.
+- `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with executable SHA-256, source commit and dirty-tree status.
 - Timestamped scene/build logs and a second manifest in `pcvr/BuildLogs/`.
 
 Keep the complete generated distribution together. Launch `Scan2CAD_VR.exe` from

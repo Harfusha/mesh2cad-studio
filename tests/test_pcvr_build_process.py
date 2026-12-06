@@ -236,12 +236,62 @@ def _run_pcvr_harness(tmp_path, script):
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+@pytest.mark.skipif(shutil.which("git") is None, reason="Git is unavailable")
+def test_source_provenance_tracks_commit_and_dirty_tree(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    marker = "function Get-SourceProvenance {"
+    assert marker in source, "PCVR build manifest must bind the output to its source revision"
+    assert "source_commit = $sourceProvenance.source_commit" in source
+    assert "source_dirty = $sourceProvenance.source_dirty" in source
+    assert source.index("$sceneLog = Invoke-UnityMethod") < source.index(
+        "$sourceProvenance = Get-SourceProvenance"
+    ) < source.index("$buildLog = Invoke-UnityMethod")
+    start = source.index(marker)
+    end = source.index("\n$project = Join-Path $root 'pcvr'", start)
+    repository = tmp_path / "source repository"
+    repository.mkdir()
+    subprocess.run(["git", "init", str(repository)], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repository), "config", "user.name", "PCVR test"], check=True)
+    subprocess.run(["git", "-C", str(repository), "config", "user.email", "pcvr-test@example.invalid"], check=True)
+    tracked_file = repository / "source.txt"
+    tracked_file.write_text("committed source\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repository), "add", "source.txt"], check=True)
+    subprocess.run(["git", "-C", str(repository), "commit", "-m", "test source"], check=True, capture_output=True, text=True)
+    expected_commit = subprocess.run(
+        ["git", "-C", str(repository), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    output = _run_pcvr_harness(tmp_path, source[start:end] + r'''
+$repo = Join-Path $env:PCVR_HARNESS_ROOT 'source repository'
+$clean = Get-SourceProvenance -RepositoryRoot $repo
+"CLEAN=$($clean.source_commit)|$($clean.source_dirty)"
+Set-Content -LiteralPath (Join-Path $repo 'source.txt') -Value 'modified source'
+Set-Content -LiteralPath (Join-Path $repo 'untracked.txt') -Value 'untracked'
+$dirty = Get-SourceProvenance -RepositoryRoot $repo
+"DIRTY=$($dirty.source_commit)|$($dirty.source_dirty)"
+''')
+    assert f"CLEAN={expected_commit}|False" in output
+    assert f"DIRTY={expected_commit}|True" in output
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+@pytest.mark.skipif(shutil.which("git") is None, reason="Git is unavailable")
 def test_failed_unity_build_is_confined_to_stage(tmp_path):
     source = SCRIPT.read_text(encoding="utf-8")
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "PCVR test"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "pcvr-test@example.invalid"], check=True)
+    (tmp_path / "source.txt").write_text("committed source\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "source.txt"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-m", "test source"], check=True, capture_output=True, text=True)
     start = source.index("function Assert-UnityLogMarker {")
     end = source.index("\nfunction Invoke-UnityMethod", start)
     wrapper = tmp_path / "wrapper body.ps1"
-    wrapper.write_text(source[source.index("\n$distRoot =") + 1 :], encoding="utf-8")
+    provenance_start = source.index("function Get-SourceProvenance {")
+    provenance_end = source.index("\n$project = Join-Path $root 'pcvr'", provenance_start)
+    wrapper.write_text(
+        source[provenance_start:provenance_end] + "\n" + source[source.index("\n$distRoot =") + 1 :],
+        encoding="utf-8",
+    )
     published = tmp_path / "dist" / "pcvr"
     retained = _pcvr_artifacts(published, b"published")
 
