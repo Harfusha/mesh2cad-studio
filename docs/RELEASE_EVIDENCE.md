@@ -29,6 +29,12 @@ This registry separates source presence, synthetic regression results, live appl
 
 - On `master` `cb96396068323ebf188900976a631beb193f81c3`, `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_500k_torus` skipped at its preflight: **“Large SMART cancellation test requires at least 10 GiB available RAM.”** The 500k fixture and worker were not started; this confirms the current resource gate, not a cancellation pass.
 
+## Lower-memory SMART cancellation fixture — 2026-12-06 (`d137aa9`)
+
+- Added a 100k-point synthetic closed-torus variant to `tests/test_large_reconstruction_cancel.py`, sharing the same production SMART worker cancellation and owned-process cleanup assertions as the existing 500k case. The 100k case has a separate **8 GiB** preflight; the 500k case retains its **10 GiB** preflight and both retain existing in-run RAM reserves.
+- Generator was exercised for both 100k and 500k vertices; importer read back the expected point counts. `uv run --locked --no-sync ruff check tests/test_large_reconstruction_cancel.py` and `git diff --check` passed.
+- On `d137aa9`, `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_100k_torus tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_500k_torus` produced **2 skips** before fixture creation: available RAM was **5.34 GiB**, below both gates. No SMART worker ran; this does not verify cancellation.
+
 ## Feature-aware point preview profile — 2026-12-06 (`de7c7da`)
 
 - Ran `uv run --locked --no-sync python scripts/profile_preview_pointcloud.py --dll scan2cad_recovery/scan2cad_geometry_core.dll --workers N` separately with `N=1`, `N=2` and `N=4` on Windows 10, Python 3.11.9, NumPy 2.4.6, 16 logical processors. Each run used seven deterministic 60k-point previews and produced the identical result SHA256 `6d37e2934363e60b9cac7b7d4de0a17b9034e17d3931d50950cb14d84a1c2394`.
