@@ -29,6 +29,11 @@ This registry separates source presence, synthetic regression results, live appl
 
 - On `master` `cb96396068323ebf188900976a631beb193f81c3`, `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_500k_torus` skipped at its preflight: **“Large SMART cancellation test requires at least 10 GiB available RAM.”** The 500k fixture and worker were not started; this confirms the current resource gate, not a cancellation pass.
 
+## Feature-aware point preview profile — 2026-12-06 (`de7c7da`)
+
+- Ran `uv run --locked --no-sync python scripts/profile_preview_pointcloud.py --dll scan2cad_recovery/scan2cad_geometry_core.dll --workers N` separately with `N=1`, `N=2` and `N=4` on Windows 10, Python 3.11.9, NumPy 2.4.6, 16 logical processors. Each run used seven deterministic 60k-point previews and produced the identical result SHA256 `6d37e2934363e60b9cac7b7d4de0a17b9034e17d3931d50950cb14d84a1c2394`.
+- Median wall times at 1 / 2 / 4 workers: total **158.34 / 91.65 / 58.15 ms**; cKDTree query **127.00 / 65.89 / 34.05 ms**; Rust neighbor-centroid kernel **1.59 / 1.49 / 1.44 ms**. The production sampler already uses up to four workers for evaluation sets of at least 3,000 points. This in-process synthetic profile excludes fresh subprocess/import overhead and real scans; SciPy cKDTree query dominates this measured slice, while the Rust kernel is small. No additional Rust port or production change is justified by this result.
+
 ## Synthetic 100k scan upload and preview benchmark — 2026-12-06 (`a038c33`)
 
 - `uv run --locked --no-sync python -m scripts.benchmark_large_scan_http --points 100000 --runs 3` completed on Windows 10, Python 3.11.9, NumPy 2.4.6. It generated a **2,400,174-byte** binary PLY; source SHA256 `36ee68bda3bba139b546878a13e02c41fa446c8bc9dcd4b9bb56cf55efb71180`. Three measured runs followed one warmup; preview point hash stayed `950a5110cbbd4a95cfb6bfd8060d2fc730617d3e7234bafc19ab4aa8e2ccf0d7`.
