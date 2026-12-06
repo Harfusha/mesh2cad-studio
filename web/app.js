@@ -8,6 +8,7 @@ import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
+import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -3161,7 +3162,7 @@ const cleaningGizmoController=createCleaningGizmoController({
   mode:$('clean-symmetry-mode')?.value||'',translation:['tx','ty','tz'].map(key=>Number($('clean-axis-'+key).value||0)),
   rotation:['x','y','z'].map(key=>Number($('clean-axis-r'+key).value||0)),gizmo:$('clean-axis-gizmo').value,
  }),
- rotateVector:(vector,angles)=>window.Scan2CADCleanMath.rotateVector(vector,angles),
+ rotateVector,
  setAxisTranslation:values=>['tx','ty','tz'].forEach((key,index)=>$('clean-axis-'+key).value=values[index]),
  markAxisChanged:()=>markAxisChanged(),bindAxisCenter:message=>bindText($('clean-axis-center'),message),
 });
@@ -3477,11 +3478,11 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
   const base=cleanState.axisOrigin,normals=cleanState.crossNormals;if(!base||!normals)throw localizedError(()=>(t("app.module.the.cross.proposal.is.unavailable")));
   const rotation=['x','y','z'].map(k=>Number($('clean-axis-r'+k).value)||0);
   body.cross_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
-  body.normal_u=window.Scan2CADCleanMath.rotateVector(normals[0],rotation);body.normal_v=window.Scan2CADCleanMath.rotateVector(normals[1],rotation);
+  body.normal_u=rotateVector(normals[0],rotation);body.normal_v=rotateVector(normals[1],rotation);
  }else{
   const base=cleanState.axisOrigin,direction=cleanState.axisDirection;if(!base||!direction)throw localizedError(()=>(t("app.module.the.axis.proposal.is.unavailable")));
   body.axis_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
-  body.axis_direction=window.Scan2CADCleanMath.rotateVector(direction,['x','y','z'].map(k=>Number($('clean-axis-r'+k).value)||0));
+  body.axis_direction=rotateVector(direction,['x','y','z'].map(k=>Number($('clean-axis-r'+k).value)||0));
  }
  const result=await api(`/projects/${state.project.id}/scan-cleaning/${current.workflow_id}/resume`,'POST',body);
  if(state.project?.id!==projectId)return;
