@@ -10,6 +10,7 @@ import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
 import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
+import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2448,26 +2449,15 @@ function undoCleaningRegionStep(){
 }
 if($('asset-list'))$('asset-list').addEventListener('change',resetCleaningRegionsForAsset);
 function renderCleaningRegionStrokes(){
- const list=$('clean-region-strokes');if(!list)return;list.replaceChildren();
- const outlierMode=$('cleaning-kind')?.value==='outlier';
- const visibleRoles=outlierMode?['keep']:['remove','keep'];
- for(const role of visibleRoles)cleanRegionState[role].forEach((stroke,index)=>{
-  const item=document.createElement('li'),button=document.createElement('button');
-  item.append(`${role==='remove'?t("ui.option.remove"):t("ui.option.keep")} · ${fmtCleanVector(stroke.center)} · r ${stroke.radius}`);
-  button.type='button';bindText(button,()=>t("app.renderCleaningRegionStrokes.remove.marking"));bindAttribute(button,'aria-label',()=>t("app.renderCleaningRegionStrokes.remove.marking.5c4e2d",{p1:index+1}));
-  button.onclick=()=>{resetCleaningRegionsForAsset();rememberCleaningRegionStep();cleanRegionState[role].splice(index,1);invalidateManualRegionReview();renderCleaningRegionStrokes();};
-  item.append(' ',button);list.appendChild(item);
+ renderCleaningRegionStrokesModule({
+  document,list:$('clean-region-strokes'),status:$('clean-region-status'),undoButton:$('clean-region-undo'),state:cleanRegionState,
+  outlierMode:$('cleaning-kind')?.value==='outlier',
+  canUndo:cleanRegionHistory.canUndo($('asset-list')?.value||''),bindText,bindAttribute,
+  translate:(key,values)=>t(key,values),formatVector:fmtCleanVector,
+  removeStroke:(role,index)=>{resetCleaningRegionsForAsset();rememberCleaningRegionStep();cleanRegionState[role].splice(index,1);invalidateManualRegionReview();renderCleaningRegionStrokes()},
+  setProposalPreview:points=>window.scan2cadViewer?.setProposalPreview(points),
+  setProtectedRegions:regions=>window.scan2cadViewer?.setProtectedRegions(regions),
  });
- const count=outlierMode?cleanRegionState.keep.length:cleanRegionState.remove.length+cleanRegionState.keep.length;
- const undo=$('clean-region-undo');
- if(undo)undo.disabled=!cleanRegionHistory.canUndo($('asset-list')?.value||'');
- bindText($('clean-region-status'),()=>outlierMode
-  ?(count?t("app.renderCleaningRegionStrokes.protected.regions.points.inside.them.will.not.be",{p1:count}):t("app.renderCleaningRegionStrokes.no.thin.features.are.protected.yet"))
-  :(count?t("app.renderCleaningRegionStrokes.marked.faces.for.removal.to.keep.uncertain.faces",{p1:cleanRegionState.remove.length,p2:cleanRegionState.keep.length}):t("app.renderCleaningRegionStrokes.nothing.marked.yet")));
- if(!outlierMode && cleanRegionState.remove.length > 0){
-  window.scan2cadViewer?.setProposalPreview(cleanRegionState.remove.map(x=>x.center));
- }
- window.scan2cadViewer?.setProtectedRegions(cleanRegionState.keep);
 }
 function invalidateManualRegionReview({keepPicker=false}={}){
  cleanGeneration++;
