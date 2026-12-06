@@ -11,6 +11,7 @@ import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
 import { renderCadFeatureTree as renderCadFeatureTreeModule } from './dist/app/cad-feature-tree.mjs';
+import { renderDraft as renderDraftModule } from './dist/app/draft-renderer.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -511,32 +512,9 @@ function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();w
  bindText($('calibration-report'),()=>a.source_kind==='DERIVED_CAD'?t("app.selectAsset.derived.model.units.mm.this.is.not.a"):a.calibrated?t("app.selectAsset.scale.is.saved.in.the.project"):t("app.selectAsset.scale.is.not.confirmed"));
  bindText($('asset'),()=>a.original_name);controls();updateWizardRunAvailability()}
 function renderDraft(doc){state.proposal=doc;
- bindText($('proposal'),()=>JSON.stringify(doc,null,2));$('params').replaceChildren();
- bindText($('cad-confirm-label'),()=>doc.family==='COAXIAL_THROUGH_BORE_SLEEVE'?
-  t("app.renderDraft.i.confirm.the.coaxial.sleeve.through.hole.axis"):
-  (doc.family==='ANGLE_BRACKET_L'?
-  t("app.renderDraft.i.confirm.the.l.bracket.arm.holes.and"):
-  (doc.family==='GENERAL_ARBITRARY'?
-  t("app.renderDraft.i.confirm.the.general.solid.proposal.and.its"):
-  (doc.family==='ORGANIC_SPLINE_PROFILE'?
-  t("app.renderDraft.i.confirm.the.organic.spline.profile.and.adjusted"):
-  (doc.family==='STEPPED_ROTARY_SHAFT'?
-  t("app.renderDraft.i.confirm.the.proposed.stepped.rotary.shaft"):
-  (doc.family==='CIRCULAR_FLANGE_BOLT_CIRCLE'?
-  t("app.renderDraft.i.confirm.the.proposed.flange.and.hole.pattern"):
-  (doc.family==='SWEPT_PIPE_ELBOW'?
-  t("app.renderDraft.i.confirm.the.proposed.elbow.including.its.bend"):
-  t("app.renderDraft.i.confirm.the.plate.with.four.through.holes"))))))));
- if(usesStoredProposalIr(doc.family)){
-  const note=document.createElement('p');note.className='muted';
-  bindText(note,()=>t("app.renderDraft.cad.will.be.built.from.the.exact.saved"));
-  const summary=document.createElement('pre');bindText(summary,()=>JSON.stringify(doc.parameters,null,2));
-  $('params').append(note,summary);
- }
- for(const k of (usesStoredProposalIr(doc.family)?[]:parameterKeys(doc.family))){const label=document.createElement('label');bindText(label,()=>labels[k]||k);
-  const input=document.createElement('input');input.id='value-'+k;input.type='number';input.step='any';input.min='0.000001';
-  input.value=String(doc.parameters[k]);label.append(input);$('params').append(label)}
- $('cad-confirm').checked=false;controls();
+ renderDraftModule({document,proposal:$('proposal'),params:$('params'),
+  confirmation:$('cad-confirm'),confirmationLabel:$('cad-confirm-label'),labels,bindText,
+  translate:key=>t(key),usesStoredProposalIr,parameterKeys,updateControls:controls},doc);
 }
 const renderSavedSurfaceQuestions=createSavedSurfaceQuestionRenderer({
  document,section:()=>$('wizard-saved-questions'),host:()=>$('wizard-saved-questions-list'),
