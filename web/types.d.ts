@@ -488,23 +488,6 @@ declare global {
       ): () => void;
     };
     Scan2CadCleaningSource?: { isOriginalRawAsset(asset: unknown): boolean };
-    Scan2CADCleaningHistory?: {
-      createHistory(limit?: number): {
-        push(regions: CleaningRegionState, assetId: string): void;
-        undo(assetId: string): CleaningRegionState | null;
-        canUndo(assetId: string): boolean;
-        clearAsset(assetId: string): void;
-        clear(): void;
-      };
-      createAssetStateStore(limit?: number): {
-        save(assetId: string, regions: CleaningRegionState): void;
-        load(assetId: string): CleaningRegionState;
-        push(regions: CleaningRegionState, assetId: string): void;
-        undo(assetId: string): CleaningRegionState | null;
-        canUndo(assetId: string): boolean;
-        clear(): void;
-      };
-    };
     Scan2CADSymmetryHeatmap: {
       buildSymmetryHeatmap(points: unknown, options: unknown): {
         mode: 'MIRROR_PLANE' | 'MIRROR_CROSS' | 'ROTATIONAL_AXIS';

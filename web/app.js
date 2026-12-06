@@ -4,6 +4,7 @@ import { waitForViewer } from './dist/app/viewer-readiness.mjs';
 import { createFriendlyErrorMessage, createRunErrorReporting } from './dist/app/run-error-reporting.mjs';
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
+import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
@@ -2765,7 +2766,7 @@ function confirmSymmetryMap(){
 }
 $('clean-symmetry-map-confirm')?.addEventListener('change',confirmSymmetryMap);
 const cleanRegionState={remove:[],keep:[]};
-const cleanRegionHistory=window.Scan2CADCleaningHistory.createAssetStateStore(50);
+const cleanRegionHistory=createAssetStateStore(50);
 let cleanRegionAssetId='';
 let cleanGeneration=0;
 function resetCleaningRegionsForAsset(){

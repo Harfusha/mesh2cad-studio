@@ -1,8 +1,7 @@
-(() => {
 type RegionState = CleaningRegionState;
 type RegionStroke = CleaningRegionStroke;
 
-interface HistoryApi {
+export interface HistoryApi {
   push(regions: RegionState, assetId: string): void;
   undo(assetId: string): RegionState | null;
   canUndo(assetId: string): boolean;
@@ -10,7 +9,7 @@ interface HistoryApi {
   clear(): void;
 }
 
-interface AssetStateStoreApi {
+export interface AssetStateStoreApi {
   save(assetId: string, regions: RegionState): void;
   load(assetId: string): RegionState;
   push(regions: RegionState, assetId: string): void;
@@ -24,13 +23,6 @@ interface HistoryEntry {
   regions: RegionState;
 }
 
-const root = globalThis as typeof globalThis & {
-  Scan2CADCleaningHistory?: {
-    createHistory(limit?: number): HistoryApi;
-    createAssetStateStore(limit?: number): AssetStateStoreApi;
-  };
-};
-
 function cloneStroke(stroke: RegionStroke): RegionStroke {
   return { ...stroke, center: [...stroke.center] };
 }
@@ -42,7 +34,7 @@ function cloneRegions(regions: RegionState): RegionState {
   };
 }
 
-function createHistory(limit = 50): HistoryApi {
+export function createHistory(limit = 50): HistoryApi {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("INVALID_HISTORY_LIMIT");
   const entries: HistoryEntry[] = [];
   return {
@@ -76,7 +68,7 @@ function createHistory(limit = 50): HistoryApi {
   };
 }
 
-function createAssetStateStore(limit = 50): AssetStateStoreApi {
+export function createAssetStateStore(limit = 50): AssetStateStoreApi {
   const history = createHistory(limit);
   const states = new Map<string, RegionState>();
   return {
@@ -114,6 +106,3 @@ function createAssetStateStore(limit = 50): AssetStateStoreApi {
     },
   };
 }
-
-root.Scan2CADCleaningHistory = { createHistory, createAssetStateStore };
-})();
