@@ -24,6 +24,7 @@ import { createCandidateResultController, renderCandidateView } from './dist/app
 import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
 import { ArtifactByteLimitError, createDeviationHeatmapLoader } from './dist/app/deviation-heatmap-loader.mjs';
 import { createMultiscanReviewRenderer } from './dist/app/multiscan-review-view.mjs';
+import { createMultiscanUploader } from './dist/app/multiscan-uploader.mjs';
 import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
 import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
@@ -1631,125 +1632,23 @@ if($('wizard-multiscan-adjust-apply'))$('wizard-multiscan-adjust-apply').onclick
 });
 
 
-async function uploadMultipleScans(files) {
- const generation=++savedProjectGeneration;
- const projectGeneration=projectSelectionGeneration;
- let projectId=state.project?.id||null;
- let uploadRevision=revision();
- const confirmedShareScale=$('wizard-multiscan-scale-confirm')?.checked===true;
- const stillSelected=()=>generation===savedProjectGeneration&&projectSelectionGeneration===projectGeneration&&
-  (!projectId||state.project?.id===projectId);
- const review=$('wizard-multiscan-review');
- if(review)review.hidden=true;
- run(async()=>{
-  if(!files.length)return;
-  let serverVersion;
-  try{serverVersion=await api('/version')}catch(error){
-   if(!stillSelected())return;
-   report(()=>error?.status===404?t("app.uploadMultipleScans.the.running.server.does.not.support.multiple.scan")
-    :t("app.uploadMultipleScans.the.server.version.could.not.be.verified.no"));
-   return;
-  }
-  if(!stillSelected())return;
-  if(serverVersion.capabilities?.multiscan_registration!==true){
-   report(()=>t("app.uploadMultipleScans.this.scan2cad.server.cannot.align.multiple.scans.no"));
-   return;
-  }
-  showScanUploadProgress(generation);
-  if(!state.project){
-   const name=t("copy.project")+files[0].name.replace(/\.[^/.]+$/,'');
-   const created=await api('/projects','POST',{name});
-   if(projectSelectionGeneration!==projectGeneration)return;
-   projectId=created.id;uploadRevision=created.revision||0;
-    state.project=created;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));updateRevision(uploadRevision);
-   bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:uploadRevision}));
-  }
-  projectId=projectId||state.project.id;
-  const existingAssets=await api(`/projects/${projectId}/assets`);
-  if(!stillSelected())return;
-  const existingWorkflows=await api(`/projects/${projectId}/workflows`);
-  const ids=originalScanAssetIds(existingAssets,existingWorkflows);
-  const previousScanIds=[...ids];
-  const firstBatch=ids.length===0;
-  if(ids.length+files.length>8)throw localizedError(()=>(t("app.uploadMultipleScans.a.project.can.contain.up.to.8.scans",{p1:ids.length})));
-  const uploadedAssets=[];
-  const describeIntake=doc=>{
-   const meta=doc?.intake_metadata||{};
-   const triangles=()=>(meta.triangle_count_status==='AVAILABLE'?t("app.uploadScanFile.triangles",{p1:meta.triangle_count}):t("app.uploadScanFile.triangle.count.unknown"));
-   const size=()=>(Number.isFinite(meta.file_size_bytes)?`${meta.file_size_bytes} B`:t("app.describeIntake.size.unknown"));
-   const points=()=>(Number.isFinite(meta.point_count)?t("app.describeIntake.points",{p1:meta.point_count}):t("app.describeIntake.point.count.unknown"));
-   const units=meta.units||'UNKNOWN';
-   const warning=()=>(Array.isArray(meta.warnings)&&meta.warnings.some(item=>String(item).includes('UNITS_NOT_DECLARED'))?t("app.describeIntake.units.unknown"):'');
-   return t("copy.units",{p1:meta.file_type||'SCAN',p2:size(),p3:points(),p4:triangles(),p5:units,p6:warning()});
-  };
-  for(let i=0;i<files.length;i++){
-   const file=files[i];
-   if(stillSelected()&&$('wizard-upload-filename'))bindText($('wizard-upload-filename'),()=>t("app.uploadMultipleScans.uploading.scan.of",{p1:i+1,p2:files.length,p3:file.name}));
-   if(stillSelected()&&$('wizard-upload-percent'))bindText($('wizard-upload-percent'),()=>t("app.uploadMultipleScans.scan.of.complete",{p1:i,p2:files.length}));
-   if(stillSelected()&&$('wizard-upload-bar'))$('wizard-upload-bar').removeAttribute('value');
-   const doc=await api(`/projects/${projectId}/upload?expected_revision=${uploadRevision}&filename=${encodeURIComponent(file.name)}`,
-                      'POST',file.slice(),true);
-   uploadRevision=doc.revision;
-   if(stillSelected()&&$('wizard-upload-bar'))$('wizard-upload-bar').value=Math.round((i+1)/files.length*100);
-   if(stillSelected()&&$('wizard-upload-percent'))bindText($('wizard-upload-percent'),()=>t("app.uploadMultipleScans.scan.of.complete",{p1:i+1,p2:files.length}));
-   if(stillSelected())updateRevision(doc.revision);
-   ids.push(doc.asset_id);uploadedAssets.push(doc);
-   if(stillSelected()&&!$('asset-list').querySelector(`option[value="${doc.asset_id}"]`))$('asset-list').add(translatedOption(()=>doc.original_name,doc.asset_id));
-  }
-  const allAssets=[...existingAssets,...uploadedAssets];
-  let sharedScaleMessage=()=>('');
-  const shareScale=$('wizard-multiscan-scale-confirm');
-  if(firstBatch){
-   if(stillSelected()&&shareScale)shareScale.checked=false;
-   sharedScaleMessage = ()=>(t("app.uploadMultipleScans.the.first.scans.have.no.saved.scale.confirm"));
-  }else if(confirmedShareScale){
-   const sourceAssetId=previousScanIds.find(id=>allAssets.some(asset=>
-    asset.asset_id===id&&asset.source_kind==='SCAN'&&asset.calibrated===true));
-   const commonScale=sourceAssetId
-    ?confirmedCommonScanScale(allAssets,previousScanIds,sourceAssetId):null;
-   const targetAssetIds=uploadedAssets.filter(asset=>asset.calibrated!==true).map(asset=>asset.asset_id);
-   if(commonScale&&targetAssetIds.length){
-    const result=await api(`/projects/${projectId}/calibrate/shared`,'POST',{
-     expected_revision:uploadRevision,source_asset_id:commonScale.source_asset_id,
-     target_asset_ids:targetAssetIds,user_confirmed:true,
-     confirmation_method:'USER_CONFIRMED_SAME_SCALE_AS',
-    });
-    if(!Number.isInteger(result.revision)||result.method!=='USER_CONFIRMED_SAME_SCALE_AS')
-     throw localizedError(()=>(t("app.uploadMultipleScans.a.shared.scale.could.not.be.confirmed.safely")));
-    uploadRevision=result.revision;
-    if(stillSelected())updateRevision(result.revision);
-    for(const asset of allAssets.filter(item=>targetAssetIds.includes(item.asset_id))){
-     asset.calibrated=true;asset.scale_mm_per_source_unit=result.scale_mm_per_source_unit;
-     asset.scale_reference_id=result.reference_id;
-    }
-    sharedScaleMessage = ()=>(t("app.uploadMultipleScans.new.scans.inherited.the.scale.from.confirmed.scan",{p1:sourceAssetId}));
-   }else if(!commonScale){
-    sharedScaleMessage = ()=>(t("app.uploadMultipleScans.a.shared.scale.could.not.be.verified.safely"));
-   }else{
-    sharedScaleMessage = ()=>(t("app.uploadMultipleScans.the.new.scans.declare.their.scale.in.the"));
-   }
-   if(stillSelected())shareScale.checked=false;
-  }
-  if(!stillSelected())return;
-  state.pendingMultiscanAssetIds=[...ids];
-  state.pendingMultiscanCalibratedIds=new Set(ids.filter(id=>allAssets.some(asset=>asset.asset_id===id&&asset.calibrated)));
-  const firstNeedsCalibration=ids.find(id=>!state.pendingMultiscanCalibratedIds.has(id));
-  const selectedAsset=allAssets.find(asset=>asset.asset_id===(firstNeedsCalibration||ids[0]));
-  if(selectedAsset){selectAsset(selectedAsset);$('asset-list').value=selectedAsset.asset_id;}
-  if(firstBatch){
-   const preview=await api(`/projects/${projectId}/assets/${uploadedAssets[0].asset_id}/preview?max_points=5000`);
-   if(!stillSelected())return;
-   window.scan2cadViewer?.setPreview(preview);
-   setWizardStep(2);updateWizardRunAvailability();
-   const intake=uploadedAssets.map((doc,index)=>`${index+1}. ${describeIntake(doc)}`).join('\n');
-   report(()=>t("app.uploadMultipleScans.uploaded.scans.choose.their.units.then.review.overlap",{p1:files.length,p2:intake,p3:sharedScaleMessage()}));
-   return;
-  }
-  setWizardStep(2);updateWizardRunAvailability();
-  report(()=>t("app.uploadMultipleScans.added.scans.existing.calibrations.remain.saved",{p1:files.length,p2:sharedScaleMessage()||t("app.uploadMultipleScans.calibrate.each.new.scan.separately")}));
- },stillSelected).finally(()=>clearScanUploadProgress(generation));
-}
-
+const multipleScanUploader=createMultiscanUploader({
+ api,element:id=>$(id),bindText,translateOption:translatedOption,
+ getProject:()=>state.project,setProject:project=>{state.project=project;},
+ projectSelectionGeneration:()=>projectSelectionGeneration,
+ nextUploadGeneration:()=>++savedProjectGeneration,currentUploadGeneration:()=>savedProjectGeneration,
+ revision,updateRevision,showProgress:showScanUploadProgress,clearProgress:clearScanUploadProgress,
+ setPendingAssetIds:ids=>{state.pendingMultiscanAssetIds=ids;},
+ setPendingCalibratedIds:ids=>{state.pendingMultiscanCalibratedIds=ids;},
+ selectAsset,setWizardStep,updateWizardRunAvailability,
+ setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
+ originalScanAssetIds,confirmedCommonScanScale,
+ onProjectCreated:(project,revision)=>{
+  syncWorkspaceProjectVisibility(document,project,bindText,key=>t(key));updateRevision(revision);
+  bindText($('project'),()=>t('copy.revision.c782b8',{p1:project.name,p2:revision}));
+ },report:render=>report(render),run,
+});
+function uploadMultipleScans(files){multipleScanUploader(files);}
 if($('wizard-multiscan-confirm'))$('wizard-multiscan-confirm').onclick=()=>{
  const current=state.multiscan;
  const projectId=state.project?.id;

@@ -16,6 +16,7 @@ const { createApiClient } = await import(new URL("../web/dist/app/api-client.mjs
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
+const multiscanUploader = readFileSync(path.resolve("web/app/multiscan-uploader.mts"), "utf8");
 const wizardDownloadOptions = readFileSync(path.resolve("web/app/wizard-download-options.mts"), "utf8");
 const candidateResultRenderer = readFileSync(path.resolve("web/app/candidate-result.mts"), "utf8");
 const studioApplication = `${app}\n${multiscanCapability}\n${wizardDownloadOptions}`;
@@ -127,12 +128,9 @@ test('additional scans reuse a shared confirmed scale only after explicit user c
     {scale_mm_per_source_unit:1, reference_id:'Creality Ferret', source_asset_id:'scan-a'}, null, null,
   ]);
 
-  const uploadStart = app.indexOf('async function uploadMultipleScans');
-  const uploadEnd = app.indexOf("if($('wizard-multiscan-confirm'))", uploadStart);
-  const upload = app.slice(uploadStart, uploadEnd);
-  assert.match(upload, /wizard-multiscan-scale-confirm/);
-  assert.match(upload, /\/calibrate/);
-  assert.match(upload, /USER_CONFIRMED_SAME_SCALE_AS/);
+  assert.match(multiscanUploader, /wizard-multiscan-scale-confirm/);
+  assert.match(multiscanUploader, /\/calibrate/);
+  assert.match(multiscanUploader, /USER_CONFIRMED_SAME_SCALE_AS/);
 
   const projectRoutes = readFileSync(path.resolve('scan2cad_recovery/routes/projects.py'), 'utf8');
   assert.match(projectRoutes, /["']scale_mm_per_source_unit["']:\s*float\(row\[["']scale["']\]\)/);
@@ -265,15 +263,13 @@ test('scan upload control is a native keyboard-accessible button', () => {
 
 test('single and multiple scan uploads pass a sliced file without copying it into an ArrayBuffer', async () => {
   const singleStart = app.indexOf('async function uploadScanFile(file) {');
-  const multiStart = app.indexOf('async function uploadMultipleScans(files) {');
   assert.notEqual(singleStart, -1);
-  assert.notEqual(multiStart, -1);
   const single = app.slice(singleStart, app.indexOf('\nfunction uploadScanFiles', singleStart));
-  const multiple = app.slice(multiStart, app.indexOf('\nfunction ', multiStart + 10));
+  assert.match(app, /createMultiscanUploader/);
   assert.match(singleScanUploader, /'POST',\s*input\.file\.slice\(\),\s*true/);
-  assert.match(multiple, /'POST',\s*file\.slice\(\),\s*true/);
+  assert.match(multiscanUploader, /'POST', file\.slice\(\), true/);
   assert.doesNotMatch(single, /file\.arrayBuffer\(\)/);
-  assert.doesNotMatch(multiple, /file\.arrayBuffer\(\)/);
+  assert.doesNotMatch(multiscanUploader, /file\.arrayBuffer\(\)/);
 
   const payload = new Blob(['large scan']);
   let request: RequestInit | undefined;
