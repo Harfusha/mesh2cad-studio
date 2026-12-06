@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderFourPartReview } from '../web/dist/app/cleaning-sector-review.mjs';
+import {
+  renderAxisProposal,
+  renderFourPartReview,
+} from '../web/dist/app/cleaning-sector-review.mjs';
 
 interface Card {
   className: string;
@@ -37,4 +40,69 @@ test('four-part review keeps translations live and omits unavailable counts', ()
   assert.equal(cards[1]?.textContent, 'en:app.renderFourPartReview.part.2: en:copy.no.evidence');
   language = 'cs';
   assert.equal(cards[0]?.render?.(), 'cs:app.renderFourPartReview.part.1: 75cs:copy.similaritycs:app.renderFourPartReview.points:12');
+});
+
+test('axis proposal updates registered controls and rejects missing axes before mutation', () => {
+  const cards: Card[] = [];
+  const elements = new Map<string, Card>();
+  const inputs = new Map<string, { value: string }>();
+  const axisState = { axisOrigin: null as unknown, axisDirection: null as unknown, crossNormals: [[1, 0, 0]] as unknown };
+  const appliedSpaces: string[] = [];
+  let previewUpdates = 0;
+  const container = {
+    replaceChildren: () => { cards.length = 0; },
+    appendChild: (card: Card) => { cards.push(card); return card; },
+  };
+  const deps = {
+    container: container as unknown as HTMLElement,
+    createCard: makeCard as unknown as () => HTMLDivElement,
+    element: (id: string) => {
+      let found = elements.get(id);
+      if (!found) { found = makeCard(); elements.set(id, found); }
+      return found as unknown as HTMLElement;
+    },
+    input: (id: string) => {
+      let found = inputs.get(id);
+      if (!found) { found = { value: '' }; inputs.set(id, found); }
+      return found as unknown as HTMLInputElement;
+    },
+    axisState,
+    applyCoordinateSpace: (space: string) => {
+      appliedSpaces.push(space);
+      return () => 'mm';
+    },
+    formatVector: (vector: unknown) => JSON.stringify(vector),
+    updateAxisGizmoPreview: () => { previewUpdates += 1; },
+    bindText: (element: Element | null, render: () => string) => {
+      if (!element) return;
+      const card = element as unknown as Card;
+      card.render = render;
+      card.textContent = render();
+    },
+    translate: (key: string, values?: Record<string, string | number>) =>
+      `en:${key}${values ? `:${values['p1']}` : ''}`,
+  };
+
+  assert.equal(renderAxisProposal(deps, {}), false);
+  assert.deepEqual(appliedSpaces, []);
+  assert.deepEqual(axisState.crossNormals, [[1, 0, 0]]);
+
+  assert.equal(renderAxisProposal(deps, {
+    initial_axis: { origin: [1, 2, 3], direction: [0, 0, 1] },
+    axis: { origin: [2, 3, 4], direction: [0, 0, 1] },
+    coordinate_space: 'MM',
+    suggested_adjustment: { translation: [1.23456, null, -2], rotation_degrees: [1.23456, 0, -0.0004] },
+    sector_point_counts: [10],
+    sector_profile_similarity: [0.5],
+  }), true);
+  assert.deepEqual(axisState.axisOrigin, [1, 2, 3]);
+  assert.deepEqual(axisState.axisDirection, [0, 0, 1]);
+  assert.equal(axisState.crossNormals, null);
+  assert.deepEqual(appliedSpaces, ['MM']);
+  assert.equal(inputs.get('clean-axis-tx')?.value, '1.2346');
+  assert.equal(inputs.get('clean-axis-ty')?.value, '0.0000');
+  assert.equal(inputs.get('clean-axis-rx')?.value, '1.235');
+  assert.equal(elements.get('clean-axis-center')?.textContent.includes('2,3,4'), true);
+  assert.equal(cards.length, 4);
+  assert.equal(previewUpdates, 1);
 });

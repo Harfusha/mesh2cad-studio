@@ -7,7 +7,7 @@ import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
-import { renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
+import { renderAxisProposal as renderAxisProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2576,21 +2576,12 @@ function applyCleaningCoordinateSpace(space){
  return unit();
 }
 function renderAxisProposal(result){
- const initial=result.initial_axis||result.gizmo_center||result.axis;
- if(!initial)return false;
- cleanState.axisOrigin=initial.origin;cleanState.axisDirection=initial.direction;cleanState.crossNormals=null;
- const coordinateSpace=result.coordinate_space||'SOURCE_UNITS';
- applyCleaningCoordinateSpace(coordinateSpace);
- const unit=()=>cleaningUnits.coordinateUnitLabel(coordinateSpace);
- bindText($('clean-axis-center'),()=>`${result.gizmo==='line'?t("copy.axis.point"):t("app.renderAxisProposal.cross.center")} (${unit()}): ${fmtCleanVector(initial.origin)}. `+
-  t("app.renderAxisProposal.adjusted.proposal",{p1:fmtCleanVector(result.axis?.origin||initial.origin)}));
- const adjustment=result.suggested_adjustment||{};
- const translation=adjustment.translation||[0,0,0],rotation=adjustment.rotation_degrees||[0,0,0];
- ['tx','ty','tz'].forEach((k,i)=>$('clean-axis-'+k).value=Number(translation[i]||0).toFixed(4));
- ['rx','ry','rz'].forEach((k,i)=>$('clean-axis-'+k).value=Number(rotation[i]||0).toFixed(3));
- updateAxisGizmoPreview();
- renderFourPartReview(result.sector_point_counts||[],result.sector_profile_similarity||[]);
- return true;
+ return renderAxisProposalModule({
+  container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
+  translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>$(id),
+  axisState:cleanState,applyCoordinateSpace:applyCleaningCoordinateSpace,formatVector:fmtCleanVector,
+  updateAxisGizmoPreview
+ },result);
 }
 function renderFourPartReview(counts,similarities){
  renderFourPartReviewModule({
