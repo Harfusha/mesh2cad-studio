@@ -14,6 +14,7 @@ import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
 import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
+import { applyCopilotResponse, parseCopilotResponse } from './dist/app/copilot-message-actions.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2248,11 +2249,11 @@ async function sendCopilotMessage() {
 
  run(async () => {
   try {
-   const res = await api(`/projects/${projectId}/ai/copilot-tune`, 'POST', {
+   const res = parseCopilotResponse(await api(`/projects/${projectId}/ai/copilot-tune`, 'POST', {
     message: msg,
     candidate_id: candidateId,
     expected_revision: expectedRevision,
-   });
+   }));
 
    thinkingDiv?.remove();
    if (!isCurrent()) return;
@@ -2293,44 +2294,14 @@ async function sendCopilotMessage() {
     history.scrollTop = history.scrollHeight;
    }
 
-   if (res.action === 'PROPOSAL') {
-    updateRevision(res.proposal_revision ?? res.revision);
-    const preview = await api(`/projects/${projectId}/candidate-changes/${res.proposal_id}?expected_revision=${encodeURIComponent(revision())}`);
-    if (!isCurrent()) return;
-    showCopilotChangePreview(preview, msg);
-    report(()=>t("app.sendCopilotMessage.change.proposal.ready.for.review.a.candidate.is"));
-   } else if (res.action === 'MODEL_UPDATED') {
-    updateRevision(res.revision);
-    state.candidate = {
-     ...state.candidate,
-     candidate_id: res.candidate_id,
-     artifacts: res.artifacts,
-     validation: res.validation,
-    };
-
-    await loadModelPreview(projectId,res.candidate_id,isCurrent);
-    if (!isCurrent()) return;
-
-    // Update downloads grid
-    renderWizardDownloads({
-     candidate_id: res.candidate_id,
-     artifacts: res.artifacts,
-    });
-
-    // Update metrology stats card if volume exists
-    if (res.validation?.volume_mm3 && $('m-stat-volume')) {
-     bindText($('m-stat-volume'),()=>`${Math.round(res.validation.volume_mm3).toLocaleString()} mm³`);
-    }
-
-    const candidates = await refreshCandidates();
-    if (!isCurrent()) return;
-    if (candidates.some(candidate => candidate.candidate_id === res.candidate_id)) {
-     $('candidate-list').value = res.candidate_id;
-    }
-    report(()=>t("app.sendCopilotMessage.the.ai.assistant.updated.the.cad.model.to"));
-   } else {
-    report(()=>t("app.sendCopilotMessage.ai.consultation.complete"));
-   }
+   await applyCopilotResponse(res,msg,{
+    projectId,revision,current:isCurrent,currentCandidate:()=>state.candidate,setCandidate:candidate=>{state.candidate=candidate;},
+    api:path=>api(path),updateRevision,showChangePreview:showCopilotChangePreview,
+    loadModelPreview,renderWizardDownloads,
+    setVolume:volume=>{if($('m-stat-volume'))bindText($('m-stat-volume'),()=>`${Math.round(volume).toLocaleString()} mm³`);},
+    refreshCandidates,setSelectedCandidateId:candidateId=>{$('candidate-list').value=candidateId;},
+    report:key=>report(()=>t(key)),
+   });
   } catch (err) {
    thinkingDiv?.remove();
    if (!isCurrent()) return;
