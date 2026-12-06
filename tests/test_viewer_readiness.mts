@@ -40,10 +40,12 @@ test('candidate previews wait for viewer registration before rendering API resul
   const preview = readFileSync(new URL('../web/app/candidate-preview.mts', import.meta.url), 'utf8');
 
   assert.match(app, /createCandidatePreviewLoader/);
-  assert.match(app, /waitForViewer:\(\)=>waitForViewer\(window\)/);
+  assert.match(app, /createCandidateModelPreviewLoader/);
   assert.match(preview, /viewer\s*=\s*await deps\.waitForViewer\(\)/);
+  assert.match(app, /waitForViewer:\(\)=>waitForViewer\(window\)/);
   assert.match(preview, /viewer\.setPreview\(results\[0\]\.value\)/);
   assert.match(preview, /viewer\.setCadPreview\(results\[1\]\.value\)/);
+  assert.match(preview, /viewer\.setCadPreview\(preview\)/);
 });
 
 test('viewer wait rejects readiness events without an API', async () => {

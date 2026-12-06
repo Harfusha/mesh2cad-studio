@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createCandidatePreviewLoader,
+  createCandidateModelPreviewLoader,
   type CandidatePreviewDependencies,
   type CandidatePreviewViewer,
 } from '../web/dist/app/candidate-preview.mjs';
@@ -119,4 +120,63 @@ test('partial preview failure keeps the available model and reports retryable sc
   assert.equal(instance.calls.some(([name]) => name === 'setCadPreview'), true);
   assert.ok(instance.feedback.some(item => item.key === 'viewer.scanPreviewFailed' && item.retry));
   assert.match(instance.status.textContent, /model\.loaded\.for\.review/);
+});
+
+test('candidate CAD preview applies only after viewer readiness and restores current evidence', async () => {
+  const pendingViewer = deferred<CandidatePreviewViewer>();
+  const calls: string[] = [];
+  const preview = { cad: true };
+  let renderedCad: unknown;
+  let previewGeneration = 0;
+  const loader = createCandidateModelPreviewLoader({
+    projectId: () => 'project-a',
+    projectGeneration: () => 1,
+    candidateGeneration: () => 1,
+    previewGeneration: () => previewGeneration,
+    beginPreview: () => ++previewGeneration,
+    requestPreview: async () => preview,
+    waitForViewer: () => pendingViewer.promise,
+    currentCandidate: () => candidate,
+    restoreEvidence: value => calls.push(`restoreEvidence:${value.candidate_id}`),
+    clearCadPreview: () => calls.push('clearCadPreview'),
+    setFeedback: key => calls.push(`feedback:${key ?? 'null'}`),
+  });
+  const work = loader('project-a', 'candidate-a');
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 0);
+
+  const viewer: CandidatePreviewViewer = {
+    setPreview: () => {},
+    setCadPreview: (value: unknown) => { renderedCad = value; calls.push('setCadPreview'); },
+  };
+  pendingViewer.resolve(viewer);
+  assert.equal(await work, preview);
+  assert.equal(renderedCad, preview);
+  assert.deepEqual(calls, ['setCadPreview', 'restoreEvidence:candidate-a', 'feedback:null']);
+});
+
+test('stale candidate CAD preview does not wait for or mutate a newer selection', async () => {
+  let candidateGeneration = 1;
+  let previewGeneration = 0;
+  let viewerWaits = 0;
+  const calls: unknown[][] = [];
+  const loader = createCandidateModelPreviewLoader({
+    projectId: () => 'project-a',
+    projectGeneration: () => 1,
+    candidateGeneration: () => candidateGeneration,
+    previewGeneration: () => previewGeneration,
+    beginPreview: () => ++previewGeneration,
+    requestPreview: async () => ({ cad: true }),
+    waitForViewer: async () => { viewerWaits++; return { setPreview() {}, setCadPreview() {} }; },
+    currentCandidate: () => candidate,
+    restoreEvidence: value => calls.push(['restoreEvidence', value.candidate_id]),
+    clearCadPreview: () => calls.push(['clearCadPreview']),
+    setFeedback: key => calls.push(['feedback', key ?? null]),
+  });
+  const work = loader('project-a', 'candidate-a');
+  candidateGeneration++;
+
+  assert.equal(await work, null);
+  assert.equal(viewerWaits, 0);
+  assert.deepEqual(calls, []);
 });

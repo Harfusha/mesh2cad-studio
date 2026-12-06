@@ -5,6 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { createCandidateResultController, type CandidateResultDependencies } from "../web/dist/app/candidate-result.mjs";
 import {
+  createCandidateModelPreviewLoader,
   createCandidatePreviewLoader,
   type CandidatePreviewViewer,
 } from "../web/dist/app/candidate-preview.mjs";
@@ -188,6 +189,34 @@ function fixture(api: Api): Fixture {
     bindText: (node, render) => context.bindText(node as unknown as MockNode, render),
     element: id => $(id) as unknown as Element,
     translate: key => key,
+  });
+  context.loadModelPreview = createCandidateModelPreviewLoader({
+    projectId: () => context.state.project.id,
+    projectGeneration: () => context.projectSelectionGeneration,
+    candidateGeneration: () => context.candidateSelectionGeneration,
+    previewGeneration: () => context.candidatePreviewGeneration,
+    beginPreview: () => {
+      const generation = ++context.candidatePreviewGeneration;
+      context.window.scan2cadViewer['clearCadPreview']?.();
+      context.bindText($('viewer-preview-feedback'), () => 'viewer.loadingModel');
+      return generation;
+    },
+    requestPreview: (projectId, candidateId) =>
+      api(`/projects/${projectId}/cad/candidates/${encodeURIComponent(candidateId)}/preview`),
+    waitForViewer: () => context.waitForViewer(context.window),
+    currentCandidate: () => context.state.candidate,
+    restoreEvidence: doc => {
+      const candidate = doc as Candidate;
+      context.window.scan2cadViewer['setUnknownRegions']?.(
+        context.window.Scan2CADUnknownRegionGeometry.candidateUnknownRegions(candidate),
+      );
+      context.window.scan2cadViewer['setObservedOpenBoundaries']?.(
+        context.window.Scan2CADUnknownRegionGeometry.candidateObservedOpenBoundaries(candidate),
+      );
+      context.window.scan2cadViewer['setGeometryEvidence']?.(candidate.validation?.geometry_evidence ?? null);
+    },
+    clearCadPreview: () => context.window.scan2cadViewer['clearCadPreview']?.(),
+    setFeedback: key => context.bindText($('viewer-preview-feedback'), () => key ?? ''),
   });
 
   vm.runInNewContext(production, context as unknown as vm.Context, { filename: "app-guided-selection.js" });

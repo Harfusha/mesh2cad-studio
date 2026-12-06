@@ -21,7 +21,7 @@ import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES, RECO
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
 import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
-import { createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
+import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
 import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
 import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
@@ -379,6 +379,15 @@ const reconstructionJobPoller=createReconstructionJobPoller({
  wait:milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds))
 });
 const pollReconstructionJob=reconstructionJobPoller.poll;
+const loadModelPreview=createCandidateModelPreviewLoader({
+ projectId:()=>state.project?.id,projectGeneration:()=>projectSelectionGeneration,
+ candidateGeneration:()=>candidateSelectionGeneration,previewGeneration:()=>candidatePreviewGeneration,
+ beginPreview:()=>beginCandidatePreview(),
+ requestPreview:(projectId,candidateId)=>api(`/projects/${projectId}/cad/candidates/${encodeURIComponent(candidateId)}/preview`,'GET',null,false,20_000),
+ waitForViewer:()=>waitForViewer(window),currentCandidate:()=>state.candidate,
+ restoreEvidence:restoreCandidatePreviewEvidence,clearCadPreview:()=>window.scan2cadViewer?.clearCadPreview?.(),
+ setFeedback:setCandidatePreviewFeedback
+});
 const showCandidateResult=createCandidateResultController({
  state,currentProject:()=>state.project,projectGeneration:()=>projectSelectionGeneration,
  candidateGeneration:()=>candidateSelectionGeneration,updateRevision,
@@ -710,29 +719,6 @@ function restoreCandidatePreviewEvidence(doc){
  window.scan2cadViewer?.setUnknownRegions(window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(doc)||[]);
  window.scan2cadViewer?.setObservedOpenBoundaries(window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(doc)||[]);
  window.scan2cadViewer?.setGeometryEvidence(doc.validation?.geometry_evidence||doc.lineage?.geometry_evidence||null);
-}
-async function loadModelPreview(projectId,candidateId,stillSelected=()=>true){
- const projectGeneration=projectSelectionGeneration,selectionGeneration=candidateSelectionGeneration;
- const generation=beginCandidatePreview();
- const isCurrent=()=>generation===candidatePreviewGeneration&&state.project?.id===projectId&&
-  projectGeneration===projectSelectionGeneration&&selectionGeneration===candidateSelectionGeneration&&stillSelected();
- try{
-  const preview=await api(`/projects/${projectId}/cad/candidates/${encodeURIComponent(candidateId)}/preview`,'GET',null,false,20_000);
-  if(!isCurrent())return null;
-  const viewer=await waitForViewer(window);
-  if(!isCurrent())return null;
-  viewer.setCadPreview(preview);
-  if(state.candidate?.candidate_id===candidateId)restoreCandidatePreviewEvidence(state.candidate);
-  setCandidatePreviewFeedback();return preview;
- }catch(error){
-  if(isCurrent()){
-   window.scan2cadViewer?.clearCadPreview?.();
-   setCandidatePreviewFeedback('viewer.previewFailed',()=>{
-    if(isCurrent())return loadModelPreview(projectId,candidateId,stillSelected);
-   });
-  }
-  return null;
- }
 }
 const loadCandidatePreviews=createCandidatePreviewLoader({
  generation:()=>candidatePreviewGeneration,beginPreview:beginCandidatePreview,

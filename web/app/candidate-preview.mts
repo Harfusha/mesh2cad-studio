@@ -22,6 +22,20 @@ export interface CandidatePreviewDependencies {
   translate(key: string, values?: Record<string, string>): string;
 }
 
+export interface CandidateModelPreviewDependencies {
+  projectId(): string | undefined;
+  projectGeneration(): number;
+  candidateGeneration(): number;
+  previewGeneration(): number;
+  beginPreview(): number;
+  requestPreview(projectId: string, candidateId: string): Promise<unknown>;
+  waitForViewer(): Promise<CandidatePreviewViewer>;
+  currentCandidate(): CandidatePreviewDocument | null;
+  restoreEvidence(candidate: CandidatePreviewDocument): void;
+  clearCadPreview(): void;
+  setFeedback(key?: string, retry?: () => Promise<void>): void;
+}
+
 export function createCandidatePreviewLoader(deps: CandidatePreviewDependencies) {
   return async function loadCandidatePreviews(
     candidate: CandidatePreviewDocument,
@@ -78,6 +92,42 @@ export function createCandidatePreviewLoader(deps: CandidatePreviewDependencies)
       ));
     } else {
       deps.setFeedback();
+    }
+  };
+}
+
+export function createCandidateModelPreviewLoader(deps: CandidateModelPreviewDependencies) {
+  return async function loadModelPreview(
+    projectId: string,
+    candidateId: string,
+    stillSelected: () => boolean = () => true,
+  ): Promise<unknown | null> {
+    const projectGeneration = deps.projectGeneration();
+    const candidateGeneration = deps.candidateGeneration();
+    const generation = deps.beginPreview();
+    const isCurrent = (): boolean => generation === deps.previewGeneration()
+      && deps.projectId() === projectId
+      && deps.projectGeneration() === projectGeneration
+      && deps.candidateGeneration() === candidateGeneration
+      && stillSelected();
+    try {
+      const preview = await deps.requestPreview(projectId, candidateId);
+      if (!isCurrent()) return null;
+      const viewer = await deps.waitForViewer();
+      if (!isCurrent()) return null;
+      viewer.setCadPreview(preview);
+      const candidate = deps.currentCandidate();
+      if (candidate?.candidate_id === candidateId) deps.restoreEvidence(candidate);
+      deps.setFeedback();
+      return preview;
+    } catch {
+      if (isCurrent()) {
+        deps.clearCadPreview();
+        deps.setFeedback('viewer.previewFailed', async () => {
+          if (isCurrent()) await loadModelPreview(projectId, candidateId, stillSelected);
+        });
+      }
+      return null;
     }
   };
 }
