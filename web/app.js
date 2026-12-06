@@ -14,7 +14,8 @@ import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
 import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
-import { applyCopilotResponse, parseCopilotResponse } from './dist/app/copilot-message-actions.mjs';
+import { applyCopilotResponse } from './dist/app/copilot-message-actions.mjs';
+import { createCopilotMessageHandler } from './dist/app/copilot-message.mjs';
 import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
@@ -2208,105 +2209,24 @@ const copilotChangeActions = createCopilotChangeActions({
  sendCopilotMessage: () => { void sendCopilotMessage(); },
 });
 
-async function sendCopilotMessage() {
- const inp = $('copilot-input');
- if (!inp) return;
- const msg = inp.value.trim();
- if (!msg) return;
- if (!state.project) {
-  report(()=>t("app.sendCopilotMessage.select.or.create.a.project.first"));
-  return;
- }
-
- const projectId = state.project.id;
- const projectGeneration = projectSelectionGeneration;
- const candidateGeneration = candidateSelectionGeneration;
- const candidateId = state.candidate?.candidate_id || $('candidate-list')?.value || null;
- const expectedRevision = revision();
- const isCurrent = () => state.project?.id === projectId &&
-  projectSelectionGeneration === projectGeneration &&
-  candidateSelectionGeneration === candidateGeneration;
-
- const history = $('copilot-chat-history');
- let thinkingDiv;
- if (history) {
-  const userDiv = document.createElement('div');
-  userDiv.className = 'copilot-message copilot-message-user';
-  appendLocalizedCopilotMessage(userDiv, ()=>t("copy.you"), msg);
-  history.appendChild(userDiv);
-
-  thinkingDiv = document.createElement('div');
-  thinkingDiv.id = 'copilot-thinking';
-  thinkingDiv.className = 'copilot-message copilot-message-thinking';
-  appendLocalizedCopilotMessage(thinkingDiv, ()=>t("app.sendCopilotMessage.ai.assistant"), ()=>t("app.sendCopilotMessage.analyzing.cad.geometry.with.the.configured.local.model"));
-  history.appendChild(thinkingDiv);
-  history.scrollTop = history.scrollHeight;
- }
-
- inp.value = '';
-
- run(async () => {
-  try {
-   const res = parseCopilotResponse(await api(`/projects/${projectId}/ai/copilot-tune`, 'POST', {
-    message: msg,
-    candidate_id: candidateId,
-    expected_revision: expectedRevision,
-   }));
-
-   thinkingDiv?.remove();
-   if (!isCurrent()) return;
-
-   if (history) {
-    const aiDiv = document.createElement('div');
-    aiDiv.className = 'copilot-message copilot-message-assistant';
-    appendLocalizedCopilotMessage(aiDiv, ()=>t("app.sendCopilotMessage.ai.assistant"), res.reply);
-    const replyText = typeof res.reply === 'string' ? res.reply : '';
-    const codeMatch = replyText.match(/```(?:python)?\s*([\s\S]*?)```/) || (replyText.includes('cadquery') || replyText.includes('import cq'));
-    if (codeMatch) {
-     const extractedCode = typeof codeMatch === 'object' && codeMatch[1] ? codeMatch[1].trim() : replyText.trim();
-     if (extractedCode.includes('cq') || extractedCode.includes('cadquery')) {
-      const actBar = document.createElement('div');
-      actBar.className = 'copilot-code-actions';
-      const applyBtn = document.createElement('button');
-      applyBtn.type = 'button';
-      applyBtn.className = 'btn-apply-to-editor';
-      bindText(applyBtn,()=>t("app.sendCopilotMessage.copy.to.code.editor"));
-      applyBtn.onclick = () => {
-       if (!isCurrent()) return;
-       const editor = $('hub-code-editor');
-       const details = $('hub-code-details');
-       if (editor) {
-        editor.value = extractedCode;
-        if (details) details.open = true;
-        editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        const status = $('hub-code-status');
-        if (status) bindText(status,()=>t("app.sendCopilotMessage.code.inserted.from.the.ai.assistant.click.build"));
-        report(()=>t("app.sendCopilotMessage.ai.generated.cadquery.code.copied.to.the.editor"));
-       }
-      };
-      actBar.appendChild(applyBtn);
-      aiDiv.appendChild(actBar);
-     }
-    }
-    history.appendChild(aiDiv);
-    history.scrollTop = history.scrollHeight;
-   }
-
-   await applyCopilotResponse(res,msg,{
-    projectId,revision,current:isCurrent,currentCandidate:()=>state.candidate,setCandidate:candidate=>{state.candidate=candidate;},
-    api:path=>api(path),updateRevision,showChangePreview:showCopilotChangePreview,
-    loadModelPreview,renderWizardDownloads,
-    setVolume:volume=>{if($('m-stat-volume'))bindText($('m-stat-volume'),()=>`${Math.round(volume).toLocaleString()} mm³`);},
-    refreshCandidates,setSelectedCandidateId:candidateId=>{$('candidate-list').value=candidateId;},
-    report:key=>report(()=>t(key)),
-   });
-  } catch (err) {
-   thinkingDiv?.remove();
-   if (!isCurrent()) return;
-   report(()=>t("copy.ai.assistant.error",{p1:err.message}));
-  }
- });
-}
+const sendCopilotMessage=createCopilotMessageHandler({
+ document,
+ input:()=>{const input=$('copilot-input');return input instanceof HTMLInputElement?input:null;},
+ history:()=>$('copilot-chat-history'),element:id=>$(id),
+ currentProject:()=>state.project?{id:state.project.id}:null,
+ currentCandidateId:()=>state.candidate?.candidate_id||$('candidate-list')?.value||null,
+ projectSelectionGeneration:()=>projectSelectionGeneration,candidateSelectionGeneration:()=>candidateSelectionGeneration,
+ revision,api:(path,method,body)=>api(path,method,body),run,
+ appendMessage:appendLocalizedCopilotMessage,bindText,translate:(key,values)=>t(key,values),report,
+ applyResponse:(response,message,projectId,isCurrent)=>applyCopilotResponse(response,message,{
+  projectId,revision,current:isCurrent,currentCandidate:()=>state.candidate,setCandidate:candidate=>{state.candidate=candidate;},
+  api:path=>api(path),updateRevision,showChangePreview:showCopilotChangePreview,
+  loadModelPreview,renderWizardDownloads,
+  setVolume:volume=>{if($('m-stat-volume'))bindText($('m-stat-volume'),()=>`${Math.round(volume).toLocaleString()} mm³`);},
+  refreshCandidates,setSelectedCandidateId:candidateId=>{$('candidate-list').value=candidateId;},
+  report:key=>report(()=>t(key)),
+ }),
+});
 
 document.querySelectorAll('.copilot-quick-btn').forEach(btn => {
  btn.onclick = () => {

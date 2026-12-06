@@ -8,7 +8,7 @@ export interface CopilotResponse {
   proposal_id?: string;
   proposal_revision?: number;
   revision?: number;
-  reply?: unknown;
+  reply?: string;
   candidate_id?: string;
   artifacts?: unknown;
   validation?: { volume_mm3?: number | null };
@@ -53,7 +53,7 @@ export function parseCopilotResponse(value: unknown): CopilotResponse {
     ...(proposalRevision !== undefined ? { proposal_revision: proposalRevision } : {}),
     ...(revision !== undefined ? { revision } : {}),
     ...(typeof value["candidate_id"] === "string" ? { candidate_id: value["candidate_id"] } : {}),
-    ...(Object.hasOwn(value, "reply") ? { reply: value["reply"] } : {}),
+    ...(typeof value["reply"] === "string" ? { reply: value["reply"] } : {}),
     ...(Object.hasOwn(value, "artifacts") ? { artifacts: value["artifacts"] } : {}),
     ...(isRecord(validation) ? { validation: volume !== undefined ? { volume_mm3: volume } : {} } : {}),
   };
