@@ -20,10 +20,10 @@
 - On local `master` HEAD `8f362c924c3f717edae1d76855fc6dd9aa5c217d`, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` passed **139/139** in 133.17 s. Windows host, locked Python environment; one existing Starlette/httpx deprecation warning.
 - This verifies REST/MCP/CLI lifecycle contracts, cancellation and controlled pause/resume/restart coverage on the resulting local commit. It does not prove abrupt recovery of a production SMART geometry worker, large-scan stress, physical disk exhaustion, browser/Unity runtime, or hardware behavior. Hosted CI was omitted.
 
-## Chromium multiscan reload probe — 2026-12-06 (`dd4e3d7`, dirty UI worktree)
+## Chromium multiscan reload probe — 2026-12-06
 
-- On `master` HEAD `dd4e3d7` with uncommitted UI/browser edits present, `uv run --locked --no-sync pytest -q --no-testmon -m browser tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload` passed **1/1**. Three further independent invocations with `--basetemp %TEMP%\scan2cad-reload-dd4e3d7` also passed (**4/4 total**). Each run emitted the existing Starlette/httpx deprecation warning.
-- No failure reproduced; four passes do not rule out a rare timing failure or complete broader browser/stage-sync acceptance. A fifth repeat was not launched: the per-run 9 GiB RAM check observed **7.69 GiB**. The temporary directory remains at `C:\Users\Adam\AppData\Local\Temp\scan2cad-reload-dd4e3d7` (**551,329 bytes, 7 files**). Hosted CI was omitted.
+- On the dirty `master` worktree, `uv run --locked --no-sync pytest -q --no-testmon -m browser tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload` passed once; three further independent invocations with `--basetemp %TEMP%\scan2cad-reload-dd4e3d7` passed (**4/4** total at `dd4e3d7`). A fifth invocation passed after a documentation-only commit at `59b8e0c` (**5/5 total**). UI/browser files were dirty throughout; no clean-commit source hash was recorded. Each run emitted the existing Starlette/httpx deprecation warning.
+- No failure reproduced; five passes do not rule out a rare timing issue or complete broader browser/stage-sync acceptance. The fifth run was first deferred at **7.69 GiB**, then passed after RAM recovered to **10.04 GiB**. The task temp directory remains at `C:\Users\Adam\AppData\Local\Temp\scan2cad-reload-dd4e3d7` (**551,329 bytes, 7 files**). The separate concurrent eight-test run still has no captured report. Hosted CI was omitted.
 
 Audit date: 2026-11-12; current-candidate follow-up: 2026-11-13  
 Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
