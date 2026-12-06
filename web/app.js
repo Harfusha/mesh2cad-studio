@@ -7,6 +7,7 @@ import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createAssetStateStore } from './dist/app/cleaning-history.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
+import { renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -2592,13 +2593,10 @@ function renderAxisProposal(result){
  return true;
 }
 function renderFourPartReview(counts,similarities){
- $('clean-sector-review').replaceChildren();
- ['app.renderFourPartReview.part.1','app.renderFourPartReview.part.2','app.renderFourPartReview.part.3','app.renderFourPartReview.part.4'].forEach((label,i)=>{
-  const card=document.createElement('div');card.className='wizard-card';
-  const score=similarities[i]==null?null:Math.round(similarities[i]*100);
-  bindText(card,()=>`${t(label)}: ${score==null?t("copy.no.evidence"):score+t("copy.similarity")}${counts[i]==null?'':t("app.renderFourPartReview.points",{p1:counts[i]})}`);
-  $('clean-sector-review').appendChild(card);
- });
+ renderFourPartReviewModule({
+  container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
+  translate:(key,values)=>t(key,values)
+ },counts,similarities);
 }
 function renderCrossProposal(result){
  const cross=result.cross;if(!cross)return false;
