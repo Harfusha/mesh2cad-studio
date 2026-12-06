@@ -71,7 +71,8 @@ client configurations should use an absolute data path. See the
 ## Python tests
 
 Choose a marker and the test files relevant to the change. The registered markers
-are `unit`, `integration`, `gpu`, `browser`, `e2e`, `slow` and `distribution`.
+are `unit`, `integration`, `gpu`, `browser`, `e2e`, `slow`, `distribution` and
+`large_benchmark`.
 Multiple markers may apply to the same test; `unit or integration` does not
 implicitly exclude `slow` or prove that no file/network operations occur.
 
@@ -80,7 +81,7 @@ implicitly exclude `slow` or prove that no file/network operations occur.
 uv run --locked pytest -q --no-testmon -m unit tests/test_docs_and_product_polish.py tests/test_dependency_manifest.py
 
 # Main CI suite: all applicable non-browser tests, including GPU-marked CPU paths
-uv run --locked pytest -q --no-testmon -m "not browser and not distribution" --junitxml=reports/junit-non-browser.xml
+uv run --locked pytest -q --no-testmon -m "not browser and not distribution and not large_benchmark" --junitxml=reports/junit-non-browser.xml
 
 # Separate browser job; missing Chromium must be an error
 $env:SCAN2CAD_REQUIRE_BROWSER_E2E = "1"
@@ -138,11 +139,22 @@ others. Use the explicit module list in `.github/workflows/ci.yml` to reproduce
 that gate; `mypy --strict .` is a different, broader check.
 
 The Windows Python CI runs the two suites in independent jobs. Each uploads its
-own JUnit report even if the other suite fails. The non-browser job also builds
-a Python package smoke artifact with `uv build` and hydrates the Git LFS scan
-used by the byte integrity tests. Run `git lfs pull` if a local checkout only has
-the pointer. The package smoke is
-not the Windows desktop release pipeline.
+own JUnit report even if the other suite fails. Large benchmark payloads use Git
+LFS and stay out of default checkout and CI. Registry JSON, checksums, attribution
+and physical acceptance evidence remain in Git. Small deterministic fixtures and
+`fixtures/real_scans` remain available without fetching the large suite.
+
+To run the optional large benchmark tests, hydrate only their pinned files, then
+select the marker:
+
+```powershell
+git lfs pull --include "fixtures/large_scale_benchmark/**"
+uv run --locked pytest -q --no-testmon -m large_benchmark tests/test_large_scale_benchmark.py tests/test_strict_large_benchmark_runner.py
+```
+
+The tests verify materialized bytes against registry SHA-256 values. Matching LFS
+pointers are reported as skipped data tests; checksum or pointer mismatches fail.
+The package smoke is not the Windows desktop release pipeline.
 
 ## Frontend
 

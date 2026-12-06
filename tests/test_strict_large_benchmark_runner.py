@@ -12,6 +12,7 @@ import numpy as np
 import trimesh
 
 import scripts.run_strict_large_benchmark as runner
+from scripts.large_benchmark_dataset import verify_assets
 
 pytestmark = pytest.mark.unit
 
@@ -324,6 +325,7 @@ def test_cad_output_without_mesh_is_retained_as_unmeasured(
     )["mean_cad_solid_compliance_pct"] is None
 
 
+@pytest.mark.large_benchmark
 def test_repository_registry_runs_all_organic_scan_tiers(tmp_path, monkeypatch):
     registry_path = ROOT_DIR / "fixtures" / "strict_large_benchmark_registry.json"
     registry = json.loads(registry_path.read_text(encoding="utf-8"))
@@ -352,13 +354,9 @@ def test_repository_registry_runs_all_organic_scan_tiers(tmp_path, monkeypatch):
         model["benchmark_reference"]: model for model in attribution["models"]
     }
     for model in scanned_organic_models:
-        asset_path = ROOT_DIR / "fixtures" / "large_scale_benchmark" / model["filename"]
-        assert asset_path.is_file()
-        assert hashlib.sha256(asset_path.read_bytes()).hexdigest() == model["sha256"]
         source_model = attributed_models[Path(model["filename"]).name]
         assert source_model["benchmark_units"] == "millimetres"
-        source_path = attribution_path.parent / source_model["source_mesh"]
-        assert hashlib.sha256(source_path.read_bytes()).hexdigest() == source_model["source_mesh_sha256"]
+        assert source_model["source_mesh_sha256"]
         extent_mm = model["max_extent_mm"]
         noise_by_tier = {
             tier["tier"]: tier["noise_sigma_mm"] for tier in model["defect_tiers"]
@@ -377,10 +375,20 @@ def test_repository_registry_runs_all_organic_scan_tiers(tmp_path, monkeypatch):
     assert all(model["license_status"] == "UNKNOWN_DO_NOT_REDISTRIBUTE" for model in local_only_models)
 
     for model in organic_models:
-        asset_path = ROOT_DIR / "fixtures" / "large_scale_benchmark" / model["filename"]
-        assert asset_path.is_file()
-        assert hashlib.sha256(asset_path.read_bytes()).hexdigest() == model["sha256"]
         assert len(model["defect_tiers"]) == 3
+
+    organic_root = ROOT_DIR / "fixtures" / "large_scale_benchmark"
+    asset_hashes = [
+        (model["filename"], model["sha256"])
+        for model in organic_models
+    ]
+    asset_hashes.extend(
+        (str(Path("gso") / source_model["source_mesh"]), source_model["source_mesh_sha256"])
+        for source_model in attribution["models"]
+    )
+    unavailable = verify_assets(organic_root, asset_hashes)
+    if unavailable:
+        pytest.skip("Large benchmark assets not materialized; fetch them with Git LFS")
 
     monkeypatch.setattr(runner, "REGISTRY_PATH", registry_path)
     monkeypatch.setattr(runner, "REPORT_PATH", tmp_path / "organic_report.json")
@@ -441,6 +449,7 @@ def test_empty_ground_truth_mesh_returns_a_case_error(tmp_path, monkeypatch):
     assert result["error"] == "Mesh contains no finite 3D vertices"
 
 
+@pytest.mark.large_benchmark
 def test_repository_registers_open_access_organic_scan_suite():
     registry = json.loads(
         (ROOT_DIR / "fixtures" / "strict_large_benchmark_registry.json").read_text(
@@ -467,10 +476,12 @@ def test_repository_registers_open_access_organic_scan_suite():
         for asset in manifest["assets"]
         for scan in asset["scans"]
     ] + [(scan["path"], scan["sha256"]) for scan in real_scans]
-    for relative_path, expected_sha256 in registered:
-        path = organic_root / relative_path
-        assert path.is_file(), relative_path
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == expected_sha256
+    unavailable = verify_assets(
+        ROOT_DIR / "fixtures" / "large_scale_benchmark",
+        [(str(Path("organic") / path), expected) for path, expected in registered],
+    )
+    if unavailable:
+        pytest.skip("Large benchmark assets not materialized; fetch them with Git LFS")
 
 
 def test_registered_input_only_organic_scan_reports_bounded_smoke_without_accuracy(

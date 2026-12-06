@@ -81,6 +81,7 @@ markers = [
     "e2e: full end-to-end pipeline tests",
     "slow: tests that take more than a few seconds",
     "distribution: tests that require explicitly built release artifacts",
+    "large_benchmark: tests that require hydrated, hash-pinned large benchmark assets",
 ]
 
 [tool.coverage.run]

@@ -15,6 +15,7 @@ from scripts.run_large_scale_metrology_benchmark import (
     evaluate_single_model,
     run_benchmark_suite,
 )
+from scripts.large_benchmark_dataset import verify_registered_assets
 
 pytestmark = pytest.mark.unit
 
@@ -57,12 +58,8 @@ def test_large_benchmark_registry_integrity():
     assert len(models) == total
 
     for m in models:
-        gt_p = ROOT_DIR / m["ground_truth_path"]
-        scan_p = ROOT_DIR / m["scan_path"]
-        assert gt_p.is_file(), f"Ground truth missing: {gt_p}"
-        assert scan_p.is_file(), f"Scan file missing: {scan_p}"
-        assert gt_p.stat().st_size > 0
-        assert scan_p.stat().st_size > 0
+        for hash_key in ("ground_truth_sha256", "ground_truth_ply_sha256", "scan_sha256"):
+            assert len(m[hash_key]) == 64
 
     # Ensure fixtures/dataset_registry.json CMM acceptance contract was not touched
     ds_reg = json.loads(DATASET_REGISTRY_PATH.read_text(encoding="utf-8"))
@@ -75,10 +72,25 @@ def test_large_benchmark_registry_integrity():
     }
 
 
+@pytest.mark.large_benchmark
+def test_large_benchmark_asset_hashes():
+    data = json.loads(LARGE_REGISTRY_PATH.read_text(encoding="utf-8"))
+    unavailable = verify_registered_assets(ROOT_DIR, data["models"])
+    if unavailable:
+        pytest.skip(
+            "Large benchmark assets not materialized; run "
+            "git lfs pull --include=fixtures/large_scale_benchmark/**"
+        )
+
+
+@pytest.mark.large_benchmark
 def test_large_benchmark_sample_evaluation():
     """Runs single model evaluation across representative geometry classes."""
     data = json.loads(LARGE_REGISTRY_PATH.read_text(encoding="utf-8"))
     models = data["models"]
+    unavailable = verify_registered_assets(ROOT_DIR, models)
+    if unavailable:
+        pytest.skip("Large benchmark assets not materialized; fetch them with Git LFS")
 
     # Pick 1 model from each clean category
     sample_ids = ["LBM-001", "LBM-027", "LBM-052", "LBM-066", "LBM-087"]
@@ -95,9 +107,14 @@ def test_large_benchmark_sample_evaluation():
         assert metrics["cleaned_strict_compliance_pct"] > 80.0, f"Low compliance on {m['model_id']}"
 
 
+@pytest.mark.large_benchmark
 def test_large_benchmark_suite_runner(tmp_path):
     """Executes a bounded batch run of the benchmark runner with JSON output."""
     report_file = tmp_path / "test_report.json"
+    data = json.loads(LARGE_REGISTRY_PATH.read_text(encoding="utf-8"))
+    unavailable = verify_registered_assets(ROOT_DIR, data["models"])
+    if unavailable:
+        pytest.skip("Large benchmark assets not materialized; fetch them with Git LFS")
     rep = run_benchmark_suite(
         registry_path=LARGE_REGISTRY_PATH,
         output_path=report_file,

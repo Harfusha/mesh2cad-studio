@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          lfs: ${{ matrix.suite == 'non-browser' }}
+          lfs: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Build locked Rust geometry runtime
         run: cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml
@@ -69,7 +69,7 @@ jobs:
         run: uv build --out-dir "$env:RUNNER_TEMP/scan2cad-build"
       - name: Run non-browser Python suite with JUnit diagnostics
         if: matrix.suite == 'non-browser'
-        run: uv run --locked pytest -q --no-testmon -m "not browser and not distribution" --junitxml=reports/junit-non-browser.xml
+        run: uv run --locked pytest -q --no-testmon -m "not browser and not distribution and not large_benchmark" --junitxml=reports/junit-non-browser.xml
       - name: Run browser Python suite with JUnit diagnostics
         if: matrix.suite == 'browser'
         env:
