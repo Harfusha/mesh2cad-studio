@@ -46,12 +46,13 @@ def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract():
 
 def test_audit7_photo_pose_approval_restores_after_browser_reload():
     javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    editor = (ROOT / "web" / "app" / "photo-annotation-editor.mts").read_text(encoding="utf-8")
     restorer = (ROOT / "web" / "app" / "photo-pose-restorer.mts").read_text(encoding="utf-8")
     api = (ROOT / "scan2cad_recovery" / "routes" / "photos.py").read_text(encoding="utf-8")
     mcp = (ROOT / "scan2cad_recovery" / "mcp_server.py").read_text(encoding="utf-8")
     assert "createPhotoPoseRestorer" in javascript
     assert "/camera-pose/confirmed?${query}" in restorer
-    assert "await restoreConfirmedPhotoPose();" in javascript
+    assert "await deps.restoreConfirmedPhotoPose();" in editor
     assert "get_confirmed_reference_photo_camera_pose" in api
     assert "project_get_confirmed_photo_camera_pose" in mcp
 
@@ -66,11 +67,11 @@ def test_audit10_photo_reload_can_discover_saved_source_and_registration():
 
 
 def test_audit10_photo_change_clears_previous_image_and_stale_load_guard():
-    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    editor = (ROOT / "web" / "app" / "photo-annotation-editor.mts").read_text(encoding="utf-8")
     loader = (ROOT / "web" / "app" / "photo-annotation-data-loader.mts").read_text(encoding="utf-8")
-    assert "photoAnnotationState.image=null;photoAnnotationState.points=[]" in javascript
-    assert "canvas.getContext('2d')?.clearRect(" in javascript
-    assert "isCurrent:()=>photoAnnotationState.photoId===photo.photo_id&&photoAnnotationState.projectId===projectId" in javascript
+    assert "state.image = null;" in editor
+    assert "canvas.getContext('2d')?.clearRect(" in editor
+    assert "isCurrent: () => deps.state.photoId === photo.photo_id && deps.state.projectId === projectId" in editor
     assert "if (!isCurrent()) return;" in loader
 
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createFriendlyErrorMessage } from "../web/app/run-error-reporting.mts";
 
 const moduleUrl = new URL("../web/app/run-error-reporting.mts", import.meta.url).href;
 
@@ -12,6 +13,22 @@ interface RunDependencies {
 type RunAction = () => unknown | Promise<unknown>;
 type Run = (action: RunAction, shouldReport?: () => boolean) => Promise<void>;
 type CreateRun = (dependencies: RunDependencies) => Run;
+
+test("uses the friendly project error and falls back for missing or empty copy", () => {
+  const projectErrorMessage = createFriendlyErrorMessage({
+    friendlyErrorMessage: error => error === "known" ? "Friendly failure" : undefined,
+    fallbackMessage: () => "Generic failure",
+  });
+
+  assert.equal(projectErrorMessage("known"), "Friendly failure");
+  assert.equal(projectErrorMessage("unknown"), "Generic failure");
+
+  const emptyCopy = createFriendlyErrorMessage({
+    friendlyErrorMessage: () => "",
+    fallbackMessage: () => "Generic failure",
+  });
+  assert.equal(emptyCopy("empty"), "Generic failure");
+});
 
 async function loadRunFactory(): Promise<CreateRun> {
   let loaded: unknown;

@@ -1,9 +1,7 @@
-'use strict';
 import { appendCopilotMessage } from './dist/safe-render.js';
 import { loadPhotoAnnotationImage } from './dist/app/photo-annotation-image.mjs';
-import { savedPhotoAssetIds } from './dist/app/photo-annotation-assets.mjs';
 import { waitForViewer } from './dist/app/viewer-readiness.mjs';
-import { createRunErrorReporting } from './dist/app/run-error-reporting.mjs';
+import { createFriendlyErrorMessage, createRunErrorReporting } from './dist/app/run-error-reporting.mjs';
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
@@ -58,6 +56,8 @@ import { setupTerminalController } from './dist/app/terminal-controller.mjs';
 import { createArtifactDownloader } from './dist/app/artifact-downloader.mjs';
 import { renderAssetSelectors } from './dist/app/asset-selectors.mjs';
 import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
+import { createClearAsset } from './dist/app/clear-asset.mjs';
+import { createPhotoAnnotationEditor } from './dist/app/photo-annotation-editor.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
 const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText,appendText,
@@ -69,6 +69,20 @@ setupDiagnosticsDrawer(document,window);
 setupPcvrControls(document,window);
 const isOriginalRawCleaningAsset=asset=>window.Scan2CadCleaningSource?.isOriginalRawAsset(asset)===true;
 const state={project:null,projects:[],asset:null,proposal:null,candidate:null,designProposal:null,frame:null,cleanWorkflow:null,cadReconstructionAvailable:null,smartReconstructionAvailable:null,smartGpuReconstructionAvailable:null,pendingMultiscanAssetIds:null,pendingMultiscanCalibratedIds:null,reconstructionJobId:null,reconstructionPrompt:null,reconstructionJob:null,workflowBusy:false};
+const projectErrorMessage=createFriendlyErrorMessage({
+ friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error),
+ fallbackMessage:()=>t('workflow.failure')
+});
+const clearAsset=createClearAsset({
+ state,
+ resetCandidatePreview,
+ clearViewer:()=>window.scan2cadViewer?.clear(),
+ clearEditorAssetId:()=>{const editor=$('editor-panel');if(editor)delete editor.dataset.pcvrAssetId;},
+ updateAssetLabel:message=>bindText($('asset'),message),
+ clearAssetList:()=>$('asset-list').replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),'')),
+ clearDraft,
+ unknownAssetMessage:()=>t("app.clearAsset.no.scan.selected.yet")
+});
 const projectChoiceLabels=createProjectChoiceLabeler({projects:()=>state.projects,intlLocale:getIntlLocale,translate:(key,values)=>t(key,values)});
 const {projectChoiceName,projectChoiceLabel}=projectChoiceLabels;
 const projectFeedbackController=createProjectFeedbackController({
@@ -213,8 +227,6 @@ function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=nu
  for(const id of ['hub-export-step','hub-export-stl','hub-export-dxf','hub-export-script','hub-copy-script'])if($(id))$(id).disabled=true;
  for(const id of ['metric-extents','metric-volume'])if($(id))bindText($(id),()=>'—');
  controls()}
-function clearAsset(){resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=null;const editor=$('editor-panel');if(editor)delete editor.dataset.pcvrAssetId;state.reconstructionJob=null;state.reconstructionJobId=null;state.reconstructionPrompt=null;state.workflowBusy=false;bindText($('asset'),()=>t("app.clearAsset.no.scan.selected.yet"));
- $('asset-list').replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),''));clearDraft()}
 const projectRevision=createProjectRevisionController({
  currentProject:()=>state.project,element:id=>$(id),translate:key=>t(key),localizedError,bindText,
  projectChoiceLabel:projectChoiceLabels.projectChoiceLabel,
@@ -320,6 +332,25 @@ const savePhotoAnnotation=createPhotoAnnotationSaver({
  updateControls:()=>{const button=$('photo-annotation-save');if(button)button.disabled=photoAnnotationState.points.length<3
   ||(photoAnnotationState.correspondences.length>0&&photoAnnotationState.correspondences.length<6);updatePhotoPoseControls();},
 });
+const loadPhotoAnnotationEditor=createPhotoAnnotationEditor({
+ state:photoAnnotationState,api,
+ getControls:()=>({canvas:$('photo-annotation-canvas'),inputMode:$('photo-annotation-input-mode'),cancelPoint:$('photo-correspondence-cancel-point'),
+  correspondenceControls:$('photo-correspondence-controls'),asset:$('photo-correspondence-asset'),
+  coordinates:{x:$('photo-correspondence-x'),y:$('photo-correspondence-y'),z:$('photo-correspondence-z')},
+  pointStatus:$('photo-correspondence-point-status'),pickPoint:$('photo-correspondence-pick-point'),undo:$('photo-annotation-undo'),
+  clear:$('photo-annotation-clear'),save:$('photo-annotation-save'),estimate:$('photo-camera-pose-estimate'),
+  confirm:$('photo-camera-pose-confirm'),project:$('photo-region-project')}),
+ getCameraPoseResult:()=>$('photo-camera-pose-result'),getRegionProjectionResult:()=>$('photo-region-projection-result'),
+ getAnnotationNote:()=>$('photo-annotation-note'),getRegistrationMenu:()=>$('photo-camera-pose-registration'),
+ getCorrespondenceControls:()=>$('photo-correspondence-controls'),getCorrespondencePointStatus:()=>$('photo-correspondence-point-status'),
+ viewer:()=>window.scan2cadViewer,pointPicked:{get:()=>photoScanPointPicked,set:value=>{photoScanPointPicked=value;}},
+ currentAssetId:()=>state.asset?.asset_id||null,draw:drawPhotoAnnotationCanvas,setStatus:setPhotoAnnotationStatus,
+ bindText,bindAttribute,translate:(key,params)=>t(key,params),translatedOption,
+ renderAnnotationList:renderPhotoAnnotationList,updateControls:updatePhotoPoseControls,
+ restoreConfirmedPhotoPose:()=>restoreConfirmedPhotoPose(),save:()=>savePhotoAnnotation(),estimate:()=>estimatePhotoCameraPose(),
+ confirm:()=>confirmPhotoCameraPose(),project:()=>projectPhotoRegions(),createImage:()=>new Image(),
+ bindEvents:bindPhotoAnnotationEvents,loadData:loadPhotoAnnotationData,loadImage:loadPhotoAnnotationImage,
+});
 const reconstructionProgress=createReconstructionProgressController({
  state,activeJobStates:ACTIVE_JOB_STATES,reconstructionJobTitles:RECONSTRUCTION_JOB_TITLES,
  element:id=>$(id),translate:(key,values)=>t(key,values),bindText,projectErrorMessage,
@@ -391,7 +422,6 @@ const run=createRunErrorReporting({
  friendlyErrorMessage:error=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error),
  fallbackMessage:()=>t('workflow.failure')
 });
-function projectErrorMessage(error){return window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t('workflow.failure')}
 const renderProjectsOverview=createProjectOverviewRenderer({
  document,list:()=>$('projects-overview-list'),status:()=>$('projects-overview-status'),
  search:()=>$('projects-overview-search'),clearButton:()=>$('projects-overview-clear'),onboarding:()=>$('projects-onboarding'),
@@ -457,63 +487,6 @@ function drawPhotoAnnotationCanvas(){
 function renderPhotoAnnotationList(){
  renderPhotoAnnotationListModule({document,list:$('photo-annotation-list'),annotations:photoAnnotationState.annotations,
   bindText,annotationTypeLabel:photoAnnotationTypeLabel,translate:(key,params)=>t(key,params),updateControls:updatePhotoPoseControls});
-}
-async function loadPhotoAnnotationEditor(projectId,photo){
- window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;
- photoAnnotationState.projectId=projectId;photoAnnotationState.photoId=photo.photo_id;photoAnnotationState.image=null;photoAnnotationState.points=[];photoAnnotationState.annotations=[];photoAnnotationState.correspondences=[];photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;
- $('photo-camera-pose-result').hidden=true;
- $('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;$('photo-region-project').disabled=true;
- $('photo-annotation-note').value='';
- const canvas=$('photo-annotation-canvas');
- // Do not show the previous photo while the newly selected image downloads.
- canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
- bindPhotoAnnotationEvents({
-  controls:{canvas,inputMode:$('photo-annotation-input-mode'),cancelPoint:$('photo-correspondence-cancel-point'),
-   correspondenceControls:$('photo-correspondence-controls'),asset:$('photo-correspondence-asset'),
-   coordinates:{x:$('photo-correspondence-x'),y:$('photo-correspondence-y'),z:$('photo-correspondence-z')},
-   pointStatus:$('photo-correspondence-point-status'),pickPoint:$('photo-correspondence-pick-point'),
-   undo:$('photo-annotation-undo'),clear:$('photo-annotation-clear'),save:$('photo-annotation-save'),
-   estimate:$('photo-camera-pose-estimate'),confirm:$('photo-camera-pose-confirm'),project:$('photo-region-project')},
-  state:photoAnnotationState,currentAssetId:()=>state.asset?.asset_id||null,
-  pointPicked:{get:()=>photoScanPointPicked,set:value=>{photoScanPointPicked=value;}},viewer:window.scan2cadViewer,
-  draw:drawPhotoAnnotationCanvas,setStatus:setPhotoAnnotationStatus,bindText,bindAttribute,
-  translate:(key,params)=>t(key,params),save:savePhotoAnnotation,estimate:estimatePhotoCameraPose,
-  confirm:confirmPhotoCameraPose,project:projectPhotoRegions,
- }); const assetMenu=$('photo-correspondence-asset'),registrationMenu=$('photo-camera-pose-registration');
- let assetNames=new Map();
- await loadPhotoAnnotationData({api,projectId,photoId:photo.photo_id,
-  isCurrent:()=>photoAnnotationState.photoId===photo.photo_id&&photoAnnotationState.projectId===projectId,
-  onAnnotations:annotations=>{
-   photoAnnotationState.annotations=annotations;renderPhotoAnnotationList();
-   assetMenu.replaceChildren(translatedOption(()=>t("app.loadPhotoAnnotationEditor.choose.a.calibrated.scan"),''));
-  },
-  onAssets:assetLists=>{
-   assetNames=new Map(assetLists.all.map(asset=>[asset.asset_id,asset.original_name]));
-   for(const asset of assetLists.calibrated)assetMenu.add(translatedOption(()=>asset.original_name,asset.asset_id));
-   const savedAssetIds=savedPhotoAssetIds(photoAnnotationState.annotations);
-   if(savedAssetIds.length===1)assetMenu.value=savedAssetIds[0];
-   assetMenu.onchange=()=>{window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;bindText($('photo-correspondence-point-status'),()=>t("app.loadPhotoAnnotationEditor.load.the.selected.scan.into.the.3d.preview.2ccd6c"));photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;updatePhotoPoseControls();restoreConfirmedPhotoPose()};updatePhotoPoseControls();
-   registrationMenu.replaceChildren(translatedOption(()=>t("app.loadPhotoAnnotationEditor.choose.a.confirmed.alignment"),''));
-  },
-  onRegistrations:async registrations=>{
-   registrationMenu._registrations=registrations;
-   for(const registration of registrations){
-    const label=registration.source_asset_ids.map(id=>assetNames.get(id)||id).join(' + ');
-    registrationMenu.add(translatedOption(()=>`${label} — ${registration.workflow_id}`,registration.workflow_id));
-   }
-   registrationMenu.onchange=()=>{photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;$('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;updatePhotoPoseControls();restoreConfirmedPhotoPose()};updatePhotoPoseControls();
-   await restoreConfirmedPhotoPose();
-   if(assetMenu.options.length===1)bindText($('photo-correspondence-controls').querySelector('p'),()=>t("app.loadPhotoAnnotationEditor.confirm.the.calibration.of.at.least.one.scan.43dca0"));
-  },
- }); await loadPhotoAnnotationImage({canvas,createImage:()=>new Image(),
-  isCurrent:()=>photoAnnotationState.photoId===photo.photo_id&&photoAnnotationState.projectId===projectId,
-  onLoaded:image=>{
-   photoAnnotationState.image=image;drawPhotoAnnotationCanvas();
-   setPhotoAnnotationStatus(photoAnnotationState.confirmedPoseWorkflowId
-    ?t("app.loadPhotoAnnotationEditor.the.confirmed.camera.position.was.restored.for.the")
-    :t("app.loadPhotoAnnotationEditor.click.to.outline.a.region.the.annotation.affects"));
-  },
-  onError:()=>setPhotoAnnotationStatus(t("app.loadPhotoAnnotationEditor.the.photo.could.not.be.loaded")),url:photo.url});
 }
 function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=a;const editor=$('editor-panel');if(editor)editor.dataset.pcvrAssetId=a.asset_id;
  if(!Array.isArray(state.pendingMultiscanAssetIds)||!state.pendingMultiscanAssetIds.includes(a.asset_id)){state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;}clearDraft();
@@ -3595,13 +3568,13 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
   if(![...body.plane_point,...body.plane_normal].every(Number.isFinite))throw localizedError(()=>(t("app.module.enter.a.plane.point.and.normal")));
  }else if(current.kind==='MIRROR_CROSS'){
   const base=cleanState.axisOrigin,normals=cleanState.crossNormals;if(!base||!normals)throw localizedError(()=>(t("app.module.the.cross.proposal.is.unavailable")));
-  const rotation=['x','y','z'].map(k=>$('clean-axis-r'+k).value||0);
+  const rotation=['x','y','z'].map(k=>Number($('clean-axis-r'+k).value)||0);
   body.cross_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
   body.normal_u=window.Scan2CADCleanMath.rotateVector(normals[0],rotation);body.normal_v=window.Scan2CADCleanMath.rotateVector(normals[1],rotation);
  }else{
   const base=cleanState.axisOrigin,direction=cleanState.axisDirection;if(!base||!direction)throw localizedError(()=>(t("app.module.the.axis.proposal.is.unavailable")));
   body.axis_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
-  body.axis_direction=window.Scan2CADCleanMath.rotateVector(direction,['x','y','z'].map(k=>$('clean-axis-r'+k).value||0));
+  body.axis_direction=window.Scan2CADCleanMath.rotateVector(direction,['x','y','z'].map(k=>Number($('clean-axis-r'+k).value)||0));
  }
  const result=await api(`/projects/${state.project.id}/scan-cleaning/${current.workflow_id}/resume`,'POST',body);
  if(state.project?.id!==projectId)return;
