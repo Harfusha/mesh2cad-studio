@@ -42,7 +42,7 @@ This section lists only open work; dated commands, counts and limitations stay i
 - [ ] Build the Windows PCVR player from current master, validate its manifest and package, then run the player. Static PCVR contracts do not replace Unity compilation/runtime.
 - [ ] Re-run Chromium multiscan reload and desktop/PCVR stage-sync acceptance on current source. Earlier Chromium passes predate the latest TypeScript/stage-sync changes.
 - [ ] Run representative large-scan timing, concurrency, cancellation and restart. The 500k SMART test requires at least 10 GiB free RAM; injected `ENOSPC` and process-exit tests are not full-disk or production-worker stress.
-- [ ] Keep REST/MCP/CLI lifecycle parity mapped in [the lifecycle map](WORKFLOW_LIFECYCLE_MAP.md); verify actual production SMART worker recovery after abrupt process loss.
+- [ ] Keep REST/MCP/CLI lifecycle parity mapped in [the lifecycle map](WORKFLOW_LIFECYCLE_MAP.md); current-master contract suite passed 139/139 on `2fa6a49`. Verify actual production SMART worker recovery after abrupt process loss.
 - [ ] Profile representative CPU/Rust/CUDA workloads with repeated timing and exact output parity. Use Rust only for a measured hotspot; existing fixture benchmarks do not prove a large-scan speedup. Keep Rust ICP disabled until deterministic tie parity and useful speedup are demonstrated.
 - [ ] Complete Quest 3/Meta Link, hand/marker, camera calibration and physical CMM acceptance separately; software tests do not certify hardware accuracy.
 

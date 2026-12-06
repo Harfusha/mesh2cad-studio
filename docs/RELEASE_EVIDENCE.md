@@ -7,6 +7,11 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## REST/MCP/CLI lifecycle parity rerun — 2026-12-06 (`2fa6a49`)
+
+- On clean `master` `2fa6a494fcac3734e2531585866a523df731ea44`, `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_workflow_lifecycle_contract.py tests/test_mcp_tool_contract.py tests/test_mcp_server.py` passed **139 tests** in 144.83 s. Windows host, Python 3.11 locked environment; one existing Starlette/httpx deprecation warning.
+- Covers API/CLI/MCP lifecycle contracts, cancellation and controlled pause/resume, with MCP subprocess restart cases. This does not prove production SMART worker recovery after abrupt loss, large-scan stress, disk exhaustion, or browser/Unity behavior. Free RAM after the run was 5.44 GiB; Unity and Chromium acceptance were not run. Hosted CI was omitted.
+
 ## Synthetic 100k scan upload and preview benchmark — 2026-12-06 (`a038c33`)
 
 - `uv run --locked --no-sync python -m scripts.benchmark_large_scan_http --points 100000 --runs 3` completed on Windows 10, Python 3.11.9, NumPy 2.4.6. It generated a **2,400,174-byte** binary PLY; source SHA256 `36ee68bda3bba139b546878a13e02c41fa446c8bc9dcd4b9bb56cf55efb71180`. Three measured runs followed one warmup; preview point hash stayed `950a5110cbbd4a95cfb6bfd8060d2fc730617d3e7234bafc19ab4aa8e2ccf0d7`.
