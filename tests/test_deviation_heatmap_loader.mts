@@ -83,6 +83,7 @@ test('Studio wires artifact lists and heatmap mode changes to the typed loader',
   const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
 
   assert.match(app, /createDeviationHeatmapLoader/);
-  assert.match(app, /deviationHeatmap\.setArtifacts\(artifacts/);
+  assert.match(app, /renderDownloadLinks\(/);
+  assert.match(app, /setArtifacts:\(value,projectId\)=>deviationHeatmap\.setArtifacts\(value,projectId\)/);
   assert.match(app, /void deviationHeatmap\.setMode\(event\.detail\?\.mode\)/);
 });

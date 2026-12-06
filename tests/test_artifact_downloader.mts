@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createArtifactDownloader,
+  renderDownloadLinks,
   type ArtifactDownloaderOptions,
 } from '../web/app/artifact-downloader.mts';
 
@@ -9,11 +10,12 @@ interface FakeAnchor {
   href: string;
   download: string;
   clicks: number;
+  onclick: ((event: MouseEvent) => void | Promise<void>) | null;
   click(): void;
 }
 
 function fixture(overrides: Partial<ArtifactDownloaderOptions> = {}) {
-  const anchor: FakeAnchor = { href: '', download: '', clicks: 0, click() { anchor.clicks += 1; } };
+  const anchor: FakeAnchor = { href: '', download: '', clicks: 0, onclick: null, click() { anchor.clicks += 1; } };
   const report: string[] = [];
   const timers: { callback: () => void; delay: number }[] = [];
   const revoked: string[] = [];
@@ -79,4 +81,63 @@ test('unverified downloads skip digest checks; failed HTTP requests do not creat
   await failed.downloader('/api/artifact/3', 'model.step', 'c'.repeat(64), true);
   assert.equal(failed.anchor.clicks, 0);
   assert.deepEqual(failed.report, ['friendly:HTTP 503']);
+});
+
+test('renders export links and routes clicks through integrity-checked downloads', async () => {
+  const anchors: FakeAnchor[] = [];
+  const children: FakeAnchor[] = [];
+  const labels: string[] = [];
+  const downloads: unknown[][] = [];
+  const artifactSetups: unknown[][] = [];
+  const reportErrors: unknown[] = [];
+  renderDownloadLinks({
+    document: { createElement: () => {
+      const anchor: FakeAnchor = { href: '', download: '', clicks: 0, onclick: null, click() { anchor.clicks += 1; } };
+      anchors.push(anchor);
+      return anchor as unknown as HTMLAnchorElement;
+    } } as Pick<Document, 'createElement'>,
+    container: {
+      append: (...nodes: Node[]) => children.push(...nodes as unknown as FakeAnchor[]),
+      replaceChildren: (...nodes: Node[]) => { children.splice(0, children.length, ...nodes as unknown as FakeAnchor[]); },
+    },
+    artifacts: { 'model.step': { url: '/artifact/1', sha256: 'digest' } },
+    projectId: 'project-1',
+    setArtifacts: (...values) => artifactSetups.push(values),
+    bindText: (_element, render) => labels.push(render()),
+    download: async (...values) => { downloads.push(values); },
+    reportError: error => reportErrors.push(error),
+  });
+
+  assert.deepEqual(artifactSetups, [[{ 'model.step': { url: '/artifact/1', sha256: 'digest' } }, 'project-1']]);
+  assert.equal(anchors[0]?.href, '#');
+  assert.deepEqual(labels, ['model.step']);
+  assert.deepEqual(children, [anchors[0]]);
+  let prevented = false;
+  await anchors[0]?.onclick?.({ preventDefault() { prevented = true; } } as MouseEvent);
+  assert.equal(prevented, true);
+  assert.deepEqual(downloads, [['/artifact/1', 'model.step', 'digest', true]]);
+  assert.deepEqual(reportErrors, []);
+});
+
+test('reports download-link failures through the established friendly error path', async () => {
+  const errors: unknown[] = [];
+  const anchors: FakeAnchor[] = [];
+  renderDownloadLinks({
+    document: { createElement: () => {
+      const anchor: FakeAnchor = { href: '', download: '', clicks: 0, onclick: null, click() { anchor.clicks += 1; } };
+      anchors.push(anchor);
+      return anchor as unknown as HTMLAnchorElement;
+    } } as Pick<Document, 'createElement'>,
+    container: { append() {}, replaceChildren() {} },
+    artifacts: { 'model.step': { url: '/artifact/1' } },
+    projectId: 'project-1',
+    setArtifacts() {},
+    bindText() {},
+    download: async () => { throw new Error('integrity failure'); },
+    reportError: error => errors.push(error),
+  });
+
+  await anchors[0]?.onclick?.({ preventDefault() {} } as MouseEvent);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0] instanceof Error && errors[0].message, 'integrity failure');
 });

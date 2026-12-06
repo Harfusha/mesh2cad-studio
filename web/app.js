@@ -69,7 +69,7 @@ import { renderPhotoAnnotationList as renderPhotoAnnotationListModule } from './
 import { renderReferencePhotoGallery } from './dist/app/reference-photo-gallery.mjs';
 import { setupPcvrControls } from './dist/app/pcvr-controls.mjs';
 import { setupTerminalController } from './dist/app/terminal-controller.mjs';
-import { createArtifactDownloader } from './dist/app/artifact-downloader.mjs';
+import { createArtifactDownloader, renderDownloadLinks } from './dist/app/artifact-downloader.mjs';
 import { renderAssetSelectors } from './dist/app/asset-selectors.mjs';
 import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
 import { createClearAsset } from './dist/app/clear-asset.mjs';
@@ -773,15 +773,9 @@ const deviationHeatmap=createDeviationHeatmapLoader({
  }
 });
 function showDownloads(artifacts,target='downloads'){
- deviationHeatmap.setArtifacts(artifacts,$('project-list')?.value||'');
- $(target).replaceChildren();
- for(const [name,artifact] of Object.entries(artifacts)){
-  const a=document.createElement('a');a.href='#';bindText(a,()=>name);
-  a.onclick=async event=>{event.preventDefault();try{
-    await downloadFileFromUrl(artifact.url,name,artifact.sha256,true);
-  }catch(e){report(()=>errorCopy.friendlyErrorMessage(e)||t("app.showDownloads.the.download.could.not.be.verified.safely.please"))}};
-  $(target).append(a);
- }
+ renderDownloadLinks({document,container:$(target),artifacts,projectId:$('project-list')?.value||'',
+  setArtifacts:(value,projectId)=>deviationHeatmap.setArtifacts(value,projectId),bindText,download:downloadFileFromUrl,
+  reportError:error=>report(()=>errorCopy.friendlyErrorMessage(error)||t("app.showDownloads.the.download.could.not.be.verified.safely.please"))});
 }
 window.addEventListener('scan2cad-heatmap-change',event=>{
  const tolRow=$('heatmap-tolerance-row');

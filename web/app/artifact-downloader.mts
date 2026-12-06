@@ -18,6 +18,42 @@ interface HttpDownloadError extends Error {
   status: number;
 }
 
+export interface DownloadArtifact {
+  url: string;
+  sha256?: unknown;
+}
+
+export interface DownloadLinksDependencies {
+  document: Pick<Document, 'createElement'>;
+  container: Pick<HTMLElement, 'append' | 'replaceChildren'>;
+  artifacts: Readonly<Record<string, DownloadArtifact>>;
+  projectId: string;
+  setArtifacts(artifacts: unknown, projectId: string): void;
+  bindText(element: Element, render: () => string): void;
+  download(url: string, filename: string, sha256: unknown, integrityRequired: boolean): Promise<void>;
+  reportError(error: unknown): void;
+}
+
+export function renderDownloadLinks(dependencies: DownloadLinksDependencies): void {
+  const { document, container, artifacts, projectId, setArtifacts, bindText, download, reportError } = dependencies;
+  setArtifacts(artifacts, projectId);
+  container.replaceChildren();
+  for (const [filename, artifact] of Object.entries(artifacts)) {
+    const anchor = document.createElement('a');
+    anchor.href = '#';
+    bindText(anchor, () => filename);
+    anchor.onclick = async event => {
+      event.preventDefault();
+      try {
+        await download(artifact.url, filename, artifact.sha256, true);
+      } catch (error: unknown) {
+        reportError(error);
+      }
+    };
+    container.append(anchor);
+  }
+}
+
 export function createArtifactDownloader(options: ArtifactDownloaderOptions) {
   const {
     fetch,
