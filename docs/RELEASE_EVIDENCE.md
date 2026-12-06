@@ -7,6 +7,12 @@ Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
 This registry separates source presence, synthetic regression results, live application results, native Windows results, and independent physical measurements. A source file, generated fixture, historical report, or test count does not prove a complete user workflow or physical accuracy.
 
+## Synthetic 100k scan upload and preview benchmark — 2026-12-06 (`a038c33`)
+
+- `uv run --locked --no-sync python -m scripts.benchmark_large_scan_http --points 100000 --runs 3` completed on Windows 10, Python 3.11.9, NumPy 2.4.6. It generated a **2,400,174-byte** binary PLY; source SHA256 `36ee68bda3bba139b546878a13e02c41fa446c8bc9dcd4b9bb56cf55efb71180`. Three measured runs followed one warmup; preview point hash stayed `950a5110cbbd4a95cfb6bfd8060d2fc730617d3e7234bafc19ab4aa8e2ccf0d7`.
+- Median / P95: upload **125.28 / 144.17 ms**; health request while upload validation ran **2.93 / 3.47 ms**; preview subprocess **1,681.29 / 1,968.90 ms**. Parent peak RSS reported **1,051,287,552 bytes**.
+- Scope is synthetic upload plus production preview subprocess through ASGI TestClient; no reconstruction, real scan, camera, independent baseline or physical measurement. This does not identify a Rust-worthy geometry hotspot or prove a speedup. The 500k SMART cancellation test still requires at least 10 GiB available RAM.
+
 ## Current upload storage recovery checks — 2026-12-06 (`21bdb3e`)
 
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_scan_upload_concurrency.py::test_interrupted_upload_does_not_publish_and_retry_works_after_restart tests/test_api_scan_upload_concurrency.py::test_disk_full_during_upload_publication_preserves_previous_scan tests/test_api_scan_upload_concurrency.py::test_restart_recovers_interrupted_upload_publication tests/test_smart_solid_publish_crash_recovery.py::test_solid_publication_process_exit_recovers_in_fresh_process` — **7 passed**, one existing Starlette/httpx deprecation warning, 20.43 s.
