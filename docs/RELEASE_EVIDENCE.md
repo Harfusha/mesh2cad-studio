@@ -10,6 +10,11 @@
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py tests/test_pcvr_static_contracts.py` passed **84/84** before the successful build (one existing Starlette/httpx deprecation warning). After Unity generated the scene, `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_static_contracts.py` passed **72/72** (same warning).
 - Unity left generated tracked scene and project-setting changes in the worktree; they remain uncommitted for review. The build used `-SkipBackendSmoke` and did not launch the player. Manifest fields `actual_quest_device_tested`, `camera_calibration_verified`, and `geometric_accuracy_certified` are all `false`. No headset, camera calibration, physical measurement or hosted CI was run.
 
+## 100k SMART cancellation preflight — 2026-12-06 (`6a6b6e1`)
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_large_reconstruction_cancel.py::test_cancel_stops_real_smart_worker_for_synthetic_100k_torus` returned **1 skipped**. Preflight found SMART and OCP available, but `_available_ram_mb()` reported **8,100.57 MB**, below the test's **8,192 MB** threshold. The test stopped before creating its workspace/PLY or starting a worker; this is not a pass or geometry stress result.
+- The 500k SMART cancellation variant requires 10,240 MB and was not started. Hosted CI was omitted.
+
 Audit date: 2026-11-12; current-candidate follow-up: 2026-11-13  
 Baseline HEAD: `57a64e64bfd66322537cc7125b6bdcd98eb258f6`
 
