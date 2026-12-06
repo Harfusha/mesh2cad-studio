@@ -35,6 +35,15 @@ test('asset preview waits for viewer registration before calling its API', () =>
   assert.match(viewer, /window\.dispatchEvent\(new Event\('scan2cad:viewer-ready'\)\)/);
 });
 
+test('candidate previews wait for viewer registration before rendering API results', () => {
+  const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+
+  assert.match(app, /const viewer=await waitForViewer\(window\);\s*if\(!isCurrent\(\)\)return null;\s*viewer\.setCadPreview\(preview\)/);
+  assert.match(app, /viewer=await waitForViewer\(window\)/);
+  assert.match(app, /viewer\.setPreview\(results\[0\]\.value\)/);
+  assert.match(app, /viewer\.setCadPreview\(results\[1\]\.value\)/);
+});
+
 test('viewer wait rejects readiness events without an API', async () => {
   const host = new ViewerHost();
   const pendingViewer = waitForViewer(host);

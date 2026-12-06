@@ -718,7 +718,9 @@ async function loadModelPreview(projectId,candidateId,stillSelected=()=>true){
  try{
   const preview=await api(`/projects/${projectId}/cad/candidates/${encodeURIComponent(candidateId)}/preview`,'GET',null,false,20_000);
   if(!isCurrent())return null;
-  window.scan2cadViewer?.setCadPreview(preview);
+  const viewer=await waitForViewer(window);
+  if(!isCurrent())return null;
+  viewer.setCadPreview(preview);
   if(state.candidate?.candidate_id===candidateId)restoreCandidatePreviewEvidence(state.candidate);
   setCandidatePreviewFeedback();return preview;
  }catch(error){
@@ -740,10 +742,18 @@ async function loadCandidatePreviews(doc,projectId,id,isCurrent){
   api(`/projects/${projectId}/cad/candidates/${id}/preview`,'GET',null,false,20_000),
  ]);
  if(!current())return;
+ let viewer;
+ try{viewer=await waitForViewer(window);}catch{
+  if(current())setCandidatePreviewFeedback('viewer.previewFailed',()=>{
+   if(current())return loadCandidatePreviews(doc,projectId,id,isCurrent);
+  });
+  return;
+ }
+ if(!current())return;
  let scanMissing=!!sourceAssetId&&results[0].status!=='fulfilled';
  let cadMissing=results[1].status!=='fulfilled';
- try{if(results[0].status==='fulfilled'&&results[0].value)window.scan2cadViewer?.setPreview(results[0].value);}catch{scanMissing=true;}
- try{if(results[1].status==='fulfilled')window.scan2cadViewer?.setCadPreview(results[1].value);}catch{cadMissing=true;window.scan2cadViewer?.clearCadPreview?.();}
+ try{if(results[0].status==='fulfilled'&&results[0].value)viewer.setPreview(results[0].value);}catch{scanMissing=true;}
+ try{if(results[1].status==='fulfilled')viewer.setCadPreview(results[1].value);}catch{cadMissing=true;viewer.clearCadPreview?.();}
  restoreCandidatePreviewEvidence(doc);
  if(scanMissing||cadMissing){
   setCandidatePreviewFeedback(cadMissing?'viewer.previewFailed':'viewer.scanPreviewFailed',()=>{

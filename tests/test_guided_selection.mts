@@ -66,6 +66,7 @@ interface GuidedContext {
   report(message: string): void;
   loadModelPreview(projectId: string, candidateId: string, isCurrent?: () => boolean): Promise<unknown>;
   t(key: string): string;
+  waitForViewer(target: GuidedContext['window']): Promise<GuidedContext['window']['scan2cadViewer']>;
 }
 interface Fixture { context: GuidedContext; $: (id: string) => MockNode; mutations: unknown[][] }
 interface Deferred<T> { promise: Promise<T>; resolve(value?: T): void; reject(error: Error): void }
@@ -131,6 +132,7 @@ function fixture(api: Api): Fixture {
     savedProjectGeneration: 1,
     candidatePreviewGeneration: 0,
     console: { warn() {} },
+    waitForViewer: async (target: GuidedContext['window']) => target.scan2cadViewer,
     t: (key: string): string => key,
     bindText: (node: MockNode, render: () => string): void => { node.textContent = render(); },
     run: (action: () => void): void => action(),
