@@ -59,6 +59,7 @@ import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
 import { createClearAsset } from './dist/app/clear-asset.mjs';
 import { createPhotoAnnotationEditor } from './dist/app/photo-annotation-editor.mjs';
 import { createLocalizedCopilotMessageAppender } from './dist/app/localized-copilot-message.mjs';
+import { createCopilotChangePreviewRenderer } from './dist/app/copilot-change-preview.mjs';
 const $=id=>document.getElementById(id);
 setupLocalization(document,window);
 const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText,appendText,
@@ -2546,40 +2547,11 @@ let pendingCopilotChange = null;
  const appendLocalizedCopilotMessage = createLocalizedCopilotMessageAppender({
   appendMessage: appendCopilotMessage, bindText, document,
  });
-
-function showCopilotChangePreview(preview, intent) {
- const review = $('copilot-change-review');
- const diffList = $('copilot-change-diff');
- if (!review || !diffList) return;
- bindText($('copilot-change-title'),()=>t("app.showCopilotChangePreview.parameter.change.proposal"));
- bindText($('copilot-change-summary'),()=>intent || t("app.showCopilotChangePreview.review.the.changed.parameters.before.creating.a.candidate"));
- diffList.replaceChildren();
- Object.entries(preview.diff || {}).forEach(([name, change]) => {
-  const item = document.createElement('li');
-  bindText(item,()=>`${name}: ${copilotDisplayValue(change.before)} → ${copilotDisplayValue(change.after)}`);
-  diffList.appendChild(item);
- });
- const warnings = Array.isArray(preview.warnings) ? preview.warnings : [];
- bindText($('copilot-change-warning'),()=>warnings.length
-  ? t("app.showCopilotChangePreview.warning.a.new.candidate.is.created.only.after",{p1:warnings.join(', ')})
-  : t("app.showCopilotChangePreview.a.new.candidate.is.created.only.after.confirmation"));
- if ($('copilot-change-confirm')) $('copilot-change-confirm').disabled = false;
- if ($('copilot-change-reject')) $('copilot-change-reject').disabled = false;
- if ($('copilot-change-refresh')) $('copilot-change-refresh').hidden = true;
- if ($('copilot-change-rebase')) {
-  $('copilot-change-rebase').hidden = true;
-  $('copilot-change-rebase').disabled = true;
- }
- pendingCopilotChange = {
-  projectId: state.project.id,
-  proposalId: preview.proposal_id,
-  proposalSha256: preview.proposal_sha256,
-  proposalRevision: preview.proposal_revision,
-  candidateId: preview.candidate_id,
-  intent,
- };
- review.hidden = false;
-}
+const showCopilotChangePreview = createCopilotChangePreviewRenderer({
+ document, element: id => $(id), bindText, translate: (key,values) => t(key,values),
+ formatValue: copilotDisplayValue, currentProjectId: () => state.project.id,
+ setPending: proposal => { pendingCopilotChange = proposal; },
+});
 
 async function confirmCopilotChange() {
  const pending = pendingCopilotChange;
