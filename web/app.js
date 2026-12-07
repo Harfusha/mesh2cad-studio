@@ -14,6 +14,7 @@ import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
 import { createDesignAroundActions } from './dist/app/design-around-actions.mjs';
 import { createCleaningDerivedSourceAction } from './dist/app/cleaning-derived-source.mjs';
+import { createAiAssistantActions } from './dist/app/ai-assistant-actions.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -1075,88 +1076,21 @@ if($('metrology-cert-view'))$('metrology-cert-view').onclick=()=>run(async()=>{
  if(!w)throw localizedError(()=>(t("app.module.allow.a.new.window.to.open.the.report")));
  report(()=>t("app.module.the.iso.2768.inspection.report.opened.in.a"));
 });
-$('ai-check-status').onclick=async()=>{
- const button=$('ai-check-status'),status=$('ai-status-badge'),inventory=$('ai-model-inventory');
- if(button.disabled)return;
- button.disabled=true;
- inventory.hidden=true;
- bindText(status,()=>t('settings.aiChecking'));
- try{
-  const [aiData,mcpData]=await Promise.all([api('/ai/models'),api('/mcp/status')]);
-  $('ai-model-list').replaceChildren(...aiData.models.map(model=>{
-   const item=document.createElement('li');
-   item.textContent=`${model.model_id} (${model.runtime})`;
-   return item;
-  }));
-  inventory.hidden=aiData.models.length===0;
-  const ollamaText=()=>aiData.ollama_probe?.online?t("app.module.ollama.v.active",{p1:aiData.ollama_probe.version}):t("copy.ollama.unavailable");
-  const vramText=aiData.vram_budget?` · GPU: ${aiData.vram_budget.device_name} (${aiData.vram_budget.usable_budget_mb} MiB VRAM)`:'';
-  bindText(status,()=>t("app.module.model.mcp.tools",{p1:aiData.active_model,p2:ollamaText(),p3:vramText,p4:t("app.module.agent.connection.unverified"),p5:mcpData.tools_count}));
-  bindText($('ai-report'),()=>t("app.module.the.application.offers.mcp.tools.agent.connectivity.cannot",{p1:mcpData.tools_count}));
- }catch(error){
-  bindText(status,()=>t('settings.aiCheckFailed'));
-  bindText($('ai-report'),()=>projectErrorMessage(error));
- }finally{
-  button.disabled=false;
- }
-};
-$('ai-interpret-btn').onclick=()=>run(async()=>{
- const text=$('ai-intent-text').value.trim();
- if(!text)throw localizedError(()=>(t("app.module.describe.your.design.intent")));
- const res=await api('/ai/interpret','POST',{text});
- bindText($('ai-report'),()=>JSON.stringify(res,null,2));
- if(res.family){
-  $('analysis-family').value=res.family;
-  if(res.parameters){
-   renderDraft({family:res.family,parameters:res.parameters,proposal_id:'ai-intent-draft',confidence:res.confidence,intent:res.intent});
-  }
- }
- report(()=>t("app.module.intent.recognized.confidence",{p1:res.family,p2:(res.confidence*100).toFixed(0)}));
+const aiAssistantActions=createAiAssistantActions({
+ value:id=>$(id).value,hasControl:id=>Boolean($(id)),
+ setValue:(id,value)=>{const control=$(id);if(control)control.value=value;},
+ disabled:id=>$(id).disabled,setDisabled:(id,value)=>{$(id).disabled=value;},
+ setHidden:(id,value)=>{$(id).hidden=value;},bindText:(id,render)=>bindText($(id),render),
+ renderModels:models=>$('ai-model-list').replaceChildren(...models.map(model=>{
+  const item=document.createElement('li');item.textContent=`${model.model_id} (${model.runtime})`;return item;
+ })),
+ translate:(key,values)=>t(key,values),projectErrorMessage,report,localizedError,api,
+ projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,parameterKeys,renderDraft,
 });
-$('ai-hypotheses-btn').onclick=()=>run(async()=>{
- if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));
- const assetId=state.asset?.asset_id||null;
- const list=await api(`/projects/${state.project.id}/ai/hypotheses`,'POST',{asset_id:assetId});
- if(list.length){
-  bindText($('ai-report'),()=>JSON.stringify(list,null,2));
-  report(()=>t("app.module.generated.construction.hypotheses",{p1:list.length}));
- }else{
-  bindText($('ai-report'),()=>t("app.module.there.is.not.enough.evidence.to.propose.a"));
-  report(()=>t("app.module.a.construction.hypothesis.cannot.be.determined.safely.from"));
- }
-});
-$('ai-repair-btn').onclick=()=>run(async()=>{
- const family=$('analysis-family').value;
- const currentParams={};
- for(const k of parameterKeys(family)){
-  const inp=$('value-'+k);
-  if(inp)currentParams[k]=Number(inp.value);
- }
- if(!Object.keys(currentParams).length){
-  bindText($('ai-report'),()=>t("app.module.enter.dimensions.or.create.a.proposal.from.a"));
-  report(()=>t("app.module.actual.dimensions.are.required.to.check.parameters"));
-  return;
- }
- const rep=await api('/ai/repair','POST',{family,parameters:currentParams});
- bindText($('ai-report'),()=>JSON.stringify(rep,null,2));
- if(rep.status==='NEEDS_USER_INPUT'){
-  const needed=[...(rep.missing_parameters||[]),...(rep.invalid_parameters||[])];
-  report(()=>needed.length?t("app.module.add.or.correct.these.dimensions",{p1:needed.join(', ')}):t("app.module.a.safe.correction.cannot.be.determined.from.the"));
-  return;
- }
- if(rep.status==='UNSUPPORTED_FAMILY'){
-  report(()=>t("app.module.parameter.checking.does.not.support.this.solid.type"));
-  return;
- }
- if(rep.repaired_parameters){
-  for(const [k,v] of Object.entries(rep.repaired_parameters)){
-   const inp=$('value-'+k);
-   if(inp)inp.value=v;
-  }
- }
- report(()=>rep.status==='PROPOSAL'?t("app.module.correction.proposed.check.the.dimensions.before.building"):t("app.module.no.parameter.correction.is.needed"));
-});
-if($('const-add'))$('const-add').onclick=()=>run(async()=>{
+$('ai-check-status').onclick=()=>aiAssistantActions.checkStatus();
+$('ai-interpret-btn').onclick=()=>run(aiAssistantActions.interpret);
+$('ai-hypotheses-btn').onclick=()=>run(aiAssistantActions.hypotheses);
+$('ai-repair-btn').onclick=()=>run(aiAssistantActions.repair);if($('const-add'))$('const-add').onclick=()=>run(async()=>{
  if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));
  const type=$('const-type').value;
  const target=$('const-target').value.trim();
