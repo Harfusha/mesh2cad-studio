@@ -7,6 +7,7 @@ and planar symmetry reconstruction for damaged mechanical parts.
 from __future__ import annotations
 import math
 from typing import Any
+import cadquery as cq
 import numpy as np
 
 from .cad_compiler import CadCompiler, CompilerError
@@ -167,7 +168,10 @@ def shaft_proposal(
     # Verify B-Rep solid compile
     compiler = CadCompiler(cad_ir)
     solid = compiler.compile_to_brep()
-    if not solid.val().isValid():
+    shape = solid.val()
+    if not isinstance(shape, cq.Shape):
+        raise ShaftGeometryError("GENERATED_SHAFT_BREP_DID_NOT_RETURN_SHAPE")
+    if not shape.isValid():
         raise ShaftGeometryError("GENERATED_SHAFT_BREP_SOLID_IS_INVALID")
 
     return {
@@ -176,7 +180,7 @@ def shaft_proposal(
         "parameters": parameters,
         "cad_ir": cad_ir,
         "points_count": len(pts),
-        "volume_mm3": round(float(solid.val().Volume()), 4),
+        "volume_mm3": round(float(shape.Volume()), 4),
         "confidence": 0.94,
     }
 
@@ -267,7 +271,10 @@ def reconstruct_damaged_symmetric_part(
     # Verify B-Rep compile
     compiler = CadCompiler(cad_ir)
     solid = compiler.compile_to_brep()
-    if not solid.val().isValid():
+    shape = solid.val()
+    if not isinstance(shape, cq.Shape):
+        raise ShaftGeometryError("REPAIRED_SYMMETRIC_BREP_DID_NOT_RETURN_SHAPE")
+    if not shape.isValid():
         raise ShaftGeometryError("REPAIRED_SYMMETRIC_BREP_IS_INVALID")
 
     return {
@@ -283,6 +290,6 @@ def reconstruct_damaged_symmetric_part(
             "symmetry_plane": symmetry_plane,
         },
         "cad_ir": cad_ir,
-        "volume_mm3": round(float(solid.val().Volume()), 4),
+        "volume_mm3": round(float(shape.Volume()), 4),
         "confidence": 0.95,
     }
