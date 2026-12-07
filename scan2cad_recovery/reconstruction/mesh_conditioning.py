@@ -149,7 +149,7 @@ def _simplify_mesh_pymeshlab(
     *,
     vertex_quality: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    import pymeshlab
+    import pymeshlab  # type: ignore[import-untyped]
 
     if vertex_quality is not None:
         vertex_quality = np.asarray(vertex_quality, dtype=np.float64)
@@ -187,7 +187,7 @@ def _simplify_mesh_pymeshlab(
 
 
 def _mesh_vertex_feature_weights(
-    vertices: np.ndarray,
+    vertices: np.ndarray | trimesh.Trimesh,
     faces: np.ndarray | None = None,
 ) -> np.ndarray:
     """Assign bounded QEM importance to robustly detected sharp features."""
