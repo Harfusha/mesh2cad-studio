@@ -1880,3 +1880,16 @@ On exact source HEAD `8769b0cfa9aa0be464ad9f6ab6b8144bde1ff49a`, CI strict typin
 - `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py`: **passed**, eight source files.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_checkpoint_resume.py tests/test_adaptive_checkpoint_photo.py`: **19 passed**, one existing Starlette/httpx warning.
 - Whole-package strict was last run at source HEAD `5a377c5` before this CI-only checkpoint and reported **1,890 errors across 60 of 199 source files**.
+
+## Adaptive pipeline added to strict mypy — 2026-12-07 — `c83ffad`
+
+On exact source HEAD `c83ffadd3595ce2a2e01654000bebc3e5895d43f`, `pipeline.py` has a scoped SciPy stub ignore, explicit request-parameter mapping type and an assertion for the rollback invariant that already gates `best_prior`. The adaptive regression and rollback behavior is unchanged.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py`: **passed**, nine source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_workflow_integration.py::test_f031_f069_f070_action_handlers_prior_candidates_and_rollback`: **1 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/pipeline.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,886 errors across 59 of 199 source files**, down from 1,890 across 60 files at `5a377c5`.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `c83ffad`
+
+On exact source HEAD `c83ffadd3595ce2a2e01654000bebc3e5895d43f`, the full-package strict run found **1,886 errors across 59 of 199 source files**, down from 1,890 across 60 files at `5a377c5`.
