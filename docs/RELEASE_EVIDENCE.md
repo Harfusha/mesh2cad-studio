@@ -1058,4 +1058,14 @@ On source HEAD `67d5abfad8728759a2ac4d33fe6cf3ce46e272c3`, reference-photo uploa
 
 These tests cover photo metadata and content, annotations, camera-pose review, projection and the HTTP API. They do not prove physical camera calibration or measured CAD accuracy.
 
+## Local terminal routes added to strict mypy — 2026-12-07 — `c4cc1cd`
+
+On source HEAD `c4cc1cda85f340e66d4efcfdf1be99b7e371346b`, the local terminal WebSocket route and ConPTY lifecycle methods now have explicit return types. CI strict-mypy selection includes both modules and checks **51 source files**. `winpty` has no typing marker, so its import alone carries `type: ignore[import-untyped]`.
+
+- The exact CI command completed with **no issues found in 51 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/conpty_terminal.py scan2cad_recovery/routes/terminal.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_conpty_terminal.py`: **15 passed**, one upstream Starlette/httpx warning, 4.78 s.
+
+This verifies the local route and native ConPTY process behavior. It does not verify installed desktop packaging or external OpenCode CLI integration.
+
 
