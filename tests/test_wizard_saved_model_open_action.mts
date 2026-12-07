@@ -7,7 +7,7 @@ function fixture(overrides: Partial<WizardSavedModelOpenDependencies> = {}) {
   let projectId: string | undefined = 'project-a';
   let candidateId = 'candidate-a';
   let generation = 0;
-  const candidate = { candidate_id: 'candidate-a', validation: { status: 'VALID' } };
+  const candidate = { candidate_id: 'candidate-a', revision: 3, validation: { status: 'VALID' } };
   const deps: WizardSavedModelOpenDependencies = {
     projectId: () => projectId,
     candidateId: () => candidateId,
@@ -43,16 +43,16 @@ test('opens a saved model after its stored review is accepted', async () => {
   assert.deepEqual(subject.calls, [
     ['candidate-generation'], ['disabled', true], ['status', 'app.module.loading.saved.model'],
     ['read', 'project-a', 'candidate-a'],
-    ['render', { candidate_id: 'candidate-a', validation: { status: 'VALID' } }, { status: 'VALID' }],
+    ['render', { candidate_id: 'candidate-a', revision: 3, validation: { status: 'VALID' } }, { status: 'VALID' }],
     ['status', 'app.module.candidate.loaded.for.review'],
-    ['previews', { candidate_id: 'candidate-a', validation: { status: 'VALID' } }, 'project-a', 'candidate-a', true],
+    ['previews', { candidate_id: 'candidate-a', revision: 3, validation: { status: 'VALID' } }, 'project-a', 'candidate-a', true],
     ['disabled', false],
   ]);
 });
 
 test('ignores a saved model response after project selection changes', async () => {
   let subject: ReturnType<typeof fixture>;
-  subject = fixture({ readCandidate: async () => { subject.changeProject('project-b'); return { candidate_id: 'candidate-a' }; } });
+  subject = fixture({ readCandidate: async () => { subject.changeProject('project-b'); return { candidate_id: 'candidate-a', revision: 3 }; } });
   await subject.open();
   assert.deepEqual(subject.calls, [['candidate-generation'], ['disabled', true], ['status', 'app.module.loading.saved.model'], ['disabled', false]]);
 });

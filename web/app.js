@@ -1693,7 +1693,7 @@ const copilotChangeActions = createCopilotChangeActions({
  loadCandidatePreviews,
  refreshCandidates,
  element: id => $(id),
- button: id => $(id),
+  button: id => { const element=$(id);return element instanceof HTMLButtonElement?element:null; },
  setStaleWarning: render => { bindText($('copilot-change-warning'), render); },
  selectedCandidateId: () => $('candidate-list')?.value ?? null,
  setSelectedCandidateId: candidateId => { $('candidate-list').value = candidateId; },
@@ -1717,18 +1717,21 @@ const sendCopilotMessage=createCopilotMessageHandler({
  appendMessage:appendLocalizedCopilotMessage,bindText,translate:(key,values)=>t(key,values),report,
  applyResponse:(response,message,projectId,isCurrent)=>applyCopilotResponse(response,message,{
   projectId,revision,current:isCurrent,currentCandidate:()=>state.candidate,setCandidate:candidate=>{state.candidate=candidate;},
+  readCandidateForReview,
   api:path=>api(path),updateRevision,showChangePreview:showCopilotChangePreview,
-  loadModelPreview,renderWizardDownloads,
+   loadModelPreview:async(projectId,candidateId,current)=>{await loadModelPreview(projectId,candidateId,current);},renderWizardDownloads,
   setVolume:volume=>{if($('m-stat-volume'))bindText($('m-stat-volume'),()=>`${Math.round(volume).toLocaleString()} mm³`);},
   refreshCandidates,setSelectedCandidateId:candidateId=>{$('candidate-list').value=candidateId;},
   report:key=>report(()=>t(key)),
  }),
 });
 
-document.querySelectorAll('.copilot-quick-btn').forEach(btn => {
+document.querySelectorAll('.copilot-quick-btn').forEach(element => {
+ if (!(element instanceof HTMLButtonElement)) return;
+ const btn=element;
  btn.onclick = () => {
   if ($('copilot-input')) {
-   $('copilot-input').value = btn.dataset.prompt;
+   $('copilot-input').value = btn.dataset['prompt'] ?? '';
    sendCopilotMessage();
   }
  };

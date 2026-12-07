@@ -1,14 +1,10 @@
 import type { LocalizedCopilotText } from "./localized-copilot-message.mjs";
 import type { PendingCopilotChange } from "./copilot-change-preview.mjs";
+import type { CandidateResultDocument } from "./candidate-result.mjs";
+import type { StudioProject } from "./studio-state.mjs";
 
-export interface CopilotChangeProject {
-  id: string;
-  revision: number;
-}
-
-export interface CopilotChangeCandidate {
-  candidate_id: string;
-}
+export type CopilotChangeProject = StudioProject;
+export type CopilotChangeCandidate = CandidateResultDocument;
 
 export interface CopilotChangeActionsDependencies {
   getPending(): PendingCopilotChange | null;
@@ -17,8 +13,8 @@ export interface CopilotChangeActionsDependencies {
   projectGeneration(): number;
   candidateGeneration(): number;
   run(operation: () => Promise<void>): void;
-  get(path: string): Promise<CopilotChangeProject>;
-  post(path: string, body: Record<string, unknown>): Promise<{ revision: number; candidate_id?: string }>;
+  get(path: string): Promise<unknown>;
+  post(path: string, body: Record<string, unknown>): Promise<unknown>;
   revision(): number;
   updateRevision(revision: number): void;
   readCandidateForReview(projectId: string, candidateId: string): Promise<CopilotChangeCandidate>;
@@ -32,7 +28,7 @@ export interface CopilotChangeActionsDependencies {
     candidateId: string,
     isCurrent: () => boolean,
   ): void;
-  refreshCandidates(): Promise<CopilotChangeCandidate[]>;
+  refreshCandidates(): Promise<unknown>;
   element(id: string): { hidden: boolean } | null;
   button(id: string): { hidden: boolean; disabled: boolean } | null;
   setStaleWarning(render: () => string): void;
@@ -60,6 +56,39 @@ function errorDetails(error: unknown): { code: string; message: string } {
   };
 }
 
+function parseProject(value: unknown): CopilotChangeProject {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError("Copilot change project response must be an object.");
+  }
+  const project = value as Record<string, unknown>;
+  if (typeof project["id"] !== "string" || typeof project["name"] !== "string"
+    || typeof project["revision"] !== "number" || !Number.isSafeInteger(project["revision"])
+    || project["revision"] < 0) {
+    throw new TypeError("Copilot change project response is missing required fields.");
+  }
+  return value as CopilotChangeProject;
+}
+
+function parseMutationResult(value: unknown): { revision: number; candidate_id?: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError("Copilot change response must be an object.");
+  }
+  const result = value as Record<string, unknown>;
+  if (typeof result["revision"] !== "number" || !Number.isSafeInteger(result["revision"])
+    || result["revision"] < 0 || (result["candidate_id"] !== undefined && typeof result["candidate_id"] !== "string")) {
+    throw new TypeError("Copilot change response is missing required fields.");
+  }
+  return {
+    revision: result["revision"],
+    ...(typeof result["candidate_id"] === "string" ? { candidate_id: result["candidate_id"] } : {}),
+  };
+}
+
+function hasCandidate(value: unknown, candidateId: string): boolean {
+  return Array.isArray(value) && value.some(candidate => typeof candidate === "object" && candidate !== null
+    && !Array.isArray(candidate) && (candidate as Record<string, unknown>)["candidate_id"] === candidateId);
+}
+
 export function createCopilotChangeActions(dependencies: CopilotChangeActionsDependencies) {
   function confirm(): void {
     const pending = dependencies.getPending();
@@ -76,7 +105,7 @@ export function createCopilotChangeActions(dependencies: CopilotChangeActionsDep
 
     dependencies.run(async () => {
       try {
-        const result = await dependencies.post(
+        const result = parseMutationResult(await dependencies.post(
           `/projects/${pending.projectId}/candidate-changes/${pending.proposalId}/confirm`,
           {
             candidate_id: pending.candidateId,
@@ -84,7 +113,7 @@ export function createCopilotChangeActions(dependencies: CopilotChangeActionsDep
             proposal_sha256: pending.proposalSha256,
             confirmed: true,
           },
-        );
+        ));
         if (!isCurrent()) return;
         dependencies.updateRevision(result.revision);
         if (!result.candidate_id) throw new Error("Confirmed proposal did not return a candidate ID.");
@@ -99,7 +128,7 @@ export function createCopilotChangeActions(dependencies: CopilotChangeActionsDep
         const review = dependencies.element("copilot-change-review");
         if (review) review.hidden = true;
         const candidates = await dependencies.refreshCandidates();
-        if (candidates.some((item) => item.candidate_id === result.candidate_id)) {
+        if (hasCandidate(candidates, result.candidate_id)) {
           dependencies.setSelectedCandidateId(result.candidate_id);
         }
         dependencies.report(() => dependencies.translate("app.confirmCopilotChange.new.cad.candidate.created.the.original.candidate.is"));
@@ -139,10 +168,10 @@ export function createCopilotChangeActions(dependencies: CopilotChangeActionsDep
     }
     dependencies.run(async () => {
       try {
-        const result = await dependencies.post(
+        const result = parseMutationResult(await dependencies.post(
           `/projects/${pending.projectId}/candidate-changes/${pending.proposalId}/reject`,
           { expected_revision: dependencies.revision(), proposal_sha256: pending.proposalSha256 },
-        );
+        ));
         dependencies.updateRevision(result.revision);
         dependencies.setPending(null);
         const review = dependencies.element("copilot-change-review");
@@ -162,7 +191,7 @@ export function createCopilotChangeActions(dependencies: CopilotChangeActionsDep
     const pending = dependencies.getPending();
     if (!pending?.stale || pending.projectId !== dependencies.currentProjectId()) return;
     dependencies.run(async () => {
-      const project = await dependencies.get(`/projects/${pending.projectId}`);
+      const project = parseProject(await dependencies.get(`/projects/${pending.projectId}`));
       if (dependencies.getPending() !== pending || dependencies.currentProjectId() !== pending.projectId) return;
       dependencies.setProject(project);
       dependencies.syncProjectVisibility(project);

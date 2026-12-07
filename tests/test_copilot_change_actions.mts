@@ -15,9 +15,12 @@ const pendingProposal = (): PendingCopilotChange => ({
   intent: "increase thickness",
 });
 
-function fixture(postOverride?: CopilotChangeActionsDependencies["post"]) {
+function fixture(
+  postOverride?: CopilotChangeActionsDependencies["post"],
+  getOverride?: CopilotChangeActionsDependencies["get"],
+) {
   let pending: PendingCopilotChange | null = pendingProposal();
-  let project: { id: string; revision: number } = { id: "project-a", revision: 4 };
+  let project: { id: string; name: string; revision: number } = { id: "project-a", name: "Project A", revision: 4 };
   const effects: string[] = [];
   const calls: Array<{ path: string; body?: Record<string, unknown> }> = [];
   const elements = new Map<string, { hidden: boolean; disabled: boolean; value: string }>();
@@ -29,10 +32,10 @@ function fixture(postOverride?: CopilotChangeActionsDependencies["post"]) {
     projectGeneration: () => 1,
     candidateGeneration: () => 1,
     run: (operation) => { task = operation(); },
-    get: async (path) => {
+    get: getOverride ?? (async (path) => {
       calls.push({ path });
-      return { id: "project-a", revision: 5 };
-    },
+      return { id: "project-a", name: "Project A", revision: 5 };
+    }),
     post: postOverride ?? (async (path, body) => {
       calls.push({ path, body });
       return path.endsWith("/confirm")
@@ -41,7 +44,7 @@ function fixture(postOverride?: CopilotChangeActionsDependencies["post"]) {
     }),
     revision: () => 4,
     updateRevision: (revision) => effects.push(`revision:${revision}`),
-    readCandidateForReview: async (_projectId, candidateId) => ({ candidate_id: candidateId }),
+    readCandidateForReview: async (_projectId, candidateId) => ({ candidate_id: candidateId, revision: 5 }),
     renderCandidate: () => effects.push("render-candidate"),
     setWizardResultCopy: () => effects.push("result-copy"),
     renderWizardDownloads: () => effects.push("downloads"),
@@ -133,6 +136,26 @@ test("stale confirmation disables proposal actions and preserves refresh guidanc
   assert.equal(state.elements.get("copilot-change-refresh")?.hidden, false);
   assert.ok(state.effects.some((effect) => effect.startsWith("warning:")));
   assert.ok(state.effects.some((effect) => effect.includes("revision changed")));
+});
+
+test("confirmation rejects malformed mutation response without accepting a revision", async () => {
+  const state = fixture(async () => ({ revision: -1 }));
+  state.actions.confirm();
+  await state.getTask();
+  assert.equal(state.effects.some(effect => effect.startsWith("revision:")), false);
+  assert.ok(state.effects.some(effect => effect.includes("Copilot change response is missing required fields")));
+});
+
+test("rebase rejects malformed project response before changing active project", async () => {
+  const state = fixture(undefined, async () => ({ id: "project-a", revision: 5 }));
+  const pending = state.getPending();
+  assert.ok(pending);
+  pending.stale = true;
+  state.actions.refreshForRebase();
+  const task = state.getTask();
+  assert.ok(task);
+  await assert.rejects(task, /Copilot change project response is missing required fields/);
+  assert.equal(state.effects.includes("visibility"), false);
 });
 
 test("refresh-for-rebase reloads project and waits for a new candidate choice", async () => {

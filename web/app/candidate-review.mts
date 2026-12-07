@@ -1,7 +1,7 @@
-import type { CandidatePreviewDocument } from './candidate-preview.mjs';
+import type { CandidateResultDocument } from './candidate-result.mjs';
 
 type DataRecord = Record<string, unknown>;
-type CandidateReviewDocument = CandidatePreviewDocument & DataRecord;
+type CandidateReviewDocument = CandidateResultDocument;
 
 export interface CandidateReviewDependencies {
   request(path: string, timeoutMs: number): Promise<unknown>;
@@ -29,6 +29,9 @@ function candidate(value: unknown): CandidateReviewDocument {
   if (!parsed || typeof parsed['candidate_id'] !== 'string' || parsed['candidate_id'].length === 0) {
     throw new TypeError('Candidate review response is missing its candidate ID.');
   }
+  if (typeof parsed['revision'] !== 'number' || !Number.isSafeInteger(parsed['revision']) || parsed['revision'] < 0) {
+    throw new TypeError('Candidate review response is missing its revision.');
+  }
   return parsed as CandidateReviewDocument;
 }
 
@@ -41,7 +44,7 @@ export function createCandidateReviewController(deps: CandidateReviewDependencie
     document['validation'] = deps.mergeValidation(storedValidation, verifiedValidation)
       || { ...storedValidation, ...verifiedValidation };
     const validation = record(document['validation']) ?? {};
-    document['result_assessment'] = validation['result_assessment'] ?? null;
+    document['result_assessment'] = record(validation['result_assessment']);
     return document;
   }
 
@@ -49,11 +52,11 @@ export function createCandidateReviewController(deps: CandidateReviewDependencie
     const document = candidate(value);
     const checked = record(checkedValue) ?? {};
     const previousValidation = record(document['validation']) ?? {};
-    const validation = {
-      ...previousValidation,
-      ...checked,
-      volume_mm3: checked['status'] === 'OPEN_SURFACE' ? null : previousValidation['volume_mm3'],
-    };
+    const validation = { ...previousValidation, ...checked };
+    if (checked['status'] === 'OPEN_SURFACE') validation['volume_mm3'] = null;
+    else if (typeof previousValidation['volume_mm3'] === 'number' && Number.isFinite(previousValidation['volume_mm3'])) {
+      validation['volume_mm3'] = previousValidation['volume_mm3'];
+    } else delete validation['volume_mm3'];
     document['validation'] = validation;
 
     const lineage = record(document['lineage']) ?? {};
@@ -104,7 +107,7 @@ export interface WizardSavedModelOpenDependencies {
   readCandidate(projectId: string, candidateId: string): Promise<CandidateReviewDocument>;
   savedValidation(candidate: unknown): { status: unknown } | null;
   renderCandidate(candidate: unknown, validation: { status: unknown }): void;
-  loadPreviews(candidate: CandidatePreviewDocument, projectId: string, candidateId: string, isCurrent: () => boolean): void;
+  loadPreviews(candidate: CandidateReviewDocument, projectId: string, candidateId: string, isCurrent: () => boolean): void;
   setButtonDisabled(disabled: boolean): void;
   setSavedStatus(render: () => string): void;
   missingSelectionError(): Error;

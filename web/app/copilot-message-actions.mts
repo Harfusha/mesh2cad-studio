@@ -1,7 +1,6 @@
-export interface CopilotCandidate {
-  candidate_id?: string;
-  [key: string]: unknown;
-}
+import type { CandidateResultDocument } from "./candidate-result.mjs";
+
+export type CopilotCandidate = CandidateResultDocument;
 
 export interface CopilotResponse {
   action: string;
@@ -20,13 +19,14 @@ export interface CopilotResponseDependencies {
   current(): boolean;
   currentCandidate(): CopilotCandidate | null;
   setCandidate(candidate: CopilotCandidate): void;
+  readCandidateForReview(projectId: string, candidateId: string): Promise<CandidateResultDocument>;
   api(path: string): Promise<unknown>;
   updateRevision(revision: unknown): void;
   showChangePreview(preview: unknown, message: string): void;
   loadModelPreview(projectId: string, candidateId: string, current: () => boolean): Promise<void>;
   renderWizardDownloads(value: { candidate_id: string; artifacts?: unknown }): void;
   setVolume(volume: number): void;
-  refreshCandidates(): Promise<readonly { candidate_id: string }[]>;
+  refreshCandidates(): Promise<unknown>;
   setSelectedCandidateId(candidateId: string): void;
   report(key: string): void;
 }
@@ -37,6 +37,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function optionalNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function hasCandidate(value: unknown, candidateId: string): boolean {
+  return Array.isArray(value) && value.some(candidate => isRecord(candidate) && candidate["candidate_id"] === candidateId);
 }
 
 export function parseCopilotResponse(value: unknown): CopilotResponse {
@@ -81,12 +85,9 @@ export async function applyCopilotResponse(
   if (response.action === "MODEL_UPDATED") {
     if (!response.candidate_id) throw new TypeError("Updated Copilot model is missing its candidate ID.");
     dependencies.updateRevision(response.revision);
-    dependencies.setCandidate({
-      ...dependencies.currentCandidate(),
-      candidate_id: response.candidate_id,
-      artifacts: response.artifacts,
-      validation: response.validation,
-    });
+    const candidate = await dependencies.readCandidateForReview(dependencies.projectId, response.candidate_id);
+    if (!dependencies.current()) return;
+    dependencies.setCandidate(candidate);
     await dependencies.loadModelPreview(dependencies.projectId, response.candidate_id, dependencies.current);
     if (!dependencies.current()) return;
 
@@ -96,7 +97,7 @@ export async function applyCopilotResponse(
 
     const candidates = await dependencies.refreshCandidates();
     if (!dependencies.current()) return;
-    if (candidates.some(candidate => candidate.candidate_id === response.candidate_id)) {
+    if (hasCandidate(candidates, response.candidate_id)) {
       dependencies.setSelectedCandidateId(response.candidate_id);
     }
     dependencies.report("app.sendCopilotMessage.the.ai.assistant.updated.the.cad.model.to");

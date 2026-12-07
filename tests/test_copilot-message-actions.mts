@@ -9,9 +9,13 @@ function makeDependencies(overrides: Partial<CopilotResponseDependencies> = {}) 
     projectId: "project-a",
     revision: () => state.revision,
     current: () => true,
-    currentCandidate: () => ({ candidate_id: "candidate-old", label: "keep" }),
+    currentCandidate: () => ({ candidate_id: "candidate-old", revision: 5, label: "keep" }),
     setCandidate: value => calls.push(`candidate:${value.candidate_id}:${String(value["label"])}`),
     api: async path => { calls.push(`api:${path}`); return { status: "READY" }; },
+    readCandidateForReview: async (_projectId, candidateId) => {
+      calls.push(`read:${candidateId}`);
+      return { candidate_id: candidateId, revision: 6, label: "keep" };
+    },
     updateRevision: value => { state.revision = Number(value); calls.push(`revision:${String(value)}`); },
     showChangePreview: (_preview, message) => calls.push(`preview:${message}`),
     loadModelPreview: async (_projectId, candidateId) => { calls.push(`model:${candidateId}`); },
@@ -53,7 +57,7 @@ test("Copilot model update refreshes preview, downloads and selection", async ()
   };
   await applyCopilotResponse(response, "update model", dependencies);
   assert.deepEqual(calls, [
-    "revision:6", "candidate:candidate-new:keep", "model:candidate-new", "downloads:candidate-new", "volume:12.6",
+    "revision:6", "read:candidate-new", "candidate:candidate-new:keep", "model:candidate-new", "downloads:candidate-new", "volume:12.6",
     "selected:candidate-new", "report:app.sendCopilotMessage.the.ai.assistant.updated.the.cad.model.to",
   ]);
 });

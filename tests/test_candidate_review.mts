@@ -33,7 +33,7 @@ function fixture(responses: unknown[]) {
 
 test('reads stored candidate and merges server validation assessment', async () => {
   const subject = fixture([
-    { candidate_id: 'candidate-a', validation: { status: 'UNKNOWN', volume_mm3: 50 } },
+    { candidate_id: 'candidate-a', revision: 3, validation: { status: 'UNKNOWN', volume_mm3: 50 } },
     { status: 'VALID', result_assessment: { validation_status: 'VALID' } },
   ]);
   const result = await subject.controller.read('project-a', 'candidate-a');
@@ -43,12 +43,16 @@ test('reads stored candidate and merges server validation assessment', async () 
     ['request', '/projects/project-a/cad/candidates/candidate-a', 15_000],
     ['request', '/projects/project-a/cad/candidates/candidate-a/validate', 30_000],
   ]);
+
+  const missingRevision = fixture([{ candidate_id: 'candidate-a' }]);
+  await assert.rejects(missingRevision.controller.read('project-a', 'candidate-a'), /missing its revision/);
 });
 
 test('render marks untrusted metrology as estimated and clears open-surface volume', () => {
   const subject = fixture([]);
   subject.controller.render({
     candidate_id: 'candidate-a',
+    revision: 3,
     lineage: { metrology: { rms_deviation_mm: 0.125, calibrated: false }, primitives_detected_count: 3 },
     validation: { volume_mm3: 300 },
   }, { status: 'OPEN_SURFACE' });
