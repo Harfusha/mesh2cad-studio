@@ -729,7 +729,7 @@ function renderCandidate(doc){
   isCompilerCandidate:candidate=>errorCopy.isCompilerCandidate(candidate)===true,
   isOpenSurfaceCandidate,candidateCannotConfirmReason:candidate=>errorCopy.candidateCannotConfirmReason?.(candidate)||'',
   hasEditableParameters:candidate=>candidateHasEditableParameters(candidate),parameterKeys,labels,updateModelIdentity,
-  viewer:()=>window.scan2cadViewer,
+  viewer:()=>window.scan2cadViewer??null,
   candidateUnknownRegions:candidate=>window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(candidate)||[],
   candidateObservedOpenBoundaries:candidate=>window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(candidate)||[],
   updateProExportHub,controls
@@ -739,7 +739,7 @@ function renderCandidate(doc){
 function renderCadFeatureTree(preview,candidateId){
  return renderCadFeatureTreeModule({document,tree:$('cad-feature-tree'),status:$('cad-feature-select-status'),
   candidate:state.candidate,candidateId,preview,labels,bindText,translate:(key,values)=>t(key,values),
-  viewer:()=>window.scan2cadViewer,parameterInput:key=>$('edit-'+key)});
+   viewer:()=>window.scan2cadViewer??null,parameterInput:key=>$('edit-'+key)});
 }
 const deviationHeatmap=createDeviationHeatmapLoader({
  fetch:(url,init)=>fetch(url,init),
