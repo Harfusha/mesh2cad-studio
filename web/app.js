@@ -45,7 +45,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
-import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderMirrorPlaneReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2196,32 +2196,12 @@ function renderCleaningReview(result){
    confidenceLabel:confidence,renderCrossProposal,viewer:()=>window.scan2cadViewer,
   });
  }else if(result.plane){
-  const mesh=['PREVIEW_ONLY','REVIEW_REQUIRED'].includes(result.mesh_review?.status)?result.mesh_review:null;
-  const ready=mesh?.status==='REVIEW_REQUIRED'&&mesh.after_preview&&mesh.mask_sha256;
-  const deviation=mesh?.simplification_deviation;
-  const difference=deviation?.max_mm??deviation?.max_source_units;
-  const simplification=()=>(Number.isFinite(difference)
-   ?t("app.renderCleaningReview.the.mesh.was.simplified.from.faces.estimated.maximum",{p1:mesh.original_face_count,p2:difference.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4}),p3:deviation.max_mm!==undefined?'mm':t("copy.scan.units")}):'');
-  const originalSupport=()=>(deviation&&Number.isFinite(mesh?.original_support_ratio)
-   ?t("app.renderCleaningReview.match.with.original.scan",{p1:Math.round(mesh.original_support_ratio*100)}):'');
-  const originalOverlap=()=>(mesh?.original_overlap_face_count>0
-   ?t("app.renderCleaningReview.faces.were.not.added.because.they.might.overlap",{p1:mesh.original_overlap_face_count}):'');
-  bindText($('clean-review'),()=>t("app.renderCleaningReview.before.original.scan.after.proposed.reflection.across.a",{p1:unit,p2:fmtCleanVector(result.plane.point)})+
-   t("app.renderCleaningReview.normal.added.geometry.is.estimated.not.scanned.data",{p1:fmtCleanVector(result.plane.normal)})+
-   (mesh?t("app.renderCleaningReview.proposed.faces.a.sample.is.shown.in.orange",{p1:mesh.added_face_count,p2:Math.round((mesh.support_ratio||0)*100)}):
-    t("app.renderCleaningReview.orange.shows.a.sample.of.points",{p1:result.added_preview?.length||0}))+
-   t("app.renderCleaningReview.unscanned.extent",{p1:mesh?'':confidence()+'. ',p2:unknownBounds()})+
-   (ready?t("app.renderCleaningReview.reflection.adds.an.estimate.it.does.not.replace"): t("app.renderCleaningReview.this.proposal.cannot.create.cad.yet"))+
-   originalSupport()+simplification()+originalOverlap()+(result.mesh_review?.status==='UNAVAILABLE'?t("app.renderCleaningReview.the.face.preview.could.not.be.prepared.safely"):''));
-  window.scan2cadViewer?.setProposalPreview(mesh?.added_preview||result.added_preview||[]);
-  if(ready){
-   window.scan2cadViewer?.setFixtureComparison(mesh.after_preview);
-   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.i.confirm.the.plane.and.additions.from.the"));
-   $('clean-comparison').hidden=false;
-  }
-  cleanState.basePlanePoint=result.plane.point;cleanState.basePlaneNormal=result.plane.normal;
-  ['px','py','pz'].forEach((k,i)=>$('clean-plane-'+k).value=result.plane.point[i]);
-  ['nx','ny','nz'].forEach((k,i)=>$('clean-plane-'+k).value=result.plane.normal[i]);$('clean-adjust').hidden=false;
+  renderMirrorPlaneReview(result,{
+   element:id=>$(id),bindText,translate:(key,values)=>t(key,values),confidenceLabel:confidence,
+   coordinateUnitLabel:()=>unit,locale:getIntlLocale,formatVector:fmtCleanVector,unknownSummary:unknownBounds,
+   setBasePlane:(point,normal)=>{cleanState.basePlanePoint=point;cleanState.basePlaneNormal=normal;},
+   setPlaneControl:(axis,value)=>{$('clean-plane-'+axis).value=value;},viewer:()=>window.scan2cadViewer,
+  });
  }else if(result.axis){
   const mesh=result.mesh_review,ready=mesh?.status==='REVIEW_REQUIRED'&&mesh.after_preview&&mesh.mask_sha256;
   const deviation=mesh?.simplification_deviation;

@@ -70,6 +70,98 @@ export interface MirrorCrossReviewDependencies {
   viewer(): { setFixtureComparison?(preview: Record<string, unknown>): void } | null | undefined;
 }
 
+export interface MirrorPlaneReviewDependencies {
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string, values?: Record<string, string | number | null | undefined>): string;
+  confidenceLabel(): string;
+  coordinateUnitLabel(): string;
+  locale(): string;
+  formatVector(value: unknown): string;
+  unknownSummary(): string;
+  setBasePlane(point: unknown, normal: unknown): void;
+  setPlaneControl(axis: string, value: unknown): void;
+  viewer(): {
+    setProposalPreview?(points: unknown[]): void;
+    setFixtureComparison?(preview: Record<string, unknown>): void;
+  } | null | undefined;
+}
+
+export function renderMirrorPlaneReview(result: unknown, dependencies: MirrorPlaneReviewDependencies): boolean {
+  const data = record(result);
+  const plane = record(data?.['plane']);
+  if (!data || !plane) return false;
+  const rawMesh = record(data['mesh_review']);
+  const mesh = rawMesh && (rawMesh['status'] === 'PREVIEW_ONLY' || rawMesh['status'] === 'REVIEW_REQUIRED')
+    ? rawMesh
+    : null;
+  const afterPreview = record(mesh?.['after_preview']);
+  const ready = mesh?.['status'] === 'REVIEW_REQUIRED' && Boolean(afterPreview && mesh['mask_sha256']);
+  const deviation = record(mesh?.['simplification_deviation']);
+  const difference = deviation?.['max_mm'] ?? deviation?.['max_source_units'];
+  const simplification = (): string => {
+    if (typeof difference !== 'number' || !Number.isFinite(difference) || !mesh) return '';
+    return dependencies.translate('app.renderCleaningReview.the.mesh.was.simplified.from.faces.estimated.maximum', {
+      p1: finiteCount(mesh['original_face_count']),
+      p2: difference.toLocaleString(dependencies.locale(), { maximumSignificantDigits: 4 }),
+      p3: deviation?.['max_mm'] !== undefined ? 'mm' : dependencies.translate('copy.scan.units'),
+    });
+  };
+  const originalSupport = (): string => {
+    const ratio = mesh?.['original_support_ratio'];
+    return deviation && typeof ratio === 'number' && Number.isFinite(ratio)
+      ? dependencies.translate('app.renderCleaningReview.match.with.original.scan', { p1: Math.round(ratio * 100) })
+      : '';
+  };
+  const overlap = finiteCount(mesh?.['original_overlap_face_count']);
+  const originalOverlap = (): string => overlap > 0
+    ? dependencies.translate('app.renderCleaningReview.faces.were.not.added.because.they.might.overlap', { p1: overlap })
+    : '';
+  const point = plane['point'];
+  const normal = plane['normal'];
+  dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(
+    'app.renderCleaningReview.before.original.scan.after.proposed.reflection.across.a',
+    { p1: dependencies.coordinateUnitLabel(), p2: dependencies.formatVector(point) },
+  ) + dependencies.translate('app.renderCleaningReview.normal.added.geometry.is.estimated.not.scanned.data', {
+    p1: dependencies.formatVector(normal),
+  }) + (mesh
+    ? dependencies.translate('app.renderCleaningReview.proposed.faces.a.sample.is.shown.in.orange', {
+      p1: finiteCount(mesh['added_face_count']), p2: Math.round(finiteCount(mesh['support_ratio']) * 100),
+    })
+    : dependencies.translate('app.renderCleaningReview.orange.shows.a.sample.of.points', {
+      p1: arrayLength(data['added_preview']),
+    })) + dependencies.translate('app.renderCleaningReview.unscanned.extent', {
+    p1: mesh ? '' : `${dependencies.confidenceLabel()}. `,
+    p2: dependencies.unknownSummary(),
+  }) + (ready
+    ? dependencies.translate('app.renderCleaningReview.reflection.adds.an.estimate.it.does.not.replace')
+    : dependencies.translate('app.renderCleaningReview.this.proposal.cannot.create.cad.yet'))
+    + originalSupport() + simplification() + originalOverlap()
+    + (rawMesh?.['status'] === 'UNAVAILABLE'
+      ? dependencies.translate('app.renderCleaningReview.the.face.preview.could.not.be.prepared.safely')
+      : ''));
+  const addedPreview = Array.isArray(mesh?.['added_preview'])
+    ? mesh['added_preview']
+    : Array.isArray(data['added_preview']) ? data['added_preview'] : [];
+  dependencies.viewer()?.setProposalPreview?.(addedPreview);
+  if (ready && afterPreview) {
+    dependencies.viewer()?.setFixtureComparison?.(afterPreview);
+    dependencies.bindText(dependencies.element('clean-face-label'), () => dependencies.translate(
+      'app.renderCleaningReview.i.confirm.the.plane.and.additions.from.the',
+    ));
+    const comparison = dependencies.element('clean-comparison');
+    if (comparison) comparison.hidden = false;
+  }
+  dependencies.setBasePlane(point, normal);
+  const pointValues = Array.isArray(point) ? point : [];
+  const normalValues = Array.isArray(normal) ? normal : [];
+  ['px', 'py', 'pz'].forEach((axis, index) => dependencies.setPlaneControl(axis, pointValues[index]));
+  ['nx', 'ny', 'nz'].forEach((axis, index) => dependencies.setPlaneControl(axis, normalValues[index]));
+  const adjust = dependencies.element('clean-adjust');
+  if (adjust) adjust.hidden = false;
+  return true;
+}
+
 export function renderMirrorCrossReview(result: unknown, dependencies: MirrorCrossReviewDependencies): boolean {
   const data = record(result);
   if (data?.['kind'] !== 'MIRROR_CROSS' || !data['cross']) return false;
@@ -333,6 +425,10 @@ function point3(value: unknown): value is Point3 {
 
 function finiteCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function arrayLength(value: unknown): number {
+  return Array.isArray(value) ? value.length : 0;
 }
 
 export function renderStatisticalOutlierReview(result: unknown, dependencies: StatisticalOutlierReviewDependencies): boolean {

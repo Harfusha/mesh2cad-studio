@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderMirrorPlaneReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
 
@@ -304,4 +304,49 @@ test("mirror cross review preserves symmetry proposal and only compares reviewab
   assert.equal(incomplete.get("clean-comparison").hidden, true);
   assert.equal(incomplete.get("clean-axis-controls").hidden, false);
   assert.equal(incomplete.get("clean-adjust").hidden, false);
+});
+
+test("mirror plane review shows estimated geometry and keeps unavailable preview unconfirmed", () => {
+  const harness = createHarness();
+  const basePlanes: unknown[][] = [];
+  const inputs: unknown[][] = [];
+  const proposal = {
+    kind: "MIRROR_PLANE", plane: { point: [1, 2, 3], normal: [0, 0, 1] }, added_preview: [[4, 5, 6]],
+    mesh_review: {
+      status: "REVIEW_REQUIRED", mask_sha256: "digest", added_face_count: 7, support_ratio: 0.8,
+      original_face_count: 90, original_support_ratio: 0.9, original_overlap_face_count: 2,
+      simplification_deviation: { max_mm: 0.02 }, after_preview: { display_points: [[0, 0, 0]] },
+    },
+  };
+  assert.equal(renderMirrorPlaneReview(proposal, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    confidenceLabel: () => "high confidence", coordinateUnitLabel: () => "mm", locale: () => "en-US",
+    formatVector: value => `[${Array.isArray(value) ? value.join(",") : "invalid"}]`,
+    unknownSummary: () => "unseen region",
+    setBasePlane: (point, normal) => basePlanes.push([point, normal]),
+    setPlaneControl: (axis, value) => inputs.push([axis, value]),
+    viewer: () => ({
+      setProposalPreview: points => harness.events.push(["preview", points]),
+      setFixtureComparison: preview => harness.events.push(["comparison", preview]),
+    }),
+  }), true);
+  assert.deepEqual(basePlanes, [[proposal.plane.point, proposal.plane.normal]]);
+  assert.deepEqual(inputs, [["px", 1], ["py", 2], ["pz", 3], ["nx", 0], ["ny", 0], ["nz", 1]]);
+  assert.equal(harness.get("clean-adjust").hidden, false);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+  assert.match(harness.get("clean-review").text ?? "", /unseen region/);
+  assert.match(harness.get("clean-review").text ?? "", /overlap/);
+  assert.deepEqual(harness.events, [["preview", [[4, 5, 6]]], ["comparison", proposal.mesh_review.after_preview]]);
+
+  const unavailable = createHarness();
+  renderMirrorPlaneReview({ ...proposal, mesh_review: { status: "UNAVAILABLE" } }, {
+    element: id => unavailable.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: key => key, confidenceLabel: () => "", coordinateUnitLabel: () => "mm", locale: () => "en-US", formatVector: () => "vector",
+    unknownSummary: () => "unknown", setBasePlane() {}, setPlaneControl() {}, viewer: () => null,
+  });
+  assert.equal(unavailable.get("clean-comparison").hidden, true);
+  assert.match(unavailable.get("clean-review").text ?? "", /face.preview.could.not.be.prepared.safely/);
 });
