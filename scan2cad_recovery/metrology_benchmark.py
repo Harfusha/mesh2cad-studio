@@ -7,9 +7,12 @@ cleaned scans, and CAD reconstructions against nominal ground-truth models.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable, cast
 import numpy as np
+from numpy.typing import NDArray
 from scipy.spatial import cKDTree
+
+_FloatArray = NDArray[np.float64]
 
 
 class MetrologyError(ValueError):
@@ -311,7 +314,7 @@ def compute_point_to_mesh_distance(
     points: np.ndarray,
     target: Any,
     batch_size: int = 500,
-) -> np.ndarray:
+) -> _FloatArray:
     """Computes orthogonal Euclidean distance from points to target mesh surface or point cloud.
 
     When target is a triangle mesh with faces, evaluates orthogonal distance to the closest
@@ -321,20 +324,30 @@ def compute_point_to_mesh_distance(
     if hasattr(target, "faces") and len(target.faces) > 0:
         import trimesh
 
+        closest_point = cast(
+            Callable[..., tuple[_FloatArray, _FloatArray, NDArray[np.int64]]],
+            trimesh.proximity.closest_point,
+        )
         n_pts = len(pts)
         if n_pts <= batch_size:
-            return trimesh.proximity.closest_point(target, pts)[1]
+            return closest_point(target, pts)[1]
 
         dists = []
         for i in range(0, n_pts, batch_size):
             batch = pts[i : i + batch_size]
-            _, batch_d, _ = trimesh.proximity.closest_point(target, batch)
+            _, batch_d, _ = closest_point(target, batch)
             dists.append(batch_d)
         return np.concatenate(dists)
 
     if hasattr(target, "vertices") and len(target.vertices) > 0:
-        return cKDTree(np.asarray(target.vertices, dtype=np.float64)).query(pts, k=1)[0]
-    return cKDTree(np.asarray(target, dtype=np.float64)).query(pts, k=1)[0]
+        return cast(
+            _FloatArray,
+            cKDTree(np.asarray(target.vertices, dtype=np.float64)).query(pts, k=1)[0],
+        )
+    return cast(
+        _FloatArray,
+        cKDTree(np.asarray(target, dtype=np.float64)).query(pts, k=1)[0],
+    )
 
 
 def benchmark_cad_reconstruction_accuracy(
