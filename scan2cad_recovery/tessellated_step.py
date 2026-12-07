@@ -9,12 +9,27 @@ import re
 import tempfile
 import threading
 import time
+from typing import Literal, NotRequired, TextIO, TypedDict
 
 import numpy as np
 
 
 class TessellatedStepError(ValueError):
     """A mesh could not be safely represented as tessellated STEP."""
+
+
+class TessellatedStepReport(TypedDict):
+    matches: Literal[True]
+    representation: Literal["TESSELLATED_AP242"]
+    triangle_count: int
+    vertex_count: int
+    solid_count: Literal[0]
+    max_roundtrip_deviation_mm: float
+    certified: Literal[False]
+    note: str
+    writer_backend: NotRequired[Literal["streamed_ap242", "ocp", "ocp_fallback"]]
+    direct_fallback_reason: NotRequired[str]
+    stage_timings_seconds: NotRequired[dict[str, float]]
 
 
 _STEP_SETTINGS_LOCK = threading.RLock()
@@ -90,17 +105,17 @@ def _oriented_triangles_match(expected: np.ndarray, actual: np.ndarray) -> bool:
 
 def _ap242_template(output_dir: Path) -> tuple[str, str, str, str, str, bool]:
     """Build a tiny OCCT-authored AP242 envelope for streamed mesh entities."""
-    from OCP.BRep import BRep_Builder
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.Interface import Interface_Static
-    from OCP.Poly import Poly_Triangulation, Poly_Triangle
-    from OCP.STEPControl import (
+    from OCP.BRep import BRep_Builder  # type: ignore[import-untyped]
+    from OCP.IFSelect import IFSelect_RetDone  # type: ignore[import-untyped]
+    from OCP.Interface import Interface_Static  # type: ignore[import-untyped]
+    from OCP.Poly import Poly_Triangulation, Poly_Triangle  # type: ignore[import-untyped]
+    from OCP.STEPControl import (  # type: ignore[import-untyped]
         STEPControl_AsIs,
         STEPControl_Controller,
         STEPControl_Writer,
     )
-    from OCP.TopoDS import TopoDS_Face
-    from OCP.gp import gp_Pnt
+    from OCP.TopoDS import TopoDS_Face  # type: ignore[import-untyped]
+    from OCP.gp import gp_Pnt  # type: ignore[import-untyped]
 
     with tempfile.TemporaryDirectory(
         prefix=".scan2cad-ap242-template-", dir=output_dir
@@ -158,7 +173,7 @@ def _ap242_template(output_dir: Path) -> tuple[str, str, str, str, str, bool]:
 
 
 def _write_p21_rows(
-    stream, rows: np.ndarray, fmt: str, *, one_based: bool = False
+    stream: TextIO, rows: np.ndarray, fmt: str, *, one_based: bool = False
 ) -> None:
     """Write a STEP tuple list with bounded row chunks and no final comma."""
     row_count = len(rows)
@@ -181,7 +196,7 @@ def _export_streamed_ap242(
     triangles: np.ndarray,
     output_path: Path,
     pipeline_start: float,
-) -> dict:
+) -> TessellatedStepReport:
     """Stream exact mesh arrays into an OCCT-compatible AP242 envelope."""
     output_dir = output_path.parent
     template_start = time.perf_counter()
@@ -276,7 +291,7 @@ def _export_streamed_ap242(
             "roundtrip_validation": time.perf_counter() - validation_start,
             "total": time.perf_counter() - pipeline_start,
         }
-        return {
+        report: TessellatedStepReport = {
             "matches": True,
             "representation": "TESSELLATED_AP242",
             "triangle_count": int(len(triangles)),
@@ -288,6 +303,7 @@ def _export_streamed_ap242(
             "writer_backend": "streamed_ap242",
             "stage_timings_seconds": stage_timings_seconds,
         }
+        return report
     finally:
         staged_path.unlink(missing_ok=True)
 
@@ -401,9 +417,9 @@ def _read_tessellation_with_ocp(path: Path) -> tuple[np.ndarray, np.ndarray]:
     from OCP.BRep import BRep_Tool
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.STEPControl import STEPControl_Reader
-    from OCP.TopAbs import TopAbs_FACE
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopAbs import TopAbs_FACE  # type: ignore[import-untyped]
+    from OCP.TopExp import TopExp_Explorer  # type: ignore[import-untyped]
+    from OCP.TopLoc import TopLoc_Location  # type: ignore[import-untyped]
     from OCP.TopoDS import TopoDS
 
     with _STEP_SETTINGS_LOCK:
@@ -478,7 +494,7 @@ def validate_tessellated_step(
     step_path: Path,
     expected_vertices: np.ndarray,
     expected_faces: np.ndarray,
-) -> dict:
+) -> TessellatedStepReport:
     """Verify a stored AP242 mesh STEP against its candidate mesh artifact."""
     points = np.asarray(expected_vertices, dtype=np.float64)
     raw_faces = np.asarray(expected_faces)
@@ -523,7 +539,7 @@ def validate_tessellated_step(
 
     if len(imported_vertices) != len(points) or len(imported_faces) != len(triangles):
         raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
-    from scipy.spatial import cKDTree
+    from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
     diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
     coordinate_magnitude = float(np.max(np.abs(points), initial=0.0))
@@ -563,7 +579,7 @@ def export_tessellated_step(
     vertices: np.ndarray,
     faces: np.ndarray,
     output_path: Path,
-) -> dict:
+) -> TessellatedStepReport:
     """Atomically export one open tessellated face and verify STEP roundtrip.
 
     Result is AP242 mesh geometry, not an analytic or closed B-Rep solid.
@@ -727,7 +743,7 @@ def export_tessellated_step(
             "roundtrip_validation": time.perf_counter() - validation_start,
             "total": time.perf_counter() - pipeline_start,
         }
-        return {
+        report: TessellatedStepReport = {
             "matches": True,
             "representation": "TESSELLATED_AP242",
             "triangle_count": int(len(triangles)),
@@ -737,12 +753,10 @@ def export_tessellated_step(
             "certified": False,
             "note": "AP242 trojúhelníková plocha; nejde o parametrický B-Rep ani uzavřené těleso.",
             "writer_backend": "ocp_fallback" if direct_fallback_reason else "ocp",
-            **(
-                {"direct_fallback_reason": direct_fallback_reason}
-                if direct_fallback_reason
-                else {}
-            ),
             "stage_timings_seconds": stage_timings_seconds,
         }
+        if direct_fallback_reason:
+            report["direct_fallback_reason"] = direct_fallback_reason
+        return report
     finally:
         staged_path.unlink(missing_ok=True)
