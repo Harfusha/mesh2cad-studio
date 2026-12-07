@@ -2073,3 +2073,13 @@ On exact source HEAD `88fdca447849c8e70c3852942aabfad1b3f248d8`, checkpoint para
 - `uv run --locked --no-sync ruff check scan2cad_recovery/reconstruction_checkpoints.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,731 errors across 45 of 199 source files**, down from 1,737 across 46 files at `0261ca2`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Workflow attempt lock added to strict mypy — 2026-12-07 — `3ac7438`
+
+On exact source HEAD `3ac74386e40818f3aec81479c0c02edc67a56b5b`, the per-workflow OS lock has explicit handle, descriptor, thread-lock and cleanup-stack types. A small protocol types the POSIX `fcntl` calls at their platform boundary while the Windows `msvcrt` path remains unchanged. Lock ownership, confinement and crash-release behavior are unchanged. The module has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/workflow_attempt_lock.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_attempt_lock_confined.py tests/test_workflow_attempt_lock_cleanup.py tests/test_mcp_server.py::test_workflow_attempt_lock_excludes_process_and_releases_after_crash tests/test_smart_gpu_output_lock.py`: **8 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/workflow_attempt_lock.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,724 errors across 44 of 199 source files**, down from 1,731 across 45 files at `88fdca4`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
