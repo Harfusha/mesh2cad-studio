@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+import sqlite3
 from typing import Any, Callable
 
 from .store import Conflict, Corrupt, Store, ident, utc
@@ -34,8 +35,8 @@ class CandidateChangeService:
         return result
 
     def _candidate(
-        self, connection, project_id: str, candidate_id: str
-    ) -> tuple[dict, dict, str]:
+        self, connection: sqlite3.Connection, project_id: str, candidate_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any], str]:
         if not self._CANDIDATE_ID.fullmatch(candidate_id):
             raise KeyError("CANDIDATE_NOT_FOUND")
         rows = connection.execute(
@@ -82,7 +83,7 @@ class CandidateChangeService:
         return ir, lineage, kinds["lineage.json"]["sha256"]
 
     @staticmethod
-    def _proposal_sha(proposal: dict) -> str:
+    def _proposal_sha(proposal: dict[str, Any]) -> str:
         # Keep the digest inside persisted proposals without hashing itself.
         canonical = json.dumps(
             {key: value for key, value in proposal.items() if key != "proposal_sha256"},
@@ -93,8 +94,8 @@ class CandidateChangeService:
         return hashlib.sha256(canonical).hexdigest()
 
     def _proposal(
-        self, connection, project_id: str, proposal_id: str
-    ) -> tuple[dict, dict]:
+        self, connection: sqlite3.Connection, project_id: str, proposal_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         row = self.store.row(connection, "workflows", proposal_id, project_id)
         if row["type"] != "CANDIDATE_CHANGE":
             raise KeyError("CANDIDATE_CHANGE_NOT_FOUND")
@@ -132,7 +133,10 @@ class CandidateChangeService:
         return row, proposal
 
     def _recover_materialized_candidate(
-        self, connection, project_id: str, proposal: dict
+        self,
+        connection: sqlite3.Connection,
+        project_id: str,
+        proposal: dict[str, Any],
     ) -> str | None:
         """Find a fully committed build whose workflow finalization was interrupted."""
         proposal_id = proposal["proposal_id"]
@@ -194,7 +198,7 @@ class CandidateChangeService:
         expected_revision: int,
         intent: str,
         patch: dict[str, Any],
-    ) -> dict:
+    ) -> dict[str, Any]:
         if not isinstance(intent, str) or not intent.strip() or len(intent) > 1000:
             raise ValueError("CHANGE_INTENT_INVALID")
         if not isinstance(patch, dict) or not patch:
@@ -330,7 +334,7 @@ class CandidateChangeService:
 
     def preview_change(
         self, project_id: str, proposal_id: str, expected_revision: int
-    ) -> dict:
+    ) -> dict[str, Any]:
         with self.store.connect() as connection:
             self.store.check(connection, project_id, expected_revision)
             row, proposal = self._proposal(connection, project_id, proposal_id)
@@ -376,7 +380,7 @@ class CandidateChangeService:
         proposal_id: str,
         proposal_sha256: str,
         expected_revision: int,
-    ) -> dict:
+    ) -> dict[str, Any]:
         marker = {"proposal_id": proposal_id, "proposal_sha256": proposal_sha256}
         marker_raw = json.dumps(marker, sort_keys=True)
         with self.store.connect() as connection:
@@ -422,8 +426,10 @@ class CandidateChangeService:
         proposal_id: str,
         proposal_sha256: str,
         confirmed: bool,
-        builder: Callable[[str, int, dict, dict], dict],
-    ) -> dict:
+        builder: Callable[
+            [str, int, dict[str, float], dict[str, Any]], dict[str, Any]
+        ],
+    ) -> dict[str, Any]:
         if confirmed is not True:
             return {"status": "CONFIRMATION_REQUIRED", "proposal_id": proposal_id}
         with self.store.connect() as connection:
