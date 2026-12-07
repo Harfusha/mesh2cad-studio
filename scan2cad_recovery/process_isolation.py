@@ -66,7 +66,7 @@ class DesktopProcessTreeGuard:
             for pid in list(self.monitored_pids):
                 if _is_pid_alive_posix(pid):
                     try:
-                        os.kill(pid, signal.SIGKILL)
+                        os.kill(pid, signal.SIGKILL)  # type: ignore[attr-defined]  # POSIX-only
                         orphans_detected += 1
                     except OSError:
                         pass
@@ -125,7 +125,7 @@ def terminate_worker_tree(
             os.kill(root_pid, signal.SIGTERM)
             time.sleep(min(timeout_sec, 0.2))
             if _is_pid_alive_posix(root_pid):
-                os.kill(root_pid, signal.SIGKILL)
+                os.kill(root_pid, signal.SIGKILL)  # type: ignore[attr-defined]  # POSIX-only
         except OSError:
             pass
 
