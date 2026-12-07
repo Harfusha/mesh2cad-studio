@@ -73,6 +73,7 @@ import { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalSc
  confirmedCommonScanScale, confirmedMultiscanCandidateReadiness,
  refreshPendingMultiscanReview as refreshPendingMultiscanReviewModule,
  resetMultiscanSource as resetMultiscanSourceModule } from './dist/app/multiscan-review.mjs';
+import { createMultiscanReviewActions } from './dist/app/multiscan-review-actions.mjs';
 import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './dist/app/i18n.mjs';
 import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './dist/app/backend-copy.mjs';
 import { updatePhotoPoseControls as applyPhotoPoseControls } from './dist/app/photo-pose-controls.mjs';
@@ -1453,6 +1454,16 @@ const renderMultiscanReview=createMultiscanReviewRenderer({
  setPreview:preview=>window.scan2cadViewer?.setPreview(preview),backendDetails,
  report:render=>report(render),
 });
+const multiscanReviewActions=createMultiscanReviewActions({
+ current:()=>state.multiscan||null,projectId:()=>state.project?.id||null,
+ projectSelectionGeneration:()=>projectSelectionGeneration,revision,api,updateRevision,renderAssets,
+ selectAsset:asset=>{$('asset-list').value=asset.asset_id;selectAsset(asset);},
+ setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
+ setReviewVisible:visible=>{$('wizard-multiscan-review').hidden=!visible;},
+ setCurrent:review=>{state.multiscan=review;},clearViewer:()=>window.scan2cadViewer?.clear(),setWizardStep,
+ readiness:confirmedMultiscanCandidateReadiness,resolveAsset:resolveConfirmedMultiscanAsset,
+ localizedError,translate:key=>t(key),report:render=>report(render),run,
+});
 
 function uploadScanFiles(files) {
  if (files.length > 1) return uploadMultipleScans(files);
@@ -1541,59 +1552,8 @@ const multipleScanUploader=createMultiscanUploader({
  },report:render=>report(render),run,
 });
 function uploadMultipleScans(files){multipleScanUploader(files);}
-if($('wizard-multiscan-confirm'))$('wizard-multiscan-confirm').onclick=()=>{
- const current=state.multiscan;
- const projectId=state.project?.id;
- const selectionGeneration=projectSelectionGeneration;
- const stillSelected=()=>state.project?.id===projectId&&projectSelectionGeneration===selectionGeneration&&state.multiscan===current;
- run(async()=>{
-  if(!current||!projectId)throw localizedError(()=>(t("app.resetMultiscanSource.the.alignment.proposal.is.no.longer.available")));
-  if(revision()!==current.revision)throw localizedError(()=>(t("app.module.the.project.changed.after.review.reload.the.proposal")));
-  const result=await api(`/projects/${projectId}/multiscan/${current.workflowId}/confirm`,'POST',
-                        {expected_revision:current.revision,confirmed:true});
-  if(!stillSelected())return;
-  const readiness=confirmedMultiscanCandidateReadiness(result);
-  if(readiness==='NOT_CONFIRMED'){
-   throw localizedError(()=>(t("app.module.the.server.did.not.confirm.an.immutable.merged")));
-  }
-  updateRevision(result.revision);
-  const assets=await api(`/projects/${projectId}/assets`);
-  if(!stillSelected())return;
-  const asset=resolveConfirmedMultiscanAsset(result,assets);
-  const preview=await api(`/projects/${projectId}/assets/${asset.asset_id}/preview?max_points=5000`);
-  if(!stillSelected())return;
-
-  renderAssets(assets.some(item=>item.asset_id===asset.asset_id)?assets:[...assets,asset]);
-  $('asset-list').value=asset.asset_id;
-  selectAsset(asset);
-  window.scan2cadViewer?.setPreview(preview);
-  $('wizard-multiscan-review').hidden=true;state.multiscan=null;setWizardStep(2);
-  if(readiness==='READY'){
-   setWizardStep(3);report(()=>t('workflow.alignmentSaved'));
-  }else if(readiness==='SCALE_REQUIRED'){
-   report(()=>t("app.module.alignment.confirmed.confirm.scale.before.creating.cad.original"));
-  }else{
-   report(()=>t("app.module.alignment.confirmed.for.an.automatic.proposal.upload.all"));
-  }
- },stillSelected);
-};
-if($('wizard-multiscan-cancel'))$('wizard-multiscan-cancel').onclick=()=>{
- const current=state.multiscan;
- const projectId=state.project?.id;
- const selectionGeneration=projectSelectionGeneration;
- const stillSelected=()=>state.project?.id===projectId&&projectSelectionGeneration===selectionGeneration&&state.multiscan===current;
- run(async()=>{
-  if(!current||!projectId)throw localizedError(()=>(t("app.resetMultiscanSource.the.alignment.proposal.is.no.longer.available")));
-  if(revision()!==current.revision)throw localizedError(()=>(t("app.module.the.project.changed.after.review.reload.the.proposal.d069b5")));
-  const result=await api(`/projects/${projectId}/multiscan/${current.workflowId}/confirm`,'POST',
-                        {expected_revision:current.revision,confirmed:false});
-  if(!stillSelected())return;
-  if(result.status!=='CANCELLED')throw localizedError(()=>(t("app.module.the.server.did.not.confirm.cancellation.of.the")));
-  updateRevision(result.revision);
-  $('wizard-multiscan-review').hidden=true;state.multiscan=null;window.scan2cadViewer?.clear();
-  report(()=>t("app.module.alignment.proposal.cancelled.original.scans.remain.in.the"));
- },stillSelected);
-};
+if($('wizard-multiscan-confirm'))$('wizard-multiscan-confirm').onclick=()=>multiscanReviewActions.confirm();
+if($('wizard-multiscan-cancel'))$('wizard-multiscan-cancel').onclick=()=>multiscanReviewActions.cancel();
 if($('wizard-multiscan-close'))$('wizard-multiscan-close').onclick=()=>{
  $('wizard-multiscan-review').hidden=true;state.multiscan=null;window.scan2cadViewer?.clear();
  report(()=>t("app.module.the.alignment.proposal.remains.saved.original.scans.are"));

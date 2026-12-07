@@ -19,6 +19,7 @@ i18nCore.setLocale("cs");
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanView = readFileSync(path.resolve("web/app/multiscan-review-view.mts"), "utf8");
+const multiscanActions = readFileSync(path.resolve("web/app/multiscan-review-actions.mts"), "utf8");
 const scansRouteSource = readFileSync(path.resolve("scan2cad_recovery/routes/scans.py"), "utf8");
 const mcpSource = readFileSync(path.resolve("scan2cad_recovery/mcp_server.py"), "utf8");
 
@@ -118,11 +119,13 @@ test("saved multiscan reviews have UI resume, preview and revision-bound confirm
   assert.doesNotMatch(studio, /multiscan-review\.js/);
   assert.match(app, /from '.\/dist\/app\/multiscan-review\.mjs'/);
   assert.match(app, /createMultiscanReviewRenderer/);
+  assert.match(app, /createMultiscanReviewActions/);
   assert.match(multiscanView, /export function createMultiscanReviewRenderer/);
   assert.match(app, /\/multiscan\/\$\{[^}]+\}\/preview/);
   assert.match(app, /expected_revision:current\.revision/);
   assert.match(app, /listPendingMultiscanReviews\(workflows\)/);
-  assert.match(app, /resolveConfirmedMultiscanAsset\(result,assets\)/);
+  assert.match(app, /resolveAsset:resolveConfirmedMultiscanAsset/);
+  assert.match(multiscanActions, /deps\.resolveAsset\(result, assets\)/);
 });
 
 test("uncertain review offers rigid adjustment before explicit confirmation", () => {
@@ -138,12 +141,13 @@ test("uncertain review offers rigid adjustment before explicit confirmation", ()
 });
 
 test("confirmed calibrated mesh continues into candidate creation and shared review", () => {
-  assert.match(app, /confirmedMultiscanCandidateReadiness\(result\)/);
+  assert.match(app, /readiness:confirmedMultiscanCandidateReadiness/);
+  assert.match(multiscanActions, /deps\.readiness\(result\)/);
   assert.match(app, /smart-gpu\/reconstruct/);
   assert.match(app, /createCandidateResultController/);
   assert.match(app, /showCandidateResult\(result/);
-  assert.match(app, /alignment\.confirmed\.for\.an\.automatic\.proposal\.upload\.all/);
-  assert.match(app, /SCALE_REQUIRED/);
+  assert.match(multiscanActions, /readiness === 'SCALE_REQUIRED'/);
+  assert.match(multiscanActions, /alignment\.confirmed\.for\.an\.automatic\.proposal\.upload\.all/);
 });
 
 test("Studio app script stays isolated from page-global lexical bindings", () => {
