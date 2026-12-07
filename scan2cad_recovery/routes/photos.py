@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -26,7 +27,7 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         request: Request,
         expected_revision: int = Query(ge=0),
         filename: str = "reference.jpg",
-    ):
+    ) -> dict[str, object]:
         import re
 
         if not re.fullmatch(r"[\w. -]{1,120}", filename) or filename in (".", ".."):
@@ -109,7 +110,7 @@ def create_photo_router(context: ApiContext) -> APIRouter:
     @router.get(
         "/api/v1/projects/{pid}/reference-photos", dependencies=[Depends(context.auth)]
     )
-    def list_reference_photos(pid: str):
+    def list_reference_photos(pid: str) -> dict[str, object]:
         with store.connect() as c:
             store.project(c, pid)
             rows = c.execute(
@@ -136,7 +137,7 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/reference-photos/{photo_id}",
         dependencies=[Depends(context.auth)],
     )
-    def get_reference_photo(pid: str, photo_id: str):
+    def get_reference_photo(pid: str, photo_id: str) -> Response:
         with store.connect() as c:
             row = c.execute(
                 "SELECT * FROM reference_photos WHERE project_id=? AND id=?",
@@ -156,7 +157,9 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/reference-photos/{photo_id}/annotations",
         dependencies=[Depends(context.auth)],
     )
-    def list_reference_photo_annotations(pid: str, photo_id: str):
+    def list_reference_photo_annotations(
+        pid: str, photo_id: str
+    ) -> dict[str, object]:
         from ..photo_annotations import list_photo_annotations
 
         try:
@@ -175,7 +178,9 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         status_code=201,
         dependencies=[Depends(context.auth)],
     )
-    def add_reference_photo_annotation(pid: str, photo_id: str, body: dict):
+    def add_reference_photo_annotation(
+        pid: str, photo_id: str, body: dict[str, Any]
+    ) -> dict[str, object]:
         from ..photo_annotations import create_photo_annotation
 
         required = {"expected_revision", "region_type", "polygon"}
@@ -206,7 +211,9 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose",
         dependencies=[Depends(context.auth)],
     )
-    def estimate_reference_photo_camera_pose(pid: str, photo_id: str, body: dict):
+    def estimate_reference_photo_camera_pose(
+        pid: str, photo_id: str, body: dict[str, Any]
+    ) -> dict[str, object]:
         from ..photo_pose_review import estimate_photo_pose_for_review
 
         if "expected_revision" not in body:
@@ -235,7 +242,7 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         expected_revision: int = Query(ge=0),
         asset_id: str | None = None,
         registration_workflow_id: str | None = None,
-    ):
+    ) -> dict[str, object]:
         from ..photo_pose_review import active_photo_pose_confirmation
 
         try:
@@ -258,7 +265,9 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm",
         dependencies=[Depends(context.auth)],
     )
-    def confirm_reference_photo_camera_pose(pid: str, photo_id: str, body: dict):
+    def confirm_reference_photo_camera_pose(
+        pid: str, photo_id: str, body: dict[str, Any]
+    ) -> dict[str, object]:
         from ..photo_pose_review import confirm_photo_pose
 
         required = {"expected_revision", "pose_review_sha256", "user_confirmed"}
@@ -288,7 +297,9 @@ def create_photo_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/reference-photos/{photo_id}/region-projection",
         dependencies=[Depends(context.auth)],
     )
-    def project_reference_photo_regions(pid: str, photo_id: str, body: dict):
+    def project_reference_photo_regions(
+        pid: str, photo_id: str, body: dict[str, Any]
+    ) -> dict[str, object]:
         from ..photo_projection import propose_project_photo_regions
 
         if "expected_revision" not in body:

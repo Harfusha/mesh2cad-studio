@@ -135,6 +135,7 @@ module = [
     "scan2cad_recovery.routes.ai",
     "scan2cad_recovery.routes.context",
     "scan2cad_recovery.routes.projects",
+    "scan2cad_recovery.routes.photos",
     "scan2cad_recovery.routes.workflows",
     "scan2cad_recovery.rust_geometry",
     "scan2cad_recovery.runtime_identity",
