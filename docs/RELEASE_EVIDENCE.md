@@ -1987,6 +1987,16 @@ On exact source HEAD `22d135a6f2003a66bc2dca0506f06b5852b69aa4`, CAD parameter m
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,538 errors across 25 of 199 source files**, down from 1,554 across 26 files at `0ab25b5`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Design-around API added to strict mypy — 2026-12-08 — `fcf12e0`
+
+On exact source HEAD `fcf12e08d94a3e5883081d532cb4701afed9dba9`, request validators, route registration dependencies, SQLite proposal lookup, and proposal/build/list result objects have explicit types. Existing explicit frame confirmation, incomplete-scan acknowledgement, proposal provenance and revision checks remain unchanged. The API now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/design_api.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_design_around.py tests/test_design_live_http.py tests/test_design_worker.py`: **21 passed, 1 skipped**; the skip requires symlink support unavailable on this host. One existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/design_api.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,521 errors across 24 of 199 source files**, down from 1,538 across 25 files at `22d135a`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
 
 On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
