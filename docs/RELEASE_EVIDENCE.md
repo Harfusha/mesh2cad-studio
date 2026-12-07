@@ -1180,3 +1180,14 @@ On exact source HEAD `73eb17e5d0dc839dc447f295b1d0ed2e5268cc49`, the TypeScript 
 - `git ls-files -- '*.js' '*.mjs' '*.cjs'`: **0 tracked authored JavaScript files**.
 
 This enforces source-file migration. It does not remove JavaScript generated for the browser runtime.
+
+## Point-cloud octree added to strict mypy — 2026-12-07 — `086c85d`
+
+On exact source HEAD `086c85d`, `scan2cad_recovery/pointcloud_octree.py` was added to the strict mypy override and the CI mypy target list.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/pointcloud_octree.py`: **passed**.
+- The updated CI mypy step: **59 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pointcloud_octree.py`: **15 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/pointcloud_octree.py`: **passed**.
+
+This verifies static typing and existing octree tests; it does not demonstrate a performance gain or justify a Rust rewrite.
