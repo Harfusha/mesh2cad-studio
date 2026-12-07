@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 import json
+from typing import Any
 
-from .store import Conflict, ident, utc
+from .store import Conflict, Store, ident, utc
 
 
 _REGION_TYPES = {"target_part", "fixture", "intentional_feature", "unknown"}
@@ -14,20 +15,21 @@ _MIN_SCAN_CORRESPONDENCES = 6
 _MAX_SCAN_CORRESPONDENCES = 64
 _MAX_NOTE_LENGTH = 500
 _EPSILON = 1e-10
+Point2 = tuple[float, float]
 
 
-def _orientation(a, b, c):
+def _orientation(a: Point2, b: Point2, c: Point2) -> float:
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 
 
-def _on_segment(a, b, point):
+def _on_segment(a: Point2, b: Point2, point: Point2) -> bool:
     return (
         min(a[0], b[0]) - _EPSILON <= point[0] <= max(a[0], b[0]) + _EPSILON
         and min(a[1], b[1]) - _EPSILON <= point[1] <= max(a[1], b[1]) + _EPSILON
     )
 
 
-def _segments_intersect(a, b, c, d):
+def _segments_intersect(a: Point2, b: Point2, c: Point2, d: Point2) -> bool:
     ab_c = _orientation(a, b, c)
     ab_d = _orientation(a, b, d)
     cd_a = _orientation(c, d, a)
@@ -47,14 +49,14 @@ def _segments_intersect(a, b, c, d):
     )
 
 
-def _validate_polygon(polygon):
+def _validate_polygon(polygon: object) -> list[Point2]:
     if (
         not isinstance(polygon, (list, tuple))
         or not 3 <= len(polygon) <= _MAX_POLYGON_POINTS
     ):
         raise ValueError("INVALID_PHOTO_ANNOTATION_POLYGON")
 
-    points = []
+    points: list[Point2] = []
     for point in polygon:
         if not isinstance(point, (list, tuple)) or len(point) != 2:
             raise ValueError("INVALID_PHOTO_ANNOTATION_POINT")
@@ -100,7 +102,9 @@ def _validate_polygon(polygon):
     return points
 
 
-def _validate_scan_correspondences(correspondences):
+def _validate_scan_correspondences(
+    correspondences: object,
+) -> list[dict[str, list[float]]]:
     if correspondences is None:
         return []
     if not isinstance(correspondences, (list, tuple)):
@@ -110,7 +114,7 @@ def _validate_scan_correspondences(correspondences):
     if len(correspondences) > _MAX_SCAN_CORRESPONDENCES:
         raise ValueError("PHOTO_CORRESPONDENCES_TOO_MANY")
 
-    normalized = []
+    normalized: list[dict[str, list[float]]] = []
     image_points = set()
     scan_points = set()
     for item in correspondences:
@@ -147,7 +151,12 @@ def _validate_scan_correspondences(correspondences):
     return normalized
 
 
-def validate_photo_annotation(region_type, polygon, note="", scan_correspondences=None):
+def validate_photo_annotation(
+    region_type: object,
+    polygon: object,
+    note: object = "",
+    scan_correspondences: object = None,
+) -> dict[str, Any]:
     """Normalize an image region and optional explicit 2D-to-scan tie points."""
     if not isinstance(region_type, str) or region_type not in _REGION_TYPES:
         raise ValueError("INVALID_PHOTO_REGION_TYPE")
@@ -174,17 +183,17 @@ def validate_photo_annotation(region_type, polygon, note="", scan_correspondence
 
 
 def create_photo_annotation(
-    store,
-    project_id,
-    photo_id,
-    expected_revision,
-    region_type,
-    polygon,
-    note="",
+    store: Store,
+    project_id: str,
+    photo_id: str,
+    expected_revision: int,
+    region_type: object,
+    polygon: object,
+    note: object = "",
     *,
-    scan_correspondences=None,
-    asset_id=None,
-):
+    scan_correspondences: object = None,
+    asset_id: str | None = None,
+) -> dict[str, Any]:
     """Persist one immutable annotation after project and revision checks."""
     if (
         isinstance(expected_revision, bool)
@@ -274,7 +283,9 @@ def create_photo_annotation(
     return {**document, "revision": revision}
 
 
-def list_photo_annotations(store, project_id, photo_id):
+def list_photo_annotations(
+    store: Store, project_id: str, photo_id: str
+) -> list[dict[str, Any]]:
     """Return immutable annotations for a photo bound to the named project."""
     with store.connect() as connection:
         store.project(connection, project_id)
