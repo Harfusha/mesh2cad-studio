@@ -13,6 +13,7 @@ import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCle
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
+import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
 import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
 import { applyCopilotResponse } from './dist/app/copilot-message-actions.mjs';
@@ -1736,17 +1737,8 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
 };
 
 function setWizardResultCopy(recDoc){
- if(!$('wizard-success-desc'))return;
- const copy=()=>(errorCopy.candidateResultCopy(recDoc)||{
-  state:'candidate',get title(){return t("app.setWizardResultCopy.model.ready.for.review")},
-  get description(){return t("app.setWizardResultCopy.this.output.is.a.candidate.check.geometry.and")}});
- if($('wizard-success-title'))bindText($('wizard-success-title'),()=>copy().title);
- if($('wizard-success-icon'))bindText($('wizard-success-icon'),()=>copy().state==='open_surface'?'!':'✓');
- if($('wizard-success-banner'))$('wizard-success-banner').dataset.state=copy().state;
- if($('wizard-open-surface-help'))$('wizard-open-surface-help').hidden=copy().state!=='open_surface';
- const deviation=recDoc.validation?.simplification_deviation?.max_mm;
- bindText($('wizard-success-desc'),()=>copy().description+
-  (Number.isFinite(deviation)?t("app.setWizardResultCopy.mesh.simplification.the.maximum.sampled.deviation.is.an",{p1:deviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):''));
+ renderWizardResultCopy({element:id=>$(id),bindText,translate:(key,values)=>t(key,values),locale:getIntlLocale,
+  candidateResultCopy:candidate=>errorCopy.candidateResultCopy(candidate)},recDoc);
 }
 
 const updateProExportHub=createProExportHubUpdater({
