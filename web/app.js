@@ -22,6 +22,7 @@ import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
 import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
 import { createCandidateLibraryActions } from './dist/app/candidate-library-actions.mjs';
+import { createCandidateLoadAction } from './dist/app/candidate-load-action.mjs';
 import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
@@ -914,23 +915,14 @@ $('continue-candidate').onclick=()=>run(async()=>{
  const id=$('candidate-list').value;if(!id)throw localizedError(()=>(t("app.module.choose.a.model.to.edit")));
  await useCandidateForCleaning(id);
 });
-$('load-candidate').onclick=()=>{
- const projectId=state.project?.id,id=$('candidate-list').value;
- const projectGeneration=projectSelectionGeneration,candidateGeneration=++candidateSelectionGeneration;
- const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration&&$('candidate-list').value===id;
- return run(async()=>{
-  if(!projectId||!id)throw localizedError(()=>(t("app.module.choose.a.parent.model")));
-  const model=await api(`/projects/${projectId}/cad/candidates/${id}`,'GET',null,false,15_000);
-  if(!isCurrent())return;
-  const verified=await api(`/projects/${projectId}/cad/candidates/${id}/validate`,'GET',null,false,30_000);
-  if(!isCurrent())return;
-  model.validation=errorCopy.mergeCandidateValidation(model.validation,verified);
-  model.result_assessment=verified.result_assessment??null;
-  renderCandidate(model);setWizardResultCopy(model);renderWizardDownloads(model);setWizardStep(4);
-  report(()=>t("app.module.model.loaded.it.remains.unchanged.until.you.confirm"));
-  void loadCandidatePreviews(model,projectId,id,isCurrent);
- },isCurrent);
-};
+const candidateLoadAction=createCandidateLoadAction({
+ currentProjectId:()=>state.project?.id??null,selectedCandidateId:()=>$('candidate-list').value,
+ projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
+ advanceCandidateGeneration:()=>++candidateSelectionGeneration,run,readCandidateForReview,
+ renderCandidate,setWizardResultCopy,renderWizardDownloads,setWizardStep,loadCandidatePreviews,localizedError,
+ translate:key=>t(key),report,
+});
+$('load-candidate').onclick=candidateLoadAction;
 $('rebuild').onclick=()=>run(async()=>{
  if(!state.candidate||!$('rebuild-confirm').checked||!$('unlock-edited').checked)
    throw localizedError(()=>(t("app.module.explicitly.unlock.the.edited.parameters.and.confirm.the")));
