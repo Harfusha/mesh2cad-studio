@@ -2,32 +2,34 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import math
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 
 @dataclass(frozen=True)
 class NormalizedScan:
     source_coordinate_unit: str
     calibrated_scale: float | None
-    canonical_mm_points: np.ndarray | None
-    calibration_provenance: dict | None
+    canonical_mm_points: NDArray[np.float64] | None
+    calibration_provenance: Mapping[str, object] | None
     calibration_uncertainty_mm: float | None
-    calibration_uncertainty: dict | None
+    calibration_uncertainty: Mapping[str, object] | None
     status: str
     reason: str | None = None
 
 
 def normalize_scan_points(
-    points,
+    points: ArrayLike,
     *,
     scale_mm_per_source_unit: float | None,
     source_coordinate_unit: str | None = None,
-    calibration_provenance: dict | None = None,
+    calibration_provenance: Mapping[str, object] | None = None,
     calibration_uncertainty_mm: float | None = None,
-    calibration_uncertainty: dict | None = None,
+    calibration_uncertainty: Mapping[str, object] | None = None,
 ) -> NormalizedScan:
     """Validate and convert one scan to millimetres without fitting its scale."""
     source = np.asarray(points, dtype=np.float64)
