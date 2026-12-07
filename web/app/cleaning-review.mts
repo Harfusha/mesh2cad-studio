@@ -23,6 +23,44 @@ export interface LimitedCutPreviewDependencies {
   } | null | undefined;
 }
 
+export interface CleaningFailureSummaryDependencies {
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string, values?: Record<string, string | number | null | undefined>): string;
+  confidenceLabel(): string;
+  viewer(): { setProposalPreview?(points: unknown[]): void } | null | undefined;
+}
+
+export function renderCleaningFailureSummary(result: unknown, dependencies: CleaningFailureSummaryDependencies): boolean {
+  const data = record(result);
+  if (!data) return false;
+  if (data['reason'] === 'AUTO_FIT_HIDES_MISSING_SECTORS') {
+    const preview = Array.isArray(data['added_preview']) ? data['added_preview'] : [];
+    dependencies.viewer()?.setProposalPreview?.(preview);
+    dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(
+      'app.renderCleaningReview.before.original.scan.orange.estimated.added.points.from',
+      { p1: finiteCount(data['added_count']) },
+    ) + dependencies.translate(
+      'app.renderCleaningReview.automatic.translation.would.hide.this.area.is.the',
+      { p1: dependencies.confidenceLabel() },
+    ));
+    return true;
+  }
+  if (data['kind'] !== 'MANUAL_FIXTURE_CUT') return false;
+  const messages: Readonly<Record<string, string>> = {
+    NO_FACES_SELECTED: 'app.renderCleaningReview.no.faces.beyond.the.boundary.would.be.removed',
+    CUT_REMOVES_ALL_FACES: 'app.renderCleaningReview.the.boundary.would.select.the.entire.scan.move',
+    CALIBRATION_REQUIRED: 'app.renderCleaningReview.confirm.scan.units.first',
+    CALIBRATION_CHANGED: 'app.renderCleaningReview.scale.changed.create.a.new.proposal',
+    MESH_REQUIRED: 'app.renderCleaningReview.use.an.stl.or.obj.scan.for.this',
+    NONMANIFOLD_MESH: 'app.renderCleaningReview.the.mesh.has.ambiguous.connections.rescan.those.areas',
+  };
+  const reason = typeof data['reason'] === 'string' ? data['reason'] : '';
+  const key = messages[reason] ?? 'app.renderCleaningReview.the.proposal.could.not.be.prepared.check.the';
+  dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(key));
+  return true;
+}
+
 export function renderLimitedCutPreview(result: unknown, dependencies: LimitedCutPreviewDependencies): boolean {
   const data = record(result);
   const mesh = record(data?.['mesh_review']);

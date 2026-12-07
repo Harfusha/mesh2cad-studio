@@ -45,7 +45,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
-import { renderLimitedCutPreview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
+import { renderCleaningFailureSummary, renderLimitedCutPreview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2149,18 +2149,12 @@ function renderCleaningReview(result){
     cleaningGuidance:()=>cleaningGuidance(result),viewer:()=>window.scan2cadViewer,
    }))return;
   window.scan2cadViewer?.clearProposalPreview();
-  const confidence=()=>(' '+errorCopy.cleaningScoreLabel(result.confidence)+'.');
-  if(result.reason==='AUTO_FIT_HIDES_MISSING_SECTORS'){
-   window.scan2cadViewer?.setProposalPreview(result.added_preview||[]);
-   bindText($('clean-review'),()=>t("app.renderCleaningReview.before.original.scan.orange.estimated.added.points.from",{p1:result.added_count||0})+
-    t("app.renderCleaningReview.automatic.translation.would.hide.this.area.is.the",{p1:confidence()}));
-  }else if(result.kind==='MANUAL_FIXTURE_CUT'){
-   const messages={get NO_FACES_SELECTED(){return t("app.renderCleaningReview.no.faces.beyond.the.boundary.would.be.removed")},
-    get CUT_REMOVES_ALL_FACES(){return t("app.renderCleaningReview.the.boundary.would.select.the.entire.scan.move")},
-    get CALIBRATION_REQUIRED(){return t("app.renderCleaningReview.confirm.scan.units.first")},get CALIBRATION_CHANGED(){return t("app.renderCleaningReview.scale.changed.create.a.new.proposal")},get MESH_REQUIRED(){return t("app.renderCleaningReview.use.an.stl.or.obj.scan.for.this")},
-    get NONMANIFOLD_MESH(){return t("app.renderCleaningReview.the.mesh.has.ambiguous.connections.rescan.those.areas")}};
-   bindText($('clean-review'),()=>messages[result.reason]||t("app.renderCleaningReview.the.proposal.could.not.be.prepared.check.the"));
-  }else {
+  const failureSummary=renderCleaningFailureSummary(result,{
+   element:id=>$(id),bindText,translate:(key,values)=>t(key,values),
+   confidenceLabel:()=>(' '+errorCopy.cleaningScoreLabel(result.confidence)+'.'),viewer:()=>window.scan2cadViewer,
+  });
+  if(!failureSummary){
+   const confidence=()=>(' '+errorCopy.cleaningScoreLabel(result.confidence)+'.');
    const guidance=()=>(['FOUR_SECTOR_IMBALANCE','ROTATIONAL_INTENT_UNCLEAR'].includes(result.reason)
     ?t("app.renderCleaningReview.if.this.shape.is.intentional.mark.it.as"):'');
    bindText($('clean-review'),()=>cleaningGuidance(result)+guidance()+confidence());

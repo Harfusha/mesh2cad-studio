@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderLimitedCutPreview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+import { renderCleaningFailureSummary, renderLimitedCutPreview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
 
@@ -115,4 +115,39 @@ test("limited cut preview declines incomplete mesh output", () => {
     bindText() {}, translate: key => key, locale: () => "en-US", cleaningGuidance: () => "",
     viewer: () => null,
   }), false);
+});
+
+test("auto-fit failure preserves proposed points and uncertainty guidance", () => {
+  const harness = createHarness();
+  const handled = renderCleaningFailureSummary({
+    reason: "AUTO_FIT_HIDES_MISSING_SECTORS", added_preview: [[1, 2, 3]], added_count: 4,
+  }, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    confidenceLabel: () => " 80%.",
+    viewer: () => ({ setProposalPreview: points => harness.events.push(["preview", points]) }),
+  });
+
+  assert.equal(handled, true);
+  assert.deepEqual(harness.events, [["preview", [[1, 2, 3]]]]);
+  assert.match(harness.get("clean-review").text ?? "", /"p1":4/);
+  assert.match(harness.get("clean-review").text ?? "", /80%/);
+});
+
+test("manual cut failure uses localized reason or safe fallback", () => {
+  const harness = createHarness();
+  const dependencies = {
+    element: (id: string) => harness.get(id) as unknown as HTMLElement,
+    bindText(target: Element | null | undefined, text: () => string) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key: string) => key,
+    confidenceLabel: () => "",
+    viewer: () => null,
+  };
+
+  assert.equal(renderCleaningFailureSummary({ kind: "MANUAL_FIXTURE_CUT", reason: "CALIBRATION_REQUIRED" }, dependencies), true);
+  assert.equal(harness.get("clean-review").text, "app.renderCleaningReview.confirm.scan.units.first");
+  assert.equal(renderCleaningFailureSummary({ kind: "MANUAL_FIXTURE_CUT", reason: "UNEXPECTED" }, dependencies), true);
+  assert.equal(harness.get("clean-review").text, "app.renderCleaningReview.the.proposal.could.not.be.prepared.check.the");
+  assert.equal(renderCleaningFailureSummary({ kind: "ROTATIONAL_AXIS" }, dependencies), false);
 });
