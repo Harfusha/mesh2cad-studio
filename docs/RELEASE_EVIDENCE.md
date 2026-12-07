@@ -2035,3 +2035,14 @@ On exact source HEAD `91b527f2bcf967d9a317e458ba8960d0aa64ee80`, `cleaning_backe
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_auto_cleaning.py tests/test_cleaning_proposal_hash.py`: **11 passed**, one existing Starlette/httpx warning.
 - `git diff --check -- pyproject.toml .github/workflows/ci.yml`: **passed**.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Mesh component helpers added to strict mypy — 2026-12-07 — `0261ca2`
+
+On exact source HEAD `0261ca2b7efa6ff3bebcdcda0746f8d8348b2d19`, mesh connected-component and topology signature helpers are included in a dedicated strict CI check. The batched Euler helper and optional native dense-owner buffer have explicit types. SciPy does not provide usable stubs in the locked environment; mypy's `import-untyped` diagnostic is suppressed only for this module. The MemoryError fallback and graph/topology behavior are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/mesh_components.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_mesh_components.py tests/test_component_topology_signature.py tests/test_component_euler_rust.py tests/test_full_boundary_rust.py tests/test_indexed_shell_components.py`: **42 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_boundary_components_rust.py`: **6 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/mesh_components.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,737 errors across 46 of 199 source files**, down from 1,743 across 47 files at `d5f9a68`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
