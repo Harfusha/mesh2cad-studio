@@ -58,3 +58,36 @@ export function confirmSymmetryHeatmap(
       : 'app.confirmSymmetryMap.the.symmetry.map.could.not.be.created';
   }
 }
+
+export interface SymmetryMapControls {
+  hidden: boolean;
+}
+
+export interface SymmetryMapConfirmation {
+  checked: boolean;
+}
+
+export interface SymmetryMapClearer {
+  clearSymmetryHeatmap?(): void;
+}
+
+const supportedSymmetryKinds = new Set(['MIRROR_PLANE', 'MIRROR_CROSS', 'ROTATIONAL_AXIS']);
+
+export function resetSymmetryMap(
+  confirmation: SymmetryMapConfirmation,
+  viewer: SymmetryMapClearer | null | undefined,
+): void {
+  confirmation.checked = false;
+  viewer?.clearSymmetryHeatmap?.();
+}
+
+export function configureSymmetryMapControls(
+  kind: string | null,
+  controls: SymmetryMapControls,
+  confirmation: SymmetryMapConfirmation,
+  viewer: SymmetryMapClearer | null | undefined,
+): void {
+  const available = kind !== null && supportedSymmetryKinds.has(kind);
+  controls.hidden = !available;
+  if (!available) resetSymmetryMap(confirmation, viewer);
+}

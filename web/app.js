@@ -10,7 +10,7 @@ import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cle
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { invalidateSymmetryForCalibration as invalidateSymmetryForCalibrationModule } from './dist/app/cleaning-calibration-invalidation.mjs';
 import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
-import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
+import { confirmSymmetryHeatmap, configureSymmetryMapControls as configureSymmetryMapControlsModule, resetSymmetryMap as resetSymmetryMapModule } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
@@ -1775,15 +1775,11 @@ if ($('copilot-input')) $('copilot-input').onkeydown = (e) => {
 
 const cleanState={axisOrigin:null,axisDirection:null,crossNormals:null,basePlanePoint:null,basePlaneNormal:null,exclusions:[]};
 function resetSymmetryMap(){
- $('clean-symmetry-map-confirm').checked=false;
- window.scan2cadViewer?.clearSymmetryHeatmap?.();
+ resetSymmetryMapModule($('clean-symmetry-map-confirm'),window.scan2cadViewer);
 }
 function configureSymmetryMapControls(kind){
- const available=['MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS'].includes(kind);
- $('clean-symmetry-map-controls').hidden=!available;
- if(!available)resetSymmetryMap();
-}
-function confirmSymmetryMap(){
+ configureSymmetryMapControlsModule(kind,$('clean-symmetry-map-controls'),$('clean-symmetry-map-confirm'),window.scan2cadViewer);
+}function confirmSymmetryMap(){
  const control=$('clean-symmetry-map-confirm');
  if(!control.checked){resetSymmetryMap();return;}
  const workflow=state.cleanWorkflow,viewer=window.scan2cadViewer;

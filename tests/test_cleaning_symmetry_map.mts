@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { confirmSymmetryHeatmap } from '../web/dist/app/cleaning-symmetry-map.mjs';
+import { confirmSymmetryHeatmap, configureSymmetryMapControls, resetSymmetryMap } from '../web/dist/app/cleaning-symmetry-map.mjs';
 
 type Point3 = [number, number, number];
 type Axis = { origin: Point3; direction: Point3; directions: [Point3, Point3] | null };
@@ -69,4 +69,34 @@ test('returns viewer errors for the existing localized review message path', () 
 
   assert.equal(confirmSymmetryHeatmap({ kind: 'MIRROR_PLANE' }, target, [], { point: null, normal: null }),
     'viewer rejected map');
+});
+
+test('shows symmetry controls only for supported proposal kinds', () => {
+  for (const kind of ['MIRROR_PLANE', 'MIRROR_CROSS', 'ROTATIONAL_AXIS']) {
+    const controls = { hidden: true };
+    const confirmation = { checked: true };
+    let clears = 0;
+    configureSymmetryMapControls(kind, controls, confirmation, { clearSymmetryHeatmap: () => { clears++; } });
+    assert.equal(controls.hidden, false);
+    assert.equal(confirmation.checked, true);
+    assert.equal(clears, 0);
+  }
+});
+
+test('hides unsupported symmetry controls and clears stale map confirmation', () => {
+  const controls = { hidden: false };
+  const confirmation = { checked: true };
+  let clears = 0;
+  configureSymmetryMapControls('REMOVE_COMPONENT', controls, confirmation, { clearSymmetryHeatmap: () => { clears++; } });
+  assert.equal(controls.hidden, true);
+  assert.equal(confirmation.checked, false);
+  assert.equal(clears, 1);
+});
+
+test('reset clears confirmation and viewer heatmap', () => {
+  const confirmation = { checked: true };
+  let clears = 0;
+  resetSymmetryMap(confirmation, { clearSymmetryHeatmap: () => { clears++; } });
+  assert.equal(confirmation.checked, false);
+  assert.equal(clears, 1);
 });
