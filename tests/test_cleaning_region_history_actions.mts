@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createCleaningRegionHistoryActions, type CleaningRegionHistoryDependencies } from '../web/app/cleaning-region-history-actions.mts';
+
+function fixture(overrides: Partial<CleaningRegionHistoryDependencies> = {}) {
+  let switched = true;
+  let undone = true;
+  const calls: unknown[][] = [];
+  const actions = createCleaningRegionHistoryActions({
+    controller: {
+      switchAsset: assetId => { calls.push(['switch', assetId]); return switched; },
+      remember: assetId => calls.push(['remember', assetId]),
+      undo: assetId => { calls.push(['undo', assetId]); return undone; },
+    },
+    incrementGeneration: () => calls.push(['generation']),
+    cancelAreaSelection: () => calls.push(['cancel-area']),
+    cancelPointSelection: () => calls.push(['cancel-point']),
+    invalidateReview: () => calls.push(['invalidate']),
+    renderStrokes: () => calls.push(['render']),
+    ...overrides,
+  });
+  return {
+    actions,
+    calls,
+    setSwitched(value: boolean) { switched = value; },
+    setUndone(value: boolean) { undone = value; },
+  };
+}
+
+test('switches asset by cancelling pickers, advancing generation and rendering', () => {
+  const subject = fixture();
+  subject.actions.reset('asset-b');
+  assert.deepEqual(subject.calls, [
+    ['switch', 'asset-b'], ['generation'], ['cancel-area'], ['cancel-point'], ['render'],
+  ]);
+});
+
+test('does not disturb current picker state when same asset remains active', () => {
+  const subject = fixture();
+  subject.setSwitched(false);
+  subject.actions.reset('asset-a');
+  assert.deepEqual(subject.calls, [['switch', 'asset-a']]);
+});
+
+test('remembers and restores region state for selected asset', () => {
+  const subject = fixture();
+  subject.actions.remember('asset-a');
+  subject.actions.undo('asset-a');
+  assert.deepEqual(subject.calls, [
+    ['remember', 'asset-a'], ['switch', 'asset-a'], ['generation'], ['cancel-area'], ['cancel-point'], ['render'],
+    ['undo', 'asset-a'], ['invalidate'], ['render'],
+  ]);
+});
+
+test('renders unchanged state without invalidating when no undo snapshot exists', () => {
+  const subject = fixture();
+  subject.setUndone(false);
+  subject.actions.undo('asset-a');
+  assert.deepEqual(subject.calls, [
+    ['switch', 'asset-a'], ['generation'], ['cancel-area'], ['cancel-point'], ['render'], ['undo', 'asset-a'], ['render'],
+  ]);
+});
