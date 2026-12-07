@@ -1012,6 +1012,7 @@ def test_tessellated_open_surface_candidate_can_be_reopened(fixture_client):
         f"/api/v1/projects/{project_id}/cad/candidates/{candidate_id}"
     )
     assert response.status_code == 200, response.text
+    assert response.json()["revision"] == project["revision"]
     assert response.json()["lineage"]["family"] == family
     assert (
         response.json()["validation"]["surface_representation"] == "TESSELLATED_AP242"

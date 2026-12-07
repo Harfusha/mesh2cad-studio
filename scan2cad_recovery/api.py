@@ -2238,7 +2238,7 @@ def create_app(
         from .candidate_change import CandidateChangeService
 
         with store.connect() as c:
-            store.project(c, pid)
+            project = store.project(c, pid)
             kinds, docs = candidate_documents(
                 c, pid, candidate_id, verify_payloads=True
             )
@@ -2257,6 +2257,7 @@ def create_app(
                     continue
         return {
             "candidate_id": candidate_id,
+            "revision": project["revision"],
             "source_asset_name": source_asset["original_name"] if source_asset else None,
             "lineage": docs["lineage.json"],
             "cad_ir": docs["model.cad.json"],

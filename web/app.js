@@ -1034,7 +1034,7 @@ const aiAssistantActions=createAiAssistantActions({
  setValue:(id,value)=>{const control=$(id);if(control&&'value' in control&&typeof control['value']==='string')control['value']=value;},
  disabled:id=>{const control=$(id);return Boolean(control&&'disabled' in control&&control['disabled']===true);},
  setDisabled:(id,value)=>{const control=$(id);if(control&&'disabled' in control&&typeof control['disabled']==='boolean')control['disabled']=value;},
- setHidden:(id,value)=>{$(id).hidden=value;},bindText:(id,render)=>bindText($(id),render),
+  setHidden:(id,value)=>{const element=$(id);if(element)element.hidden=value;},bindText:(id,render)=>bindText($(id),render),
  renderModels:models=>$('ai-model-list').replaceChildren(...models.map(model=>{
   const item=document.createElement('li');item.textContent=`${model.model_id} (${model.runtime})`;return item;
  })),
@@ -1046,7 +1046,7 @@ $('ai-interpret-btn').onclick=()=>run(aiAssistantActions.interpret);
 $('ai-hypotheses-btn').onclick=()=>run(aiAssistantActions.hypotheses);
 $('ai-repair-btn').onclick=()=>run(aiAssistantActions.repair);
 const constraintActions=createConstraintActions({
- value:id=>$(id).value,projectId:()=>state.project?.id,revision,updateRevision,api,
+  value:id=>readStudioControlValue($(id)),projectId:()=>state.project?.id,revision,updateRevision,api,
  bindReport:render=>bindText($('const-report'),render),translate:t,report,localizedError,
 });
 if($('const-add'))$('const-add').onclick=()=>run(constraintActions.add);
@@ -1069,9 +1069,11 @@ const compilerBuildAction=createCompilerBuildAction({
    try{
     await refreshCurrentSavedItems();
     if(!isCurrent())return;
-    const selector=$('wizard-model-select');selector.value=res.candidate_id;
+     const selector=$('wizard-model-select');if(!(selector instanceof HTMLSelectElement))throw localizedError(()=>t('app.module.the.model.could.not.be.loaded.or.verified'));selector.value=res.candidate_id;
     if(!selector.value)throw localizedError(()=>t('app.module.the.model.could.not.be.loaded.or.verified'));
-    selector.onchange();await $('wizard-open-model').onclick();
+     const change=selector.onchange;const openButton=$('wizard-open-model');
+     if(!change||!(openButton instanceof HTMLButtonElement)||!openButton.onclick)throw localizedError(()=>t('app.module.the.model.could.not.be.loaded.or.verified'));
+     change.call(selector,new Event('change'));await openButton.onclick.call(openButton,new PointerEvent('click'));
    }finally{review.disabled=false;}
   },isCurrent);
   links.append(review);
