@@ -104,6 +104,7 @@ follow_imports = "silent"
 module = [
     "scan2cad_recovery.adaptive.contracts",
     "scan2cad_recovery.adaptive.decision",
+    "scan2cad_recovery.adaptive.evidence_map",
     "scan2cad_recovery.adaptive.decision.learning",
     "scan2cad_recovery.adaptive.decision.decision_engine",
     "scan2cad_recovery.adaptive.decision.local_model_client",

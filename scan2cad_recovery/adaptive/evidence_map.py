@@ -70,8 +70,10 @@ def _python_sensor_ray_coords(
     while cur_t < max_t and n_steps < 2000:
         n_steps += 1
         sample_p = origin + unit_dir * cur_t
-        coord = tuple(
-            int(math.floor(sample_p[i] * inv_voxel_size)) for i in range(3)
+        coord = (
+            int(math.floor(sample_p[0] * inv_voxel_size)),
+            int(math.floor(sample_p[1] * inv_voxel_size)),
+            int(math.floor(sample_p[2] * inv_voxel_size)),
         )
         if coord not in visited:
             visited.add(coord)
@@ -278,7 +280,11 @@ class EvidenceMap:
         if aggregates is not None:
             agg_coords, agg_means, agg_m2, agg_counts = aggregates
             for i, raw_coord in enumerate(agg_coords):
-                coord = tuple(int(value) for value in raw_coord)
+                coord = (
+                    int(raw_coord[0]),
+                    int(raw_coord[1]),
+                    int(raw_coord[2]),
+                )
                 point_count = int(agg_counts[i])
                 if len(self.voxels) >= self.max_voxels:
                     self.dropped_new_voxels += point_count
@@ -313,8 +319,8 @@ class EvidenceMap:
                 int(integration_vcoords[i, 1]),
                 int(integration_vcoords[i, 2]),
             )
-            voxel = self.voxels.get(coord)
-            if voxel is None:
+            existing_voxel = self.voxels.get(coord)
+            if existing_voxel is None:
                 if len(self.voxels) >= self.max_voxels:
                     self.dropped_new_voxels += 1
                     continue
@@ -323,8 +329,9 @@ class EvidenceMap:
                     if is_measured_obs
                     else VoxelState.PRIOR_HYPOTHESIS
                 )
-                voxel = EvidenceVoxel(coord=coord, state=initial_state)
-                self.voxels[coord] = voxel
+                existing_voxel = EvidenceVoxel(coord=coord, state=initial_state)
+                self.voxels[coord] = existing_voxel
+            voxel = existing_voxel
 
             voxel.evidence_kinds.add(obs.evidence_kind)
             voxel.observation_ids.add(obs.id)
@@ -513,7 +520,11 @@ class EvidenceMap:
 
         for ray_coords in ray_groups:
             for raw_coord in ray_coords:
-                coord = tuple(int(value) for value in raw_coord)
+                coord = (
+                    int(raw_coord[0]),
+                    int(raw_coord[1]),
+                    int(raw_coord[2]),
+                )
                 voxel = self.voxels.get(coord)
                 if voxel is None:
                     if len(self.voxels) < self.max_voxels:
@@ -610,16 +621,20 @@ class EvidenceMap:
             flags: set[str] = set()
             if len(valid_normals) > 5:
                 norm_cov = np.cov(valid_normals.T)
-                eigvals = np.linalg.eigvalsh(norm_cov)
-                curvature = float(eigvals[0] / (np.sum(eigvals) + 1e-6))
+                normal_eigenvalues = np.linalg.eigvalsh(norm_cov)
+                curvature = float(
+                    normal_eigenvalues[0] / (np.sum(normal_eigenvalues) + 1e-6)
+                )
                 if curvature < 0.05:
                     flags.add("FLAT")
                 elif curvature > 0.2:
                     flags.add("HIGH_CURVATURE")
             elif len(cell_pts) >= 5:
                 pt_cov = np.cov(cell_pts.T)
-                eigvals = np.linalg.eigvalsh(pt_cov)
-                curv = float(eigvals[0] / (np.sum(eigvals) + 1e-6))
+                point_eigenvalues = np.linalg.eigvalsh(pt_cov)
+                curv = float(
+                    point_eigenvalues[0] / (np.sum(point_eigenvalues) + 1e-6)
+                )
                 if curv < 0.05:
                     flags.add("FLAT")
                 elif curv > 0.10:
@@ -791,7 +806,7 @@ class EvidenceMap:
         previous_revision = self.revision
         observations = list(self.observations.values())
         candidates = list(self.candidates.values())
-        self.__init__(self.voxel_size_mm, self.max_voxels, self.max_coord_mm)
+        EvidenceMap.__init__(self, self.voxel_size_mm, self.max_voxels, self.max_coord_mm)
         for observation in observations:
             self.add_observation(observation)
         self.revision = previous_revision + 1
