@@ -116,3 +116,9 @@ environment and outcome, including skips and blockers. Preserve historical
 evidence with its original scope. Synthetic success, host smoke, a clean-VM run
 and independent physical acceptance are different claims. A source change or
 documentation repair does not close an acceptance gate by itself.
+
+## Repository hygiene
+
+- Track source, required configuration and lockfiles, documentation, and intentionally maintained small test fixtures. Keep reproducible build/install/release outputs, compiled binaries, downloaded dependencies, model weights, caches, logs, generated reports, backups, and dataset dumps outside Git. Pin external release inputs by immutable version and SHA-256.
+- Before every commit, inspect staged paths and sizes. Reject generated outputs; investigate new files over 5 MiB or cumulative generated data over 10 MiB. Larger indispensable source assets require documented justification and explicit approval. Add `.gitignore` entries for new output paths.
+- Preserve currently required checked-in Studio JavaScript and test fixtures until their replacement is validated; do not add packaged desktop/VR builds or generated benchmark outputs.
