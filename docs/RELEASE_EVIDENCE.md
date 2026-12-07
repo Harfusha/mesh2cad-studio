@@ -1280,3 +1280,21 @@ This verifies the local source and synthetic/project fixtures only; no Unity pla
 On exact source HEAD `1848cddcada599503d38b4f5094cda010b5b55c7`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,131 errors across 96 of 199 source files**. This is down from the earlier recorded 2,183 errors across 98 files at `0a378c1`; selected CI coverage remains partial.
 
 The largest remaining groups are `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
+## Quest live WebSocket added to strict mypy — 2026-12-07 — `6545dc9`
+
+On exact source HEAD `6545dc938fe613dd7abf3a50963305cc9d90658d`, the authenticated Quest live capture WebSocket gained strict message, frame, callback and result typing. Optional capture-region keywords remain omitted when no region is supplied, preserving existing callers and test doubles. No wire schema changed.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_live.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 64 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_live.py tests/test_quest_in_hand.py tests/test_quest_dense_preview.py tests/test_quest_object_tracking.py tests/test_quest_capture_region.py tests/test_quest_adaptive_supplement.py`: **41 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_live.py scan2cad_recovery/quest_object_tracking.py`: **passed**.
+- Owned-file `git diff --check`: **passed**.
+
+These are local synthetic/project tests, not Unity player, headset or physical scan acceptance.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `6545dc9`
+
+On exact source HEAD `6545dc938fe613dd7abf3a50963305cc9d90658d`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,086 errors across 95 of 199 source files**. This is down from 2,183 errors across 98 files at `0a378c1`; selected CI coverage remains partial.
+
+Largest remaining groups remain `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
