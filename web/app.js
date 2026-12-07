@@ -1095,7 +1095,7 @@ if(Object.values(terminalElements).every(element=>element instanceof HTMLElement
 
 const scaleControls=createScaleControls({
  document,isCalibrated:()=>state.asset?.calibrated===true,renderWorkflowState,
- translate:key=>t(key),bindText
+ translate:key=>t(key),bindText:(element,render)=>{bindText(element??null,render);}
 });
 const updateWizardRunAvailability=scaleControls.updateAvailability;
 const resetScaleCalculator=scaleControls.resetCalculator;
@@ -1113,7 +1113,9 @@ controls();
 function renderWorkflowState() {
  renderWorkflowUi({
   document,state,currentStep:currentWizardStep,reconstructionJobTitles:RECONSTRUCTION_JOB_TITLES,
-  locale:getIntlLocale,element:id=>$(id),translate:(key,values)=>t(key,values),bindText,bindAttribute,
+   locale:getIntlLocale,element:id=>$(id),translate:(key,values)=>t(key,values),
+   bindText:(element,render)=>{bindText(element??null,render);},
+   bindAttribute:(element,name,render)=>{bindAttribute(element??null,name,render);},
   designIntentEnabled:()=>Boolean($('wizard-design-intent')?.checked),
  });
 }

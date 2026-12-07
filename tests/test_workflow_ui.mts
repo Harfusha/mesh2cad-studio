@@ -89,6 +89,12 @@ test("workflow capability action remains visible and actionable", () => {
   assert.equal(get("wizard-build-intro").hidden, true);
 });
 
+test("workflow confirms candidate only from a literal boolean assessment", () => {
+  const base = { project: { id: "p" }, asset: { asset_id: "a", source_kind: "ORIGINAL_RAW", calibrated: true } };
+  assert.equal(deriveWorkflow({ ...base, candidate: { candidate_id: "c", lineage: { result_assessment: { user_confirmed: true } } } }).completed[3], true);
+  assert.equal(deriveWorkflow({ ...base, candidate: { candidate_id: "c", lineage: { result_assessment: { user_confirmed: "true" } } } }).completed[3], false);
+});
+
 test("active reconstruction uses its localized job title and progress state", () => {
   const reconstructionJob = { status: "RUNNING" };
   const workflow = deriveWorkflow({ project: { id: "p" }, reconstructionJob, asset: { asset_id: "a", source_kind: "ORIGINAL_RAW", calibrated: true }, cadReconstructionAvailable: true });

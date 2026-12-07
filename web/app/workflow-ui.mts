@@ -38,7 +38,7 @@ export interface WorkflowUiDependencies {
 type StudioWorkflowState = Omit<WorkflowState, 'asset'> & {
   asset?: (NonNullable<WorkflowState['asset']> & {
     original_name?: string;
-    scale_mm_per_source_unit?: number;
+    scale_mm_per_source_unit?: number | null;
   }) | null;
 };
 

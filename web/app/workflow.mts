@@ -8,7 +8,7 @@ export interface WorkflowState {
   candidate?: {
     candidate_id?: unknown;
     result_assessment?: { user_confirmed?: unknown } | null;
-    lineage?: { result_assessment?: { user_confirmed?: unknown } | null } | null;
+    lineage?: Record<string, unknown> | null;
   } | null;
   reconstructionJob?: { status?: string } | null;
   workflowBusy?: unknown;
@@ -87,14 +87,16 @@ export function deriveWorkflow(state: WorkflowState, { scaleSelected = false, es
     calibrated || state.reconstructionJob ? '' : 'workflow.needScale',
     hasCandidate ? '' : 'workflow.needCandidate',
   ];
-  const assessment = state.candidate?.result_assessment || state.candidate?.lineage?.result_assessment;
+  const assessment = state.candidate?.result_assessment || state.candidate?.lineage?.['result_assessment'];
+  const userConfirmed = typeof assessment === 'object' && assessment !== null && !Array.isArray(assessment)
+    && 'user_confirmed' in assessment && assessment['user_confirmed'] === true;
   return {
     hasProject, hasScan, hasCandidate, calibrated, processing, paused, failed,
     multiple, capability, jobStatus, readinessReason,
     canPrepare: hasScan && !derived && !processing && !paused && !estimatedScale && (calibrated || scaleSelected),
     canBuild: readinessReason === '',
     stageReasons,
-    completed: [hasScan, calibrated && !multiple, hasCandidate && !processing, assessment?.user_confirmed === true],
+    completed: [hasScan, calibrated && !multiple, hasCandidate && !processing, userConfirmed],
     recommendedStage: hasCandidate && !processing && !paused ? 4 : processing || paused || calibrated ? 3 : hasScan ? 2 : 1,
   };
 }

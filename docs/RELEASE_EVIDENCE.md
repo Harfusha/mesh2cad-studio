@@ -754,4 +754,17 @@ Moved wizard download-option construction out of `web/app.js` into `web/app/wiza
 
 Browser E2E, Unity build/runtime, headset acceptance, and the large OCP cancel/load test were not run; available RAM remained below their existing thresholds. This source checkpoint does not complete JavaScript migration or desktop/VR acceptance.
 
+## TypeScript workflow strictness — 2026-12-07
+
+Hardened workflow assessment handling to accept untrusted lineage data and confirm only literal boolean `true`; aligned the UI scale type with nullable API state and adapted optional DOM bindings without weakening module contracts.
+
+- Worktree: `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad`, branch `master`, base HEAD `7825a961a7a175959fd96353f9a7d99d154ec9ce`.
+- Environment: Windows, Node.js `v22.14.0`.
+- `npm run build`: passed; `npm run typecheck`: passed.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_workflow_ui.mts`: **7 passed**.
+- `npm run test:typescript`: **738 passed, 0 failed, 0 skipped**.
+- Strict `checkJs` on `web/app.js` with `--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature`: **132 errors remain**; this is diagnostic progress, not successful strict checking.
+
+Validation ran on the dirty shared worktree snapshot; other user-owned files remained modified and unstaged. `git diff --check` reports whitespace in unrelated Unity scene/settings and evidence JSON changes. No browser, Unity, full Python, OCP stress, or headset run was part of this checkpoint.
+
 
