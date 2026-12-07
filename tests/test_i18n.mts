@@ -14,6 +14,11 @@ type Catalog = Record<Locale, Record<string, string>>;
 type StoragePort = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type RenderInput = string | (() => string);
 type RenderParams = Record<string, string | number | null | undefined> | (() => Record<string, string | number | null | undefined>);
+type TranslationParams = Record<string, string | number | null | undefined>;
+type StudioTranslator = typeof import("../web/app/i18n.mts").t;
+type AcceptsNullishParams = TranslationParams extends NonNullable<Parameters<StudioTranslator>[1]> ? true : false;
+const studioTranslatorAcceptsNullishParams: AcceptsNullishParams = true;
+void studioTranslatorAcceptsNullishParams;
 
 interface I18nInstance {
   t(key: string, params?: Record<string, string | number | null | undefined>): string;
@@ -137,6 +142,11 @@ test("interpolation preserves user names, filenames and numeric protocol values"
   i18n.setLocale("cs");
   assert.equal(i18n.t("greeting", { name }), `Ahoj, ${name}`);
   assert.equal(i18n.t("greeting"), "Ahoj, {name}");
+});
+
+test("nullish interpolation values render as empty text", () => {
+  const i18n = service.createI18n({ messages: { en: { optional: "{first}|{second}" }, cs: {} }, storage: null });
+  assert.equal(i18n.t("optional", { first: null, second: undefined }), "|");
 });
 
 test("fallback and live subscriptions are deterministic and removable", () => {
