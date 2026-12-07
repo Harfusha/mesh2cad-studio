@@ -43,7 +43,7 @@ interface SavedQuestionDependencies {
   run(action: () => Promise<void>): void;
   clearNbvOverlay(): void;
   setNbvOverlay(hint: unknown): void;
-  formatNbvGuidance?(hint: unknown): string;
+  formatNbvGuidance?(hint: unknown): string | undefined;
 }
 
 function isRecord(value: unknown): value is UnknownRecord {
