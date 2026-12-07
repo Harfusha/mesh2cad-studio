@@ -66,7 +66,7 @@ jobs:
         run: uv audit --locked --preview-features audit-command
       - name: Check strict types in adaptive decision engine
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --follow-imports=silent scan2cad_recovery/adaptive/decision/decision_engine.py
+        run: uv run --locked mypy --follow-imports=silent scan2cad_recovery/adaptive/decision/decision_engine.py scan2cad_recovery/adaptive/decision/local_model_client.py
       - name: Build Python package smoke
         if: matrix.suite == 'non-browser'
         run: uv build --out-dir "$env:RUNNER_TEMP/scan2cad-build"
