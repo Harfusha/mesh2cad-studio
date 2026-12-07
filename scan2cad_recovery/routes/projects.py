@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -13,23 +14,23 @@ def create_project_router(context: ApiContext) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/v1/projects", dependencies=[Depends(context.auth)])
-    def list_projects():
+    def list_projects() -> list[dict[str, Any]]:
         return context.project_service.list_projects()
 
     @router.post(
         "/api/v1/projects", status_code=201, dependencies=[Depends(context.auth)]
     )
-    def create_project(body: ProjectCreate):
+    def create_project(body: ProjectCreate) -> dict[str, Any]:
         if not body.name.strip():
             raise HTTPException(422, detail={"code": "EMPTY_PROJECT_NAME"})
         return context.project_service.create_project(body.name)
 
     @router.get("/api/v1/projects/{pid}", dependencies=[Depends(context.auth)])
-    def project(pid: str):
+    def project(pid: str) -> dict[str, Any]:
         return context.project_service.get_project(pid)
 
     @router.get("/api/v1/projects/{pid}/assets", dependencies=[Depends(context.auth)])
-    def list_assets(pid: str):
+    def list_assets(pid: str) -> list[dict[str, object]]:
         with context.store.connect() as connection:
             context.store.project(connection, pid)
             rows = connection.execute(
@@ -58,7 +59,7 @@ def create_project_router(context: ApiContext) -> APIRouter:
     @router.get(
         "/api/v1/projects/{pid}/proposals", dependencies=[Depends(context.auth)]
     )
-    def list_proposals(pid: str, asset_id: str):
+    def list_proposals(pid: str, asset_id: str) -> list[dict[str, Any]]:
         with context.store.connect() as connection:
             context.store.project(connection, pid)
             context.store.row(connection, "assets", asset_id, pid)
@@ -81,14 +82,14 @@ def create_project_router(context: ApiContext) -> APIRouter:
     @router.get(
         "/api/v1/projects/{pid}/cad/candidates", dependencies=[Depends(context.auth)]
     )
-    def list_candidates(pid: str):
+    def list_candidates(pid: str) -> list[dict[str, Any]]:
         with context.store.connect() as connection:
             context.store.project(connection, pid)
             rows = connection.execute(
                 "SELECT * FROM artifacts WHERE project_id=? AND candidate_id LIKE 'cad-%' ORDER BY created_at,id",
                 (pid,),
             ).fetchall()
-            items = {}
+            items: dict[str, dict[str, Any]] = {}
             for row in rows:
                 candidate = items.setdefault(
                     row["candidate_id"],
