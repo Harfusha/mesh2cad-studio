@@ -944,4 +944,6 @@ On the same shared dirty worktree at source HEAD `b1fac669fba6ae0ad6619998e9e3ac
 
 On that same source HEAD and worktree, `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_static_contracts.py tests/test_studio_locale_packaging.py tests/test_studio_stage_api.py tests/test_pcvr_build_process.py` completed **89 passed, 0 failed**, one upstream Starlette/httpx warning, 8.24 s. This verifies PCVR wrapper behavior, locale packaging and desktop/VR stage API source contracts; it does not compile a Unity player or exercise a headset. The dirty Unity scene, project settings and deleted metadata file were left untouched.
 
+The full browser-marked selection on source HEAD `4ab0e67d3ff23870904b6d738f0f0df498c8a2a7` in the same dirty shared worktree completed with `uv run --locked --no-sync pytest -q -rs --no-testmon -m browser --basetemp D:\CodexScratch\scan2cad-browser-full-4ab0e67`: **130 passed, 3675 deselected, 0 failed**, one upstream Starlette/httpx warning, 879.20 s (Windows/Python 3.11). This is broader than the focused 33-test run above, but remains a dirty-worktree browser result, not a clean-checkout run or desktop/Unity runtime proof. Its retained temporary output is `D:\CodexScratch\scan2cad-browser-full-4ab0e67` (1,256 files, 130,202,011 bytes).
+
 
