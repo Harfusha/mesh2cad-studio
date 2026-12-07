@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
+from typing import Any, Callable
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .quest_capture import (
@@ -19,7 +20,7 @@ from .quest_capture import (
     import_capture_bundle,
     accept_provisional_observations,
 )
-from .store import Conflict, Corrupt
+from .store import Conflict, Corrupt, Store
 from .quest_supplement_asset import build_supplement_asset
 
 
@@ -30,7 +31,11 @@ class AcceptProvisionalObservations(BaseModel):
     risk_acknowledged: bool = False
 
 
-def register_quest_capture_routes(app, store, auth) -> None:
+def register_quest_capture_routes(
+    app: FastAPI,
+    store: Store,
+    auth: Callable[..., Any],
+) -> None:
     router = APIRouter(
         prefix="/api/v1/projects/{pid}/quest",
         dependencies=[Depends(auth)],
@@ -41,7 +46,7 @@ def register_quest_capture_routes(app, store, auth) -> None:
         pid: str,
         request: Request,
         expected_revision: int = Query(ge=0),
-    ):
+    ) -> dict[str, Any]:
         if (
             request.headers.get("content-type", "").split(";")[0].strip().lower()
             != "application/zip"
@@ -84,7 +89,7 @@ def register_quest_capture_routes(app, store, auth) -> None:
                 raise HTTPException(409, detail={"code": str(exc)}) from exc
 
     @router.get("/captures/{workflow_id}")
-    def retrieve_quest_capture(pid: str, workflow_id: str):
+    def retrieve_quest_capture(pid: str, workflow_id: str) -> dict[str, Any]:
         try:
             return get_capture(store, pid, workflow_id)
         except (Conflict, Corrupt, KeyError) as exc:
@@ -93,7 +98,7 @@ def register_quest_capture_routes(app, store, auth) -> None:
     @router.post("/captures/{workflow_id}/observations/accept", status_code=201)
     def accept_quest_observed_scan(
         pid: str, workflow_id: str, body: AcceptProvisionalObservations
-    ):
+    ) -> dict[str, Any]:
         try:
             return accept_provisional_observations(
                 store,
@@ -112,7 +117,9 @@ def register_quest_capture_routes(app, store, auth) -> None:
             raise HTTPException(404, detail={"code": str(exc)}) from exc
 
     @router.post("/captures/{workflow_id}/supplement", status_code=201)
-    def prepare_quest_supplement(pid: str, workflow_id: str, body: AcceptProvisionalObservations):
+    def prepare_quest_supplement(
+        pid: str, workflow_id: str, body: AcceptProvisionalObservations
+    ) -> dict[str, Any]:
         try:
             return build_supplement_asset(
                 store, pid, workflow_id, body.expected_revision, body.artifact_sha256,
