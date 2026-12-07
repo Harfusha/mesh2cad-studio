@@ -36,6 +36,7 @@ import { createCopilotMessageHandler } from './dist/app/copilot-message.mjs';
 import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
 import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
 import { createManualCutSuggestAction } from './dist/app/manual-cut-suggest-action.mjs';
+import { createManualCutPointPicker } from './dist/app/manual-cut-point-picker.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2099,15 +2100,17 @@ const suggestManualCut=createManualCutSuggestAction({
  invalidSuggestionError:()=>localizedError(()=>(t('workflow.failure')))
 });
 if($('clean-cut-suggest'))$('clean-cut-suggest').onclick=()=>run(suggestManualCut);
-if($('clean-cut-pick'))$('clean-cut-pick').onclick=()=>run(async()=>{
- const asset=$('asset-list').value;if(!asset)throw localizedError(()=>(t("app.module.choose.the.part.scan.first")));
- const generation=cleanGeneration;
- if(!await loadAssetPreview(asset,{cleaning:true,generation}))return;
- if(!window.scan2cadViewer?.startPointSelection(point=>{
-  ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=point[i].toFixed(3));markCleaningChanged();updateManualCutGizmo();
- }))throw localizedError(()=>(t("app.module.the.scan.preview.is.unavailable")));
- $('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'});
+const pickManualCutPoint=createManualCutPointPicker({
+ projectId:()=>state.project?.id,assetId:()=>$('asset-list').value,generation:()=>cleanGeneration,
+ loadPreview:(assetId,options)=>loadAssetPreview(assetId,options),
+ startPointSelection:callback=>window.scan2cadViewer?.startPointSelection(callback)||false,
+ setPoint:point=>{['px','py','pz'].forEach((key,index)=>$('clean-cut-'+key).value=point[index].toFixed(3));},
+ markChanged:markCleaningChanged,updateGizmo:updateManualCutGizmo,
+ scrollToViewport:()=> $('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'}),
+ missingAssetError:()=>localizedError(()=>(t("app.module.choose.the.part.scan.first"))),
+ unavailablePreviewError:()=>localizedError(()=>(t("app.module.the.scan.preview.is.unavailable")))
 });
+if($('clean-cut-pick'))$('clean-cut-pick').onclick=()=>run(pickManualCutPoint);
 ['clean-axis-tx','clean-axis-ty','clean-axis-tz','clean-axis-rx','clean-axis-ry','clean-axis-rz']
  .forEach(id=>$(id)?.addEventListener('input',()=>{
   markAxisChanged();updateAxisGizmoPreview();
