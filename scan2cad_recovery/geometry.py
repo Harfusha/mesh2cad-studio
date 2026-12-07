@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import numpy as np
+from typing import Literal, NotRequired, TypedDict
 from .geometry_evidence import stable_geometry_feature_id
 
 
@@ -9,7 +10,74 @@ class GeometryError(ValueError):
     pass
 
 
-def fit_circle_2d(points_mm: np.ndarray) -> dict:
+class CircleFit(TypedDict):
+    center_mm: list[float]
+    radius_mm: float
+    fit_residual_rms_mm: float
+    fit_residual_p95_mm: float
+    angular_coverage_degrees: float
+    sample_count: int
+    feature_id: str
+
+
+class CircleFeatureEvidence(TypedDict):
+    feature_id: str
+    status: Literal["PROPOSED", "UNCERTAIN"]
+    center_mm: list[float]
+    radius_mm: float
+    confidence: float
+    confidence_basis: Literal["FIT_RESIDUAL_AND_ANGULAR_COVERAGE_HEURISTIC"]
+    fit_residual_mm: float
+    fit_residual_rms_mm: float
+    fit_error_ratio: float
+    fit_tolerance_mm: float
+    angular_coverage_degrees: float
+    uncertainty_mm: float
+    support_point_indices: NotRequired[list[int]]
+    support_face_indices: NotRequired[list[int]]
+
+
+class PointCloudCircleEvidence(CircleFeatureEvidence):
+    axis_direction: list[float]
+    plane_origin_mm: list[float]
+    fit_basis: Literal["POINT_CLOUD_OBSERVED_CROSS_SECTION"]
+    slice_tolerance_mm: float
+
+
+class HoleCircle(TypedDict):
+    cx: float
+    cy: float
+    radius: float
+    rms: float
+    p95: float
+    angular_coverage_deg: float
+    axial_coverage_mm: float
+    sample_count: int
+    feature_id: str
+
+
+class PlateParameters(TypedDict):
+    length: float
+    width: float
+    thickness: float
+    hole_diameter: float
+    pitch_x: float
+    pitch_y: float
+
+
+class PlateProposal(TypedDict):
+    status: Literal["REVIEW_REQUIRED"]
+    frame_id: Literal["PART_LOCAL"]
+    family: Literal["PLATE_FOUR_HOLES"]
+    parameters: PlateParameters
+    parameter_origin: dict[str, Literal["MEASURED"]]
+    uncertainty: dict[str, str]
+    topology: Literal["FOUR_THROUGH_HOLES_HYPOTHESIS"]
+    warnings: list[str]
+    quality: dict[str, object]
+
+
+def fit_circle_2d(points_mm: np.ndarray) -> CircleFit:
     """Fit a measured circle to planar samples; retain residual and coverage."""
     points = np.asarray(points_mm, dtype=np.float64)
     if (
@@ -62,7 +130,7 @@ def circle_feature_evidence(
     support_face_indices: list[int] | None = None,
     fit_tolerance_mm: float,
     minimum_angular_coverage_degrees: float = 270.0,
-) -> dict:
+) -> CircleFeatureEvidence:
     """Fit a circle to caller-segmented observed points; never discover regions."""
     points = np.asarray(points_mm, dtype=np.float64)
     point_support = support_point_indices is not None
@@ -103,7 +171,7 @@ def circle_feature_evidence(
     coverage_ratio = min(1.0, coverage / 360.0)
     confidence = max(0.0, 1.0 - fit_ratio) * coverage_ratio
     adequate = residual <= tolerance and coverage >= minimum_angular_coverage_degrees
-    evidence = {
+    evidence: CircleFeatureEvidence = {
         "feature_id": fit["feature_id"],
         "status": "PROPOSED" if adequate else "UNCERTAIN",
         "center_mm": fit["center_mm"],
@@ -117,9 +185,10 @@ def circle_feature_evidence(
         "angular_coverage_degrees": coverage,
         "uncertainty_mm": residual,
     }
-    evidence["support_point_indices" if point_support else "support_face_indices"] = (
-        list(support_indices)
-    )
+    if point_support:
+        evidence["support_point_indices"] = list(support_indices)
+    else:
+        evidence["support_face_indices"] = list(support_indices)
     return evidence
 
 
@@ -132,7 +201,7 @@ def fit_point_cloud_circular_section(
     fit_tolerance_mm: float,
     minimum_points: int = 12,
     minimum_angular_coverage_degrees: float = 270.0,
-) -> dict:
+) -> PointCloudCircleEvidence:
     """Fit one observed point-cloud section selected by an explicit plane.
 
     Points outside the slice band are excluded. The returned support indices
@@ -183,33 +252,31 @@ def fit_point_cloud_circular_section(
         raise GeometryError("INSUFFICIENT_POINT_CLOUD_SECTION_SUPPORT")
     selected = points[support] - origin
     planar = np.column_stack((selected @ basis_u, selected @ basis_v))
-    feature = circle_feature_evidence(
+    circle = circle_feature_evidence(
         planar,
         support_point_indices=[int(index) for index in support],
         fit_tolerance_mm=fit_tolerance_mm,
         minimum_angular_coverage_degrees=minimum_angular_coverage_degrees,
     )
     center = (
-        origin + basis_u * feature["center_mm"][0] + basis_v * feature["center_mm"][1]
+        origin + basis_u * circle["center_mm"][0] + basis_v * circle["center_mm"][1]
     )
-    feature["feature_id"] = stable_geometry_feature_id(
-        "point_cloud_circle_section",
-        {
-            "axis_direction": np.round(axis, 4).tolist(),
-            "center_mm": np.round(center, 3).tolist(),
-            "radius_mm": round(float(feature["radius_mm"]), 3),
-        },
-    )
-    feature.update(
-        {
-            "center_mm": center.tolist(),
-            "axis_direction": axis.tolist(),
-            "plane_origin_mm": origin.tolist(),
-            "fit_basis": "POINT_CLOUD_OBSERVED_CROSS_SECTION",
-            "slice_tolerance_mm": float(slice_tolerance_mm),
-        }
-    )
-    return feature
+    return {
+        **circle,
+        "feature_id": stable_geometry_feature_id(
+            "point_cloud_circle_section",
+            {
+                "axis_direction": np.round(axis, 4).tolist(),
+                "center_mm": np.round(center, 3).tolist(),
+                "radius_mm": round(float(circle["radius_mm"]), 3),
+            },
+        ),
+        "center_mm": center.tolist(),
+        "axis_direction": axis.tolist(),
+        "plane_origin_mm": origin.tolist(),
+        "fit_basis": "POINT_CLOUD_OBSERVED_CROSS_SECTION",
+        "slice_tolerance_mm": float(slice_tolerance_mm),
+    }
 
 
 def _clusters(points: np.ndarray, eps: float) -> list[np.ndarray]:
@@ -227,7 +294,7 @@ def _clusters(points: np.ndarray, eps: float) -> list[np.ndarray]:
     indices = {(int(x), int(y)): i for i, (x, y) in enumerate(unique)}
     parents = list(range(len(unique)))
 
-    def root(i):
+    def root(i: int) -> int:
         while parents[i] != i:
             parents[i] = parents[parents[i]]
             i = parents[i]
@@ -249,7 +316,7 @@ def _clusters(points: np.ndarray, eps: float) -> list[np.ndarray]:
     return [points[ids] for ids in grouped.values() if len(ids) >= 40]
 
 
-def _circle(points: np.ndarray):
+def _circle(points: np.ndarray) -> HoleCircle:
     fit = fit_circle_2d(points[:, :2])
     return dict(
         cx=float(fit["center_mm"][0]),
@@ -264,7 +331,7 @@ def _circle(points: np.ndarray):
     )
 
 
-def plate_proposal(points_mm: np.ndarray) -> dict:
+def plate_proposal(points_mm: np.ndarray) -> PlateProposal:
     points = np.asarray(points_mm, dtype=np.float64)
     if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
         raise GeometryError("INVALID_POINT_CLOUD")
@@ -326,7 +393,7 @@ def plate_proposal(points_mm: np.ndarray) -> dict:
         raise GeometryError("NON_RECTANGULAR_HOLE_PATTERN")
     if length <= pitch_x + 2 * np.mean(radii) or width <= pitch_y + 2 * np.mean(radii):
         raise GeometryError("HOLES_OUTSIDE_PLATE")
-    params = {
+    params: PlateParameters = {
         "length": length,
         "width": width,
         "thickness": thickness,
