@@ -20,6 +20,7 @@ function fixture(overrides: Partial<SavedExportsDependencies> = {}) {
       calls.push(`/projects/${projectId}/cad/candidates/${candidateId}`);
       return candidate;
     },
+    useCandidateForCleaning: async candidateId => { calls.push(`clean:${candidateId}`); },
     refreshCandidates: async () => { calls.push("refresh"); return []; },
     renderReviewedCandidate: (document, validation) => effects.push(`render:${document.candidate_id}:${String(validation)}`),
     loadCandidatePreviews: (document, projectId, candidateId, isCurrent) => {
@@ -89,4 +90,14 @@ test("refresh candidate list reports the number of loaded versions", async () =>
   await state.actions.refreshCandidates();
 
   assert.deepEqual(state.effects, ["report:app.module.loaded2app.module.immutable.cad.candidates"]);
+});
+
+test("continue to cleaning requires and uses the selected candidate", async () => {
+  const selected = fixture();
+  await selected.actions.continueCandidateToCleaning();
+  assert.deepEqual(selected.calls, ["clean:candidate-a"]);
+
+  const missing = fixture({ selectedCandidateId: () => "" });
+  await assert.rejects(missing.actions.continueCandidateToCleaning(), /app\.module\.choose\.a\.model\.to\.edit/);
+  assert.deepEqual(missing.calls, []);
 });

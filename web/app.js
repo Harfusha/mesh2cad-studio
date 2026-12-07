@@ -881,7 +881,7 @@ const candidateLibraryActions=createCandidateLibraryActions({
  currentProjectId:()=>state.project?.id??null,selectedCandidateId:()=>$('candidate-list')?.value??null,
  projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
  readCandidateForReview,refreshCandidates,renderReviewedCandidate,loadCandidatePreviews,localizedError,
- translate:key=>t(key),report,
+ useCandidateForCleaning:candidateId=>useCandidateForCleaning(candidateId),translate:key=>t(key),report,
 });
  $('load-exports').onclick=()=>run(candidateLibraryActions.loadExports);
 $('refresh-candidates').onclick=()=>run(candidateLibraryActions.refreshCandidates);
@@ -910,10 +910,7 @@ const candidateFeatureSelectionAction=createCandidateFeatureSelectionAction({
  translate:(key,values)=>t(key,values),parameterLabel:key=>labels[key],
 });
 $('cad-feature-select').onclick=candidateFeatureSelectionAction;
-$('continue-candidate').onclick=()=>run(async()=>{
- const id=$('candidate-list').value;if(!id)throw localizedError(()=>(t("app.module.choose.a.model.to.edit")));
- await useCandidateForCleaning(id);
-});
+$('continue-candidate').onclick=()=>run(candidateLibraryActions.continueCandidateToCleaning);
 const candidateLoadAction=createCandidateLoadAction({
  currentProjectId:()=>state.project?.id??null,selectedCandidateId:()=>$('candidate-list').value,
  projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,

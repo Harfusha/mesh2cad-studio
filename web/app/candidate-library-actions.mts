@@ -10,6 +10,7 @@ export interface SavedExportsDependencies {
   candidateGeneration(): number;
   readCandidateForReview(projectId: string, candidateId: string): Promise<SavedExportsCandidate>;
   refreshCandidates(): Promise<unknown[]>;
+  useCandidateForCleaning(candidateId: string): Promise<void>;
   renderReviewedCandidate(candidate: SavedExportsCandidate, validation: unknown): void;
   loadCandidatePreviews(
     candidate: SavedExportsCandidate,
@@ -50,5 +51,11 @@ export function createCandidateLibraryActions(dependencies: SavedExportsDependen
     dependencies.report(() => `${dependencies.translate("app.module.loaded")}${candidates.length}${dependencies.translate("app.module.immutable.cad.candidates")}`);
   }
 
-  return { loadExports, refreshCandidates };
+  async function continueCandidateToCleaning(): Promise<void> {
+    const candidateId = dependencies.selectedCandidateId();
+    if (!candidateId) throw dependencies.localizedError(() => dependencies.translate("app.module.choose.a.model.to.edit"));
+    await dependencies.useCandidateForCleaning(candidateId);
+  }
+
+  return { loadExports, refreshCandidates, continueCandidateToCleaning };
 }
