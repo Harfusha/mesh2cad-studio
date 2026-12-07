@@ -1957,6 +1957,8 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+Inventory qualification: the whole-package strict result above was collected in the shared dirty worktree, which also contained another owner's uncommitted `scan2cad_recovery/server.py` edit. Treat that count as a working-tree diagnostic, not as the clean `774198f` source-tree total.
+
 ## Generic B-rep reconstruction added to strict mypy — 2026-12-08 — `774198f`
 
 On exact source HEAD `774198fee0ffd3296aad46a97d68541d8cfb3716`, generic B-rep reconstruction now passes a dedicated `mypy --strict` CI check. CadQuery result values are narrowed to `cq.Shape` at extrusion, boolean-cut and final metric boundaries; `typing.cast` is runtime-neutral. `import-untyped` is disabled only for this module because the installed OCP and SciPy dependencies do not ship stubs. Reconstruction and export behavior are unchanged.
@@ -2343,4 +2345,14 @@ On exact source HEAD `f5aabff59689b8ad86c5d214af21c2c3e8bbd90d`, candidate artif
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_candidate_change_service.py tests/test_candidate_change_races.py`: **18 passed**, one existing Starlette/httpx deprecation warning.
 - `uv run --locked --no-sync ruff check scan2cad_recovery/candidate_change.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,584 errors across 28 of 199 source files**, down from 1,596 across 29 files at `2aab780`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Geometric evidence added to strict mypy — 2026-12-08 — `17f546f`
+
+On exact source HEAD `17f546f234211edba7b4843c91fd5ee640eb0296`, geometric evidence and mesh-transition helpers now pass a dedicated strict CI check. NumPy-backed helper signatures and local collection types are explicit; optional facet normals are narrowed before indexing. The sorted transition-pair order is unchanged. No reconstruction algorithm or Rust path changed.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/reconstruction/geometric_evidence.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_transition_weighted_average.py tests/test_transition_contacts.py tests/test_transition_patch_pairs.py tests/test_transition_weighted_rust.py tests/test_cross_mesh_evidence.py tests/test_feature_graph_extended.py tests/test_general_reconstruction.py tests/test_general_reconstruction_boundary_fallback.py`: **100 passed**, one existing Starlette/httpx deprecation warning, 52.85 s.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/reconstruction/geometric_evidence.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,376 errors across 17 of 199 source files** in the shared dirty worktree. This result includes another owner's uncommitted changes in `scan2cad_recovery/server.py` and is not a clean-tree baseline. The preceding working-tree run reported 1,399 across 18 files at source HEAD `774198f`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
