@@ -1772,3 +1772,16 @@ On exact source HEAD `df5d1e714552ac91b9e78f1c69f0ecb898c1befa`, bounded CPU/CUD
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `df5d1e7`
 
 On exact source HEAD `df5d1e714552ac91b9e78f1c69f0ecb898c1befa`, the full-package strict run found **1,911 errors across 64 of 199 source files**, down from 1,914 across 65 files at `6239ab4`. The CI selection passes but does not represent whole-package strictness.
+
+## CAD bridge added to strict mypy — 2026-12-07 — `9da7d43`
+
+On exact source HEAD `9da7d43b8542e053d55b9ad5cc48cfa199822067`, a transform operation now fails closed if its validated compiler context is unexpectedly absent; `CadCompiler.validate_schema` declares its existing `None` return, and SciPy's unavailable stubs are ignored only at the `Rotation` import.
+
+- CI strict mypy command: **passed**, reporting 97 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_cad_bridge.py`: **10 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/cad_bridge.py scan2cad_recovery/cad_compiler.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,908 errors across 63 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `9da7d43`
+
+On exact source HEAD `9da7d43b8542e053d55b9ad5cc48cfa199822067`, the full-package strict run found **1,908 errors across 63 of 199 source files**, down from 1,911 across 64 files at `df5d1e7`. The CI selection passes but does not represent whole-package strictness.
