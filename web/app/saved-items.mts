@@ -152,6 +152,38 @@ export function cleaningHistoryOptions(value: unknown, translate: (key: string) 
   });
 }
 
+export interface CleaningHistoryRefreshDependencies {
+  projectId(): string | undefined;
+  generation(): number;
+  requestWorkflows(projectId: string): Promise<unknown>;
+  menu(): HTMLSelectElement | null;
+  translate(key: string): string;
+  locale(): string;
+  translatedOption(render: () => string, value: string): HTMLOptionElement;
+  report(render: () => string): void;
+  missingProjectError(): Error;
+}
+
+export function createCleaningHistoryRefreshAction(deps: CleaningHistoryRefreshDependencies): () => Promise<void> {
+  return async () => {
+    const projectId = deps.projectId();
+    if (!projectId) throw deps.missingProjectError();
+    const generation = deps.generation();
+    const workflows = await deps.requestWorkflows(projectId);
+    if (deps.projectId() !== projectId || deps.generation() !== generation) return;
+
+    const menu = deps.menu();
+    if (!menu) return;
+    menu.replaceChildren(deps.translatedOption(() => deps.translate('app.clearCleaningHistory.choose.a.proposal'), ''));
+    for (const item of cleaningHistoryOptions(workflows, deps.translate, deps.locale())) {
+      menu.add(deps.translatedOption(() => item.label, item.id));
+    }
+    deps.report(() => menu.options.length > 1
+      ? deps.translate('app.module.choose.an.unfinished.proposal')
+      : deps.translate('app.module.this.project.has.no.unfinished.proposals'));
+  };
+}
+
 export function createSavedItemsRenderer(deps: SavedItemsRendererDependencies): (value: unknown) => void {
   return value => {
     const snapshot = parseSavedItemsSnapshot(value);

@@ -87,7 +87,7 @@ import { createProjectChoiceLabeler } from './dist/app/project-choice.mjs';
 import { createProjectFeedbackController } from './dist/app/project-feedback.mjs';
 import { createProjectActionSynchronizer } from './dist/app/project-actions.mjs';
 import { createProjectResumeRenderer } from './dist/app/project-resume.mjs';
-import { cleaningHistoryOptions, createSavedItemsRefresher, createSavedItemsRenderer } from './dist/app/saved-items.mjs';
+import { cleaningHistoryOptions, createCleaningHistoryRefreshAction, createSavedItemsRefresher, createSavedItemsRenderer } from './dist/app/saved-items.mjs';
 import { createSavedSurfaceQuestionRenderer } from './dist/app/saved-questions.mjs';
 import { createCandidateListController } from './dist/app/candidate-list.mjs';
 import { createCandidateEditableParameterCheck, createParameterLabels, parameterKeys, usesStoredProposalIr } from './dist/app/cad-parameter-policy.mjs';
@@ -2029,14 +2029,13 @@ function markCleaningChanged(){
  $('clean-adjust').hidden=false;bindText($('clean-review'),()=>t("app.markCleaningChanged.the.region.changed.preview.the.proposal.again.before"));
 }
 if($('cleaning-kind'))$('cleaning-kind').onchange=()=>{invalidateCleaningReview();clearCleaningExclusions();cleaningModeChanged()};
-if($('clean-history-refresh'))$('clean-history-refresh').onclick=()=>run(async()=>{
- if(!state.project)throw localizedError(()=>(t("app.module.choose.a.project.first")));
- const projectId=state.project.id,generation=cleanGeneration,items=await api(`/projects/${projectId}/workflows`);
- if(state.project?.id!==projectId||generation!==cleanGeneration)return;
- const menu=$('clean-history');menu.replaceChildren(translatedOption(()=>t("app.clearCleaningHistory.choose.a.proposal"),''));
- for(const item of cleaningHistoryOptions(items,(key)=>t(key),getIntlLocale()))menu.add(translatedOption(()=>item.label,item.id));
- report(()=>menu.options.length>1?t("app.module.choose.an.unfinished.proposal"):t("app.module.this.project.has.no.unfinished.proposals"));
+const refreshCleaningHistory=createCleaningHistoryRefreshAction({
+ projectId:()=>state.project?.id,generation:()=>cleanGeneration,
+ requestWorkflows:projectId=>api(`/projects/${projectId}/workflows`),menu:()=>$('clean-history'),
+ translate:key=>t(key),locale:getIntlLocale,translatedOption,report,
+ missingProjectError:()=>localizedError(()=>(t("app.module.choose.a.project.first")))
 });
+if($('clean-history-refresh'))$('clean-history-refresh').onclick=()=>run(refreshCleaningHistory);
 const loadCleaningWorkflow=createCleaningWorkflowLoader({
  projectId:()=>state.project?.id,generation:()=>cleanGeneration,
  invalidateReview:invalidateCleaningReview,clearExclusions:clearCleaningExclusions,

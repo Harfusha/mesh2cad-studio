@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleaningHistoryOptions, createSavedItemsRefresher, createSavedItemsRenderer } from "../web/dist/app/saved-items.mjs";
+import { cleaningHistoryOptions, createCleaningHistoryRefreshAction, createSavedItemsRefresher, createSavedItemsRenderer } from "../web/dist/app/saved-items.mjs";
+import type { CleaningHistoryRefreshDependencies } from "../web/app/saved-items.mts";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -193,4 +194,71 @@ test("saved item rendering preserves choices and updates panels, status and resu
   assert.equal(f.resumes.length, 1);
   f.renderer(snapshot);
   assert.equal(f.questionRenders.length, 1);
+});
+
+function cleaningHistoryRefreshFixture(overrides: Partial<CleaningHistoryRefreshDependencies> = {}) {
+  const calls: unknown[][] = [];
+  let projectId: string | undefined = "project-a";
+  let generation = 3;
+  const options: { value: string; text: string }[] = [];
+  const menu = {
+    options,
+    replaceChildren(option?: { value: string; text: string }) { options.splice(0, options.length, ...(option ? [option] : [])); },
+    add(option: { value: string; text: string }) { options.push(option); },
+  };
+  const deps: CleaningHistoryRefreshDependencies = {
+    projectId: () => projectId,
+    generation: () => generation,
+    requestWorkflows: async id => { calls.push(["request", id]); return [{
+      id: "clean-a", status: "NEEDS_REVIEW", payload: { kind: "MANUAL_FIXTURE_CUT" },
+    }]; },
+    menu: () => menu as unknown as HTMLSelectElement,
+    translate: key => key,
+    locale: () => "en-US",
+    translatedOption: (render, value) => ({ value, text: render() } as HTMLOptionElement),
+    report: render => calls.push(["report", render()]),
+    missingProjectError: () => new Error("Choose a project first."),
+    ...overrides,
+  };
+  return {
+    calls,
+    options,
+    refresh: createCleaningHistoryRefreshAction(deps),
+    changeProject(id: string | undefined) { projectId = id; },
+    changeGeneration(value: number) { generation = value; },
+  };
+}
+
+test("refreshes the saved cleaning menu and reports available proposals", async () => {
+  const subject = cleaningHistoryRefreshFixture();
+  await subject.refresh();
+  assert.deepEqual(subject.calls, [
+    ["request", "project-a"],
+    ["report", "app.module.choose.an.unfinished.proposal"],
+  ]);
+  assert.deepEqual(subject.options.map(option => option.value), ["", "clean-a"]);
+});
+
+test("reports when no saved cleaning proposal is available", async () => {
+  const subject = cleaningHistoryRefreshFixture({ requestWorkflows: async () => [] });
+  await subject.refresh();
+  assert.deepEqual(subject.calls, [["report", "app.module.this.project.has.no.unfinished.proposals"]]);
+  assert.deepEqual(subject.options.map(option => option.value), [""]);
+});
+
+test("ignores a saved-workflow response after project changes", async () => {
+  let subject: ReturnType<typeof cleaningHistoryRefreshFixture>;
+  subject = cleaningHistoryRefreshFixture({ requestWorkflows: async () => {
+    subject.changeProject("project-b");
+    return [{ id: "clean-a", status: "NEEDS_REVIEW", payload: { kind: "MANUAL_FIXTURE_CUT" } }];
+  } });
+  await subject.refresh();
+  assert.deepEqual(subject.options, []);
+  assert.deepEqual(subject.calls, []);
+});
+
+test("requires a selected project before requesting saved cleaning workflows", async () => {
+  const subject = cleaningHistoryRefreshFixture({ projectId: () => undefined });
+  await assert.rejects(subject.refresh(), /Choose a project first/);
+  assert.deepEqual(subject.calls, []);
 });
