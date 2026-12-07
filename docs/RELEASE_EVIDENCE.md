@@ -1932,3 +1932,16 @@ On exact source HEAD `5392aa5f3d6e6c82948dfbaf5ccb1eb4d50a4938`, the adaptive CA
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `5392aa5`
 
 On exact source HEAD `5392aa5f3d6e6c82948dfbaf5ccb1eb4d50a4938`, the full-package strict run found **1,848 errors across 55 of 199 source files**, down from 1,866 across 56 files at `5c13971`.
+
+## Adaptive workflow service added to strict mypy — 2026-12-07 — `5f109f3`
+
+On exact source HEAD `5f109f3ea8fbba2b92d690e649d4bab708016dfc`, workflow artifacts now validate CAD shape capabilities before export/rebuild operations, mesh concatenation must return a real `trimesh.Trimesh`, and resolved workflow input payloads are explicitly narrowed. Missing or invalid CAD shapes fail closed through the existing export/rebuild error paths. CI strict typing covers the full decision package, evidence map, checkpoint, pipeline, registry, CAD/photogrammetry backends, validation and workflow service.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py scan2cad_recovery/adaptive/backends/registry.py scan2cad_recovery/adaptive/backends/photogrammetry_backend.py scan2cad_recovery/adaptive/backends/cad_backends.py scan2cad_recovery/adaptive/validation.py scan2cad_recovery/adaptive/workflow_service.py`: **passed**, fourteen source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_parametric_exports.py tests/test_adaptive_dedup_identity.py tests/test_adaptive_workflow_integration.py tests/test_adaptive_cad_geometry_quality.py`: **32 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/workflow_service.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,824 errors across 54 of 199 source files**, down from 1,848 across 55 files at `5392aa5`.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `5f109f3`
+
+On exact source HEAD `5f109f3ea8fbba2b92d690e649d4bab708016dfc`, the full-package strict run found **1,824 errors across 54 of 199 source files**, down from 1,848 across 55 files at `5392aa5`.
