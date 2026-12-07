@@ -7,16 +7,48 @@ Reports orphan files. Optional collection requires an explicit offline apply fla
 from __future__ import annotations
 import argparse, hashlib, json, re, sqlite3, stat, time
 from pathlib import Path, PurePosixPath
+from typing import Literal, NotRequired, Sequence, TypedDict
 from .artifact_registry import artifact_type_for_path
 from .store_schema import SCHEMA_VERSION
 
 
-def audit_workspace(root: Path) -> dict:
+class AuditReport(TypedDict):
+    status: Literal["PASS", "FAIL"]
+    errors: list[str]
+    warnings: list[str]
+    verified_files: int
+    project_count: NotRequired[int]
+    referenced_files: NotRequired[int]
+
+
+class OrphanArtifact(TypedDict):
+    relative_path: str
+    size: int
+    mtime_ns: int
+    device: int
+    inode: int
+    link_count: int
+
+
+class CollectionReport(TypedDict, total=False):
+    status: Literal["REFUSED", "REMOVED", "DRY_RUN", "PASS"]
+    error: str
+    audit: AuditReport
+    path: str
+    candidate_count: int
+    removed_count: int
+    candidates: list[str]
+    removed: list[str]
+    retained: list[dict[str, object]]
+    applied: bool
+
+
+def audit_workspace(root: Path) -> AuditReport:
     root = root.absolute()
     db = root / "project.sqlite"
-    errors = []
-    warnings = []
-    referenced = set()
+    errors: list[str] = []
+    warnings: list[str] = []
+    referenced: set[Path] = set()
     if root.is_symlink() or not db.is_file() or db.is_symlink():
         return {
             "status": "FAIL",
@@ -38,7 +70,7 @@ def audit_workspace(root: Path) -> dict:
             if fk:
                 errors.append("SQLITE_FOREIGN_KEYS_INVALID")
             projects = c.execute("SELECT count(*) FROM projects").fetchone()[0]
-            files = []
+            files: list[tuple[str, str, str, str]] = []
             for kind in (
                 "assets",
                 "reference_photos",
@@ -146,7 +178,9 @@ def _history_reference_tokens(relative: str) -> set[str]:
     return tokens
 
 
-def _database_history_references(connection, candidates: list[dict]) -> set[str]:
+def _database_history_references(
+    connection: sqlite3.Connection, candidates: list[OrphanArtifact]
+) -> set[str]:
     token_map = {
         item["relative_path"]: _history_reference_tokens(item["relative_path"])
         for item in candidates
@@ -189,7 +223,7 @@ def _database_history_references(connection, candidates: list[dict]) -> set[str]
 
 def collect_orphan_artifacts(
     root: Path, *, apply: bool = False, minimum_age_seconds: int = 7 * 24 * 60 * 60
-) -> dict:
+) -> CollectionReport:
     """Dry-run registry-approved orphan collection; apply only while server is stopped."""
     root = root.absolute()
     db = root / "project.sqlite"
@@ -224,8 +258,8 @@ def collect_orphan_artifacts(
                 "audit": current,
             }
         now = time.time()
-        candidates = []
-        retained = []
+        candidates: list[OrphanArtifact] = []
+        retained: list[dict[str, object]] = []
         for warning in current["warnings"]:
             if not warning.startswith("ORPHAN_FILE:"):
                 continue
@@ -245,7 +279,7 @@ def collect_orphan_artifacts(
                 }
             info = path.stat(follow_symlinks=False)
             age = now - info.st_mtime
-            item = {
+            item: OrphanArtifact = {
                 "relative_path": relative,
                 "size": info.st_size,
                 "mtime_ns": info.st_mtime_ns,
@@ -266,7 +300,7 @@ def collect_orphan_artifacts(
         eligible = [
             item for item in candidates if item["relative_path"] not in referenced
         ]
-        removed = []
+        removed: list[str] = []
         if apply:
             for item in eligible:
                 path = _path_is_safe_regular_file(root, item["relative_path"])
@@ -321,7 +355,7 @@ def collect_orphan_artifacts(
     }
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", type=Path, required=True)
     p.add_argument("--collect-orphans", action="store_true")
