@@ -772,15 +772,17 @@ window.addEventListener('scan2cad-heatmap-change',event=>{
   if(tolRow)tolRow.hidden=(event.detail?.mode!=='deviation');
   void deviationHeatmap.setMode(event.detail?.mode);
 });
-if($('heatmap-tolerance-slider'))$('heatmap-tolerance-slider').addEventListener('input',e=>{
- const val=Number(e.target.value);
+const heatmapToleranceSlider=$('heatmap-tolerance-slider');
+if(heatmapToleranceSlider instanceof HTMLInputElement)heatmapToleranceSlider.addEventListener('input',()=>{
+ const val=Number(heatmapToleranceSlider.value);
  const label=$('heatmap-tolerance-val');
  if(label)bindText(label,()=>`±${val.toFixed(3)} mm`);
  window.scan2cadViewer?.setDeviationTolerance?.(val);
 });
-if($('viewer-heatmap-mode'))$('viewer-heatmap-mode').addEventListener('change',e=>{
+const viewerHeatmapMode=$('viewer-heatmap-mode');
+if(viewerHeatmapMode instanceof HTMLSelectElement)viewerHeatmapMode.addEventListener('change',()=>{
  const tolRow=$('heatmap-tolerance-row');
- if(tolRow)tolRow.hidden=(e.target.value!=='deviation');
+  if(tolRow)tolRow.hidden=(viewerHeatmapMode.value!=='deviation');
 });
 const exportWorkspaceBackup=createWorkspaceBackupExporter({
  confirmed:()=>$('backup-confirm').checked,confirmBox:()=>$('backup-confirm'),button:()=>$('backup-export'),
