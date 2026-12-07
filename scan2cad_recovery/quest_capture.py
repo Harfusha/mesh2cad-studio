@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
-from .store import Conflict, ident, utc
+from .store import Conflict, Store, ident, utc
 
 SCHEMA = "scan2cad.quest.capture.v1"
 MAX_ARCHIVE_BYTES = 96 * 1024 * 1024
@@ -60,7 +60,7 @@ def _matrix(raw: Any, name: str) -> np.ndarray:
     return a
 
 
-def _intrinsics(value: Any) -> dict:
+def _intrinsics(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise CaptureError("MISSING_CAMERA_INTRINSICS")
     if set(value) != {"fx", "fy", "cx", "cy", "width", "height"}:
@@ -93,7 +93,7 @@ VALID_MOTION_MODES = (
 )
 
 
-def validate_manifest(value: Any) -> dict:
+def validate_manifest(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise CaptureError("INVALID_QUEST_SCHEMA")
     if value.get("stage_frame") != "UNITY_WORLD_METERS":
@@ -158,7 +158,9 @@ def validate_manifest(value: Any) -> dict:
     }
 
 
-def inspect_bundle(path: Path) -> tuple[dict, list[tuple[dict, bytes, dict]]]:
+def inspect_bundle(
+    path: Path,
+) -> tuple[dict[str, Any], list[tuple[dict[str, Any], bytes, dict[str, Any]]]]:
     if not path.is_file() or path.stat().st_size > MAX_ARCHIVE_BYTES:
         raise CaptureError("QUEST_ARCHIVE_SIZE_LIMIT")
     try:
@@ -213,7 +215,7 @@ def inspect_bundle(path: Path) -> tuple[dict, list[tuple[dict, bytes, dict]]]:
         raise CaptureError("INVALID_QUEST_ARCHIVE_CONTENT") from exc
 
 
-def next_view(manifest: dict) -> dict:
+def next_view(manifest: dict[str, Any]) -> dict[str, Any]:
     """Maximize angular diversity, not a claim of observed surface coverage."""
     directions = []
     for frame in manifest["frames"]:
@@ -245,7 +247,7 @@ def next_view(manifest: dict) -> dict:
         (180, -45),
         (-90, -45),
     ]
-    best = None
+    best: tuple[float, int, int] | None = None
     for yaw, pitch in angles:
         y, p = math.radians(yaw), math.radians(pitch)
         d = np.asarray(
@@ -257,6 +259,7 @@ def next_view(manifest: dict) -> dict:
         )
         if best is None or score > best[0]:
             best = (score, yaw, pitch)
+    assert best is not None
     return {
         "status": "VIEW_DIVERSITY_SUGGESTION",
         "yaw_deg": best[1],
@@ -269,14 +272,14 @@ def next_view(manifest: dict) -> dict:
 
 
 def import_capture_bundle(
-    store,
+    store: Store,
     project_id: str,
     expected_revision: int,
     path: Path,
     *,
     observed_points_unity_mm: list[float] | None = None,
-    adaptive_evidence: dict | None = None,
-) -> dict:
+    adaptive_evidence: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     manifest, frames = inspect_bundle(path)
     with store.transaction() as c:
         store.check(c, project_id, expected_revision)
@@ -424,7 +427,7 @@ def import_capture_bundle(
     }
 
 
-def get_capture(store, project_id: str, workflow_id: str) -> dict:
+def get_capture(store: Store, project_id: str, workflow_id: str) -> dict[str, Any]:
     with store.connect() as c:
         row = store.row(c, "workflows", workflow_id, project_id)
         if row["type"] != "QUEST_CAPTURE":
@@ -457,14 +460,14 @@ def get_capture(store, project_id: str, workflow_id: str) -> dict:
 
 
 def accept_provisional_observations(
-    store,
+    store: Store,
     project_id: str,
     workflow_id: str,
     expected_revision: int,
     artifact_sha256: str,
     user_confirmed: bool,
     risk_acknowledged: bool,
-) -> dict:
+) -> dict[str, Any]:
     """Explicitly create a NEW, uncalibrated scan asset from review-only points.
 
     Does not promote certainty, mutate the source, certify dimensions, or run
