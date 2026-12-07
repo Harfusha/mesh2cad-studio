@@ -17,6 +17,7 @@ import { createCleaningDerivedSourceAction } from './dist/app/cleaning-derived-s
 import { createAiAssistantActions } from './dist/app/ai-assistant-actions.mjs';
 import { createConstraintActions } from './dist/app/constraint-actions.mjs';
 import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs';
+import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -828,41 +829,17 @@ const openSavedScan=createSavedScanOpener({
  report,
 });
 $('asset-list').onchange=()=>openSavedScan($('asset-list').value);
-$('calibrate').onclick=()=>run(async()=>{
- if(!state.asset)throw localizedError(()=>(t("copy.choose.a.scan")));
- if(!$('cal-confirm').checked)throw localizedError(()=>(t("app.module.scale.requires.explicit.confirmation")));
- const scale=Number($('scale').value);if(!Number.isFinite(scale)||scale<=0)throw localizedError(()=>(t("app.module.invalid.scale")));
- const doc=await api(`/projects/${state.project.id}/calibrate`,'POST',{
-  expected_revision:revision(),asset_id:state.asset.asset_id,scale_mm_per_source_unit:scale,
-  reference_id:$('reference').value.trim(),user_confirmed:true});
- updateRevision(doc.revision);invalidateSymmetryForCalibration(state.asset.asset_id);state.asset.calibrated=true;$('cal-confirm').checked=false;controls();
- await refreshReferencePhotos();
- report(()=>t("app.module.scale.confirmed.the.original.scan.is.unchanged"));
+const calibrationActions=createCalibrationActions({
+ projectId:()=>state.project?.id,projectGeneration:()=>projectSelectionGeneration,
+ assetId:()=>state.asset?.asset_id,value:id=>$(id).value,
+ confirmed:id=>$(id).checked,clearConfirmation:id=>{$(id).checked=false;},revision,updateRevision,
+ markAssetCalibrated:id=>{if(state.asset?.asset_id===id)state.asset.calibrated=true;},invalidateSymmetry:invalidateSymmetryForCalibration,
+ refreshControls:controls,refreshReferencePhotos,api,
+ bindReport:render=>bindText($('calibration-report'),render),translate:key=>t(key),report,localizedError,
 });
-$('calibrate-multi').onclick=()=>run(async()=>{
- if(!state.asset||!$('cal-multi-confirm').checked)throw localizedError(()=>(t("app.module.confirm.the.measurements.and.uncertainty.of.each.reference")));
- const lines=$('calibration-references').value.trim().split(/\r?\n/).filter(x=>x.trim());
- if(lines.length<3||lines.length>12)throw localizedError(()=>(t("app.module.between.3.and.12.measured.references.are.required")));
- const references=lines.map((line,i)=>{
-  const parts=line.split(',').map(x=>x.trim());
-  if(parts.length!==4||!parts[0])throw localizedError(()=>(t("app.module.row")+(i+1)+t("app.module.expected.id.d.scan.d.mm.sigma.mm")));
-  const [scan_distance,physical_distance_mm,sigma_mm]=parts.slice(1).map(Number);
-  if([scan_distance,physical_distance_mm,sigma_mm].some(v=>!Number.isFinite(v)||v<=0))
-    throw localizedError(()=>(t("app.module.invalid.distance.or.sigma.on.row")+(i+1)));
-  return {reference_id:parts[0],scan_distance,physical_distance_mm,sigma_mm};
- });
- const result=await api(`/projects/${state.project.id}/calibrate/references`,'POST',{
-  expected_revision:revision(),asset_id:state.asset.asset_id,
-  reference_id:$('reference').value.trim(),references,user_confirmed:true});
- updateRevision(result.revision);invalidateSymmetryForCalibration(state.asset.asset_id);state.asset.calibrated=true;
- $('cal-multi-confirm').checked=false;bindText($('calibration-report'),()=>JSON.stringify(result,null,2));
- controls();await refreshReferencePhotos();report(()=>t("app.module.multiple.references.confirmed.scale")+result.scale_mm_per_source_unit+t("app.module.mm.unit.uncertainty.is.based.only.on.the"));
-});
-$('load-calibration').onclick=()=>run(async()=>{
- const result=await api(`/projects/${state.project.id}/calibration/${state.asset.asset_id}`);
- bindText($('calibration-report'),()=>JSON.stringify(result,null,2));
- report(()=>t("app.module.saved.calibration.evidence.loaded"));
-});
+$('calibrate').onclick=()=>run(calibrationActions.calibrate);
+$('calibrate-multi').onclick=()=>run(calibrationActions.calibrateMultiple);
+$('load-calibration').onclick=()=>run(calibrationActions.load);
 const frameRegistration=createFrameRegistrationController({
  projectId:()=>state.project?.id||null,
  asset:()=>state.asset?{asset_id:state.asset.asset_id,calibrated:state.asset.calibrated===true}:null,
