@@ -9,7 +9,7 @@ export interface SavedExportsDependencies {
   projectGeneration(): number;
   candidateGeneration(): number;
   readCandidateForReview(projectId: string, candidateId: string): Promise<SavedExportsCandidate>;
-  refreshCandidates(): Promise<unknown>;
+  refreshCandidates(): Promise<unknown[]>;
   renderReviewedCandidate(candidate: SavedExportsCandidate, validation: unknown): void;
   loadCandidatePreviews(
     candidate: SavedExportsCandidate,
@@ -22,8 +22,8 @@ export interface SavedExportsDependencies {
   report(message: () => string): void;
 }
 
-export function createSavedExportsAction(dependencies: SavedExportsDependencies): () => Promise<void> {
-  return async () => {
+export function createCandidateLibraryActions(dependencies: SavedExportsDependencies) {
+  async function loadExports(): Promise<void> {
     const projectId = dependencies.currentProjectId();
     const candidateId = dependencies.selectedCandidateId();
     if (!projectId || !candidateId) {
@@ -43,5 +43,12 @@ export function createSavedExportsAction(dependencies: SavedExportsDependencies)
     dependencies.renderReviewedCandidate(candidate, candidate.validation);
     void dependencies.loadCandidatePreviews(candidate, projectId, candidateId, isCurrent);
     dependencies.report(() => dependencies.translate("app.module.saved.exports.restored.from.project.files"));
-  };
+  }
+
+  async function refreshCandidates(): Promise<void> {
+    const candidates = await dependencies.refreshCandidates();
+    dependencies.report(() => `${dependencies.translate("app.module.loaded")}${candidates.length}${dependencies.translate("app.module.immutable.cad.candidates")}`);
+  }
+
+  return { loadExports, refreshCandidates };
 }

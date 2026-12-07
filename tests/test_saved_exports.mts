@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  createSavedExportsAction,
+  createCandidateLibraryActions,
   type SavedExportsDependencies,
-} from "../web/app/saved-exports-action.mts";
+} from "../web/app/candidate-library-actions.mts";
 
 function fixture(overrides: Partial<SavedExportsDependencies> = {}) {
   const calls: string[] = [];
@@ -32,7 +32,7 @@ function fixture(overrides: Partial<SavedExportsDependencies> = {}) {
     ...overrides,
   };
   return {
-    action: createSavedExportsAction(dependencies),
+    actions: createCandidateLibraryActions(dependencies),
     calls,
     effects,
     setProjectGeneration: (value: number) => { projectGeneration = value; },
@@ -43,7 +43,7 @@ function fixture(overrides: Partial<SavedExportsDependencies> = {}) {
 test("saved exports load and render only for explicitly selected candidate", async () => {
   const state = fixture();
 
-  await state.action();
+  await state.actions.loadExports();
 
   assert.deepEqual(state.calls, ["/projects/project-1/cad/candidates/candidate-a", "refresh"]);
   assert.deepEqual(state.effects, [
@@ -61,7 +61,7 @@ test("saved exports discard stale candidate and project responses", async () => 
       return { candidate_id: "candidate-a" };
     },
   });
-  await candidateChanged.action();
+  await candidateChanged.actions.loadExports();
   assert.deepEqual(candidateChanged.calls, []);
   assert.deepEqual(candidateChanged.effects, []);
 
@@ -72,13 +72,21 @@ test("saved exports discard stale candidate and project responses", async () => 
       return { candidate_id: "candidate-a" };
     },
   });
-  await projectChanged.action();
+  await projectChanged.actions.loadExports();
   assert.deepEqual(projectChanged.calls, []);
   assert.deepEqual(projectChanged.effects, []);
 });
 
 test("saved exports require selected project and candidate", async () => {
   const state = fixture({ currentProjectId: () => null });
-  await assert.rejects(state.action(), /app\.module\.choose\.a\.model\.to\.edit/);
+  await assert.rejects(state.actions.loadExports(), /app\.module\.choose\.a\.model\.to\.edit/);
   assert.deepEqual(state.calls, []);
+});
+
+test("refresh candidate list reports the number of loaded versions", async () => {
+  const state = fixture({ refreshCandidates: async () => [{ candidate_id: "a" }, { candidate_id: "b" }] });
+
+  await state.actions.refreshCandidates();
+
+  assert.deepEqual(state.effects, ["report:app.module.loaded2app.module.immutable.cad.candidates"]);
 });
