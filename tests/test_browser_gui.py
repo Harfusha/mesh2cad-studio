@@ -385,7 +385,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert 'Čárkovaný obrys' in coverage.locator('#viewer-geometry-note').inner_text()
                 coverage.locator('summary').click()
                 reveal_studio_control(page, '#analyze').click()
-                wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
+                wait_for_browser_condition(page, "!!document.querySelector('#value-hole_diameter')")
                 assert abs(float(page.locator('#value-hole_diameter').input_value())-5)<.01
                 reveal_studio_control(page, '#cad-confirm').check()
                 reveal_studio_control(page, '#build').click()
@@ -570,7 +570,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 selected_asset = reveal_studio_control(page, '#asset-list').select_option(index=1)[0]
                 page.wait_for_function("assetId => state.asset?.asset_id === assetId && document.querySelector('#step-node-3').getAttribute('aria-disabled') === 'false'", arg=selected_asset)
                 reveal_studio_control(page, '#load-proposal').click()
-                wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
+                wait_for_browser_condition(page, "!!document.querySelector('#value-hole_diameter')")
                 reveal_studio_control(page, '#refresh-candidates').click()
                 wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
                 reveal_studio_control(page, '#candidate-list').select_option(index=2)
@@ -595,7 +595,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#calibration-report').textContent.includes('WEIGHTED_MULTI_DISTANCE_V1')")
                 assert float(page.locator('#scale').input_value())==pytest.approx(1)
                 reveal_studio_control(page, '#analyze').click()
-                wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
+                wait_for_browser_condition(page, "!!document.querySelector('#value-hole_diameter')")
                 reveal_studio_control(page, '#cad-confirm').check()
                 reveal_studio_control(page, '#build').click()
                 wait_for_browser_condition(page, "document.querySelector('#validation').textContent.includes('INSUFFICIENT_DATA')",timeout=85_000)

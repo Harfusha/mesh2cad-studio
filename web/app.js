@@ -28,6 +28,7 @@ import { createFrameRegistrationController } from './dist/app/frame-registration
 import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
 import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
 import { createCandidateReviewController } from './dist/app/candidate-review.mjs';
+import { createCandidateConfirmation } from './dist/app/candidate-confirmation.mjs';
 import { createAssetPreviewLoader } from './dist/app/asset-preview-loader.mjs';
 import { createWorkspaceBackupExporter } from './dist/app/workspace-backup-export.mjs';
 import { createProjectMediaLoader } from './dist/app/project-media-loader.mjs';
@@ -1015,18 +1016,12 @@ $('rebuild').onclick=()=>run(async()=>{
   ()=>sameSelection()&&state.candidate?.candidate_id===result.candidate_id);
  report(()=>t("app.module.new.cad.model")+result.candidate_id+t("app.module.created.original")+parent+t("app.module.preserved"));
 });
-if($('candidate-confirm'))$('candidate-confirm').onclick=()=>run(async()=>{
- const candidate=state.candidate,assessment=candidate?.result_assessment;
- if(!candidate?.candidate_id||!assessment||assessment.geometry_status!=='VALID_BREP'||assessment.validation_status!=='VALID'||assessment.transport_status!=='STEP_ROUNDTRIP_VALID')
-  throw localizedError(()=>(t("app.module.only.a.candidate.with.verified.brep.geometry.and")));
- const response=await api(`/projects/${state.project.id}/cad/candidates/${candidate.candidate_id}/confirm`,'POST',{
-  expected_revision:revision(),candidate_sha256:assessment.candidate_sha256});
- updateRevision(response.revision);
- candidate.validation={...(candidate.validation||{}),...response};
- candidate.result_assessment=response.result_assessment;
- renderCandidate(candidate);
- report(()=>t("app.module.you.confirmed.the.exact.verified.cad.candidate"));
+const confirmCandidate=createCandidateConfirmation({
+ candidate:()=>state.candidate,project:()=>state.project,projectGeneration:()=>projectSelectionGeneration,
+ candidateGeneration:()=>candidateSelectionGeneration,revision,api,updateRevision,renderCandidate,
+ localizedError,translate:key=>t(key),report,
 });
+if($('candidate-confirm'))$('candidate-confirm').onclick=()=>run(confirmCandidate);
 function invalidateDesign(){
  invalidateDesignProposal({state,advanceGeneration:()=>{designGeneration++},element:id=>$(id),valueControl:id=>$(id),checkbox:id=>$(id),bindText,translate:key=>t(key),clearDownloads:()=>$('da-downloads').replaceChildren(),controls});
 }

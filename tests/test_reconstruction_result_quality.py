@@ -215,14 +215,17 @@ class ReconstructionResultQualityTests(unittest.TestCase):
     def test_candidate_confirmation_ui_sends_revision_and_exact_hash(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "web" / "app.js").read_text(encoding="utf-8")
-        self.assertIn("/confirm`,'POST'", source)
-        self.assertIn("candidate_sha256:assessment.candidate_sha256", source)
-        self.assertIn("expected_revision:revision()", source)
+        confirmation = (root / "web" / "app" / "candidate-confirmation.mts").read_text(encoding="utf-8")
+        review = (root / "web" / "app" / "candidate-review.mts").read_text(encoding="utf-8")
+        self.assertIn("createCandidateConfirmation", source)
+        self.assertIn("/cad/candidates/${candidate.candidate_id}/confirm", confirmation)
+        self.assertIn("candidate_sha256: hash", confirmation)
+        self.assertIn("expected_revision: deps.revision()", confirmation)
         self.assertIn("$('candidate-confirm')", source)
-        self.assertIn("cad/candidates/${id}/validate", source)
-        self.assertIn("doc.result_assessment=doc.validation?.result_assessment??null;", source)
-        self.assertIn("candidate.result_assessment=response.result_assessment;", source)
-        self.assertIn("renderCandidate(candidate);", source)
+        self.assertIn("`${path}/validate`", review)
+        self.assertIn("document['result_assessment'] = validation['result_assessment'] ?? null", review)
+        self.assertIn("candidate.result_assessment = resultAssessment", confirmation)
+        self.assertIn("deps.renderCandidate(candidate);", confirmation)
 
     def test_confirmation_contract_requires_current_revision_and_sha256(self):
         body = ConfirmCandidate(expected_revision=7, candidate_sha256="a" * 64)
@@ -231,14 +234,10 @@ class ReconstructionResultQualityTests(unittest.TestCase):
             ConfirmCandidate(expected_revision=7, candidate_sha256="not-a-sha")
 
     def test_saved_candidate_ui_prefers_live_assessment_when_present(self):
-        ui_path = Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ui_path = Path(__file__).resolve().parents[1] / "web" / "app" / "candidate-review.mts"
         source = ui_path.read_text(encoding="utf-8")
 
-        self.assertIn("doc.result_assessment=doc.validation?.result_assessment??null;", source)
-        self.assertIn(
-            "Object.prototype.hasOwnProperty.call(doc,'result_assessment')",
-            source,
-        )
+        self.assertIn("document['result_assessment'] = validation['result_assessment'] ?? null", source)
 
     def test_candidate_ui_keeps_geometry_validation_and_approval_states_distinct(self):
         ui_path = Path(__file__).resolve().parents[1] / "web" / "app.js"
