@@ -897,4 +897,24 @@ On the shared dirty Windows worktree after source commit `504677b8877eac0c158cc1
 
 The initial failure was `tests/test_ai_browser_gui.py::test_ai_assistant_and_opencode_gui_flow` at the expectation that the proposal review closes after confirmation. The fixture omitted required candidate `revision` and used invalid `artifacts` and `vram_budget` shapes; the strict frontend readers require a candidate revision, an artifact descriptor, and a non-null VRAM budget object, matching the API response contracts. These fixture corrections were committed in `3835656c7b20a93569dedc984e558acf6480d72c`. The failed target then passed **1/1**, and the same seven-file browser subset passed **34/34** in 245.92 s on the dirty shared worktree at that source commit; one upstream Starlette/httpx warning. This is focused browser evidence, not a clean/full browser-suite pass or proof that rare reload timing has been ruled out.
 
+## Browser suite and saved proposal validation — 2026-12-07 — 6d670e5
+
+On local `master` source commit `6d670e5955905a93906a7166c1dccc4d98cd313b` in the shared Windows worktree, the frontend TypeScript suite and full local browser-marked suite were run after repairing three concrete UI/API mismatches:
+
+- Stored `/design-around/proposals` documents omit the transient `revision` field added only to the POST response. The frontend now accepts the stored shape while continuing to require a safe non-negative revision on new proposal responses. Added a unit regression.
+- Stored `/proposals` analysis results likewise omit the transient `revision`; saved and fresh analysis responses now have separate validation paths. Added regression coverage.
+- Manual cleaning uses a `<select>` for `clean-cut-side`; the event now reads it through the existing typed control accessor that supports selects.
+
+Commands and results:
+
+- `npm run build`: passed.
+- `npm run typecheck`: passed.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_design_around_actions.mts`: **6 passed**.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_analysis_actions.mts`: **5 passed** on the earlier focused rerun.
+- Four focused Chromium regressions (design-around proposal reload, same-origin saved analysis reload, fixture-cut acknowledgement, and manual cut preview): **4 passed**, one upstream Starlette/httpx warning.
+- `npm run test:typescript`: **752 passed, 0 failed, 0 skipped** (includes build).
+- `uv run --locked --no-sync pytest -q --no-testmon -m browser`: **130 passed, 3675 deselected, 0 failed**, one upstream Starlette/httpx warning, 806.67 s.
+
+The source commit is exact, but the shared worktree was not clean during browser acceptance: unrelated PCVR scene/settings, backend logging, browser test, license inventory, and viewer typing changes remained dirty and unstaged. The browser result applies to that snapshot; it is not a clean-checkout or hosted CI result. No Unity player, physical Quest, real scan/metrology, OCP 500k cancel/load, or full Python non-browser suite was verified by this run.
+
 
