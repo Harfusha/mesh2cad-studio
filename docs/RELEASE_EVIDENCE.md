@@ -1746,3 +1746,16 @@ On exact source HEAD `c541efc1d01db53bf4ea3958cfbfe1e6d5e37b0a`, the Fourier buf
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `c541efc`
 
 On exact source HEAD `c541efc1d01db53bf4ea3958cfbfe1e6d5e37b0a`, the full-package strict run found **1,917 errors across 66 of 199 source files**, down from 1,920 across 67 files at `a7665e0`. The CI selection passes but does not represent whole-package strictness.
+
+## GPU RANSAC added to strict mypy — 2026-12-07 — `6239ab4`
+
+On exact source HEAD `6239ab4d5937cdc148b5e0bfaabf61357b9d5047`, RANSAC's deterministic generator and best-candidate index have explicit types, and cylinder fitting's optional normals argument matches its existing early-return behavior. No algorithm or GPU speedup claim is made.
+
+- CI strict mypy command: **passed**, reporting 95 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/regression/test_ransac_fit.py tests/test_smart_gpu_engine.py::test_gpu_ransac_plane_and_cylinder`: **22 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/gpu_ransac.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,914 errors across 65 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `6239ab4`
+
+On exact source HEAD `6239ab4d5937cdc148b5e0bfaabf61357b9d5047`, the full-package strict run found **1,914 errors across 65 of 199 source files**, down from 1,917 across 66 files at `c541efc`. The CI selection passes but does not represent whole-package strictness.
