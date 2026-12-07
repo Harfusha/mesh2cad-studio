@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import sys
+from collections.abc import Callable
 from typing import Any
 import numpy as np
 
@@ -229,8 +230,13 @@ class GeometricPointSegmenter:
 
         return best_inliers, best_plane
 
-    def _fit_plane_ransac_batched(self, points, rng, score):
-        planes = []
+    def _fit_plane_ransac_batched(
+        self,
+        points: np.ndarray,
+        rng: np.random.Generator,
+        score: Callable[[np.ndarray, np.ndarray, float], np.ndarray | None],
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        planes: list[list[float]] = []
         for _ in range(min(self.max_iterations, 80)):
             p1, p2, p3 = points[rng.choice(len(points), 3, replace=False)]
             v1, v2 = p2 - p1, p3 - p1
@@ -246,14 +252,14 @@ class GeometricPointSegmenter:
             planes.append([*normal, -np.dot(normal, p1)])
         if not planes:
             return np.array([], dtype=int), np.zeros(4)
-        planes = np.asarray(planes, dtype=np.float64)
-        counts = score(points, planes, self.distance_threshold)
+        plane_array = np.asarray(planes, dtype=np.float64)
+        counts = score(points, plane_array, self.distance_threshold)
         if counts is None:
             return None
         winner = int(np.argmax(counts))
         if counts[winner] == 0:
             return np.array([], dtype=int), np.zeros(4)
-        plane = planes[winner]
+        plane = plane_array[winner]
         indices = np.flatnonzero(np.abs(np.dot(points, plane[:3]) + plane[3]) <= self.distance_threshold)
         return indices, plane.copy()
 
@@ -333,7 +339,9 @@ class GeometricPointSegmenter:
 
         return best_inliers, best_params
 
-    def _fit_cylinder_ransac_batched(self, points, rng):
+    def _fit_cylinder_ransac_batched(
+        self, points: np.ndarray, rng: np.random.Generator
+    ) -> tuple[np.ndarray, dict[str, Any]]:
         best_inliers = np.array([], dtype=int)
         best_params = {"radius": 0.0, "axis": [0, 0, 1], "center": [0, 0, 0]}
         for axis, (u_idx, v_idx) in [
