@@ -2063,3 +2063,13 @@ On exact source HEAD `b190de5aae4b514f731b3999c8e5f06225dae852`, CI strictly che
 - `uv run --locked --no-sync mypy --strict scan2cad_recovery/studio_security.py scan2cad_recovery/worker_environment.py scan2cad_recovery/package_resources.py scan2cad_recovery/world_transform.py scan2cad_recovery/candidate_comparison.py scan2cad_recovery/shaft_fit_evidence.py scan2cad_recovery/scale_metadata.py`: **passed**, seven source files.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_studio_csp_policy.py tests/test_worker_environment.py tests/test_package_resources.py tests/test_world_transform.py tests/test_candidate_comparison.py tests/test_shaft_fit_evidence.py tests/test_scale_metadata.py`: **31 passed**, one existing Starlette/httpx warning.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Reconstruction checkpoint state added to strict mypy — 2026-12-07 — `88fdca4`
+
+On exact source HEAD `88fdca447849c8e70c3852942aabfad1b3f248d8`, checkpoint parameters and serialized state use explicit string-keyed JSON object types across save, load, latest-stage and chain APIs. Validation, atomic replacement, input binding, payload hashing and recovery behavior are unchanged. The module has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/reconstruction_checkpoints.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_reconstruction_checkpoints.py tests/test_adaptive_checkpoint_photo.py tests/test_cpu_open_surface_checkpoints.py`: **32 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/reconstruction_checkpoints.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,731 errors across 45 of 199 source files**, down from 1,737 across 46 files at `0261ca2`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
