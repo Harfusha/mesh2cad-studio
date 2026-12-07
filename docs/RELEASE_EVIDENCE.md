@@ -1957,6 +1957,16 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Geometry proposal types carried through callers — 2026-12-07 — `084a7c8`
+
+On exact source HEAD `084a7c85d67b0d4953aa509b5c3077dca3975233`, the four-hole plate proposal has precise typed output schemas through its acceptance, analysis-worker and CAD-backend callers. Dynamic measurement-key lookup is kept at a local string-to-float mapping; the worker copies the JSON proposal before adding sampling provenance. Runtime JSON keys and values are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/geometry.py scan2cad_recovery/acceptance_validator.py scan2cad_recovery/analysis_worker.py scan2cad_recovery/adaptive/backends/cad_backends.py`: **passed**, four source files.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_acceptance_scans.py tests/test_acceptance_validator_gates.py tests/test_geometry_acceptance_breakdown.py tests/test_geometry.py tests/test_geometry_evidence.py tests/test_point_cloud_geometry.py tests/test_adaptive_parametric_exports.py::test_multi_hole_plate_candidate_exports_editable_hole_features`: **118 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/geometry.py scan2cad_recovery/acceptance_validator.py scan2cad_recovery/analysis_worker.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,670 errors across 36 of 199 source files**, down from 1,677 across 37 files at `55d7dd5`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## Scan unit normalization added to strict mypy — 2026-12-07 — `5ca6a0f`
 
 On exact source HEAD `5ca6a0fa0c5051c455a5e034d31ff28118bea53e`, `normalize_scan_points` accepts `ArrayLike`, returns float64 NumPy points, and carries provenance/uncertainty as read-only string-keyed mappings. Runtime conversion and calibration behavior are unchanged. CI runs a strict check for this shared coordinate-normalization boundary.
