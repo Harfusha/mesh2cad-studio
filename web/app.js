@@ -295,7 +295,7 @@ function controls(){
   candidateHasMeshScript:Boolean(state.candidate?.artifacts?.['model.mesh.py']),
  });
  for(const [id,disabled] of Object.entries(availability.disabled)){
-  const control=$(id);if(control)control.disabled=disabled;
+   const control=$(id);if(control instanceof HTMLButtonElement)control.disabled=disabled;
  }
  const codeEditor=$('hub-code-editor');if(codeEditor)codeEditor.readOnly=availability.scriptEditorReadOnly;
  applyCleaningCoordinateSpace(state.asset?.calibrated?'MM':'SOURCE_UNITS');

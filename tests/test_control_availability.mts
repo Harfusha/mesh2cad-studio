@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getControlAvailability, type ControlAvailabilityInput } from '../web/app/control-availability.mts';
+import { studioElementIdsByTag } from '../web/app/studio-element-accessor.mts';
 
 const ready: ControlAvailabilityInput = {
   hasProject: true,
@@ -20,6 +21,11 @@ const ready: ControlAvailabilityInput = {
   candidateHasScript: true,
   candidateHasMeshScript: false,
 };
+
+test('every disabled-control id resolves to a typed button', () => {
+  const buttonIds: readonly string[] = studioElementIdsByTag.button;
+  for (const id of Object.keys(getControlAvailability(ready).disabled)) assert.ok(buttonIds.includes(id), id);
+});
 
 test('enables supported actions for a calibrated project with editable outputs', () => {
   const result = getControlAvailability(ready);
