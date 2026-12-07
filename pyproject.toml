@@ -108,6 +108,7 @@ module = [
     "scan2cad_recovery.adaptive.backends.registry",
     "scan2cad_recovery.adaptive.backends.photogrammetry_backend",
     "scan2cad_recovery.adaptive.backends.cad_backends",
+    "scan2cad_recovery.adaptive.backends.cleaning_backends",
     "scan2cad_recovery.adaptive.backends.surface_backends",
     "scan2cad_recovery.adaptive.validation",
     "scan2cad_recovery.adaptive.workflow_service",
