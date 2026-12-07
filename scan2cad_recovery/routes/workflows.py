@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from fastapi import APIRouter, Depends
 
@@ -23,7 +22,7 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
     @router.get(
         "/api/v1/projects/{pid}/workflows", dependencies=[Depends(context.auth)]
     )
-    def list_workflows(pid: str) -> list[dict[str, Any]]:
+    def list_workflows(pid: str) -> list[dict[str, object]]:
         with store.connect() as connection:
             store.project(connection, pid)
             rows = connection.execute(
@@ -48,14 +47,14 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
     @router.get(
         "/api/v1/projects/{pid}/workflows/{wid}", dependencies=[Depends(context.auth)]
     )
-    def get_workflow_status(pid: str, wid: str) -> dict[str, Any]:
+    def get_workflow_status(pid: str, wid: str) -> dict[str, object]:
         return get_adaptive_workflow_status(store, pid, wid)
 
     @router.post(
         "/api/v1/projects/{pid}/workflows/{wid}/resume",
         dependencies=[Depends(context.auth)],
     )
-    def resume_workflow_route(pid: str, wid: str) -> dict[str, Any]:
+    def resume_workflow_route(pid: str, wid: str) -> dict[str, object]:
         return resume_adaptive_workflow(
             store,
             pid,
@@ -69,7 +68,9 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
         status_code=201,
         dependencies=[Depends(context.auth)],
     )
-    def create_workflow(pid: str, body: WorkflowCreateRequest) -> dict[str, Any]:
+    def create_workflow(
+        pid: str, body: WorkflowCreateRequest
+    ) -> dict[str, object]:
         is_adaptive = (
             body.workflow_type == "ADAPTIVE_RECONSTRUCTION"
             or bool(body.parameters.get("adaptive", False))

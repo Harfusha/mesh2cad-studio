@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Depends
 
 from .context import ApiContext
@@ -11,7 +9,7 @@ def create_ai_router(context: ApiContext) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/v1/ai/models", dependencies=[Depends(context.auth)])
-    def ai_models() -> dict[str, Any]:
+    def ai_models() -> dict[str, object]:
         from ..model_manager import ModelRegistry, VramBudget
 
         reg = ModelRegistry()
