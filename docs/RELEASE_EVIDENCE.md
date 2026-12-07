@@ -2123,3 +2123,13 @@ On exact source HEAD `251d77d513aab7bb26ee52744fbb112f2db9feae`, the batched Num
 - `uv run --locked --no-sync ruff check scan2cad_recovery/triangle_distance.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,698 errors across 40 of 199 source files**, down from 1,705 across 41 files at `f0a10db`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Frame registration added to strict mypy — 2026-12-07 — `2ab99c4`
+
+On exact source HEAD `2ab99c4ccb64c6479ad8b6bf4e2928a74c28559f`, rigid transform inputs, JSON document maps and SQLite/store boundaries have explicit types. User confirmation, document validation, provenance checks and transform equations are unchanged. The module has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/frame_registration.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_frame_registration.py tests/test_sleeve_reconstruction.py`: **28 passed, 1 skipped**; the skip is the symlink test because this filesystem does not support symlinks. One existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/frame_registration.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,691 errors across 39 of 199 source files**, down from 1,698 across 40 files at `251d77d`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
