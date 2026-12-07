@@ -22,6 +22,7 @@ import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loade
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createStudioState } from './dist/app/studio-state.mjs';
 import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
+import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -890,31 +891,18 @@ $('load-calibration').onclick=()=>run(async()=>{
  bindText($('calibration-report'),()=>JSON.stringify(result,null,2));
  report(()=>t("app.module.saved.calibration.evidence.loaded"));
 });
-function renderFrame(doc){
- state.frame=doc.status==='USER_CONFIRMED'?doc:null;
- bindText($('frame-report'),()=>JSON.stringify(doc,null,2));
- $('frame-confirm').checked=false;controls();
-}
-$('frame-load').onclick=()=>run(async()=>{
- if(!state.asset||!state.asset.calibrated)throw localizedError(()=>(t("app.module.confirm.scale.first")));
- renderFrame(await api(`/projects/${state.project.id}/frame/${state.asset.asset_id}`));
- report(()=>state.frame?t("app.module.model.alignment.loaded.and.confirmed"):t("app.selectAsset.model.alignment.is.not.confirmed"));
+const frameRegistration=createFrameRegistrationController({
+ projectId:()=>state.project?.id||null,
+ asset:()=>state.asset?{asset_id:state.asset.asset_id,calibrated:state.asset.calibrated===true}:null,
+ frame:()=>state.frame,setFrame:frame=>{state.frame=frame;},api,revision,updateRevision,
+ input:id=>$('frame-'+id)?.value||'',confirmed:()=>$('frame-confirm')?.checked===true,
+ clearConfirmation:()=>{$('frame-confirm').checked=false;},
+ bindReport:render=>bindText($('frame-report'),render),controls,clearDraft,
+ clearViewer:()=>window.scan2cadViewer?.clear(),run,localizedError,
+ translate:key=>t(key),report
 });
-$('frame-register').onclick=()=>run(async()=>{
- if(!state.asset||!state.asset.calibrated)throw localizedError(()=>(t("app.module.confirm.scale.first")));
- if(state.frame)throw localizedError(()=>(t("app.module.registration.is.immutable.reimport.the.original.scan.to")));
- if(!$('frame-confirm').checked)throw localizedError(()=>(t("app.module.orientation.requires.explicit.confirmation")));
- const values=['rx','ry','rz','tx','ty','tz'].map(a=>Number($('frame-'+a).value));
- if(values.some(v=>!Number.isFinite(v)))throw localizedError(()=>(t("app.module.invalid.rotation.or.translation")));
- const reference=$('frame-reference').value.trim();
- if(reference.length<3)throw localizedError(()=>(t("app.module.enter.the.coordinate.frame.reference.id")));
- const result=await api(`/projects/${state.project.id}/frame/register`,'POST',{
-   expected_revision:revision(),asset_id:state.asset.asset_id,
-   rotation_deg:values.slice(0,3),translation_mm:values.slice(3),
-   reference_id:reference,user_confirmed:true});
- updateRevision(result.revision);clearDraft();window.scan2cadViewer?.clear();renderFrame(result);
- report(()=>t("app.module.model.alignment.saved"));
-});
+$('frame-load').onclick=frameRegistration.load;
+$('frame-register').onclick=frameRegistration.register;
 $('analysis-family').onchange=()=>{clearDraft();};
 $('analyze').onclick=()=>run(async()=>{
  if(!state.asset)throw localizedError(()=>(t("copy.choose.a.scan")));
