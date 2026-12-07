@@ -1191,3 +1191,14 @@ On exact source HEAD `086c85d`, `scan2cad_recovery/pointcloud_octree.py` was add
 - `uv run --locked --no-sync ruff check scan2cad_recovery/pointcloud_octree.py`: **passed**.
 
 This verifies static typing and existing octree tests; it does not demonstrate a performance gain or justify a Rust rewrite.
+
+## Photo-pose review added to strict mypy — 2026-12-07 — `72bccd1`
+
+On exact source HEAD `72bccd1`, `scan2cad_recovery/photo_pose_review.py` now uses explicit `Store` and JSON-object annotations and is included in the strict mypy override and CI target list. Runtime behavior and persisted payloads are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/photo_pose_review.py`: **passed**.
+- The updated CI mypy step: **60 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_project_photo_pose.py tests/test_photo_projection.py`: **53 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/photo_pose_review.py`: **passed**.
+
+This verifies the review and projection test suites on the local Windows/Python 3.11 environment; it does not establish physical camera calibration accuracy.
