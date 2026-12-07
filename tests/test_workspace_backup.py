@@ -257,6 +257,15 @@ def test_versioned_manifest_rejects_invalid_schema_version(fixture_client,tmp_pa
         verify(invalid)
 
 
+def test_non_object_backup_manifest_is_rejected(tmp_path):
+    archive_path = tmp_path / 'non-object-manifest.s2cbak'
+    with zipfile.ZipFile(archive_path, 'w') as archive:
+        archive.writestr('manifest.json', b'[]')
+
+    with pytest.raises(BackupError, match='INVALID_MANIFEST'):
+        verify(archive_path)
+
+
 def test_backup_contains_all_design_around_assets_and_lineage(fixture_client,tmp_path):
     c,root=fixture_client;pid,aid=project_and_import(c)
     base=f'/api/v1/projects/{pid}'

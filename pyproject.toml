@@ -158,6 +158,7 @@ module = [
     "scan2cad_recovery.visual_marking_inspector",
     "scan2cad_recovery.workflow_cli",
     "scan2cad_recovery.workspace_api_lock",
+    "scan2cad_recovery.workspace_backup",
 ]
 strict = true
 
