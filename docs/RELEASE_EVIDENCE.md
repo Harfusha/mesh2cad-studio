@@ -1090,3 +1090,13 @@ On source HEAD `80bdb42393e6c3846b2cc1b086b385033b779edc`, cleaning proposal has
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_cleaning_proposal_hash.py`: **3 passed**, one upstream Starlette/httpx warning, 0.21 s.
 
 These checks preserve the existing proposal digest and fail-closed confirmation behavior; they do not prove whole-package strict typing.
+
+## Upload guard added to strict mypy — 2026-12-07 — `d8d3ad9`
+
+On source HEAD `d8d3ad900630788201d64798208b58c15fd3b867`, the upload signature and bounded preflight module is included in CI strict mypy; the selection checks **54 source files**.
+
+- The exact CI strict-mypy command completed with **no issues found in 54 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/upload_guard.py`: **no issues found**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_upload_guard.py`: **41 passed**, one upstream Starlette/httpx warning, 0.76 s.
+
+This extends static checks over the pre-parser upload boundary; it does not claim whole-package strict typing.
