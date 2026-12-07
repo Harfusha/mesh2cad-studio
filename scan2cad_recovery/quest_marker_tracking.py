@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from io import BytesIO
 import math
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -18,7 +19,7 @@ from .quest_capture_region import CaptureRegion
 from .quest_stereo_preview import _camera_projection
 
 
-def _validate_single_marker(value: dict) -> dict:
+def _validate_single_marker(value: dict[str, Any]) -> dict[str, Any]:
     if set(value) != {"id", "size_mm", "object_to_marker"}:
         raise CaptureError("INVALID_MARKER_SETTINGS")
     marker_id = value["id"]
@@ -41,7 +42,7 @@ def _validate_single_marker(value: dict) -> dict:
     }
 
 
-def parse_marker_settings(value: object) -> dict | None:
+def parse_marker_settings(value: object) -> dict[str, Any] | None:
     if value is None:
         return None
     if not isinstance(value, dict):
@@ -55,7 +56,12 @@ def parse_marker_settings(value: object) -> dict | None:
     return _validate_single_marker(value)
 
 
-def _find_marker(frame: dict, jpeg: bytes, settings: dict, region: CaptureRegion | None = None):
+def _find_marker(
+    frame: dict[str, Any],
+    jpeg: bytes,
+    settings: dict[str, Any],
+    region: CaptureRegion | None = None,
+) -> tuple[np.ndarray, float] | None:
     """Tag origin and axes in the left-handed Unity stage frame (metres)."""
     import cv2
 
@@ -143,8 +149,12 @@ def _find_marker(frame: dict, jpeg: bytes, settings: dict, region: CaptureRegion
 
 
 def track_stereo_marker(
-    frames: list[dict], blobs: dict[str, bytes], settings: dict, *, region: CaptureRegion | None = None,
-) -> tuple[list[dict], dict]:
+    frames: list[dict[str, Any]],
+    blobs: dict[str, bytes],
+    settings: dict[str, Any],
+    *,
+    region: CaptureRegion | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Require TWO consistent marker observations to update object pose."""
     try:
         import cv2  # noqa: F401

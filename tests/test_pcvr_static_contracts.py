@@ -304,7 +304,7 @@ def test_overlay_discards_stale_asynchronous_project_results():
 
 def test_live_server_checks_replayed_camera_timestamps():
     server = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
-    assert 'last_accepted_timestamp_us = {"left": 0, "right": 0}' in server
+    assert 'last_accepted_timestamp_us: dict[str, int] = {"left": 0, "right": 0}' in server
     assert "QUEST_STEREO_FRAME_REPLAYED" in server
     assert 'last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]' in server
 
