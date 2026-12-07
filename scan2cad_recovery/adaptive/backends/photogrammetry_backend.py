@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 import numpy as np
 
 from ..contracts import (
@@ -25,7 +26,7 @@ from .registry import ReconstructionBackend
 logger = logging.getLogger(__name__)
 
 
-def _decode_image_bgr(meta: dict) -> np.ndarray | None:
+def _decode_image_bgr(meta: dict[str, Any]) -> np.ndarray | None:
     """Decode validated BGR image array from observation metadata (never fabricates mock pixels)."""
     img = meta.get("image_bgr")
     if isinstance(img, np.ndarray) and img.ndim in (2, 3) and img.size > 0:
@@ -41,9 +42,12 @@ def _decode_image_bgr(meta: dict) -> np.ndarray | None:
     return None
 
 
-def _extract_camera(meta: dict, img_shape: tuple[int, ...]) -> CameraParameters | None:
+def _extract_camera(
+    meta: dict[str, Any], img_shape: tuple[int, ...]
+) -> CameraParameters | None:
     """Extract explicitly calibrated camera intrinsics & extrinsics in canonical mm (no fake defaults)."""
-    pose = meta.get("camera_pose") if isinstance(meta.get("camera_pose"), dict) else {}
+    raw_pose = meta.get("camera_pose")
+    pose: dict[str, Any] = raw_pose if isinstance(raw_pose, dict) else {}
     r_mat = meta.get("r_mat", pose.get("r_mat"))
     t_vec = meta.get("t_vec", pose.get("t_vec"))
     k_mat = meta.get("k_matrix", pose.get("k_matrix"))
