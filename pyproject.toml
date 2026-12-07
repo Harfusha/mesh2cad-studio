@@ -136,6 +136,7 @@ module = [
     "scan2cad_recovery.photo_pose_review",
     "scan2cad_recovery.photo_projection",
     "scan2cad_recovery.pointcloud_octree",
+    "scan2cad_recovery.pointcloud_surface",
     "scan2cad_recovery.question_contracts",
     "scan2cad_recovery.result_quality",
     "scan2cad_recovery.release_manifest",

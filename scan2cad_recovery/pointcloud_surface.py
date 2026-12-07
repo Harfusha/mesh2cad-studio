@@ -6,7 +6,7 @@ import time
 from typing import Any, NamedTuple
 
 import numpy as np
-from scipy.spatial import Delaunay, QhullError, cKDTree
+from scipy.spatial import Delaunay, QhullError, cKDTree  # type: ignore[import-untyped]
 
 
 class PointCloudSurfaceError(ValueError):
@@ -76,7 +76,7 @@ def _local_spacing_profile(
     *,
     tree: cKDTree | None = None,
     sample_limit: int = 20_000,
-) -> tuple[np.ndarray, dict[str, float]]:
+) -> tuple[np.ndarray, dict[str, Any]]:
     """Estimate a bounded, deterministic nearest-neighbour spacing profile."""
     if len(cloud) < 2 or sample_limit < 1:
         raise PointCloudSurfaceError("POINT_CLOUD_SPACING_UNRESOLVED")
@@ -256,7 +256,7 @@ def _surface_incompleteness_map(
     *,
     input_point_count: int,
     preview_limit: int = 256,
-) -> dict:
+    ) -> dict[str, Any]:
     """Describe observed open boundaries and point coverage without filling them."""
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64)
@@ -343,7 +343,7 @@ def _supported_planar_triangles(points: np.ndarray) -> np.ndarray:
     # A large empty region may not borrow a larger radius from distant areas.
     limit = np.minimum(distances[:, -1] * 1.6, np.linalg.norm(np.ptp(xy, axis=0)) * 0.045)
     keep = (np.abs(area2) > 1e-8) & (circumference_radius <= limit[triangles].min(axis=1))
-    result = triangles[keep].astype(np.int64)
+    result = np.asarray(triangles[keep], dtype=np.int64)
     result[area2[keep] < 0] = result[area2[keep] < 0][:, [0, 2, 1]]
     return result
 
@@ -388,7 +388,7 @@ def reconstruct_point_cloud_surface(
     points: np.ndarray,
     *,
     max_points: int = 500_000,
-) -> tuple[np.ndarray, np.ndarray, dict]:
+) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """Build a local, open-preserving draft from supported neighborhoods.
 
     The ball radius is derived from observed nearest-neighbour spacing. No
@@ -431,7 +431,7 @@ def reconstruct_point_cloud_surface(
     attempted_candidates = radius_sweep.radii
 
     try:
-        import pymeshlab
+        import pymeshlab  # type: ignore[import-untyped]
 
         normal_started = time.perf_counter()
         normal_mesh_set = pymeshlab.MeshSet()
