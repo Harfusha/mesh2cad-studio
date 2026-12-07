@@ -1893,3 +1893,16 @@ On exact source HEAD `c83ffadd3595ce2a2e01654000bebc3e5895d43f`, `pipeline.py` h
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `c83ffad`
 
 On exact source HEAD `c83ffadd3595ce2a2e01654000bebc3e5895d43f`, the full-package strict run found **1,886 errors across 59 of 199 source files**, down from 1,890 across 60 files at `5a377c5`.
+
+## Adaptive backend registry added to strict mypy — 2026-12-07 — `4f10bfd`
+
+On exact source HEAD `4f10bfdbc4cd3dc14185f017b16a91521cf98ef1`, the backend registry has strict annotations for its RSS context manager and platform memory measurements. The POSIX `os.sysconf` use retains a scoped platform typing ignore; Windows memory reads remain through the existing `GlobalMemoryStatusEx` path. CI strict typing covers the full decision package, evidence map, checkpoint, pipeline and registry.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py scan2cad_recovery/adaptive/backends/registry.py`: **passed**, ten source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_reconstruction_e2e.py::test_registry_uses_scheduler_and_rejects_gpu_only_cpu_fallback tests/test_audit_findings_regressions.py::test_f017_f025_f058_f063_contracts_gpu_network_and_decision`: **2 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/backends/registry.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,881 errors across 58 of 199 source files**, down from 1,886 across 59 files at `c83ffad`.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `4f10bfd`
+
+On exact source HEAD `4f10bfdbc4cd3dc14185f017b16a91521cf98ef1`, the full-package strict run found **1,881 errors across 58 of 199 source files**, down from 1,886 across 59 files at `c83ffad`.
