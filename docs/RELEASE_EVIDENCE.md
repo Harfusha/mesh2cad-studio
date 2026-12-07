@@ -1132,3 +1132,19 @@ On source HEAD `3c04cc6ba491bbbb7f97fd9e2ff3a6731154f103`, the release manifest 
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_desktop_e2e_and_manifest.py::test_unified_release_manifest_contract tests/test_desktop_e2e_and_manifest.py::test_release_channel_policy_enforcement tests/test_desktop_e2e_and_manifest.py::test_format_about_summary tests/test_release_gate_helpers.py`: **12 passed**, one upstream Starlette/httpx warning, 0.78 s.
 
 The manifest schema and fail-closed channel policy behavior remain covered. This is not a full package-typing or installer acceptance result.
+
+## Chromium multiscan reload E2E — dirty snapshot of `afc2e32` — 2026-12-07
+
+Windows/Python 3.11, headless Chromium. At Git HEAD `afc2e3270dd06a3ac8d88b2d4c5ef4e2ef0e62d6`, after `npm run typecheck` and `npm run test:typescript` (**752 passed, 0 failed, 0 skipped**), the exact reload test passed once and then passed in three sequential repeats (**4/4 total**):
+
+`uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload`
+
+The worktree was dirty and preserved. Relevant snapshot identities:
+
+- `scan2cad_recovery/server.py` SHA-256 `E0F38EDDC7826ACD3DDD22E7DBD069E0644912F4FA1126AAF60CD256B94432DA`
+- `web/viewer.ts` SHA-256 `340AE0043617A176691B34C3C766D562F4DA253FC9AF8E1F722AD4DC4B5C42DD`
+- `web/app/viewer-readiness.mts` SHA-256 `6C68D864D50F91E10387078F96FF7552A3CDFA818E86B8BB9D47A53C5BC0322B`
+- built `web/dist/viewer.js` SHA-256 `9FD84F53FFBB6B1783CB7398B2CFFA7C3B76441D1C32FC8525D787732D3DC2A8`
+- `tests/test_browser_gui.py` SHA-256 `72FE61FBC32D4C52387F524DAFAC1EC29F33A54132A315EA90EFF05E0185B1D7`
+
+The failure was not reproduced in these four runs. This does not prove a rare timing race impossible or constitute the full browser suite on this exact snapshot.
