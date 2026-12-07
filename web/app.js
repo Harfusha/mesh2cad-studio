@@ -25,6 +25,7 @@ import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
 import { createCadInspectionActions } from './dist/app/cad-inspection-actions.mjs';
+import { createEditorCopyAction } from './dist/app/editor-copy-action.mjs';
 import { createWizardNewScanAction } from './dist/app/wizard-new-scan-action.mjs';
 import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
 import { createCandidateLibraryActions } from './dist/app/candidate-library-actions.mjs';
@@ -1606,21 +1607,12 @@ if ($('hub-ask-ai-optimize')) {
  };
 }
 
-if ($('hub-copy-editor-script')) {
- $('hub-copy-editor-script').onclick = async () => {
-  const editor = $('hub-code-editor');
-  if (!editor || !editor.value) return;
-  try {
-   await navigator.clipboard.writeText(editor.value);
-   const btn = $('hub-copy-editor-script').querySelector('[data-i18n]')||$('hub-copy-editor-script');
-   bindText(btn,()=>t("app.updateProExportHub.copied"));
-   setTimeout(() => { bindText(btn,()=>t("ui.hub-copy-editor-script.copy")); }, 2000);
-   report(()=>t("app.module.python.file.copied.to.the.clipboard"));
-  } catch (e) {
-   report(()=>t("app.updateProExportHub.copy.failed",{p1:projectErrorMessage(e)}));
-  }
- };
-}
+const editorCopyAction=createEditorCopyAction({
+ editor:()=>studioValueControl($('hub-code-editor')),button:()=>$('hub-copy-editor-script'),
+ writeText:text=>navigator.clipboard.writeText(text),bindText,translate:key=>t(key),report,
+ errorMessage:projectErrorMessage,schedule:(callback,delayMs)=>{setTimeout(callback,delayMs);},
+});
+if ($('hub-copy-editor-script')) $('hub-copy-editor-script').onclick=()=>run(editorCopyAction);
 
 const cadInspectionActions=createCadInspectionActions({
  projectId:()=>state.project?.id,api,editor:()=>studioValueControl($('hub-code-editor')),
