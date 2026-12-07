@@ -74,7 +74,7 @@ def group_coplanar_triangle_patches(
     angular_tolerance_degrees: float = 1.0,
     minimum_faces: int = 2,
     minimum_export_reduction_ratio: float = 0.0,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Group only manifold, edge-connected triangles supported by one plane.
 
     ``tolerance`` is the maximum allowed point-to-plane residual in the same
@@ -358,11 +358,11 @@ def group_coplanar_triangle_patches(
 
 
 def select_planar_patches_for_export(
-    patches: list[dict],
+    patches: list[dict[str, Any]],
     *,
     total_face_count: int,
     minimum_reduction_ratio: float = 0.1,
-) -> tuple[list[dict], int, str | None]:
+) -> tuple[list[dict[str, Any]], int, str | None]:
     """Avoid expensive patch B-Reps when they barely reduce STEP face count."""
     if total_face_count < 0:
         raise ValueError("total_face_count must be nonnegative")
