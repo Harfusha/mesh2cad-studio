@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import trimesh
@@ -107,7 +107,7 @@ def detect_geometric_primitives(
             }
         )
 
-    cylinder_features = []
+    cylinder_features: list[dict[str, Any]] = []
     circular_features = []
     hole_features = []
     face_adjacency = np.empty((0, 2), dtype=np.int64)
@@ -417,8 +417,6 @@ def _detect_pockets_evidence(
     ]
     facet_normals: list[np.ndarray | None] = [None] * len(prepared)
     facet_normals_ready = [False] * len(prepared)
-    has_normals = normals is not None and len(normals) > 0
-
     def make_pocket(idx: int, jdx: int, depth: float) -> dict[str, Any]:
         f_floor, n_floor, floor_faces, dist_floor = prepared[idx]
         f_top = prepared[jdx][0]
@@ -451,7 +449,7 @@ def _detect_pockets_evidence(
                 )
                 for row in prepared
             )
-            if has_normals and rust_compatible:
+            if normals is not None and len(normals) > 0 and rust_compatible:
                 for index, (_, _, faces, _) in enumerate(prepared):
                     if faces and max(faces) < len(normals):
                         top_bounds[index] = 1
@@ -479,7 +477,7 @@ def _detect_pockets_evidence(
     def facet_normal(index: int) -> np.ndarray | None:
         if not facet_normals_ready[index]:
             faces = prepared[index][2]
-            if has_normals and faces and max(faces) < len(normals):
+            if normals is not None and len(normals) > 0 and faces and max(faces) < len(normals):
                 avg = np.mean(normals[faces], axis=0)
                 magnitude = float(np.linalg.norm(avg))
                 if magnitude > 1e-6:
@@ -501,7 +499,8 @@ def _detect_pockets_evidence(
             # If mesh facet normals are available, verify floor and top outward normals align (both pointing out of pocket)
             if (
                 n_floor_facets is not None
-                and has_normals
+                and normals is not None
+                and len(normals) > 0
                 and max(top_faces) < len(normals)
             ):
                 n_top_facets = facet_normal(jdx)
@@ -561,7 +560,7 @@ def _detect_hole_fillet_combos(
     return combos
 
 
-def _weighted_transition_average(values, weights):
+def _weighted_transition_average(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
     dtype = (
         np.result_type(values.dtype, weights.dtype, "f8")
         if values.dtype.kind in "biu"
@@ -571,10 +570,19 @@ def _weighted_transition_average(values, weights):
     total = expanded.sum(axis=0, dtype=dtype)
     if np.any(total == 0.0):
         raise ZeroDivisionError("Weights sum to zero, can't be normalized")
-    return np.multiply(values, expanded, dtype=dtype).sum(axis=0) / total
+    result = np.multiply(values, expanded, dtype=dtype).sum(axis=0) / total
+    return cast(np.ndarray, result)
 
 
-def _two_face_transition_averages(face_order, starts, areas, canonical, centroids, normals, orientation_sign):
+def _two_face_transition_averages(
+    face_order: np.ndarray,
+    starts: np.ndarray,
+    areas: np.ndarray,
+    canonical: np.ndarray,
+    centroids: np.ndarray,
+    normals: np.ndarray,
+    orientation_sign: float,
+) -> dict[int, np.ndarray]:
     modes = np.geterr()
     if (
         not rust_library_loaded()
@@ -610,7 +618,12 @@ def _two_face_transition_averages(face_order, starts, areas, canonical, centroid
         return {}
 
 
-def _transition_patch_pairs(face_count, face_adjacency, face_angles, strict_supports):
+def _transition_patch_pairs(
+    face_count: int,
+    face_adjacency: np.ndarray,
+    face_angles: np.ndarray,
+    strict_supports: list[dict[str, Any]],
+) -> np.ndarray:
     support_map = np.full(face_count, -1, dtype=np.int64)
     for support_index, support in enumerate(strict_supports):
         support_map[support["face_indices"]] = support_index
@@ -619,11 +632,15 @@ def _transition_patch_pairs(face_count, face_adjacency, face_angles, strict_supp
     mapped = support_map[eligible]
     mapped = mapped[(mapped[:, 0] >= 0) & (mapped[:, 1] >= 0) & (mapped[:, 0] != mapped[:, 1])]
     if not len(mapped):
-        return mapped
+        return cast(np.ndarray, mapped)
     return np.unique(np.sort(mapped, axis=1), axis=0)
 
 
-def _transition_contact_index(face_count, face_adjacency, face_to_support):
+def _transition_contact_index(
+    face_count: int,
+    face_adjacency: np.ndarray,
+    face_to_support: dict[int, int],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     valid = ((face_adjacency >= 0) & (face_adjacency < face_count)).all(axis=1)
     left, right = face_adjacency[valid].T
     support_map = np.full(face_count, -1, dtype=np.int64)
@@ -632,14 +649,18 @@ def _transition_contact_index(face_count, face_adjacency, face_to_support):
     return left, right, support_map[left], support_map[right]
 
 
-def _indexed_transition_contacts(face_count, transition_faces, index):
+def _indexed_transition_contacts(
+    face_count: int,
+    transition_faces: set[int],
+    index: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+) -> dict[int, int]:
     left, right, left_support, right_support = index
     membership = np.zeros(face_count, dtype=bool)
     membership[np.fromiter(transition_faces, dtype=np.int64)] = True
     choose_right = membership[left] & (right_support >= 0)
     choose_left = ~choose_right & membership[right] & (left_support >= 0)
     selected = np.where(choose_right, right_support, left_support)[choose_right | choose_left]
-    contacts = {}
+    contacts: dict[int, int] = {}
     for support in selected:
         support = int(support)
         contacts[support] = contacts.get(support, 0) + 1
@@ -670,7 +691,7 @@ def _detect_mesh_transition_evidence(
     dominant_axes = np.argmax(np.abs(canonical_normals), axis=1)
     signs = np.sign(canonical_normals[np.arange(len(normals)), dominant_axes])
     canonical_normals *= np.where(signs < 0.0, -1.0, 1.0)[:, None]
-    strict_supports = []
+    strict_supports: list[dict[str, Any]] = []
     if len(flat_labels) < 4096:
         face_groups = (np.flatnonzero(flat_labels == label) for label in np.unique(flat_labels))
         precomputed = {}
@@ -728,9 +749,9 @@ def _detect_mesh_transition_evidence(
             }
         )
     face_to_support: dict[int, int] = {}
-    patch_normals = []
-    patch_centroids = []
-    patch_areas = []
+    patch_normals: list[np.ndarray] = []
+    patch_centroids: list[np.ndarray] = []
+    patch_areas: list[float] = []
     for support_index, support in enumerate(strict_supports):
         face_indices = support["face_indices"]
         for face_index in face_indices:
@@ -740,9 +761,9 @@ def _detect_mesh_transition_evidence(
         patch_areas.append(support["area_mm2"])
     if len(strict_supports) < 4:
         return [], []
-    patch_normals = np.asarray(patch_normals, dtype=np.float64)
-    patch_centroids = np.asarray(patch_centroids, dtype=np.float64)
-    patch_areas = np.asarray(patch_areas, dtype=np.float64)
+    patch_normal_array = np.asarray(patch_normals, dtype=np.float64)
+    patch_centroid_array = np.asarray(patch_centroids, dtype=np.float64)
+    patch_area_array = np.asarray(patch_areas, dtype=np.float64)
     if len(face_adjacency) >= 10_000:
         patch_pairs = _transition_patch_pairs(
             len(triangles), face_adjacency, face_angles, strict_supports
@@ -750,19 +771,21 @@ def _detect_mesh_transition_evidence(
         if not len(patch_pairs):
             return [], []
     else:
-        patch_pairs = set()
+        patch_pair_set: set[tuple[int, int]] = set()
         for (left_face, right_face), angle in zip(face_adjacency, face_angles):
             left_patch = face_to_support.get(int(left_face))
             right_patch = face_to_support.get(int(right_face))
             if left_patch is None or right_patch is None or left_patch == right_patch:
                 continue
             if 1.0 <= angle <= 35.0:
-                patch_pairs.add(tuple(sorted((left_patch, right_patch))))
-        if not patch_pairs:
+                patch_pair_set.add(
+                    (min(left_patch, right_patch), max(left_patch, right_patch))
+                )
+        if not patch_pair_set:
             return [], []
-        patch_pairs = np.asarray(sorted(patch_pairs), dtype=np.int64)
+        patch_pairs = np.asarray(sorted(patch_pair_set), dtype=np.int64)
     _, labels = connected_face_components(len(strict_supports), patch_pairs)
-    patch_neighbors = [set() for _ in strict_supports]
+    patch_neighbors: list[set[int]] = [set() for _ in strict_supports]
     for left_patch, right_patch in patch_pairs:
         patch_neighbors[int(left_patch)].add(int(right_patch))
         patch_neighbors[int(right_patch)].add(int(left_patch))
@@ -773,14 +796,14 @@ def _detect_mesh_transition_evidence(
         patch_component = np.flatnonzero(labels == label)
         if len(patch_component) < 4:
             continue
-        median_area = float(np.median(patch_areas[patch_component]))
+        median_area = float(np.median(patch_area_array[patch_component]))
         transition_patches = np.asarray(
             [
                 patch_index
                 for patch_index in patch_component
                 if not (
                     len(patch_neighbors[patch_index]) <= 1
-                    and patch_areas[patch_index] > median_area * 4.0
+                    and patch_area_array[patch_index] > median_area * 4.0
                 )
             ],
             dtype=np.int64,
@@ -788,10 +811,10 @@ def _detect_mesh_transition_evidence(
         if len(transition_patches) < 4:
             continue
         component = transition_patches
-        weights = patch_areas[component]
+        weights = patch_area_array[component]
         if not np.isfinite(weights).all() or float(weights.sum()) <= 0.0:
             continue
-        component_normals = patch_normals[component]
+        component_normals = patch_normal_array[component]
         covariance = (
             (component_normals * weights[:, None]).T @ component_normals / weights.sum()
         )
@@ -807,7 +830,7 @@ def _detect_mesh_transition_evidence(
         basis_u /= np.linalg.norm(basis_u)
         basis_v = np.cross(axis, basis_u)
         basis = np.column_stack((basis_u, basis_v))
-        face_centers_2d = patch_centroids[component] @ basis
+        face_centers_2d = patch_centroid_array[component] @ basis
         face_normals_2d = component_normals @ basis
         normal_lengths = np.linalg.norm(face_normals_2d, axis=1)
         valid = normal_lengths > 1e-8
@@ -937,7 +960,7 @@ def _detect_mesh_transition_evidence(
 
     fillets: list[dict[str, Any]] = []
     grooves: list[dict[str, Any]] = []
-    contact_index = None
+    contact_index: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None
     if len(candidates) >= 4:
         try:
             contact_index = _transition_contact_index(len(triangles), face_adjacency, face_to_support)
@@ -947,7 +970,7 @@ def _detect_mesh_transition_evidence(
         transition_faces = set(candidate["support_face_indices"])
         axis = np.asarray(candidate["axis_direction"], dtype=np.float64)
         axis_origin = np.asarray(candidate["axis_origin_mm"], dtype=np.float64)
-        contacts = None
+        contacts: dict[int, int] | None = None
         if contact_index is not None:
             try:
                 contacts = _indexed_transition_contacts(len(triangles), transition_faces, contact_index)
