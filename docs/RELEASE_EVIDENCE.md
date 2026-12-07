@@ -2083,3 +2083,13 @@ On exact source HEAD `3ac74386e40818f3aec81479c0c02edc67a56b5b`, the per-workflo
 - `uv run --locked --no-sync ruff check scan2cad_recovery/workflow_attempt_lock.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,724 errors across 44 of 199 source files**, down from 1,731 across 45 files at `88fdca4`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Workspace audit reports added to strict mypy — 2026-12-07 — `ebd85a3`
+
+On exact source HEAD `ebd85a38051d772ed24b4e736db908d1479f7190`, the read-only workspace audit and optional orphan collection use explicit audit-report, collection-report and artifact candidate types. The existing path/hash/history checks, dry-run default and apply-only cleanup path are unchanged. The module has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/audit.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_audit_recovery.py`: **12 passed, 1 skipped**; the skip is the symlink test because this filesystem does not support symlinks. One existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/audit.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,718 errors across 43 of 199 source files**, down from 1,724 across 44 files at `3ac7438`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
