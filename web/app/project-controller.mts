@@ -46,7 +46,7 @@ export interface ProjectOpeningDependencies {
   applyProjectSnapshot(snapshot: ProjectSnapshot): void;
   translate(key: string, values: { name: string }): string;
   projectErrorMessage(error: unknown): string;
-  studioView(): string;
+  studioView(): string | undefined;
   report(message: () => string, kind: string): void;
 }
 
