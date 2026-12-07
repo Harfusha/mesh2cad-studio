@@ -16,6 +16,7 @@ import { createDesignAroundActions } from './dist/app/design-around-actions.mjs'
 import { createCleaningDerivedSourceAction } from './dist/app/cleaning-derived-source.mjs';
 import { createAiAssistantActions } from './dist/app/ai-assistant-actions.mjs';
 import { createConstraintActions } from './dist/app/constraint-actions.mjs';
+import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -1099,43 +1100,36 @@ const constraintActions=createConstraintActions({
 if($('const-add'))$('const-add').onclick=()=>run(constraintActions.add);
 if($('const-list'))$('const-list').onclick=()=>run(constraintActions.list);
 if($('const-solve'))$('const-solve').onclick=()=>run(constraintActions.solve);
-if($('compiler-build'))$('compiler-build').onclick=()=>{
- if(compilerBuildPending)return;
- const projectId=state.project?.id,projectGeneration=projectSelectionGeneration;
- const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration;
- return run(async()=>{
-  if(!projectId)throw localizedError(()=>t('app.revision.create.or.open.a.project'));
-  if(!$('compiler-confirm').checked)throw localizedError(()=>t('app.module.explicitly.confirm.building.the.cad.model'));
-  const cad_ir=JSON.parse($('compiler-ir-json').value.trim());
-  compilerBuildPending=true;controls();bindText($('compiler-validation'),()=>t('compiler.building'));
-  try{
-   const res=await api(`/projects/${projectId}/cad/compile`,'POST',{expected_revision:revision(),cad_ir,user_confirmed:true});
+const compilerBuildAction=createCompilerBuildAction({
+ projectId:()=>state.project?.id,projectGeneration:()=>projectSelectionGeneration,
+ confirmed:()=>$('compiler-confirm').checked,cadIrJson:()=>$('compiler-ir-json').value.trim(),
+ revision,updateRevision,setConfirmed:value=>{$('compiler-confirm').checked=value;},
+ pending:()=>compilerBuildPending,setPending:value=>{compilerBuildPending=value;},
+ refreshControls:controls,bindValidation:render=>bindText($('compiler-validation'),render),
+ translate:(key,values)=>t(key,values),localizedError,api,run,
+ onCompiled:(res,isCurrent)=>{
+  const links=$('compiler-downloads');links.replaceChildren();
+  const review=document.createElement('button');review.type='button';review.id='compiler-review-model';
+  bindText(review,()=>t('compiler.review'));
+  review.onclick=()=>run(async()=>{
    if(!isCurrent())return;
-   updateRevision(res.revision);$('compiler-confirm').checked=false;
-   bindText($('compiler-validation'),()=>JSON.stringify(res.validation,null,2));
-   const links=$('compiler-downloads');links.replaceChildren();
-   const review=document.createElement('button');review.type='button';review.id='compiler-review-model';
-   bindText(review,()=>t('compiler.review'));
-   review.onclick=()=>run(async()=>{
+   review.disabled=true;
+   try{
+    await refreshCurrentSavedItems();
     if(!isCurrent())return;
-    review.disabled=true;
-    try{
-     await refreshCurrentSavedItems();
-     if(!isCurrent())return;
-     const selector=$('wizard-model-select');selector.value=res.candidate_id;
-     if(!selector.value)throw localizedError(()=>t('app.module.the.model.could.not.be.loaded.or.verified'));
-     selector.onchange();await $('wizard-open-model').onclick();
-    }finally{review.disabled=false;}
-   },isCurrent);
-   links.append(review);
-   for(const [name,meta] of Object.entries(res.artifacts||{})){
-    const link=document.createElement('a');link.href=meta.url;link.download=name;
-    bindText(link,()=>name+' ('+meta.sha256.slice(0,8)+')');links.append(link);
-   }
-   report(()=>t('app.module.cad.model.compiled.and.verified',{p1:res.candidate_id}));
-  }finally{compilerBuildPending=false;controls();}
- },isCurrent);
-};
+    const selector=$('wizard-model-select');selector.value=res.candidate_id;
+    if(!selector.value)throw localizedError(()=>t('app.module.the.model.could.not.be.loaded.or.verified'));
+    selector.onchange();await $('wizard-open-model').onclick();
+   }finally{review.disabled=false;}
+  },isCurrent);
+  links.append(review);
+  for(const [name,meta] of Object.entries(res.artifacts||{})){
+   const link=document.createElement('a');link.href=meta.url;link.download=name;
+   bindText(link,()=>name+' ('+meta.sha256.slice(0,8)+')');links.append(link);
+  }
+ },report:render=>report(render),
+});
+if($('compiler-build'))$('compiler-build').onclick=()=>compilerBuildAction.build();
 
 const terminalElements={
  status:$('terminal-status'),connectButton:$('terminal-connect-btn'),clearButton:$('terminal-clear-btn'),
