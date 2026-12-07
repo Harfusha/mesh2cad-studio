@@ -58,7 +58,9 @@ class BoundedReviewFusion:
         points = values.reshape((-1, 3))
         voxels = np.floor(points / self.voxel_mm).astype(np.int32)
         for point, voxel in zip(points, voxels, strict=True):
-            key = tuple(int(axis) for axis in voxel)
+            key: tuple[int, int, int] = (
+                int(voxel[0]), int(voxel[1]), int(voxel[2])
+            )
             if key in self._points:
                 continue
             priority = self._priority(key)
@@ -70,8 +72,11 @@ class BoundedReviewFusion:
                     continue
                 _, _, evicted = heapq.heappop(self._heap)
                 self._points.pop(evicted)
-            self._points[key] = tuple(float(coord) for coord in point)
-            heapq.heappush(self._heap, (-priority, tuple(-v for v in key), key))
+            self._points[key] = (float(point[0]), float(point[1]), float(point[2]))
+            heap_entry: tuple[
+                int, tuple[int, int, int], tuple[int, int, int]
+            ] = (-priority, (-key[0], -key[1], -key[2]), key)
+            heapq.heappush(self._heap, heap_entry)
             added += 1
         return added
 
