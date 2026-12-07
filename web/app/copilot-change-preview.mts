@@ -27,7 +27,7 @@ export interface CopilotChangePreviewDependencies {
   bindText(target: Element | null, render: LocalizedCopilotText): Element | null;
   translate(key: string, values?: { p1: string }): string;
   formatValue(value: unknown): string | undefined;
-  currentProjectId(): string;
+  currentProjectId(): string | null;
   setPending(proposal: PendingCopilotChange): void;
 }
 
@@ -35,6 +35,8 @@ export function createCopilotChangePreviewRenderer(
   dependencies: CopilotChangePreviewDependencies,
 ): (preview: CopilotChangePreview, intent: string | null) => void {
   return (preview, intent) => {
+    const projectId = dependencies.currentProjectId();
+    if (!projectId) return;
     const review = dependencies.element("copilot-change-review");
     const diffList = dependencies.element("copilot-change-diff");
     if (!review || !diffList) return;
@@ -80,7 +82,7 @@ export function createCopilotChangePreviewRenderer(
     }
 
     dependencies.setPending({
-      projectId: dependencies.currentProjectId(),
+      projectId,
       proposalId: preview.proposal_id,
       proposalSha256: preview.proposal_sha256,
       proposalRevision: preview.proposal_revision,

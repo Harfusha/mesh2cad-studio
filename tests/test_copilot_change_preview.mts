@@ -87,3 +87,34 @@ test("copilot preview leaves state unchanged when required panel is absent", () 
 
   assert.equal(pending, false);
 });
+
+test("copilot preview is ignored after project selection clears", () => {
+  const ids = [
+    "copilot-change-review", "copilot-change-diff", "copilot-change-title",
+    "copilot-change-summary", "copilot-change-warning", "copilot-change-confirm",
+    "copilot-change-reject", "copilot-change-refresh", "copilot-change-rebase",
+  ];
+  const elements = new Map(ids.map((id) => [id, new FakeElement()]));
+  const review = elements.get("copilot-change-review") as FakeElement;
+  review.hidden = true;
+  let pending = false;
+  const renderer = createCopilotChangePreviewRenderer({
+    document: { createElement: () => new FakeElement() } as unknown as Document,
+    element: (id) => (elements.get(id) as unknown as HTMLElement | undefined) ?? null,
+    bindText: (target) => target,
+    translate: (key) => key,
+    formatValue: String,
+    currentProjectId: () => null,
+    setPending: () => { pending = true; },
+  });
+
+  renderer({
+    proposal_id: "proposal-1",
+    proposal_sha256: "a".repeat(64),
+    proposal_revision: 4,
+    candidate_id: "candidate-1",
+  }, null);
+
+  assert.equal(review.hidden, true);
+  assert.equal(pending, false);
+});

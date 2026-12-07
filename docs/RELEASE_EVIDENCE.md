@@ -778,4 +778,6 @@ Follow-up candidate based on `32c5bf2`: validated upload and confirmed multiscan
 
 The checks used the shared dirty worktree snapshot; other owners' files remained unstaged. Browser, Python, Unity, OCP stress and headset acceptance were not run.
 
+Follow-up candidate based on `a499156`: ignore a copilot change preview if project selection has cleared, preventing preview state with a missing project identity. Regression first failed because the renderer exposed the review, then passed after the early guard. The compiled `web/app.js` strict `checkJs` count is **109** after rebuilding TS declarations.
+
 
