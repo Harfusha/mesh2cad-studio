@@ -2,6 +2,13 @@
 
 Maintain [docs/PLAN.md](docs/PLAN.md) as the single live project plan. In the same commit as an implementation change, update the affected technical documentation and the live plan; remove verified-complete work instead of copying it into another checklist. Keep release-specific evidence and real acceptance requirements separate.
 
+## Repository hygiene
+
+- Track source, necessary configuration, lockfiles, documentation and intentionally maintained small fixtures. Keep reproducible build/install/release outputs, downloaded dependencies, model weights, caches, logs, reports and dataset dumps outside Git; pin fetched artifacts by version and SHA-256.
+- Before each commit, inspect staged paths and sizes. Reject generated outputs; investigate any new file over 5 MiB or cumulative binary/generated data over 10 MiB. Keep indispensable source assets and fixtures only with documented justification and explicit operator approval for unusually large additions.
+- Update `.gitignore` for new output paths. Preserve generated frontend files required by the build contract and deliberately versioned source assets; never force-add generated outputs.
+- Preserve existing user work. Do not rewrite history, force-push, or delete unverified branches, worktrees, or an artifact's only copy.
+
 ## Start from the current source
 
 The product is **Scan2CAD Studio**, the repository is `Harfusha/mesh2cad-studio`,
