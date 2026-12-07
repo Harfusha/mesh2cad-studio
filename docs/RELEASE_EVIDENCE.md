@@ -1811,3 +1811,15 @@ On exact source HEAD `74acfba39e97a6fffb23ae4160592b1825e5a262`, local-model res
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `74acfba`
 
 On exact source HEAD `74acfba39e97a6fffb23ae4160592b1825e5a262`, the full-package strict run found **1,900 errors across 61 of 199 source files**, down from 1,904 across 62 files at `947b273`. The selected CI checks do not represent whole-project strictness.
+
+## Adaptive decision modules added to strict mypy — 2026-12-07 — `aa97491`
+
+On exact source HEAD `aa9749164fba673cda8bd9719732684f6fb308f5`, the dedicated CI check now covers both `decision_engine.py` and the already strict-clean `local_model_client.py`; both are listed in the strict mypy override. This checkpoint changes only typing and CI configuration, not model behavior.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision/decision_engine.py scan2cad_recovery/adaptive/decision/local_model_client.py`: **passed**, two source files.
+- The decision parsing regression checks recorded at `74acfba` passed **2/2**; no runtime source changed after that tested code checkpoint.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,900 errors across 61 of 199 source files** at this exact HEAD. Whole-package strict typing remains incomplete.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `aa97491`
+
+On exact source HEAD `aa9749164fba673cda8bd9719732684f6fb308f5`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from the code checkpoint `74acfba`.
