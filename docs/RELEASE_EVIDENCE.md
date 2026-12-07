@@ -1872,3 +1872,11 @@ On exact source HEAD `5a377c5ec332e327575edd74ce4460d4f2e7d92a`, coordinate tupl
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `5a377c5`
 
 On exact source HEAD `5a377c5ec332e327575edd74ce4460d4f2e7d92a`, the full-package strict run found **1,890 errors across 60 of 199 source files**, down from 1,900 across 61 files at `0b6cf90`.
+
+## Adaptive checkpoint added to strict mypy — 2026-12-07 — `8769b0c`
+
+On exact source HEAD `8769b0cfa9aa0be464ad9f6ab6b8144bde1ff49a`, CI strict typing covers the full adaptive decision package, `evidence_map.py` and `checkpoint.py`. The checkpoint module was already strict-clean; no serialization format changed.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py`: **passed**, eight source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_checkpoint_resume.py tests/test_adaptive_checkpoint_photo.py`: **19 passed**, one existing Starlette/httpx warning.
+- Whole-package strict was last run at source HEAD `5a377c5` before this CI-only checkpoint and reported **1,890 errors across 60 of 199 source files**.
