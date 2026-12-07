@@ -1642,3 +1642,16 @@ On exact source HEAD `2db3c4b6aa3544acbaaf8b0defb673b32c82ba1a`, spline fitting 
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `2db3c4b`
 
 On exact source HEAD `2db3c4b6aa3544acbaaf8b0defb673b32c82ba1a`, the full-package strict run found **1,936 errors across 74 of 199 source files**, down from 1,937 across 75 files at `40880f4`. The CI selection passes but does not represent whole-package strictness.
+
+## Symmetry analysis added to strict mypy — 2026-12-07 — `4d5c1d8`
+
+On exact source HEAD `4d5c1d810c7f614a356223a438e3185ce0b36d62`, symmetry analysis joins the CI strict selection. SciPy does not publish installed stubs in the locked environment, so the `cKDTree` import has one scoped `import-untyped` ignore; no dependency was added.
+
+- CI strict mypy command: **passed**, reporting 87 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_symmetry_analysis.py`: **6 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/symmetry_analysis.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,935 errors across 73 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `4d5c1d8`
+
+On exact source HEAD `4d5c1d810c7f614a356223a438e3185ce0b36d62`, the full-package strict run found **1,935 errors across 73 of 199 source files**, down from 1,936 across 74 files at `2db3c4b`. The CI selection passes but does not represent whole-package strictness.
