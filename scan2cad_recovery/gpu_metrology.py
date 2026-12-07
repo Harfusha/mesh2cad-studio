@@ -125,7 +125,7 @@ class GPUMetrologyInspector:
             or not np.isfinite(vertices_local).all()
         ):
             raise ValueError("DEVIATION_NUMERIC_RANGE")
-        from scipy.spatial import cKDTree
+        from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
         centroids = np.empty((len(faces_np), 3), dtype=np.float64)
         radii = np.empty(len(faces_np), dtype=np.float64)
@@ -190,7 +190,7 @@ class GPUMetrologyInspector:
 
         def evaluate_cuda_candidate_chunk(
             point_chunk: np.ndarray, nearest_distances: np.ndarray
-        ):
+        ) -> tuple[np.ndarray, int, int]:
             nonlocal peak_candidate_faces, exact_triangle_evaluations
             radii_query = nearest_distances + maximum_radius
             radii_query += (
@@ -253,7 +253,7 @@ class GPUMetrologyInspector:
 
         def evaluate_cpu_candidate_chunk(
             point_chunk: np.ndarray, nearest_distances: np.ndarray
-        ):
+        ) -> tuple[np.ndarray, int, int]:
             radii_query = nearest_distances + maximum_radius
             radii_query += (
                 np.finfo(np.float64).eps * np.maximum(radii_query, 1.0) * 16.0
