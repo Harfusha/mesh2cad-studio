@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+import { renderLimitedCutPreview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
 
@@ -14,8 +14,10 @@ function createHarness() {
   const events: unknown[][] = [];
   const viewer = {
     setProposalPreview(points: unknown[], caption?: () => string) { events.push(["preview", points, caption?.()]); },
-    setFixtureComparison(value: { display_points: readonly unknown[]; new_boundary_preview: readonly unknown[] }) { events.push(["comparison", value]); },
+    setFixtureComparison(value: unknown) { events.push(["comparison", value]); },
     showFixtureComparison(mode: "after") { events.push(["show", mode]); },
+    setUnknownRegions(regions: unknown[]) { events.push(["unknown", regions]); },
+    setUncertaintyPreview(points: unknown[]) { events.push(["uncertain", points]); },
   };
   const render = (result: unknown) => renderStatisticalOutlierReview(result, {
     element: id => get(id) as unknown as HTMLElement,
@@ -70,4 +72,47 @@ test("non-reviewable outlier result hides comparison and confirmation controls",
 
 test("other cleaning result kinds are left for the main review renderer", () => {
   assert.equal(createHarness().render({ kind: "MANUAL_FIXTURE_CUT" }), false);
+});
+
+test("limited cut preview shows uncertainty and disables candidate acceptance", () => {
+  const harness = createHarness();
+  const handled = renderLimitedCutPreview({
+    kind: "MANUAL_FIXTURE_CUT", workflow_id: "workflow", unknown_regions: [{ id: "unknown" }],
+    mesh_review: {
+      removed_preview: [[1, 2, 3]], uncertain_preview: [[4, 5, 6]],
+      after_preview: { deviation: { max_mm: 0.125, allowed_deviation_mm: 0.1 }, display_points: [[0, 0, 0]] },
+    },
+  }, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    locale: () => "en-US",
+    cleaningGuidance: () => "review guidance",
+    viewer: () => ({
+      setUnknownRegions: regions => harness.events.push(["unknown", regions]),
+      setProposalPreview: (points, label) => harness.events.push(["preview", points, label?.()]),
+      setUncertaintyPreview: points => harness.events.push(["uncertain", points]),
+      setFixtureComparison: preview => harness.events.push(["comparison", preview]),
+    }),
+  });
+
+  assert.equal(handled, true);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+  assert.equal(harness.get("clean-confirm-wrap").hidden, true);
+  assert.equal(harness.get("clean-accept").disabled, true);
+  assert.equal(harness.get("clean-adjust").hidden, false);
+  assert.equal(harness.get("clean-axis-controls").hidden, true);
+  assert.equal(harness.get("clean-face-label").text, "app.renderCleaningReview.the.cut.preview.exceeds.the.deviation.limit.cad:{}");
+  assert.match(harness.get("clean-review").text ?? "", /review guidance/);
+  assert.match(harness.get("clean-review").text ?? "", /0\.125 mm/);
+  assert.deepEqual(harness.events.map(event => event[0]), ["unknown", "preview", "uncertain", "comparison"]);
+});
+
+test("limited cut preview declines incomplete mesh output", () => {
+  const harness = createHarness();
+  assert.equal(renderLimitedCutPreview({ kind: "MANUAL_FIXTURE_CUT", mesh_review: {} }, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText() {}, translate: key => key, locale: () => "en-US", cleaningGuidance: () => "",
+    viewer: () => null,
+  }), false);
 });

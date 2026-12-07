@@ -45,7 +45,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
-import { renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
+import { renderLimitedCutPreview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2144,23 +2144,10 @@ function renderCleaningReview(result){
  bindText($('clean-face-label'),()=>t("app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal"));
  bindText($('clean-accept'),()=>t("app.renderCleaningReview.create.a.new.cad.candidate.and.verify.step"));
  if(result.status!=='REVIEW_REQUIRED'){
-   const limitedCutPreview=result.kind==='MANUAL_FIXTURE_CUT'&&result.mesh_review?.after_preview;
-   if(limitedCutPreview){
-    const mesh=result.mesh_review,deviation=mesh.after_preview.deviation;
-    const formatMm=value=>Number.isFinite(value)?`${value.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})} mm`:null;
-    const deviationText=()=>(Number.isFinite(deviation?.max_mm)
-     ?t("app.renderCleaningReview.sample.deviation.estimated.limit.this.is.not.calibrated",{p1:formatMm(deviation.max_mm),p2:formatMm(deviation.allowed_deviation_mm)}):'');
-    window.scan2cadViewer?.setUnknownRegions(result.unknown_regions||[]);
-    window.scan2cadViewer?.setProposalPreview(mesh.removed_preview||result.removed_preview||[],
-     ()=>t("app.renderCleaningReview.orange.faces.proposed.for.removal.the.preview.exceeds"));
-    window.scan2cadViewer?.setUncertaintyPreview(mesh.uncertain_preview||result.uncertain_preview||[]);
-    window.scan2cadViewer?.setFixtureComparison(mesh.after_preview);$('clean-comparison').hidden=false;
-    bindText($('clean-face-label'),()=>t("app.renderCleaningReview.the.cut.preview.exceeds.the.deviation.limit.cad"));
-    bindText($('clean-review'),()=>[cleaningGuidance(result),deviationText()].filter(Boolean).join(' '));
-    $('clean-confirm-wrap').hidden=true;$('clean-accept').disabled=true;
-    $('clean-adjust').hidden=!result.workflow_id;$('clean-axis-controls').hidden=true;
-    return;
-   }
+   if(renderLimitedCutPreview(result,{
+    element:id=>$(id),bindText,translate:(key,values)=>t(key,values),locale:getIntlLocale,
+    cleaningGuidance:()=>cleaningGuidance(result),viewer:()=>window.scan2cadViewer,
+   }))return;
   window.scan2cadViewer?.clearProposalPreview();
   const confidence=()=>(' '+errorCopy.cleaningScoreLabel(result.confidence)+'.');
   if(result.reason==='AUTO_FIT_HIDES_MISSING_SECTORS'){

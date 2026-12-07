@@ -9,6 +9,59 @@ export interface StatisticalOutlierReviewDependencies {
   } | null | undefined;
 }
 
+export interface LimitedCutPreviewDependencies {
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string, values?: Record<string, string | number | null | undefined>): string;
+  locale(): string;
+  cleaningGuidance(): string;
+  viewer(): {
+    setUnknownRegions?(regions: unknown[]): void;
+    setProposalPreview?(points: unknown[], caption?: () => string): void;
+    setUncertaintyPreview?(points: unknown[]): void;
+    setFixtureComparison?(preview: Record<string, unknown>): void;
+  } | null | undefined;
+}
+
+export function renderLimitedCutPreview(result: unknown, dependencies: LimitedCutPreviewDependencies): boolean {
+  const data = record(result);
+  const mesh = record(data?.['mesh_review']);
+  const afterPreview = record(mesh?.['after_preview']);
+  if (data?.['kind'] !== 'MANUAL_FIXTURE_CUT' || !mesh || !afterPreview) return false;
+  const deviation = record(afterPreview['deviation']);
+  const formatMm = (value: unknown): string | null => typeof value === 'number' && Number.isFinite(value)
+    ? `${value.toLocaleString(dependencies.locale(), { maximumSignificantDigits: 4 })} mm`
+    : null;
+  const deviationText = (): string => {
+    const maximum = deviation?.['max_mm'];
+    if (typeof maximum !== 'number' || !Number.isFinite(maximum)) return '';
+    return dependencies.translate('app.renderCleaningReview.sample.deviation.estimated.limit.this.is.not.calibrated', {
+      p1: formatMm(maximum),
+      p2: formatMm(deviation?.['allowed_deviation_mm']),
+    });
+  };
+  const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+  const rawRemoved = mesh['removed_preview'] || data['removed_preview'];
+  const rawUncertain = mesh['uncertain_preview'] || data['uncertain_preview'];
+  const viewer = dependencies.viewer();
+  viewer?.setUnknownRegions?.(array(data['unknown_regions']));
+  viewer?.setProposalPreview?.(array(rawRemoved), () => dependencies.translate(
+    'app.renderCleaningReview.orange.faces.proposed.for.removal.the.preview.exceeds',
+  ));
+  viewer?.setUncertaintyPreview?.(array(rawUncertain));
+  viewer?.setFixtureComparison?.(afterPreview);
+  (dependencies.element('clean-comparison') as HTMLElement).hidden = false;
+  dependencies.bindText(dependencies.element('clean-face-label'), () => dependencies.translate(
+    'app.renderCleaningReview.the.cut.preview.exceeds.the.deviation.limit.cad',
+  ));
+  dependencies.bindText(dependencies.element('clean-review'), () => [dependencies.cleaningGuidance(), deviationText()].filter(Boolean).join(' '));
+  (dependencies.element('clean-confirm-wrap') as HTMLElement).hidden = true;
+  (dependencies.element('clean-accept') as HTMLButtonElement).disabled = true;
+  (dependencies.element('clean-adjust') as HTMLElement).hidden = !data['workflow_id'];
+  (dependencies.element('clean-axis-controls') as HTMLElement).hidden = true;
+  return true;
+}
+
 type Point3 = [number, number, number];
 
 function record(value: unknown): Record<string, unknown> | null {
