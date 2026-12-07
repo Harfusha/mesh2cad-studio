@@ -2133,3 +2133,13 @@ On exact source HEAD `2ab99c4ccb64c6479ad8b6bf4e2928a74c28559f`, rigid transform
 - `uv run --locked --no-sync ruff check scan2cad_recovery/frame_registration.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,691 errors across 39 of 199 source files**, down from 1,698 across 40 files at `251d77d`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Isolated preview worker added to strict mypy — 2026-12-07 — `b651f64`
+
+On exact source HEAD `b651f64c88f26fa36180826e46dd3477de1cf00e`, preview JSON maps, CLI arguments and result payloads are parameterized. The untyped `trimesh.load` return is explicitly bounded as a dynamic external geometry boundary; existing PLY point-only handling, file confinement and sampling budgets are unchanged. The worker has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/preview_worker.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_scan_preview.py tests/test_ply_preview_fast.py tests/test_upload_guard.py::test_preview_worker_requires_approved_workspace_and_writes_within_it tests/test_quest_workspace.py`: **41 passed, 20 skipped**; skipped cases require a candidate Rust DLL that was not supplied. One existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/preview_worker.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,684 errors across 38 of 199 source files**, down from 1,691 across 39 files at `2ab99c4`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
