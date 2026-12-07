@@ -1202,3 +1202,14 @@ On exact source HEAD `72bccd1`, `scan2cad_recovery/photo_pose_review.py` now use
 - `uv run --locked --no-sync ruff check scan2cad_recovery/photo_pose_review.py`: **passed**.
 
 This verifies the review and projection test suites on the local Windows/Python 3.11 environment; it does not establish physical camera calibration accuracy.
+
+## Camera-pose estimator added to strict mypy — 2026-12-07 — `1a19c10`
+
+On exact source HEAD `1a19c10`, `scan2cad_recovery/photo_pose.py` gained explicit JSON-boundary, NumPy result and store annotations. `Store.verify_checked` now states its existing string inputs and byte-count result in types. The CI mypy target now checks 61 source files.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/photo_pose.py`: **passed**.
+- Updated CI mypy step: **61 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_photo_pose.py tests/test_project_photo_pose.py tests/test_photo_projection.py`: **59 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/photo_pose.py scan2cad_recovery/store.py`: **passed**.
+
+This verifies computational and project-bound review flows on synthetic/test data; it does not verify physical camera calibration or headset accuracy.
