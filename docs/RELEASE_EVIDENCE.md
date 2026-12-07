@@ -1299,6 +1299,24 @@ On exact source HEAD `dc7c7fe7ecfa410f9a282ac11c84ad0985a4c0d4`, `uv run --locke
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
 
+## Quest capture-region geometry added to strict mypy — 2026-12-07 — `7b45df3`
+
+On exact source HEAD `7b45df386311adae9ce0ec8efb2bd5e6ea42954e`, capture-region arrays and OpenCV boundary arguments gained strict types. The boolean containment result is explicitly normalized to a NumPy boolean array; geometry calculations and accepted inputs remain covered by region and live-capture tests. CI mypy now checks 68 source files.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_capture_region.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 68 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_capture_region.py tests/test_quest_live.py tests/test_quest_in_hand.py tests/test_quest_dense_preview.py`: **34 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_capture_region.py`: **passed**.
+- Owned-file `git diff --check`: **passed**.
+
+These are software fixtures, not headset or physical acceptance.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `7b45df3`
+
+On exact source HEAD `7b45df386311adae9ce0ec8efb2bd5e6ea42954e`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,062 errors across 91 of 199 source files**. Strict CI selection continues to pass; whole-package typing is still open.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
 ## Quest adaptive supplement added to strict mypy — 2026-12-07 — `a0b2920`
 
 On exact source HEAD `a0b292060fd9c672e15f95ca256b510bfa53225f`, adaptive Quest coverage gained strict input, frame and result types. SciPy lacks typing metadata in the locked environment; ignores are limited to its three imports. Point filtering, view corroboration and coverage output behavior remain covered by existing tests.
