@@ -998,4 +998,14 @@ On source HEAD `5a8330901848c102c08676f7137a6c4919e4db65`, the system router now
 
 These are API source/contract tests, not desktop startup or MCP client acceptance. Whole-package strict typing and Unity analyzers remain open.
 
+## Project event routes added to strict mypy — 2026-12-07 — `0bc5370`
+
+On source HEAD `0bc537002dc6f875acbef012f911292668a37f0d`, REST event responses, the SSE response, project verification, SQLite event batches and the async event iterator now have explicit types. CI strict-mypy selection includes `routes/events.py` and checks **43 source files**.
+
+- The exact CI command completed with **no issues found in 43 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/routes/events.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_api_route_contract.py tests/test_api_flow.py::test_full_http_cad_roundtrip`: **2 passed**, one upstream Starlette/httpx warning, 29.60 s.
+
+This verifies the REST/SSE source route and a full synthetic HTTP CAD round-trip. It does not verify physical scans, broad backend strictness or installed desktop/VR runtime.
+
 
