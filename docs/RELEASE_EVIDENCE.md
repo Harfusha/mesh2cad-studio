@@ -1759,3 +1759,16 @@ On exact source HEAD `6239ab4d5937cdc148b5e0bfaabf61357b9d5047`, RANSAC's determ
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `6239ab4`
 
 On exact source HEAD `6239ab4d5937cdc148b5e0bfaabf61357b9d5047`, the full-package strict run found **1,914 errors across 65 of 199 source files**, down from 1,917 across 66 files at `c541efc`. The CI selection passes but does not represent whole-package strictness.
+
+## GPU metrology added to strict mypy — 2026-12-07 — `df5d1e7`
+
+On exact source HEAD `df5d1e714552ac91b9e78f1c69f0ecb898c1befa`, bounded CPU/CUDA candidate evaluators now declare their shared tuple result, and SciPy's unavailable stubs are isolated to the local `cKDTree` import. No performance claim is made.
+
+- CI strict mypy command: **passed**, reporting 96 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/regression/test_point_triangle_deviation.py tests/test_point_triangle_rust.py`: **28 passed, 1 skipped** (CUDA unavailable), one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/gpu_metrology.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,911 errors across 64 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `df5d1e7`
+
+On exact source HEAD `df5d1e714552ac91b9e78f1c69f0ecb898c1befa`, the full-package strict run found **1,911 errors across 64 of 199 source files**, down from 1,914 across 65 files at `6239ab4`. The CI selection passes but does not represent whole-package strictness.
