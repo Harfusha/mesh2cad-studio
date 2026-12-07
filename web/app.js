@@ -1352,63 +1352,83 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
  return run(async()=>{
   const flow=deriveWorkflowReadinessFromStudio(document,state);
   if(!flow.canPrepare)throw localizedError(()=>(t(flow.readinessReason||'workflow.needScale')));
+  if(!projectId||!assetId||!isCurrent())return;
+  const asset=state.asset;
+  if(!asset)throw localizedError(()=>(t('workflow.needScan')));
   const pendingMultiscan=flow.multiple;
-  const scale=state.asset.calibrated?null:Number($('wizard-scale-input')?.value);
+  const scale=asset.calibrated?null:Number(readStudioControlValue($('wizard-scale-input')));
   const reference=$('wizard-scale-reference')?.value.trim()||'';
+  const sourceCoordinateUnit=()=>{
+   const preset=document.querySelector('.scale-preset-btn[aria-pressed="true"]');
+   const unit=preset instanceof HTMLElement?preset.dataset['unit']:undefined;
+   return unit==='in'?'inch':unit==='mm'||unit==='cm'||unit==='m'?unit:'unknown';
+  };
   state.workflowBusy=true;renderWorkflowState();
   try{
   if(pendingMultiscan){
-   const calibrated=state.pendingMultiscanCalibratedIds||new Set();
-   state.pendingMultiscanCalibratedIds=calibrated;
-   if(!state.asset.calibrated&&!calibrated.has(state.asset.asset_id)){
-    const selectedPreset=document.querySelector('.scale-preset-btn[aria-pressed="true"]');
-    const result=await api(`/projects/${projectId}/calibrate`,'POST',{
-     expected_revision:revision(),asset_id:state.asset.asset_id,
+   const pendingAssetIds=state.pendingMultiscanAssetIds;
+   if(!pendingAssetIds)throw localizedError(()=>(t('workflow.needScan')));
+   const calibrated=new Set(state.pendingMultiscanCalibratedIds||[]);
+   if(asset.calibrated&&!calibrated.has(asset.asset_id)){
+    calibrated.add(asset.asset_id);state.pendingMultiscanCalibratedIds=[...calibrated];
+   }
+   if(!asset.calibrated&&!calibrated.has(asset.asset_id)){
+    const response=await api(`/projects/${projectId}/calibrate`,'POST',{
+     expected_revision:revision(),asset_id:asset.asset_id,
      scale_mm_per_source_unit:scale,reference_id:reference,user_confirmed:true,
-     source_coordinate_unit:({mm:'mm',cm:'cm',m:'m',in:'inch'}[selectedPreset?.dataset.unit]||'unknown'),
+     source_coordinate_unit:sourceCoordinateUnit(),
     });
     if(!isCurrent())return;
-    if(!Number.isInteger(result.revision))throw localizedError(()=>(t("app.module.scale.could.not.be.saved.original.scans.are")));
-    updateRevision(result.revision);calibrated.add(state.asset.asset_id);state.asset.calibrated=true;
+    const result=response&&typeof response==='object'&&!Array.isArray(response)
+     ?/** @type {Record<string, unknown>} */ (response)['revision']:undefined;
+    if(typeof result!=='number'||!Number.isInteger(result))throw localizedError(()=>(t("app.module.scale.could.not.be.saved.original.scans.are")));
+    updateRevision(result);calibrated.add(asset.asset_id);state.pendingMultiscanCalibratedIds=[...calibrated];asset.calibrated=true;
    }
-   const remaining=state.pendingMultiscanAssetIds.filter(assetId=>!calibrated.has(assetId));
+   const remaining=pendingAssetIds.filter(pendingId=>!calibrated.has(pendingId));
    if(remaining.length){
-    const assets=await api(`/projects/${projectId}/assets`);
+    const assets=parseProjectAssets(await api(`/projects/${projectId}/assets`));
     if(!isCurrent())return;
     const next=assets.find(/** @param {Parameters<typeof selectAssetInStudio>[0]} asset */ asset=>asset.asset_id===remaining[0]);
     if(next){$('asset-list').value=next.asset_id;selectAsset(next);}
-    report(()=>t("app.module.of.scans.are.calibrated.select.each.remaining.scan",{p1:state.pendingMultiscanAssetIds.length-remaining.length,p2:state.pendingMultiscanAssetIds.length}));
+    report(()=>t("app.module.of.scans.are.calibrated.select.each.remaining.scan",{p1:pendingAssetIds.length-remaining.length,p2:pendingAssetIds.length}));
     return;
    }
-   report(()=>t("app.module.all.scans.have.individual.calibration.calculating.overlap",{p1:state.pendingMultiscanAssetIds.length}));
-   const proposal=await api(`/projects/${projectId}/multiscan/propose`,'POST',{
-    expected_revision:revision(),asset_ids:[...state.pendingMultiscanAssetIds],
+   report(()=>t("app.module.all.scans.have.individual.calibration.calculating.overlap",{p1:pendingAssetIds.length}));
+   const proposalValue=await api(`/projects/${projectId}/multiscan/propose`,'POST',{
+    expected_revision:revision(),asset_ids:[...pendingAssetIds],
    });
    if(!isCurrent())return;
-   if(Number.isInteger(proposal.revision))updateRevision(proposal.revision);
-   if(proposal.status!=='REVIEW_REQUIRED'){
+   if(!proposalValue||typeof proposalValue!=='object'||Array.isArray(proposalValue))throw localizedError(()=>(t('backend.multiscan.fallback')));
+   const proposal=/** @type {Record<string, unknown>} */ (proposalValue);
+   const proposalRevision=proposal['revision'];
+   if(typeof proposalRevision==='number'&&Number.isInteger(proposalRevision))updateRevision(proposalRevision);
+   if(proposal['status']!=='REVIEW_REQUIRED'){
     const reasons={get CALIBRATION_MISSING(){return t("app.module.each.scan.needs.its.own.confirmed.calibration")},
      get SCALE_CONFLICT(){return t("app.module.scans.have.different.scales")},get AMBIGUOUS_ALIGNMENT(){return t("app.module.this.shape.cannot.be.aligned.automatically.with.sufficient")},
      get LOW_OVERLAP(){return t("app.module.the.scans.do.not.share.enough.geometry")},get INSUFFICIENT_GEOMETRY(){return t("app.module.a.scan.contains.too.little.geometry")}};
-    throw localizedError(()=>(reasons[proposal.reason]||t('backend.multiscan.fallback')));
+    const reason=proposal['reason'];
+    const message=reason==='CALIBRATION_MISSING'||reason==='SCALE_CONFLICT'||reason==='AMBIGUOUS_ALIGNMENT'
+     ||reason==='LOW_OVERLAP'||reason==='INSUFFICIENT_GEOMETRY'?reasons[reason]:t('backend.multiscan.fallback');
+    throw localizedError(()=>message);
    }
    setWizardStep(1);
-   renderMultiscanReview({...proposal,workflow_id:proposal.workflow_id||proposal.id});
+   renderMultiscanReview({...proposal,workflow_id:proposal['workflow_id']||proposal['id']});
    return;
   }
 
-   if(!state.asset.calibrated){
+   if(!asset.calibrated){
     report(()=>t('workflow.scaleSaving'));
-    const selectedPreset=document.querySelector('.scale-preset-btn[aria-pressed="true"]');
-    const result=await api(`/projects/${projectId}/calibrate`,'POST',{
-     expected_revision:revision(),asset_id:assetId,scale_mm_per_source_unit:scale,
+    const response=await api(`/projects/${projectId}/calibrate`,'POST',{
+     expected_revision:revision(),asset_id:asset.asset_id,scale_mm_per_source_unit:scale,
      reference_id:reference,user_confirmed:true,
-     source_coordinate_unit:({mm:'mm',cm:'cm',m:'m',in:'inch'}[selectedPreset?.dataset.unit]||'unknown'),
+     source_coordinate_unit:sourceCoordinateUnit(),
     });
     if(!isCurrent())return;
-    if(!Number.isInteger(result.revision))throw localizedError(()=>(t('workflow.failure')));
-    updateRevision(result.revision);invalidateSymmetryForCalibration(assetId);
-    state.asset.calibrated=true;state.asset.scale_mm_per_source_unit=scale;
+    const result=response&&typeof response==='object'&&!Array.isArray(response)
+     ?/** @type {Record<string, unknown>} */ (response)['revision']:undefined;
+    if(typeof result!=='number'||!Number.isInteger(result))throw localizedError(()=>(t('workflow.failure')));
+    updateRevision(result);invalidateSymmetryForCalibration(asset.asset_id);
+    asset.calibrated=true;asset.scale_mm_per_source_unit=scale;
    }
    if(!isCurrent())return;
    setWizardStep(3);report(()=>t('workflow.scaleSaved'));
