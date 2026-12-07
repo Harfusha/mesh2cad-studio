@@ -12,7 +12,7 @@ export interface StudioAsset extends Record<string, unknown> {
   original_name: string;
   calibrated: boolean;
   source_kind?: string;
-  scale_mm_per_source_unit?: number;
+  scale_mm_per_source_unit?: number | null;
   sha256?: string;
 }
 

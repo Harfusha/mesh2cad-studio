@@ -8,7 +8,7 @@ function fixture(overrides: Partial<ProjectSnapshotApplierDependencies> = {}) {
   const state = { projectId: "project-a", projectGeneration: 3, candidateGeneration: 8 };
   const snapshot: ProjectSnapshot = {
     project: { id: "project-a", name: "Project A", revision: 6 },
-    assets: [{ asset_id: "asset-a" }], candidates: [], photos: { photos: [] }, workflows: [], questions: [],
+    assets: [{ asset_id: "asset-a", original_name: "part.ply", calibrated: false }], candidates: [], photos: { photos: [] }, workflows: [], questions: [],
     reconstruction: {
       id: "job-a", type: "SMART_GPU_RECONSTRUCTION", status: "RUNNING", updated_at: "2026-12-07T00:00:00Z",
       payload: { asset_id: "asset-a" },

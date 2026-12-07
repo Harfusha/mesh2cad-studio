@@ -1,11 +1,13 @@
+import type { StudioAsset, StudioProject } from "./studio-state.mjs";
+
 type JsonRecord = Record<string, unknown>;
 type Project = JsonRecord & { name: string };
 type Workflow = JsonRecord & { id: string; type: string; status: string; updated_at: string };
 type ProjectRead = (path: string) => Promise<unknown>;
 
 export interface ProjectSnapshot {
-  project: JsonRecord;
-  assets: unknown[];
+  project: StudioProject;
+  assets: StudioAsset[];
   candidates: unknown[];
   photos: unknown;
   workflows: Workflow[];
@@ -26,6 +28,26 @@ function asArray(value: unknown, label: string): unknown[] {
   return value;
 }
 
+function asProject(value: unknown): StudioProject {
+  const project = asRecord(value, "detail");
+  if (typeof project["id"] !== "string" || typeof project["name"] !== "string"
+    || typeof project["revision"] !== "number" || !Number.isInteger(project["revision"]) || project["revision"] < 0) {
+    throw new TypeError("Project detail response is missing required fields.");
+  }
+  return project as StudioProject;
+}
+
+function asAsset(value: unknown): StudioAsset {
+  const asset = asRecord(value, "asset item");
+  if (typeof asset["asset_id"] !== "string" || typeof asset["original_name"] !== "string"
+    || typeof asset["calibrated"] !== "boolean"
+    || (asset["scale_mm_per_source_unit"] !== undefined && asset["scale_mm_per_source_unit"] !== null
+      && typeof asset["scale_mm_per_source_unit"] !== "number")) {
+    throw new TypeError("Project asset response is missing required fields.");
+  }
+  return asset as StudioAsset;
+}
+
 function asWorkflow(value: unknown): Workflow {
   const workflow = asRecord(value, "workflow item");
   if (typeof workflow["id"] !== "string" || typeof workflow["type"] !== "string"
@@ -42,8 +64,8 @@ export async function readProjectSnapshot(read: ProjectRead, projectId: string):
     read(base), read(`${base}/assets`), read(`${base}/cad/candidates`),
     read(`${base}/reference-photos`), read(`${base}/workflows`), read(`${base}/questions`),
   ]);
-  const project = asRecord(projectValue, "detail");
-  const assets = asArray(assetsValue, "assets");
+  const project = asProject(projectValue);
+  const assets = asArray(assetsValue, "assets").map(asAsset);
   const candidates = asArray(candidatesValue, "candidates");
   const workflows = asArray(workflowsValue, "workflows").map(asWorkflow);
   const reconstruction = workflows

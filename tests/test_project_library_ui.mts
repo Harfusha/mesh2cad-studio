@@ -329,7 +329,7 @@ test("project opening reads all prerequisites before producing a complete snapsh
   assert.equal(calls.length, 6);
   assert.ok(calls.every(requestPath => requestPath.startsWith("/projects/project-a")));
   let settled = false; result.then(() => { settled = true; });
-  pending[0]?.resolve({ id: "project-a" }); pending[1]?.resolve([]); pending[2]?.resolve([]);
+  pending[0]?.resolve({ id: "project-a", name: "Project A", revision: 0 }); pending[1]?.resolve([]); pending[2]?.resolve([]);
   pending[3]?.resolve({ photos: [] }); pending[4]?.resolve([]);
   await Promise.resolve(); assert.equal(settled, false);
   pending[5]?.resolve([]);
@@ -346,7 +346,7 @@ test("a resumable build must also be readable before a project snapshot is ready
     calls.push(path);
     if (path.endsWith("/workflows")) return Promise.resolve([reconstruction]);
     if (path.includes("/reconstruction-jobs/")) return job.promise;
-    return Promise.resolve(path.endsWith("/project-a") ? { id: "project-a" } : []);
+    return Promise.resolve(path.endsWith("/project-a") ? { id: "project-a", name: "Project A", revision: 0 } : []);
   }, "project-a");
   await Promise.resolve(); await Promise.resolve();
   job.resolve({ id: "job-a", status: "PAUSED" });
@@ -574,6 +574,17 @@ test("project creation rejects an empty response ID before opening it", async ()
   assert.equal(rendered, false);
   assert.equal(applied, false);
   assert.ok(feedback.some(message => message.startsWith("home.savedOpenFailed")));
+});
+
+test("project creation rejects a response without its initial revision", async () => {
+  const f = fixture(); f.node("projects-overview-name").value = "Bracket";
+  const creation = f.context.createProject("Bracket");
+  requestAt(f, 0).resolve({ id: "created", name: "Bracket" });
+
+  assert.equal(await creation, null);
+  assert.equal(f.applied.length, 0);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.node("projects-overview-name").value, "");
 });
 
 test("project overview sorts recent projects and restores focus to the same project", () => {

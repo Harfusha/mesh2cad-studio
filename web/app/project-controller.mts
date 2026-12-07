@@ -7,7 +7,7 @@ export interface ProjectOpeningState {
 
 interface ProjectSummary { id: string; name?: string; [field: string]: unknown }
 interface OpenOptions { enterWorkspace?: boolean; reload?: boolean }
-interface CreatedProject extends ProjectSummary { name: string; [field: string]: unknown }
+interface CreatedProject extends ProjectSummary { name: string; revision: number; [field: string]: unknown }
 
 export interface ProjectCreationDependencies {
   opening: ProjectOpeningState;
@@ -97,8 +97,9 @@ function parseCreatedProject(value: unknown): CreatedProject {
     throw new TypeError("Created project response must be an object.");
   }
   const project = value as Record<string, unknown>;
-  if (typeof project["id"] !== "string" || project["id"].length === 0 || typeof project["name"] !== "string") {
-    throw new TypeError("Created project response is missing its ID or name.");
+  if (typeof project["id"] !== "string" || project["id"].length === 0 || typeof project["name"] !== "string"
+    || typeof project["revision"] !== "number" || !Number.isInteger(project["revision"]) || project["revision"] < 0) {
+    throw new TypeError("Created project response is missing required fields.");
   }
   return value as CreatedProject;
 }
