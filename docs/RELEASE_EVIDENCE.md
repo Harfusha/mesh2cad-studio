@@ -1960,3 +1960,13 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `0bea399`
 
 On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, the full-package strict run found **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
+
+## Adaptive cleaning backend added to strict mypy — 2026-12-07 — `91b527f`
+
+On exact source HEAD `91b527f2bcf967d9a317e458ba8960d0aa64ee80`, `cleaning_backends.py` is explicitly part of the strict adaptive CI selection. Its implementation already passed `mypy --strict`; this checkpoint extends CI coverage without changing runtime behavior.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/adaptive/backends/cleaning_backends.py`: **passed**, one source file.
+- The updated adaptive CI type-check command: **passed**, 16 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_auto_cleaning.py tests/test_cleaning_proposal_hash.py`: **11 passed**, one existing Starlette/httpx warning.
+- `git diff --check -- pyproject.toml .github/workflows/ci.yml`: **passed**.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
