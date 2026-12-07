@@ -21,7 +21,7 @@ from .path_policy import open_confined, resolve_approved_path, verify_open_handl
 from .importers import MAX_BYTES
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--kind", choices=["ply", "obj", "stl"], required=True)
