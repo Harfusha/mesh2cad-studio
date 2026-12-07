@@ -44,7 +44,7 @@ export interface CandidateResultDependencies {
   refreshCandidates: () => Promise<unknown>;
   element: (id: string) => HTMLElement | null;
   designIntentEnabled: () => boolean;
-  loadModelPreview: (projectId: string, candidateId: string, isCurrent: () => boolean) => Promise<void>;
+  loadModelPreview: (projectId: string, candidateId: string, isCurrent: () => boolean) => Promise<unknown>;
   showDownloads: (artifacts: Record<string, unknown>) => void;
   candidateUnknownRegions: (candidate: CandidateResultDocument) => unknown[];
   candidateObservedOpenBoundaries: (candidate: CandidateResultDocument) => unknown[];
