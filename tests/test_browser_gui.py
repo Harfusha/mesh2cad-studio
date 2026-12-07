@@ -1599,7 +1599,7 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(viewport={'width':1280,'height':960})
                 uploads=[];proposals=[]
-                project_list_responses=[];page_errors=[];request_failures=[]
+                project_list_responses=[];project_create_responses=[];page_errors=[];request_failures=[]
                 def capture_project_list_response(response):
                     if response.request.method!='GET' or urlsplit(response.url).path!='/api/v1/projects':return
                     event={'status':response.status}
@@ -1611,6 +1611,9 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
                         else:event['json_type']=type(payload).__name__
                     project_list_responses.append(event)
                 page.on('response',capture_project_list_response)
+                page.on('response',lambda response:project_create_responses.append({
+                    'status':response.status,'path':urlsplit(response.url).path
+                }) if response.request.method=='POST' and urlsplit(response.url).path=='/api/v1/projects' else None)
                 page.on('pageerror',lambda error:page_errors.append(str(error)[:500]) if len(page_errors)<20 else None)
                 page.on('requestfailed',lambda request:request_failures.append({
                     'method':request.method,'path':urlsplit(request.url).path,'failure':str(request.failure or '')[:300]
@@ -1621,7 +1624,18 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
                     if response.request.method=='POST' and '/multiscan/propose' in response.url else None)
                 page.goto(base+'/studio/')
                 page.locator('#studio-language').select_option('cs')
-                open_model_workflow_in_browser(page)
+                try:open_model_workflow_in_browser(page)
+                except Exception as error:
+                    diagnostics=page.evaluate("""() => ({
+                        view:document.body.dataset.studioView,
+                        overviewVisible:!document.querySelector('#projects-overview').hidden,
+                        editorVisible:!document.querySelector('#editor-panel').hidden,
+                        projectName:document.querySelector('#projects-overview-name').value,
+                        createFeedback:document.querySelector('#projects-overview-feedback').textContent,
+                        overviewStatus:document.querySelector('#projects-overview-status').textContent,
+                        projects:[...document.querySelector('#project-list').options].map(option=>option.value)
+                    })""")
+                    raise AssertionError(f'{error}\nInitial project diagnostics: {diagnostics}; creates={project_create_responses}; page_errors={page_errors}; request_failures={request_failures}') from error
                 upload_files_in_browser(page, str(PLY))
                 wait_for_browser_condition(page,"document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('.scale-preset-btn[data-unit="mm"]').click()

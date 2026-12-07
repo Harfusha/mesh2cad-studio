@@ -9,6 +9,7 @@ import {
   createCandidatePreviewLoader,
   type CandidatePreviewViewer,
 } from "../web/dist/app/candidate-preview.mjs";
+import { createCandidatePreviewUi } from "../web/dist/app/candidate-preview-ui.mjs";
 
 interface Candidate {
   candidate_id: string;
@@ -41,6 +42,7 @@ interface CandidateErrorCopy {
   metrologyStatusLabel(metrology: Candidate): string;
 }
 interface GuidedContext {
+  createCandidatePreviewUi: typeof createCandidatePreviewUi;
   $(id: string): MockNode;
   api(path: string): Promise<unknown>;
   state: { project: Project; candidate: Candidate | { candidate_id: string } | null };
@@ -88,6 +90,7 @@ function section(start: string, end: string): string {
 }
 
 const production = [
+  section("let candidatePreviewGeneration=0;", "const errorCopy=createErrorCopy"),
   section("if($('wizard-model-select'))", "if($('wizard-scan-select'))"),
   section("if($('wizard-open-model'))", "const loadCandidatePreviews="),
 ].join("\n");
@@ -129,7 +132,7 @@ function fixture(api: Api): Fixture {
     metrologyStatusLabel: () => "Unverified",
   };
   const context = {
-    $, api, errorCopy,
+    $, api, errorCopy, createCandidatePreviewUi,
     state: { project: { id: "project-a", revision: 3, assets: [] }, candidate: null as GuidedContext["state"]["candidate"] },
     projectSelectionGeneration: 1,
     candidateSelectionGeneration: 1,

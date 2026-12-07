@@ -24,6 +24,7 @@ import { createStudioState } from './dist/app/studio-state.mjs';
 import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
 import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
 import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
+import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -102,6 +103,14 @@ setupStudioNavigation(document,window);
 setupDiagnosticsDrawer(document,window);
 setupPcvrControls(document,window);
 const state=createStudioState();
+let candidatePreviewGeneration=0;
+const candidatePreviewUi=createCandidatePreviewUi({
+ element:id=>$(id),button:id=>$(id),bindText,translate:key=>t(key),
+ incrementGeneration:()=>++candidatePreviewGeneration,viewer:()=>window.scan2cadViewer,
+ candidateUnknownRegions:doc=>window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(doc),
+ candidateObservedOpenBoundaries:doc=>window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(doc)
+});
+const {setFeedback:setCandidatePreviewFeedback,reset:resetCandidatePreview,begin:beginCandidatePreview,restoreEvidence:restoreCandidatePreviewEvidence}=candidatePreviewUi;
 const errorCopy=createErrorCopy({t,getIntlLocale});
 const cleaningUnits=createCleaningUnits({t,localizedError});
 // shortcut: viewer still consumes this global; remove when viewer becomes an ES module.
@@ -179,7 +188,6 @@ const setWizardStep=createWorkflowStepNavigator({
 syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
-let candidatePreviewGeneration=0;
 let assetPreviewGeneration=0;
 window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
@@ -677,29 +685,6 @@ function renderReviewedCandidate(doc,checked){
  if($('m-stat-prims'))bindText($('m-stat-prims'),()=>Number.isFinite(doc.lineage?.primitives_detected_count)?t('app.module.features',{p1:doc.lineage.primitives_detected_count}):t('app.module.unknown'));
  if($('hub-code-deviation-badge')){bindText($('hub-code-deviation-badge'),()=>'');$('hub-code-deviation-badge').className='hub-code-deviation-badge';$('hub-code-deviation-badge').hidden=true;}
  $('candidate-list').value=doc.candidate_id;renderCandidate(doc);setWizardResultCopy(doc);renderWizardDownloads(doc);setWizardStep(4);
-}
-function setCandidatePreviewFeedback(key=null,retry=null){
- const feedback=$('viewer-preview-feedback'),button=$('viewer-preview-retry');
- if(feedback){
-  bindText(feedback,()=>key?t(key):'');feedback.hidden=!key;
-  feedback.dataset.kind=retry?'error':'info';feedback.setAttribute('role',retry?'alert':'status');
- }
- if(button){button.hidden=!retry;button.onclick=retry?()=>void retry():null;}
-}
-function resetCandidatePreview(){
- candidatePreviewGeneration++;setCandidatePreviewFeedback();
- if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
- if($('hub-code-status'))bindText($('hub-code-status'),()=>'');
-}
-function beginCandidatePreview(clearSource=false){
- const generation=++candidatePreviewGeneration;
- if(clearSource)window.scan2cadViewer?.clear();else window.scan2cadViewer?.clearCadPreview?.();
- setCandidatePreviewFeedback('viewer.loadingModel');return generation;
-}
-function restoreCandidatePreviewEvidence(doc){
- window.scan2cadViewer?.setUnknownRegions(window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(doc)||[]);
- window.scan2cadViewer?.setObservedOpenBoundaries(window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(doc)||[]);
- window.scan2cadViewer?.setGeometryEvidence(doc.validation?.geometry_evidence||doc.lineage?.geometry_evidence||null);
 }
 const loadCandidatePreviews=createCandidatePreviewLoader({
  generation:()=>candidatePreviewGeneration,beginPreview:beginCandidatePreview,

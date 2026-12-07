@@ -1,0 +1,69 @@
+interface PreviewEvidenceDocument {
+  validation?: { geometry_evidence?: unknown } | null;
+  lineage?: { geometry_evidence?: unknown } | null;
+}
+
+interface PreviewViewer {
+  clear?(): void;
+  clearCadPreview?(): void;
+  setUnknownRegions?(regions: unknown): void;
+  setObservedOpenBoundaries?(boundaries: unknown): void;
+  setGeometryEvidence?(evidence: unknown): void;
+}
+
+export interface CandidatePreviewUiDependencies {
+  element(id: string): HTMLElement | null;
+  button(id: string): HTMLButtonElement | null;
+  bindText(element: Element | null, render: () => string): unknown;
+  translate(key: string): string;
+  incrementGeneration(): number;
+  viewer(): PreviewViewer | undefined;
+  candidateUnknownRegions(document: unknown): unknown;
+  candidateObservedOpenBoundaries(document: unknown): unknown;
+}
+
+export function createCandidatePreviewUi(deps: CandidatePreviewUiDependencies) {
+  function setFeedback(key: string | null = null, retry: (() => unknown) | null = null): void {
+    const feedback = deps.element('viewer-preview-feedback');
+    const button = deps.button('viewer-preview-retry');
+    if (feedback) {
+      deps.bindText(feedback, () => key ? deps.translate(key) : '');
+      feedback.hidden = !key;
+      feedback.dataset['kind'] = retry ? 'error' : 'info';
+      feedback.setAttribute('role', retry ? 'alert' : 'status');
+    }
+    if (button) {
+      button.hidden = !retry;
+      button.onclick = retry ? () => { void retry(); } : null;
+    }
+  }
+
+  function reset(): void {
+    deps.incrementGeneration();
+    setFeedback();
+    const scriptResult = deps.element('hub-review-script-result');
+    if (scriptResult) {
+      scriptResult.hidden = true;
+      scriptResult.onclick = null;
+    }
+    deps.bindText(deps.element('hub-code-status'), () => '');
+  }
+
+  function begin(clearSource = false): number {
+    const generation = deps.incrementGeneration();
+    const viewer = deps.viewer();
+    if (clearSource) viewer?.clear?.();
+    else viewer?.clearCadPreview?.();
+    setFeedback('viewer.loadingModel');
+    return generation;
+  }
+
+  function restoreEvidence(document: PreviewEvidenceDocument): void {
+    const viewer = deps.viewer();
+    viewer?.setUnknownRegions?.(deps.candidateUnknownRegions(document) || []);
+    viewer?.setObservedOpenBoundaries?.(deps.candidateObservedOpenBoundaries(document) || []);
+    viewer?.setGeometryEvidence?.(document.validation?.geometry_evidence || document.lineage?.geometry_evidence || null);
+  }
+
+  return { setFeedback, reset, begin, restoreEvidence };
+}
