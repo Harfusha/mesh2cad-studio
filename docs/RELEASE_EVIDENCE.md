@@ -1213,3 +1213,14 @@ On exact source HEAD `1a19c10`, `scan2cad_recovery/photo_pose.py` gained explici
 - `uv run --locked --no-sync ruff check scan2cad_recovery/photo_pose.py scan2cad_recovery/store.py`: **passed**.
 
 This verifies computational and project-bound review flows on synthetic/test data; it does not verify physical camera calibration or headset accuracy.
+
+## Photo-projection module added to strict mypy — 2026-12-07 — `e17d315`
+
+On exact source HEAD `e17d315`, the read-only photo projection module gained strict input, geometry-array and store annotations. Existing validation and fail-closed behavior remain covered by its regression tests. The CI mypy target now checks 62 source files.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/photo_projection.py`: **passed**.
+- Updated CI mypy step: **62 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_photo_projection.py tests/regression/test_photo_projection_density.py`: **50 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/photo_projection.py`: **passed**.
+
+Tests use project fixtures and synthetic geometry; no real-camera or physical-scan acceptance is claimed.
