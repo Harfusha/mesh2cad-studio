@@ -7,7 +7,7 @@ import hashlib
 import os
 import threading
 import weakref
-from typing import Tuple, Optional
+from typing import Any, Optional, Tuple
 import numpy as np
 import torch
 from .gpu_runtime import cuda_is_usable
@@ -82,7 +82,9 @@ def gpu_pairwise_dist(
 # CPU cKDTree data must be copied to an immutable snapshot, since PyTorch CPU
 # .numpy() shares the tensor storage and tensor.data can bypass _version.
 # Normal and auto kNN requests remain uncached.
-_TREE_CACHE: dict[tuple, tuple[object, int, object, int]] = {}
+_TREE_CACHE: dict[
+    tuple[object, ...], tuple[Any, int, weakref.ReferenceType[torch.Tensor], int]
+] = {}
 _TREE_CACHE_LOCK = threading.RLock()
 _TREE_CACHE_MAX_BYTES = 256 * 1024 * 1024
 
@@ -103,7 +105,7 @@ def gpu_knn(
     reference_chunk_size: int = 4096,
     algorithm: str = "auto",
     max_tiled_comparisons: int = 1,
-    stats: Optional[dict] = None,
+    stats: Optional[dict[str, Any]] = None,
     use_tree_cache: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """Use cKDTree by default; tiled PyTorch search remains an explicit option."""
@@ -189,7 +191,7 @@ def gpu_knn(
     host_to_device_bytes = 0
 
     if use_kdtree:
-        from scipy.spatial import cKDTree
+        from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
         try:
             requested_workers = int(os.environ.get("OMP_NUM_THREADS", "1"))
@@ -251,7 +253,7 @@ def gpu_knn(
             content_sha256,
         )
 
-        tree = None
+        tree: Any = None
         cache_hit = False
         with _TREE_CACHE_LOCK:
             cached = _TREE_CACHE.get(cache_key) if cache_enabled else None
@@ -323,8 +325,9 @@ def gpu_knn(
                 tie_rows |= np.any(
                     chunk_dists[:, 1:k] == chunk_dists[:, : k - 1], axis=1
                 )
-            boundary_ties = query_k > k and (chunk_dists[:, k - 1] == chunk_dists[:, k])
+            boundary_ties = np.zeros(len(queries_np), dtype=bool)
             if query_k > k:
+                boundary_ties = chunk_dists[:, k - 1] == chunk_dists[:, k]
                 tie_rows |= boundary_ties
             dists_np[query_start:query_stop] = chunk_dists[:, :k]
             idxs_np[query_start:query_stop] = chunk_idxs[:, :k]
@@ -458,39 +461,43 @@ def gpu_knn(
                 reference_start, reference_end, dtype=torch.long, device=points.device
             ).expand(len(query), -1)
 
-            candidate_distances = torch.cat((best_distances, tile_distances), dim=1)
-            candidate_indices = torch.cat((best_indices, tile_indices), dim=1)
-            keep = min(k, candidate_distances.shape[1])
+            torch_candidate_distances = torch.cat(
+                (best_distances, tile_distances), dim=1
+            )
+            torch_candidate_indices = torch.cat((best_indices, tile_indices), dim=1)
+            keep = min(k, torch_candidate_distances.shape[1])
             if self_indices is not None:
                 # When a scan has >k exact duplicate coordinates, topk can
                 # discard the requested self index before its reference tile
                 # is visited. Rank a *validated* self-map ahead of zero-distance
                 # ties, but return actual nonnegative Euclidean distances.
-                self_mask = candidate_indices == self_indices[:, None]
+                self_mask = torch_candidate_indices == self_indices[:, None]
                 ranking_distances = torch.where(
-                    self_mask, -torch.inf, candidate_distances
+                    self_mask, -torch.inf, torch_candidate_distances
                 )
             else:
-                ranking_distances = candidate_distances
-            ordered_count = min(keep + 1, candidate_distances.shape[1])
+                ranking_distances = torch_candidate_distances
+            ordered_count = min(keep + 1, torch_candidate_distances.shape[1])
             ordered_values, ordered_indices = torch.topk(
                 ranking_distances, ordered_count, dim=1, largest=False, sorted=True
             )
-            order = ordered_indices[:, :keep].clone()
-            tie_rows = torch.zeros(len(query), dtype=torch.bool, device=points.device)
+            torch_order = ordered_indices[:, :keep].clone()
+            torch_tie_rows = torch.zeros(
+                len(query), dtype=torch.bool, device=points.device
+            )
             if keep > 1:
-                tie_rows |= torch.any(
+                torch_tie_rows |= torch.any(
                     ordered_values[:, 1:keep] == ordered_values[:, : keep - 1], dim=1
                 )
             if ordered_count > keep:
-                tie_rows |= ordered_values[:, keep - 1] == ordered_values[:, keep]
-            tied_indices = candidate_indices[tie_rows]
+                torch_tie_rows |= ordered_values[:, keep - 1] == ordered_values[:, keep]
+            tied_indices = torch_candidate_indices[torch_tie_rows]
             by_index = torch.argsort(tied_indices, dim=1, stable=True)
-            tied_distances = torch.gather(ranking_distances[tie_rows], 1, by_index)
+            tied_distances = torch.gather(ranking_distances[torch_tie_rows], 1, by_index)
             by_distance = torch.argsort(tied_distances, dim=1, stable=True)[:, :keep]
-            order[tie_rows] = torch.gather(by_index, 1, by_distance)
-            best_distances = torch.gather(candidate_distances, 1, order)
-            best_indices = torch.gather(candidate_indices, 1, order)
+            torch_order[torch_tie_rows] = torch.gather(by_index, 1, by_distance)
+            best_distances = torch.gather(torch_candidate_distances, 1, torch_order)
+            best_indices = torch.gather(torch_candidate_indices, 1, torch_order)
 
         distances[query_start:query_end] = best_distances
         indices[query_start:query_end] = best_indices
@@ -578,11 +585,11 @@ class GPUPointCloud:
         local = self.points.detach().cpu().numpy().astype(np.float64)
         return self.world_transform.to_world(local)
 
-    def to_world_primitives(self, primitives):
+    def to_world_primitives(self, primitives: Any) -> Any:
         """Restore world-space positions after fitting the local float32 cloud."""
         position_keys = {"center", "centroid", "origin", "point", "apex"}
 
-        def translate(value):
+        def translate(value: Any) -> Any:
             if isinstance(value, list):
                 return [translate(item) for item in value]
             if isinstance(value, tuple):
@@ -764,7 +771,7 @@ class GPUPointCloud:
                 p_to_vp = vp - chunk
                 dot = (norm * p_to_vp).sum(dim=1, keepdim=True)
                 norm = torch.where(dot < 0, -norm, norm)
-            elif graph_neighbor_count:
+            elif graph_neighbors is not None:
                 graph_neighbors[i : i + len(chunk)] = (
                     idx[:, 1 : graph_neighbor_count + 1]
                     .detach()
