@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import hashlib, json, secrets, os, tempfile, re
 from datetime import datetime, timezone
-from typing import Any, Iterator
+from typing import Any, ContextManager, Generator
 from .artifact_registry import (
     ALLOWED_RELATIVE_PATH,
     artifact_type_for_path,
@@ -20,7 +20,7 @@ CAD_ARTIFACT_MAX_BYTES = 100_000_000
 STEP_ARTIFACT_MAX_BYTES = 256 * 1024 * 1024
 
 
-def _artifact_size_ceiling(relative):
+def _artifact_size_ceiling(relative: str) -> int:
     artifact_type = artifact_type_for_path(relative)
     if artifact_type and artifact_type.name == "raw_scan":
         return MAX_BYTES
@@ -39,7 +39,7 @@ def utc() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def sha(data: bytes):
+def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
@@ -62,11 +62,11 @@ class Store:
         self.db = self.root / "project.sqlite"
         initialize_database(self.db)
 
-    def connect(self) -> sqlite3.Connection:
+    def connect(self) -> ContextManager[sqlite3.Connection]:
         return connect_database(self.db)
 
     @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
+    def transaction(self) -> Generator[sqlite3.Connection, None, None]:
         # Reserve the SQLite write lock BEFORE checking expected_revision.
         # Concurrent updates must fail via revision CAS, not SQLITE_BUSY.
         with self.connect() as c:
@@ -195,7 +195,14 @@ class Store:
             raise Corrupt("REFERENCED_FILE_HASH_MISMATCH")
         return total
 
-    def publish(self, project_id, relative, raw, *, link_staged: bool = False):
+    def publish(
+        self,
+        project_id: str,
+        relative: str,
+        raw: bytes | str | os.PathLike[str],
+        *,
+        link_staged: bool = False,
+    ) -> str:
         # Write a private same-filesystem temporary file first, fsync, then
         # link it into the final *unique* name (no accidental overwrite).
         # A crash before publication cannot expose a partial final artifact.
@@ -204,11 +211,16 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         path = self.path(project_id, relative)  # recheck after directory creation
         ceiling = _artifact_size_ceiling(relative)
-        source = Path(raw) if isinstance(raw, (str, os.PathLike)) else None
+        if isinstance(raw, bytes):
+            source = None
+            raw_bytes: bytes | None = raw
+        else:
+            source = Path(raw)
+            raw_bytes = None
         if source is not None:
             if not source.is_file() or source.stat().st_size > ceiling:
                 raise Corrupt("ARTIFACT_SIZE_LIMIT")
-        elif len(raw) > ceiling:
+        elif raw_bytes is not None and len(raw_bytes) > ceiling:
             raise Corrupt("ARTIFACT_SIZE_LIMIT")
         if link_staged:
             # An upload already owns a private file on the target filesystem.
@@ -228,8 +240,9 @@ class Store:
         try:
             with os.fdopen(fd, "wb") as f:
                 if source is None:
-                    f.write(raw)
-                    digest.update(raw)
+                    assert raw_bytes is not None
+                    f.write(raw_bytes)
+                    digest.update(raw_bytes)
                 else:
                     copied = 0
                     with source.open("rb") as src:
