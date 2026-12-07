@@ -53,6 +53,15 @@ export interface StudioState {
   workflowBusy: boolean;
 }
 
+export function selectStudioAsset(state: StudioState, asset: StudioAsset): void {
+  state.frame = null;
+  state.asset = asset;
+  if (!Array.isArray(state.pendingMultiscanAssetIds) || !state.pendingMultiscanAssetIds.includes(asset.asset_id)) {
+    state.pendingMultiscanAssetIds = null;
+    state.pendingMultiscanCalibratedIds = null;
+  }
+}
+
 export function createStudioState(): StudioState {
   return {
     project: null,

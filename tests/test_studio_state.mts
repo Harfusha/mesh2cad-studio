@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createStudioState } from "../web/app/studio-state.mts";
+import { createStudioState, selectStudioAsset } from "../web/app/studio-state.mts";
 
 test("studio state starts with explicit nullable records and empty collections", () => {
   const state = createStudioState();
@@ -20,4 +20,25 @@ test("studio state starts with explicit nullable records and empty collections",
   assert.equal(state.cadReconstructionAvailable, null);
   assert.equal(state.smartReconstructionAvailable, null);
   assert.equal(state.smartGpuReconstructionAvailable, null);
+});
+
+test("selecting an asset clears frame and preserves only matching multiscan state", () => {
+  const state = createStudioState();
+  state.frame = { frame_id: "old" };
+  state.pendingMultiscanAssetIds = ["scan-a", "scan-b"];
+  state.pendingMultiscanCalibratedIds = ["scan-a"];
+  const asset = { asset_id: "scan-b", original_name: "part.ply", calibrated: false };
+
+  selectStudioAsset(state, asset);
+
+  assert.equal(state.asset, asset);
+  assert.equal(state.frame, null);
+  assert.deepEqual(state.pendingMultiscanAssetIds, ["scan-a", "scan-b"]);
+  assert.deepEqual(state.pendingMultiscanCalibratedIds, ["scan-a"]);
+
+  selectStudioAsset(state, { asset_id: "scan-c", original_name: "other.ply", calibrated: false });
+
+  assert.equal(state.asset?.asset_id, "scan-c");
+  assert.equal(state.pendingMultiscanAssetIds, null);
+  assert.equal(state.pendingMultiscanCalibratedIds, null);
 });

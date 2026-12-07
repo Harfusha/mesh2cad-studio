@@ -42,6 +42,7 @@ import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, se
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
 import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
 import { createScaleControls } from './dist/app/scale-controls.mjs';
+import { selectStudioAsset } from './dist/app/studio-state.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -531,8 +532,8 @@ function renderPhotoAnnotationList(){
  renderPhotoAnnotationListModule({document,list:$('photo-annotation-list'),annotations:photoAnnotationState.annotations,
   bindText,annotationTypeLabel:photoAnnotationTypeLabel,translate:(key,params)=>t(key,params),updateControls:updatePhotoPoseControls});
 }
-function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=a;const editor=$('editor-panel');if(editor)editor.dataset.pcvrAssetId=a.asset_id;
- if(!Array.isArray(state.pendingMultiscanAssetIds)||!state.pendingMultiscanAssetIds.includes(a.asset_id)){state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;}clearDraft();
+function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();window.scan2cadViewer?.clear();selectStudioAsset(state,a);const editor=$('editor-panel');if(editor)editor.dataset.pcvrAssetId=a.asset_id;
+ clearDraft();
  document.querySelectorAll('.scale-preset-btn').forEach(btn=>{btn.classList.remove('is-selected');btn.setAttribute('aria-pressed','false')});
  for(const id of ['wizard-scale-input','wizard-scale-reference','wizard-custom-scale-input','wizard-custom-scale-reference'])if($(id))$(id).value='';
  if($('wizard-custom-scale-panel'))$('wizard-custom-scale-panel').hidden=true;
