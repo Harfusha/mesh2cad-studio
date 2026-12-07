@@ -1299,6 +1299,24 @@ On exact source HEAD `dc7c7fe7ecfa410f9a282ac11c84ad0985a4c0d4`, `uv run --locke
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
 
+## Quest adaptive supplement added to strict mypy — 2026-12-07 — `a0b2920`
+
+On exact source HEAD `a0b292060fd9c672e15f95ca256b510bfa53225f`, adaptive Quest coverage gained strict input, frame and result types. SciPy lacks typing metadata in the locked environment; ignores are limited to its three imports. Point filtering, view corroboration and coverage output behavior remain covered by existing tests.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_adaptive_supplement.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 67 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_adaptive_supplement.py tests/test_quest_live.py`: **24 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_adaptive_supplement.py`: **passed**.
+- Owned-file `git diff --check`: **passed**.
+
+No physical scan or headset result is implied.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `a0b2920`
+
+On exact source HEAD `a0b292060fd9c672e15f95ca256b510bfa53225f`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,064 errors across 92 of 199 source files**. Selected strict CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
 ## Quest marker tracking added to strict mypy — 2026-12-07 — `84af98d`
 
 On exact source HEAD `84af98d5d907880482fcef3a105e1ae0afef6052`, Quest marker parsing and stereo tracking now have strict JSON-boundary and result annotations. Validation behavior and wire fields remain unchanged. The stale static source assertion was updated to recognize the annotated replay-timestamp state.
