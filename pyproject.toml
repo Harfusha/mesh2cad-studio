@@ -103,6 +103,7 @@ follow_imports = "silent"
 [[tool.mypy.overrides]]
 module = [
     "scan2cad_recovery.adaptive.contracts",
+    "scan2cad_recovery.adaptive.decision.learning",
     "scan2cad_recovery.analysis_worker",
     "scan2cad_recovery.assembly_separator",
     "scan2cad_recovery.auto_family_classifier",

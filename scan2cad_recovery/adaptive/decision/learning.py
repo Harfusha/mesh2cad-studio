@@ -44,6 +44,7 @@ class ReconstructionTelemetryLogger:
 
     def __init__(self, log_dir: Path | str | None = None) -> None:
         self.records: list[ReconstructionStepRecord] = []
+        self.log_path: Path | None
         if log_dir is not None:
             self.log_path = Path(log_dir) / "reconstruction_telemetry.jsonl"
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
