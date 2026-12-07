@@ -37,6 +37,7 @@ import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.m
 import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
 import { createManualCutSuggestAction } from './dist/app/manual-cut-suggest-action.mjs';
 import { createManualCutPointPicker } from './dist/app/manual-cut-point-picker.mjs';
+import { createFixtureScanUpload } from './dist/app/fixture-scan-upload.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2184,13 +2185,16 @@ if($('clean-show-after'))$('clean-show-after').onclick=()=>window.scan2cadViewer
 if($('clean-confirm-faces'))$('clean-confirm-faces').onchange=()=>{
  $('clean-confirm').checked=false;$('clean-accept').disabled=true;
 };
-if($('clean-fixture-upload'))$('clean-fixture-upload').onclick=()=>run(async()=>{
- const file=$('clean-fixture-file').files[0];if(!state.project||!file)throw localizedError(()=>(t("copy.choose.a.stand.scan.and.project")));
- const part=$('clean-part').value,selectedAsset=$('asset-list').value;
- const output=await api(`/projects/${state.project.id}/upload?expected_revision=${revision()}&filename=${encodeURIComponent(file.name)}`,'POST',await file.arrayBuffer(),true);
- updateRevision(output.revision);await refreshAssets();$('clean-fixture').value=output.asset_id;$('clean-part').value=part;$('asset-list').value=selectedAsset;
- report(()=>t("app.module.stand.scan.saved.in.the.project.confirm.its"));
+const uploadFixtureScan=createFixtureScanUpload({
+ projectId:()=>state.project?.id,
+ file:()=>$('clean-fixture-file').files[0]||null,
+ revision,partId:()=>$('clean-part').value,selectedAssetId:()=>$('asset-list').value,
+ upload:(path,body)=>api(path,'POST',body,true),updateRevision,refreshAssets,
+ selectFixture:id=>{$('clean-fixture').value=id;},selectPart:id=>{$('clean-part').value=id;},selectAsset:id=>{$('asset-list').value=id;},
+ reportSaved:()=>report(()=>t("app.module.stand.scan.saved.in.the.project.confirm.its")),
+ missingInputError:()=>localizedError(()=>(t("copy.choose.a.stand.scan.and.project")))
 });
+if($('clean-fixture-upload'))$('clean-fixture-upload').onclick=()=>run(uploadFixtureScan);
 if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
  if(!state.project)throw localizedError(()=>(t("app.module.choose.a.project.first")));
  if($('cleaning-kind').value==='region')resetCleaningRegionsForAsset();
