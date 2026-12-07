@@ -1576,3 +1576,17 @@ On exact source HEAD `01b5fc648c98f5c508b9f185c7aab8ce519c641d`, the analysis su
 On exact source HEAD `01b5fc648c98f5c508b9f185c7aab8ce519c641d`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,941 errors across 79 of 199 source files**. This is down from 1,942 errors across 80 files at `f9101bf`; selected CI coverage remains partial.
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (183), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+## Adaptive contracts added to strict mypy — 2026-12-07 — `dcc0da7`
+
+On exact source HEAD `dcc0da7f45f4fb93678c0bfe8b43bcedfc875795`, the adaptive mesh contract now narrows non-callable vertex/face attributes directly before checking mesh emptiness. This preserves existing validation results while making the required mesh values visible to strict typing.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/adaptive/contracts.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 82 source files.
+- Focused adaptive CAD quality and reconstruction geometry cases: **7 passed, 28 deselected**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/contracts.py` and owned-file `git diff --check`: **passed**.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `dcc0da7`
+
+On exact source HEAD `dcc0da7f45f4fb93678c0bfe8b43bcedfc875795`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,940 errors across 78 of 199 source files**. This is down from 1,941 errors across 79 files at `01b5fc6`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (183), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
