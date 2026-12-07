@@ -2007,6 +2007,16 @@ On exact source HEAD `19d27fec7ad22b0c654cd9da5e2a6807e196e700`, the bounded vox
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,502 errors across 23 of 199 source files**, down from 1,521 across 24 files at `fcf12e0`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Viewer preview helpers added to strict mypy — 2026-12-08 — `3b067ef`
+
+On exact source HEAD `3b067ef05cdd6ffd9da8ae4a4e7d36ad56cb5e46`, feature bindings, ROI/cache maps, and preview result objects have explicit types. Randomized feature and bulk selections retain their existing NumPy/list values and deterministic seeded behavior; OCP/SciPy typing gaps are ignored only at their imports. The viewer preview module now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/viewer_preview.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_cad_feature_preview.py tests/regression/test_viewer_visibility.py tests/test_viewer_mesh_binding_selection.py tests/test_feature_aware_preview.py`: **43 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/viewer_preview.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,483 errors across 22 of 199 source files**, down from 1,502 across 23 files at `19d27fe`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
 
 On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
