@@ -7,15 +7,20 @@ or evidence that a user-supplied transform is geometrically correct.
 from __future__ import annotations
 import json
 import math
+import sqlite3
 import numpy as np
-from .store import Conflict, Corrupt
+from collections.abc import Sequence
+from typing import Any
+from .store import Conflict, Corrupt, Store
 
 
 class RegistrationError(ValueError):
     pass
 
 
-def rigid_matrix(rotation_deg, translation_mm) -> list[list[float]]:
+def rigid_matrix(
+    rotation_deg: Sequence[int | float], translation_mm: Sequence[int | float]
+) -> list[list[float]]:
     if (
         len(rotation_deg) != 3
         or len(translation_mm) != 3
@@ -43,8 +48,8 @@ def rigid_matrix(rotation_deg, translation_mm) -> list[list[float]]:
 
 
 def verify_document(
-    doc: dict, source_sha256: str | None = None, scale: float | None = None
-) -> dict:
+    doc: dict[str, Any], source_sha256: str | None = None, scale: float | None = None
+) -> dict[str, Any]:
     try:
         if (
             not isinstance(doc, dict)
@@ -82,7 +87,9 @@ def verify_document(
         raise RegistrationError("FRAME_DOCUMENT_INVALID") from exc
 
 
-def transform_points(points_mm: np.ndarray, doc: dict | None) -> np.ndarray:
+def transform_points(
+    points_mm: np.ndarray, doc: dict[str, Any] | None
+) -> np.ndarray:
     if doc is None:
         return points_mm
     verify_document(doc)
@@ -97,8 +104,13 @@ def transform_points(points_mm: np.ndarray, doc: dict | None) -> np.ndarray:
 
 
 def registered_document(
-    store, c, pid: str, asset_id: str, source_sha256: str, scale: float
-) -> tuple[dict | None, str | None]:
+    store: Store,
+    c: sqlite3.Connection,
+    pid: str,
+    asset_id: str,
+    source_sha256: str,
+    scale: float,
+) -> tuple[dict[str, Any] | None, str | None]:
     row = c.execute(
         "SELECT * FROM registrations WHERE asset_id=? AND project_id=?", (asset_id, pid)
     ).fetchone()
@@ -120,7 +132,7 @@ def registered_document(
         raise Corrupt("FRAME_REGISTRATION_PROVENANCE_INVALID") from exc
 
 
-def propose_automatic_frame(points_mm: np.ndarray) -> dict:
+def propose_automatic_frame(points_mm: np.ndarray) -> dict[str, Any]:
     """Deterministic PCA-based automatic frame alignment proposal.
 
     Computes principal geometric axes and centroid to suggest PART_LOCAL orientation.
