@@ -1068,4 +1068,14 @@ On source HEAD `c4cc1cda85f340e66d4efcfdf1be99b7e371346b`, the local terminal We
 
 This verifies the local route and native ConPTY process behavior. It does not verify installed desktop packaging or external OpenCode CLI integration.
 
+## Artifact registry added to strict mypy — 2026-12-07 — `59c15df`
+
+On source HEAD `59c15df089d79274444f793d15e890a7af11dd22`, the artifact path/type/size registry is included in CI strict mypy; the selection checks **52 source files**.
+
+- The exact CI command completed with **no issues found in 52 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/artifact_registry.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_review_only_mesh_artifact.py`: **3 passed**, one upstream Starlette/httpx warning, 0.24 s.
+
+This verifies the review-only mesh and CAD document path classifications and size policy. It does not represent a full project strict-mypy audit.
+
 
