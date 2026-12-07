@@ -1707,3 +1707,16 @@ On exact source HEAD `088f1e66ebc180c1177bb3c5a57a6c081fe4498d`, the vision assi
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `088f1e6`
 
 On exact source HEAD `088f1e66ebc180c1177bb3c5a57a6c081fe4498d`, the full-package strict run found **1,926 errors across 69 of 199 source files**, down from 1,929 across 70 files at `b8c567b`. The CI selection passes but does not represent whole-package strictness.
+
+## Planar patch interfaces added to strict mypy — 2026-12-07 — `ab90acc`
+
+On exact source HEAD `ab90acc43565087bb3445d875bad24338b0d683b`, the planar patch and export-selection helpers now declare typed mapping collections. Their returned dictionaries and face-selection behavior are unchanged.
+
+- CI strict mypy command: **passed**, reporting 92 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_planar_patch_geometry.py tests/test_geometry_evidence.py tests/test_planar_height_levels.py`: **88 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/planar_patches.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,923 errors across 68 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `ab90acc`
+
+On exact source HEAD `ab90acc43565087bb3445d875bad24338b0d683b`, the full-package strict run found **1,923 errors across 68 of 199 source files**, down from 1,926 across 69 files at `088f1e6`. The CI selection passes but does not represent whole-package strictness.
