@@ -44,7 +44,7 @@ import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderS
 import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
-import { invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/manual-region-review.mjs';
+import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2062,18 +2062,10 @@ function clearCleaningHistory(){
  renderCleaningRegionStrokes();
 }
 function invalidateCleaningReview({keepPicker=false}={}){
- configureSymmetryMapControls(null);
- cleanGeneration++;
- if(!keepPicker)window.scan2cadViewer?.cancelPointSelection();
- if(!state.cleanWorkflow)return;
- state.cleanWorkflow=null;
- $('clean-confirm').checked=false;$('clean-accept').disabled=true;$('clean-confirm-wrap').hidden=true;
- $('clean-mask-controls').hidden=true;$('clean-mask-controls').replaceChildren();
- $('clean-comparison').hidden=true;
- $('clean-adjust').hidden=true;$('clean-axis-controls').hidden=true;$('clean-plane-controls').hidden=true;
- cleanState.axisOrigin=null;cleanState.axisDirection=null;cleanState.crossNormals=null;
- bindText($('clean-review'),()=>t("app.invalidateCleaningReview.selection.changed.create.a.new.proposal.for.review"));
- window.scan2cadViewer?.clearProposalPreview();window.scan2cadViewer?.clearAxisGizmo();
+ invalidateCleaningReviewModule({
+  state,cleanState,element:id=>$(id),bindText,translate:key=>t(key),
+  configureSymmetryMapControls,viewer:()=>window.scan2cadViewer,incrementGeneration:()=>{cleanGeneration++;},
+ },{keepPicker});
 }
 function invalidateSymmetryForCalibration(assetId){
  const proposal=state.cleanWorkflow;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { invalidateManualRegionReview } from "../web/dist/app/manual-region-review.mjs";
+import { invalidateCleaningReview, invalidateManualRegionReview } from "../web/dist/app/cleaning-review-invalidation.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; checked: boolean; text?: string };
 
@@ -56,4 +56,38 @@ test("missing workflow only advances generation and cancels point selection", ()
   const harness = createHarness(null);
   harness.run();
   assert.deepEqual(harness.calls, ["generation", "cancel-point"]);
+});
+
+test("cleaning review invalidation resets candidate confirmation and symmetry state", () => {
+  const workflow = { kind: "ROTATIONAL_AXIS", status: "REVIEW_REQUIRED", mesh_review: { candidate: true } };
+  const state = { cleanWorkflow: workflow };
+  const cleanState = { axisOrigin: [1, 2, 3], axisDirection: [0, 0, 1], crossNormals: [[1, 0, 0], [0, 1, 0]] };
+  const elements = new Map<string, FakeElement & { replaceChildren(): void; cleared?: boolean }>();
+  const get = (id: string) => {
+    let element = elements.get(id);
+    if (!element) { element = { hidden: false, disabled: false, checked: true, replaceChildren() { this.cleared = true; } }; elements.set(id, element); }
+    return element;
+  };
+  const calls: string[] = [];
+
+  invalidateCleaningReview({
+    state,
+    cleanState,
+    element: id => get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: key => key,
+    configureSymmetryMapControls: kind => calls.push(`symmetry:${String(kind)}`),
+    viewer: () => ({ cancelPointSelection: () => calls.push("cancel-point"), clearProposalPreview: () => calls.push("clear-preview"), clearAxisGizmo: () => calls.push("clear-axis") }),
+    incrementGeneration: () => calls.push("generation"),
+  });
+
+  assert.equal(state.cleanWorkflow, null);
+  assert.equal(cleanState.axisOrigin, null);
+  assert.equal(cleanState.axisDirection, null);
+  assert.equal(cleanState.crossNormals, null);
+  assert.equal(get("clean-confirm").checked, false);
+  assert.equal(get("clean-accept").disabled, true);
+  assert.equal(get("clean-mask-controls").cleared, true);
+  assert.equal(get("clean-review").text, "app.invalidateCleaningReview.selection.changed.create.a.new.proposal.for.review");
+  assert.deepEqual(calls, ["symmetry:null", "generation", "cancel-point", "clear-preview", "clear-axis"]);
 });
