@@ -8,6 +8,7 @@ Zero-distortion assumption and app-provided poses must be calibrated on Quest.
 from __future__ import annotations
 
 from io import BytesIO
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -16,17 +17,17 @@ from .quest_capture_region import CaptureRegion
 
 
 def dense_review_points(
-    left: dict,
-    right: dict,
+    left: dict[str, Any],
+    right: dict[str, Any],
     left_jpeg: bytes,
     right_jpeg: bytes,
     *,
     max_points: int = 1400,
-    optical_calibration: dict | None = None,
-    environment_filter: dict | None = None,
+    optical_calibration: dict[str, Any] | None = None,
+    environment_filter: dict[str, Any] | None = None,
     reference_points_mm: list[float] | np.ndarray | None = None,
     region: CaptureRegion | None = None,
-) -> dict:
+) -> dict[str, Any]:
     base = {
         "status": "PREVIEW_UNAVAILABLE",
         "coordinate_frame": "UNITY_OBJECT_LOCAL_MM",
@@ -91,7 +92,7 @@ def dense_review_points(
             )
         sx, sy = width / original_w, height / original_h
 
-        def intrinsic(frame: dict) -> np.ndarray:
+        def intrinsic(frame: dict[str, Any]) -> np.ndarray:
             k = frame["intrinsics"]
             return np.asarray(
                 [
@@ -189,8 +190,12 @@ def dense_review_points(
             speckleRange=1,
             disp12MaxDiff=2,
         )
-        left_matcher = cv2.StereoSGBM_create(minDisparity=0, **common)
-        right_matcher = cv2.StereoSGBM_create(minDisparity=-disparity_count, **common)
+        left_matcher = cv2.StereoSGBM_create(  # type: ignore[attr-defined]
+            minDisparity=0, **common
+        )
+        right_matcher = cv2.StereoSGBM_create(  # type: ignore[attr-defined]
+            minDisparity=-disparity_count, **common
+        )
         disparity_left = (
             left_matcher.compute(rectified_left, rectified_right).astype(np.float32)
             / 16.0
@@ -254,8 +259,8 @@ def dense_review_points(
             return {**base, "reason": "DENSE_POINTS_OUTSIDE_OBJECT_ENVELOPE"}
         millimeters = points * 1000.0
         cells = np.floor(millimeters / 2).astype(np.int64)
-        _, first = np.unique(cells, axis=0, return_index=True)
-        kept = millimeters[np.sort(first)]
+        _, first_indices = np.unique(cells, axis=0, return_index=True)
+        kept = millimeters[np.sort(first_indices)]
         if len(kept) > max_points:
             sample = np.linspace(0, len(kept) - 1, max_points, dtype=int)
             kept = kept[sample]
