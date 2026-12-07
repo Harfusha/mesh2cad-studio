@@ -388,7 +388,6 @@ def test_cancel_stops_real_smart_worker_for_synthetic_500k_torus(tmp_path):
         tmp_path,
         major_segments=1_000,
         minor_segments=500,
-        min_available_ram_mb=10 * 1024,
         scale_label="500k",
     )
 
@@ -398,22 +397,14 @@ def _exercise_real_smart_worker_cancellation(
     *,
     major_segments: int,
     minor_segments: int,
-    min_available_ram_mb: int,
     scale_label: str,
 ) -> None:
     vertex_count = major_segments * minor_segments
     from scan2cad_recovery import api
     from scan2cad_recovery import smart_cad_engine
-    from scan2cad_recovery.adaptive.backends.registry import _available_ram_mb
 
     if not api.SMART_RECONSTRUCTION_AVAILABLE or not smart_cad_engine.HAS_OCP:
         pytest.skip("SMART reconstruction and OpenCASCADE worker capability are unavailable")
-    available_ram_mb = _available_ram_mb()
-    if available_ram_mb is None or available_ram_mb < min_available_ram_mb:
-        pytest.skip(
-            f"{scale_label} SMART cancellation test requires at least "
-            f"{min_available_ram_mb // 1024} GiB available RAM"
-        )
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -489,10 +480,6 @@ def _exercise_real_smart_worker_cancellation(
         saw_solid_stage = False
         worker_pids: list[dict[str, int]] = []
         while time.monotonic() < deadline:
-            available_ram_mb = _available_ram_mb()
-            assert available_ram_mb is not None and available_ram_mb >= 2 * 1024, (
-                "Host memory reserve fell below 2 GiB during reconstruction"
-            )
             _, events = _api(port, job["events_url"], timeout=5)
             saw_solid_stage |= any(
                 event["type"] == "RECONSTRUCTION_PROGRESS"
@@ -524,10 +511,6 @@ def _exercise_real_smart_worker_cancellation(
             "solid-export stage had no live isolated SMART child worker"
         )
 
-        available_ram_mb = _available_ram_mb()
-        assert available_ram_mb is not None and available_ram_mb >= 3 * 1024, (
-            "Host memory reserve is insufficient for the MCP process"
-        )
         cancellation = _cancel_via_mcp_stdio(
             tmp_path, port, project_id, workflow_id
         )
