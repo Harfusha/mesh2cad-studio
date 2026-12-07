@@ -1997,6 +1997,16 @@ On exact source HEAD `fcf12e08d94a3e5883081d532cb4701afed9dba9`, request validat
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,521 errors across 24 of 199 source files**, down from 1,538 across 25 files at `22d135a`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Mesh acceleration added to strict mypy — 2026-12-08 — `19d27fe`
+
+On exact source HEAD `19d27fec7ad22b0c654cd9da5e2a6807e196e700`, the bounded voxel-cluster result and optional PyMeshLab boundary have explicit annotations. The CUDA clustering closure now narrows the optional Torch module itself before GPU calls, keeping the existing CPU fallback and retry path intact. No GPU speedup is claimed by this typing change or the regression tests. The module now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/mesh_acceleration.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_mesh_acceleration.py tests/test_mesh_acceleration_branches.py`: **62 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/mesh_acceleration.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,502 errors across 23 of 199 source files**, down from 1,521 across 24 files at `fcf12e0`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
 
 On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
