@@ -13,6 +13,7 @@ import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCle
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
 import { createDesignAroundActions } from './dist/app/design-around-actions.mjs';
+import { createCleaningDerivedSourceAction } from './dist/app/cleaning-derived-source.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -2463,27 +2464,21 @@ if($('clean-confirm'))$('clean-confirm').onchange=()=>{
  const requiresMesh=meshKinds.includes(kind),outlier=kind==='STATISTICAL_OUTLIER_REMOVAL';
  $('clean-accept').disabled=!$('clean-confirm').checked||!state.cleanWorkflow||state.cleanWorkflow.status!=='REVIEW_REQUIRED'||cleanState.axisDirty||!(requiresMesh||outlier)||(requiresMesh&&!$('clean-confirm-faces').checked)||(requiresMesh&&!state.cleanWorkflow.mesh_review?.mask_sha256);
 };
-async function useCandidateForCleaning(candidateId){
- const projectId=state.project.id,sourceAssetId=state.asset?.asset_id;
- const derived=await api(`/projects/${projectId}/cad/candidates/${candidateId}/derived-source`,'POST',{expected_revision:revision()});
- if(state.project?.id!==projectId)return;
- if(!['CREATED','ALREADY_EXISTS'].includes(derived.status))throw localizedError(()=>(t("app.useCandidateForCleaning.the.model.could.not.be.prepared.for.further")));
- updateRevision(derived.revision);
- if(state.asset?.asset_id!==sourceAssetId){report(()=>t("app.useCandidateForCleaning.the.model.is.saved.in.the.project.select"));return}
- invalidateCleaningReview();const assets=await refreshAssets();
- if(state.project?.id!==projectId||state.asset?.asset_id!==sourceAssetId)return;
- const asset=assets.find(x=>x.asset_id===derived.asset_id);
- if(!asset)throw localizedError(()=>(t("app.useCandidateForCleaning.the.derived.model.was.not.found")));$('asset-list').value=asset.asset_id;selectAsset(asset);resetCleaningRegionsForAsset();
- bindText($('wizard-stat-name'),()=>t("copy.model")+asset.original_name);bindText($('wizard-stat-details'),()=>t("app.module.derived.model.in.mm.this.is.not.a"));
- $('cleaning-kind').value='manual';cleaningModeChanged();setWizardStep(2);$('scan-cleaning-panel').open=true;
- $('scan-cleaning-panel').scrollIntoView({behavior:'smooth',block:'start'});
- bindText($('clean-review'),()=>t("app.useCandidateForCleaning.propose.or.select.a.boundary.for.the.next"));
- const generation=cleanGeneration;
- try{await loadAssetPreview(asset.asset_id,{cleaning:true,generation})}
- catch{if(generation===cleanGeneration)report(()=>t("app.useCandidateForCleaning.the.model.is.ready.but.its.preview.could"));return}
- if(generation===cleanGeneration)report(()=>t("app.useCandidateForCleaning.the.model.is.ready.for.further.manual.editing"));
-}
-if($('clean-accept'))$('clean-accept').onclick=()=>run(async()=>{
+const useCandidateForCleaning=createCleaningDerivedSourceAction({
+ projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,generation:()=>cleanGeneration,
+ revision,api,updateRevision,localizedError,translate:key=>t(key),report,invalidateCleaningReview,refreshAssets,
+ setAssetSelection:assetId=>{$('asset-list').value=assetId;},selectAsset,resetCleaningRegions:resetCleaningRegionsForAsset,
+ showDerivedAsset:originalName=>{
+  bindText($('wizard-stat-name'),()=>t('copy.model')+originalName);
+  bindText($('wizard-stat-details'),()=>t('app.module.derived.model.in.mm.this.is.not.a'));
+ },
+ selectManualCleaning:()=>{$('cleaning-kind').value='manual';cleaningModeChanged();},
+ openCleaningWorkflow:()=>{
+  setWizardStep(2);$('scan-cleaning-panel').open=true;
+  $('scan-cleaning-panel').scrollIntoView({behavior:'smooth',block:'start'});
+ },
+ setReviewMessage:render=>bindText($('clean-review'),render),loadAssetPreview,
+});if($('clean-accept'))$('clean-accept').onclick=()=>run(async()=>{
  const current=state.cleanWorkflow;if(!state.project||!current?.workflow_id||!$('clean-confirm').checked||cleanState.axisDirty)throw localizedError(()=>(t("app.module.review.and.preview.the.edited.proposal.again.first")));
  if(!current.proposal_sha256||current.proposal_revision!==revision())throw localizedError(()=>(t("app.module.the.proposal.is.out.of.date.preview.and")));
  const body={expected_revision:revision(),confirmed:true,proposal_sha256:current.proposal_sha256};
