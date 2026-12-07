@@ -1957,6 +1957,20 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Scan unit normalization added to strict mypy — 2026-12-07 — `5ca6a0f`
+
+On exact source HEAD `5ca6a0fa0c5051c455a5e034d31ff28118bea53e`, `normalize_scan_points` accepts `ArrayLike`, returns float64 NumPy points, and carries provenance/uncertainty as read-only string-keyed mappings. Runtime conversion and calibration behavior are unchanged. CI runs a strict check for this shared coordinate-normalization boundary.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/scan_units.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/regression/test_scan_unit_normalization.py tests/test_scan_cleaning_mcp.py tests/test_quest_adaptive_supplement.py tests/test_multiscan_workflow.py -k "not multiscan_workflow or different_source_unit_scales_are_compatible_after_conversion_to_mm or different_unit_scales_with_same_physical_geometry_are_accepted"`: **53 passed, 51 deselected**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/scan_units.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,777 errors across 51 of 199 source files**, down from 1,785 across 53 files at `0bea399`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `5ca6a0f`
+
+On exact source HEAD `5ca6a0fa0c5051c455a5e034d31ff28118bea53e`, the full-package strict run found **1,777 errors across 51 of 199 source files**, down from 1,785 across 53 files at `0bea399`.
+
 ## Command launcher added to strict mypy — 2026-12-07 — `d6415d9`
 
 On exact source HEAD `d6415d9aece61a956e929fabd7f7dd4cffe6dc8c`, the explicit `server`, `reconstruct` and `workflow` dispatch entrypoint is covered by the general CI strict selection. Locally typed callable boundaries constrain the existing untyped server and reconstruction CLI imports; the server's `None` return continues to map to exit code 0.
