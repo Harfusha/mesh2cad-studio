@@ -1520,3 +1520,17 @@ On exact source HEAD `716bb31d4af9375fd4569d18e0db0bb0f92b5e5c`, the already str
 - No Python source changed in this checkpoint; latest whole-package result remains **1,974 errors across 83 of 199 files** at `3366052`.
 
 Observation/archive tests do not establish Unity or physical Quest acceptance.
+## Multiscan state added to strict mypy — 2026-12-07 — `834c790`
+
+On exact source HEAD `834c790e2bb5f9b62a1df3bb4dbfdf309a0365b3`, the shared alignment-view record builder now has explicit transform, pairwise-record and result types. Persisted keys and alignment decisions are unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/multiscan_state.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 78 source files.
+- Focused alignment repair/suggestion cases in `tests/test_multiscan_workflow.py`: **4 passed, 49 deselected**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/multiscan_state.py` and owned-file `git diff --check`: **passed**.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `834c790`
+
+On exact source HEAD `834c790e2bb5f9b62a1df3bb4dbfdf309a0365b3`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,970 errors across 82 of 199 source files**. This is down from 1,974 errors across 83 files at `3366052`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
