@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCandidatePreviewUi, type CandidatePreviewUiDependencies } from '../web/app/candidate-preview-ui.mts';
+import type { CandidatePreviewDocument } from '../web/app/candidate-preview.mts';
 
 class ElementMock {
   hidden = false;
@@ -62,4 +63,11 @@ test('restore applies candidate unknown, boundary, and geometry evidence', () =>
   const subject = fixture();
   subject.ui.restoreEvidence({ validation: { geometry_evidence: { observed: true } } });
   assert.deepEqual(subject.assigned, [['unknown'], ['boundary'], { observed: true }]);
+});
+
+test('restore accepts candidate documents without optional evidence', () => {
+  const subject = fixture();
+  const candidate: CandidatePreviewDocument = { candidate_id: 'candidate-a' };
+  subject.ui.restoreEvidence(candidate);
+  assert.deepEqual(subject.assigned, [['unknown'], ['boundary'], null]);
 });

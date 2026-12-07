@@ -1,4 +1,9 @@
-export interface CandidatePreviewDocument {
+export interface CandidatePreviewEvidence {
+  validation?: { geometry_evidence?: unknown } | null;
+  lineage?: { geometry_evidence?: unknown } | null;
+}
+
+export interface CandidatePreviewDocument extends CandidatePreviewEvidence {
   candidate_id: string;
 }
 

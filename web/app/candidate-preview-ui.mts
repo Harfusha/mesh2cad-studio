@@ -1,7 +1,4 @@
-interface PreviewEvidenceDocument {
-  validation?: { geometry_evidence?: unknown } | null;
-  lineage?: { geometry_evidence?: unknown } | null;
-}
+import type { CandidatePreviewEvidence } from './candidate-preview.mjs';
 
 interface PreviewViewer {
   clear?(): void;
@@ -58,7 +55,7 @@ export function createCandidatePreviewUi(deps: CandidatePreviewUiDependencies) {
     return generation;
   }
 
-  function restoreEvidence(document: PreviewEvidenceDocument): void {
+  function restoreEvidence(document: CandidatePreviewEvidence): void {
     const viewer = deps.viewer();
     viewer?.setUnknownRegions?.(deps.candidateUnknownRegions(document) || []);
     viewer?.setObservedOpenBoundaries?.(deps.candidateObservedOpenBoundaries(document) || []);
