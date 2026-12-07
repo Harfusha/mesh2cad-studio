@@ -2255,7 +2255,7 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
   current.kind==='MIRROR_PLANE'?{...common,kind:'MIRROR_PLANE',fields:planeFields}:
   current.kind==='MIRROR_CROSS'?{...common,kind:'MIRROR_CROSS',axisOrigin:cleanState.axisOrigin,normals:cleanState.crossNormals,translation,rotation}:
   {...common,kind:'ROTATIONAL_AXIS',axisOrigin:cleanState.axisOrigin,axisDirection:cleanState.axisDirection,translation,rotation};
- const request=buildCleaningResumeRequest(input,key=>localizedError(()=>t(({ 
+ const request=buildCleaningResumeRequest(input,key=>localizedError(()=>t(({
   'select-boundary':"app.module.select.the.boundary.point.and.direction",
   'cut-plane':"app.module.check.the.boundary.point.and.direction",
   'removal-location':"app.module.mark.at.least.one.location.for.removal",
