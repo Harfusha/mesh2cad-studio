@@ -301,14 +301,11 @@ class DecisionEngine:
         llm_res = query_local_reasoning(prompt, timeout_s=1.5)
         lat_ms = (time.perf_counter() - t0) * 1000.0
 
-        if llm_res and isinstance(llm_res, dict):
+        if isinstance(llm_res, dict) and llm_res:
             chosen = str(llm_res.get("selected", "")).strip()
             conf_ok, conf_val = _parse_strict_confidence(llm_res.get("confidence"))
-            receipt = (
-                llm_res.get("_model_receipt")
-                if isinstance(llm_res.get("_model_receipt"), dict)
-                else {}
-            )
+            receipt_value = llm_res.get("_model_receipt")
+            receipt = receipt_value if isinstance(receipt_value, dict) else {}
             if chosen in options and conf_ok and conf_val >= 0.5:
                 return DecisionResponse(
                     selected_option=chosen,
@@ -370,14 +367,11 @@ class DecisionEngine:
             t0 = time.perf_counter()
             v_res = query_local_vision(image_roi, v_prompt, timeout_s=2.0)
             lat_ms = (time.perf_counter() - t0) * 1000.0
-            if v_res and isinstance(v_res, dict):
+            if isinstance(v_res, dict) and v_res:
                 cand_cause = str(v_res.get("cause", "")).strip().upper()
                 conf_ok, conf_val = _parse_strict_confidence(v_res.get("confidence"))
-                receipt = (
-                    v_res.get("_model_receipt")
-                    if isinstance(v_res.get("_model_receipt"), dict)
-                    else {}
-                )
+                receipt_value = v_res.get("_model_receipt")
+                receipt = receipt_value if isinstance(receipt_value, dict) else {}
                 if (
                     cand_cause in {e.value for e in FailureCause}
                     and conf_ok
