@@ -9,6 +9,7 @@ import math
 from typing import Any
 
 import numpy as np
+import cadquery as cq
 import trimesh
 
 from .contracts import family_parameters_match
@@ -45,7 +46,9 @@ def _resolve_parameters(cad_ir: dict[str, Any]) -> dict[str, float]:
     ):
         raise ValueError("AUTOTUNE_FEATURE_GRAPH_UNSUPPORTED")
     raw = cad_ir.get("parameters")
-    if not family_parameters_match("PLATE_FOUR_HOLES", raw, cad_ir=True):
+    if not isinstance(raw, dict) or not family_parameters_match(
+        "PLATE_FOUR_HOLES", raw, cad_ir=True
+    ):
         raise ValueError("AUTOTUNE_PARAMETERS_INVALID")
     result: dict[str, float] = {}
     for key, value in raw.items():
@@ -62,14 +65,16 @@ def _resolve_parameters(cad_ir: dict[str, Any]) -> dict[str, float]:
 def _hard_parameter_bounds(
     parameters: dict[str, float], constraints: list[dict[str, Any]]
 ) -> dict[str, tuple[float | None, float | None]]:
-    bounds = {key: (None, None) for key in parameters}
+    bounds: dict[str, tuple[float | None, float | None]] = {
+        key: (None, None) for key in parameters
+    }
     for constraint in constraints:
         if not isinstance(constraint, dict) or constraint.get("type") != "HARD":
             raise ValueError("AUTOTUNE_CONSTRAINT_UNSUPPORTED")
         key = constraint.get("target")
         operator = constraint.get("operator")
         value = constraint.get("value")
-        if key not in parameters or isinstance(value, bool):
+        if key not in parameters or isinstance(value, bool) or value is None:
             raise ValueError("AUTOTUNE_CONSTRAINT_UNSUPPORTED")
         try:
             number = float(value)
@@ -111,6 +116,8 @@ def _candidate_mesh(cad_ir: dict[str, Any]) -> trimesh.Trimesh:
     from .cad_compiler import CadCompiler
 
     shape = CadCompiler(cad_ir).compile_geometry().val()
+    if not isinstance(shape, cq.Shape):
+        raise ValueError("AUTOTUNE_FEATURE_GRAPH_INVALID")
     solids = shape.Solids()
     cylinders = sum(face.geomType() == "CYLINDER" for face in shape.Faces())
     if not shape.isValid() or len(solids) != 1 or cylinders < 4:
