@@ -33,7 +33,7 @@ export interface ProjectSnapshotApplierDependencies {
   pollReconstructionJob(id: string, projectId: string, isCurrent: () => boolean): Promise<unknown>;
   reconstructionPrompt(): (() => string) | null;
   makeReconstructionPrompt(): () => string;
-  showCandidateResult(result: unknown, prompt: (() => string) | null): Promise<unknown>;
+  showCandidateResult(result: unknown, prompt: () => string): Promise<unknown>;
   reportError(error: unknown): void;
 }
 
@@ -95,7 +95,7 @@ export function createProjectSnapshotApplier(deps: ProjectSnapshotApplierDepende
       && deps.projectSelectionGeneration() === projectGeneration;
     void deps.pollReconstructionJob(reconstruction.id, projectId, isCurrent).then(result => {
       if (result && isCurrent() && deps.candidateSelectionGeneration() === candidateGeneration) {
-        void deps.showCandidateResult(result, deps.reconstructionPrompt());
+        void deps.showCandidateResult(result, deps.reconstructionPrompt() ?? deps.makeReconstructionPrompt());
       }
     }).catch(error => {
       if (isCurrent()) deps.reportError(error);

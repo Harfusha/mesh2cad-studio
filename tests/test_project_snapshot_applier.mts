@@ -76,6 +76,18 @@ test("does not show a reconstruction result after project selection changes", as
   assert.ok(!subject.events.includes("candidate-result"));
 });
 
+test("uses the default reconstruction prompt when the saved prompt is absent", async () => {
+  const subject = fixture({
+    reconstructionPrompt: () => null,
+    showCandidateResult: async (_result, prompt) => { subject.events.push(prompt?.() ?? "missing-prompt"); },
+  });
+  subject.apply(subject.snapshot);
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.ok(subject.events.includes("review the result"));
+  assert.ok(!subject.events.includes("missing-prompt"));
+});
+
 test("rejects snapshots without a project ID before changing session state", () => {
   const subject = fixture();
   subject.snapshot.project["id"] = "";
