@@ -1967,6 +1967,16 @@ On exact source HEAD `c777329fbf0c07c5e94f65eb0f691e714822ccb2`, STEP import res
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,570 errors across 27 of 199 source files**, down from 1,584 across 28 files at `f5aabff`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Local-first network policy added to strict mypy — 2026-12-08 — `0ab25b5`
+
+On exact source HEAD `0ab25b5685501e706dc9978e8911fc2d993d6e40`, URL hostname and socket resolution boundaries, redirect handling, the tuple-compatible bounded response wrapper and the socket guard callback have explicit types. The local-only/LAN allowlist, redirect checks, response size cap, timeout sentinel, and restoration of the original socket function remain in place. The module now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/network_policy.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_reconstruction_e2e.py tests/regression/test_model_runtime_probe.py tests/test_audit_findings_regressions.py tests/test_model_manager.py tests/test_release_gate.py`: **96 passed**, one existing Starlette/httpx warning and two existing VTK deprecation warnings.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/network_policy.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,554 errors across 26 of 199 source files**, down from 1,570 across 27 files at `c777329`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
 
 On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
