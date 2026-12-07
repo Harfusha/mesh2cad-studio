@@ -1136,7 +1136,7 @@ for(const step of [1,2,3,4]){
 $('workflow-next-action')?.addEventListener('click',()=>{
  const next=nextAction(deriveWorkflowReadinessFromStudio(document,state),currentWizardStep);
  if(next.disabled)return;
- if(next.action==='project'){document.querySelector('#studio-primary-nav a[href="#projects-overview"]')?.click();$('projects-overview-name')?.focus();}
+ if(next.action==='project'){const link=document.querySelector('#studio-primary-nav a[href="#projects-overview"]');if(link instanceof HTMLAnchorElement)link.click();$('projects-overview-name')?.focus();}
  else if(next.action==='import')$('wizard-file-input')?.click();
  else if(next.action==='prepare')window.jumpToWizardStep(2);
  else if(next.action==='confirmScale')$('wizard-prepare-btn')?.click();
@@ -1156,15 +1156,20 @@ setupToolFinder(document,window,{
  }),
  navigateStage:stage=>window.jumpToWizardStep(stage),
 });
-for(const [button,input] of [['wizard-add-photos-btn','wizard-reference-photo-input'],['wizard-add-scans-btn','wizard-add-scans-input']]){
- $(button)?.addEventListener('click',()=>$(input)?.click());
+for(const [button,input] of /** @type {const} */ ([['wizard-add-photos-btn','wizard-reference-photo-input'],['wizard-add-scans-btn','wizard-add-scans-input']])){
+ const trigger=$(button),fileInput=$(input);
+ if(trigger instanceof HTMLButtonElement&&fileInput instanceof HTMLInputElement)trigger.addEventListener('click',()=>fileInput.click());
 }
 
 const downloadFileFromUrl = createArtifactDownloader({
  fetch:(url,init)=>fetch(url,init),document,
  url:{createObjectURL:blob=>URL.createObjectURL(blob),revokeObjectURL:objectUrl=>URL.revokeObjectURL(objectUrl)},
  setTimeout:(callback,delay)=>window.setTimeout(callback,delay),
- verifyArtifactDigest:(bytes,expected,subtle)=>window.Scan2CADDownloadIntegrity.verifyArtifactDigest(bytes,expected,subtle),
+ verifyArtifactDigest:(bytes,expected,subtle)=>{
+  const verifier=window.Scan2CADDownloadIntegrity;
+  if(!verifier)throw new Error('Artifact integrity verifier unavailable');
+  return verifier.verifyArtifactDigest(bytes,expected,subtle);
+ },
  getSubtleCrypto:()=>window.crypto?.subtle,
  translate:(key,values)=>t(key,values),
  friendlyErrorMessage:error=>errorCopy.friendlyErrorMessage(error)||'',
@@ -1181,8 +1186,9 @@ if (dropzone && wizardFileInput) {
  dropzone.ondrop = (e) => {
   e.preventDefault();
   dropzone.classList.remove('dragover');
-  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-   uploadScanFiles(Array.from(e.dataTransfer.files));
+  const transfer=e.dataTransfer;
+  if (transfer?.files.length) {
+   uploadScanFiles(Array.from(transfer.files));
   }
  };
  wizardFileInput.onchange = () => {
