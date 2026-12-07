@@ -1,4 +1,5 @@
 import { parseCleaningExclusions, type CleaningExclusion } from "./cleaning-exclusions.mjs";
+import type { StudioAsset } from "./studio-state.mjs";
 
 const RESTORABLE_CLEANING_KINDS = [
   "MANUAL_FIXTURE_CUT",
@@ -13,12 +14,7 @@ const RESTORABLE_CLEANING_KINDS = [
 export type CleaningWorkflowKind = typeof RESTORABLE_CLEANING_KINDS[number];
 export type CleaningWorkflowPayload = Record<string, unknown> & { excluded_regions: CleaningExclusion[] };
 
-export interface CleaningWorkflowAsset {
-  asset_id: string;
-  original_name?: string;
-  source_kind?: string;
-  calibrated?: boolean;
-}
+export type CleaningWorkflowAsset = StudioAsset;
 
 export interface CleaningWorkflowRestorePlan {
   projectId: string;

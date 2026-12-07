@@ -41,7 +41,8 @@ function harness(plan: CleaningWorkflowRestorePlan, overrides: Partial<CleaningW
 function plan(kind: CleaningWorkflowRestorePlan["kind"], payload: Record<string, unknown> = {}): CleaningWorkflowRestorePlan {
   return {
     projectId: "project-a", kind, payload: { asset_id: "asset-a", excluded_regions: [], ...payload },
-    stored: { status: "NEEDS_REVIEW", revision: 5 }, asset: { asset_id: "asset-a" },
+    stored: { status: "NEEDS_REVIEW", revision: 5 },
+    asset: { asset_id: "asset-a", original_name: "scan.ply", calibrated: false },
   };
 }
 

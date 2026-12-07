@@ -40,3 +40,15 @@ test('rejects upload when project or stand scan is missing', async () => {
   await assert.rejects(noFile.upload(), /Choose a stand scan and project/);
   assert.deepEqual(noFile.calls, []);
 });
+
+test('rejects malformed upload receipts before changing revision or selection', async () => {
+  const calls: unknown[][] = [];
+  const subject = fixture({
+    upload: async () => ({ revision: -1, asset_id: '' }),
+    updateRevision: revision => { calls.push(['revision', revision]); },
+    refreshAssets: async () => { calls.push(['refresh']); },
+  });
+
+  await assert.rejects(subject.upload(), /invalid receipt/);
+  assert.deepEqual(calls, []);
+});

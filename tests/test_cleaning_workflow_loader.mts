@@ -6,7 +6,7 @@ import type { CleaningWorkflowAsset, CleaningWorkflowLoaderDependencies } from "
 function harness(overrides: Partial<CleaningWorkflowLoaderDependencies> = {}) {
   const events: string[] = [];
   const state = { projectId: "project-a" as string | undefined, generation: 4 };
-  const asset: CleaningWorkflowAsset = { asset_id: "asset-a" };
+  const asset: CleaningWorkflowAsset = { asset_id: "asset-a", original_name: "scan.ply", calibrated: false };
   const dependencies: CleaningWorkflowLoaderDependencies = {
     projectId: () => state.projectId,
     generation: () => state.generation,

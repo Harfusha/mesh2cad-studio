@@ -4,7 +4,7 @@ export interface FixtureScanUploadDependencies {
   revision(): number;
   partId(): string;
   selectedAssetId(): string;
-  upload(path: string, body: ArrayBuffer): Promise<{ revision: number; asset_id: string }>;
+  upload(path: string, body: ArrayBuffer): Promise<unknown>;
   updateRevision(revision: number): void;
   refreshAssets(): Promise<void>;
   selectFixture(assetId: string): void;
@@ -14,6 +14,19 @@ export interface FixtureScanUploadDependencies {
   missingInputError(): Error;
 }
 
+interface FixtureScanUploadReceipt {
+  revision: number;
+  asset_id: string;
+}
+
+function parseReceipt(value: unknown): FixtureScanUploadReceipt | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (!Number.isSafeInteger(record['revision']) || (record['revision'] as number) < 0
+    || typeof record['asset_id'] !== 'string' || record['asset_id'].length === 0) return null;
+  return { revision: record['revision'] as number, asset_id: record['asset_id'] };
+}
+
 export function createFixtureScanUpload(deps: FixtureScanUploadDependencies): () => Promise<void> {
   return async () => {
     const projectId = deps.projectId();
@@ -21,10 +34,12 @@ export function createFixtureScanUpload(deps: FixtureScanUploadDependencies): ()
     if (!projectId || !file) throw deps.missingInputError();
     const partId = deps.partId();
     const selectedAssetId = deps.selectedAssetId();
-    const result = await deps.upload(
+    const rawResult = await deps.upload(
       `/projects/${projectId}/upload?expected_revision=${deps.revision()}&filename=${encodeURIComponent(file.name)}`,
       await file.arrayBuffer(),
     );
+    const result = parseReceipt(rawResult);
+    if (!result) throw new TypeError('Fixture scan upload returned an invalid receipt.');
     deps.updateRevision(result.revision);
     await deps.refreshAssets();
     deps.selectFixture(result.asset_id);
