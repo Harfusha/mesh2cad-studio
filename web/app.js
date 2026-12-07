@@ -85,7 +85,7 @@ import { createMultiscanReviewRenderer } from './dist/app/multiscan-review-view.
 import { createMultiscanUploader } from './dist/app/multiscan-uploader.mjs';
 import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
 import { setupToolFinder } from './dist/app/tool-finder.mjs';
-import { readProjectSnapshot, filterProjects } from './dist/app/project-library.mjs';
+import { readProjectSnapshot, parseProjectAssets, filterProjects } from './dist/app/project-library.mjs';
 import { createProjectCreator, createProjectOpener } from './dist/app/project-controller.mjs';
 import { createSavedScanOpener } from './dist/app/saved-scan-opener.mjs';
 import { createProjectRevisionController } from './dist/app/project-revision.mjs';
@@ -822,7 +822,7 @@ $('refresh-projects').onclick=()=>refreshProjectLibrary();
 $('project-list').onchange=()=>openProject($('project-list').value);
 const projectScanUpload=createProjectScanUpload({
  projectId:()=>state.project?.id,projectGeneration:()=>projectSelectionGeneration,
- file:()=>$('file').files[0]||null,revision,updateRevision,api,refreshAssets,
+ file:()=>{const input=$('file');return input instanceof HTMLInputElement?input.files?.[0]??null:null;},revision,updateRevision,api,refreshAssets,
  setSelectedAssetId:id=>{$('asset-list').value=id;},selectAsset,
  translate:(key,values)=>t(key,values),report,localizedError,
  invalidResponse:()=>new Error('INVALID_SCAN_UPLOAD_RESPONSE'),
@@ -836,7 +836,7 @@ const openSavedScan=createSavedScanOpener({
  incrementCandidateSelectionGeneration:()=>{candidateSelectionGeneration++;},
  resetCandidatePreview,
  run,
- loadAssets:(projectId,timeoutMs)=>api(`/projects/${projectId}/assets`,'GET',null,false,timeoutMs),
+  loadAssets:(projectId,timeoutMs)=>api(`/projects/${projectId}/assets`,'GET',null,false,timeoutMs).then(parseProjectAssets),
  chooseSavedScanError:()=>localizedError(()=>t('app.module.choose.a.saved.scan')),
  scanNotFoundError:()=>localizedError(()=>t('copy.the.scan.was.not.found')),
  invalidateCleaningReview,

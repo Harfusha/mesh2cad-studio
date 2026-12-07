@@ -17,7 +17,7 @@ interface ProjectScanUploadDependencies {
   revision(): number;
   updateRevision(revision: number): void;
   api(path: string, method: 'POST', body: Blob, binary: true): Promise<unknown>;
-  refreshAssets(): Promise<void>;
+  refreshAssets(): Promise<unknown>;
   setSelectedAssetId(assetId: string): void;
   selectAsset(asset: { asset_id: string; sha256: string; original_name: string; calibrated: false }): void;
   translate(key: string, values?: Record<string, string | number>): string;

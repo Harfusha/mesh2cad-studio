@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filterProjects, readProjectSnapshot } from "../web/app/project-library.mts";
+import { filterProjects, parseProjectAssets, readProjectSnapshot } from "../web/app/project-library.mts";
 
 test("project search normalizes accents and case while preserving project records", () => {
   const project = { id: "part-a", name: "Motoru příruba" };
@@ -32,4 +32,10 @@ test("project snapshots reject incomplete project and asset records", async () =
 
   await assert.rejects(readProjectSnapshot(malformedProject, "part-a"), /detail response is missing required fields/);
   await assert.rejects(readProjectSnapshot(malformedAsset, "part-a"), /asset response is missing required fields/);
+});
+
+test("saved scan assets are validated before they are selected", () => {
+  const asset = { asset_id: "asset-a", original_name: "part.ply", calibrated: false };
+  assert.deepEqual(parseProjectAssets([asset]), [asset]);
+  assert.throws(() => parseProjectAssets([{ asset_id: "asset-a" }]), /asset response is missing required fields/);
 });

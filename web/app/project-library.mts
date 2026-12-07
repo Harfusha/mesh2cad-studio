@@ -48,6 +48,10 @@ function asAsset(value: unknown): StudioAsset {
   return asset as StudioAsset;
 }
 
+export function parseProjectAssets(value: unknown): StudioAsset[] {
+  return asArray(value, "assets").map(asAsset);
+}
+
 function asWorkflow(value: unknown): Workflow {
   const workflow = asRecord(value, "workflow item");
   if (typeof workflow["id"] !== "string" || typeof workflow["type"] !== "string"
@@ -65,7 +69,7 @@ export async function readProjectSnapshot(read: ProjectRead, projectId: string):
     read(`${base}/reference-photos`), read(`${base}/workflows`), read(`${base}/questions`),
   ]);
   const project = asProject(projectValue);
-  const assets = asArray(assetsValue, "assets").map(asAsset);
+  const assets = parseProjectAssets(assetsValue);
   const candidates = asArray(candidatesValue, "candidates");
   const workflows = asArray(workflowsValue, "workflows").map(asWorkflow);
   const reconstruction = workflows
