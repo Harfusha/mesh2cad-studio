@@ -33,15 +33,10 @@ export interface SavedItemsSnapshot extends ProjectResumeSnapshot {
   questions: SavedItemsQuestion[];
 }
 
-interface ProjectOption {
-  value: string;
-  text: string;
-}
-
 interface ProjectSelect {
   value: string;
   options: Iterable<{ value: string }>;
-  add(option: ProjectOption): void;
+  add(option: HTMLOptionElement): void;
 }
 
 interface SavedItemsDependencies {
@@ -50,19 +45,23 @@ interface SavedItemsDependencies {
   savedProjectGeneration(): number;
   api(path: string): Promise<unknown>;
   projectSelector(): ProjectSelect | null;
-  projectOption(project: SavedItemsProject): ProjectOption;
+  projectOption(project: SavedItemsProject): HTMLOptionElement;
   renderSavedItems(snapshot: unknown): void;
 }
 
+type SavedItemsSelectId = "wizard-model-select" | "wizard-scan-select" | "wizard-cleaning-select" | "wizard-multiscan-select";
+type SavedItemsPanelId = "wizard-saved-models" | "wizard-saved-scans" | "wizard-saved-cleaning" | "wizard-saved-multiscan" | "wizard-saved-questions" | "wizard-saved-questions-list";
+type SavedItemsButtonId = "wizard-open-model" | "wizard-open-scan" | "wizard-open-cleaning" | "wizard-open-multiscan";
+
 interface SavedItemsRendererDependencies {
-  select(id: string): HTMLSelectElement;
-  panel(id: string): HTMLElement;
-  button(id: string): HTMLButtonElement;
+  select(id: SavedItemsSelectId): HTMLSelectElement;
+  panel(id: SavedItemsPanelId): HTMLElement;
+  button(id: SavedItemsButtonId): HTMLButtonElement;
   statusElement(): HTMLElement;
   translate(key: string, values?: Record<string, string | number>): string;
   locale(): string;
   translatedOption(render: () => string, value: string): HTMLOptionElement;
-  bindText(node: Node, render: () => string): void;
+  bindText(node: Element, render: () => string): void;
   currentCandidateId(): string | undefined;
   currentAssetId(): string | undefined;
   savedQuestionsSignature(): string;

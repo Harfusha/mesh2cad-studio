@@ -33,7 +33,7 @@ function fixture() {
       return request.promise;
     },
     projectSelector: () => menu,
-    projectOption: current => ({ value: current.id, text: current.id }),
+    projectOption: current => ({ value: current.id, text: current.id } as HTMLOptionElement),
     renderSavedItems: snapshot => { rendered.push(snapshot); },
   });
   const resolve = (offset: number, batch = offset): void => {
