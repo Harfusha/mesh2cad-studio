@@ -267,13 +267,12 @@ class Candidate:
         ):
             v_attr = getattr(g, "vertices", None)
             f_attr = getattr(g, "faces", None)
-            has_mesh = (
-                v_attr is not None
-                and f_attr is not None
-                and not callable(v_attr)
-                and not callable(f_attr)
-            )
-            if not has_mesh:
+            if (
+                v_attr is None
+                or f_attr is None
+                or callable(v_attr)
+                or callable(f_attr)
+            ):
                 return False, "REPRESENTATION_REQUIRES_MESH"
             if len(v_attr) == 0 or len(f_attr) == 0:
                 return False, "EMPTY_MESH_GEOMETRY"
