@@ -120,7 +120,7 @@ class ConPTYSession:
 
     def _spawn_process(self, shell_cmd: list[str], env: dict[str, str]) -> Any:
         if sys.platform == "win32":
-            from winpty import Backend, PtyProcess
+            from winpty import Backend, PtyProcess  # type: ignore[import-untyped]
 
             return PtyProcess.spawn(
                 shell_cmd,
@@ -169,7 +169,7 @@ class ConPTYSession:
                         stream.close()
             self.process = None
 
-    def _read_loop(self, loop: asyncio.AbstractEventLoop | None):
+    def _read_loop(self, loop: asyncio.AbstractEventLoop | None) -> None:
         while self._running and self.process:
             try:
                 if hasattr(self.process, "isalive"):
@@ -196,7 +196,7 @@ class ConPTYSession:
                 break
         self._running = False
 
-    def write(self, data: bytes | str):
+    def write(self, data: bytes | str) -> None:
         if (
             not self._running
             or self.process is None
@@ -214,7 +214,7 @@ class ConPTYSession:
         except (BrokenPipeError, EOFError, OSError, UnicodeDecodeError):
             self._running = False
 
-    def resize(self, cols: int, rows: int):
+    def resize(self, cols: int, rows: int) -> None:
         self._validate_size(cols, rows)
         if self.process is not None and hasattr(self.process, "setwinsize"):
             self.process.setwinsize(rows, cols)
@@ -230,7 +230,7 @@ class ConPTYSession:
             else self.process.poll() is None
         )
 
-    def close(self):
+    def close(self) -> None:
         self._running = False
         self._cleanup_process()
         if self._reader_thread and self._reader_thread.is_alive():

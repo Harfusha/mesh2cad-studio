@@ -34,7 +34,7 @@ def create_terminal_router(token: str, *, enable_terminal: bool) -> APIRouter:
     router = APIRouter()
 
     @router.websocket("/api/v1/terminal/ws")
-    async def terminal_websocket(websocket: WebSocket):
+    async def terminal_websocket(websocket: WebSocket) -> None:
         if not enable_terminal:
             await websocket.close(code=1008, reason="TERMINAL_DISABLED")
             return
@@ -77,7 +77,7 @@ def create_terminal_router(token: str, *, enable_terminal: bool) -> APIRouter:
             await websocket.close(code=1011)
             return
 
-        async def send_output():
+        async def send_output() -> None:
             while session.is_alive():
                 try:
                     if session.queue is None:
