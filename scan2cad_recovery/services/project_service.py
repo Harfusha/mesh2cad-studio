@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from ..store import ident, utc
+from typing import Any
+
 from pydantic import BaseModel, Field
+
+from ..store import Store, ident, utc
 
 
 class ProjectModel(BaseModel):
@@ -17,7 +20,7 @@ class ProjectEventModel(BaseModel):
     id: str
     project_id: str
     kind: str
-    payload: dict = Field(default_factory=dict)
+    payload: dict[str, Any] = Field(default_factory=dict)
     revision: int
     created_at: str
 
@@ -25,20 +28,20 @@ class ProjectEventModel(BaseModel):
 class ProjectService:
     """Manages project database operations with event logging and concurrency checks."""
 
-    def __init__(self, store):
+    def __init__(self, store: Store) -> None:
         self.store = store
 
-    def list_projects(self) -> list[dict]:
+    def list_projects(self) -> list[dict[str, Any]]:
         with self.store.connect() as c:
             return [
                 dict(r) for r in c.execute("SELECT * FROM projects ORDER BY created_at")
             ]
 
-    def get_project(self, project_id: str) -> dict:
+    def get_project(self, project_id: str) -> dict[str, Any]:
         with self.store.connect() as c:
             return self.store.project(c, project_id)
 
-    def create_project(self, name: str) -> dict:
+    def create_project(self, name: str) -> dict[str, Any]:
         if not isinstance(name, str):
             raise ValueError("INVALID_PROJECT_NAME")
         name_clean = name.strip()
@@ -57,7 +60,7 @@ class ProjectService:
             self.store.event(c, pid, "PROJECT_CREATED", {"name": name_clean})
         return {"id": pid, "name": name_clean, "revision": 0}
 
-    def get_events(self, project_id: str) -> list[dict]:
+    def get_events(self, project_id: str) -> list[dict[str, Any]]:
         with self.store.connect() as c:
             rows = c.execute(
                 "SELECT * FROM events WHERE project_id=? ORDER BY sequence",
