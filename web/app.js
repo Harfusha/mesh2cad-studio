@@ -1617,7 +1617,7 @@ if ($('hub-copy-editor-script')) {
    setTimeout(() => { bindText(btn,()=>t("ui.hub-copy-editor-script.copy")); }, 2000);
    report(()=>t("app.module.python.file.copied.to.the.clipboard"));
   } catch (e) {
-   report(()=>t("app.updateProExportHub.copy.failed",{p1:e.message}));
+   report(()=>t("app.updateProExportHub.copy.failed",{p1:projectErrorMessage(e)}));
   }
  };
 }
