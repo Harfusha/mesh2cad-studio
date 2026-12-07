@@ -87,6 +87,82 @@ export interface MirrorPlaneReviewDependencies {
   } | null | undefined;
 }
 
+export interface RotationalAxisReviewDependencies {
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  appendText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string, values?: Record<string, string | number | null | undefined>): string;
+  confidenceLabel(): string;
+  coordinateUnitLabel(): string;
+  locale(): string;
+  formatVector(value: unknown): string;
+  unknownSummary(): string;
+  renderAxisProposal(result: Record<string, unknown>): void;
+  viewer(): {
+    setProposalPreview?(points: unknown[]): void;
+    setFixtureComparison?(preview: Record<string, unknown>): void;
+  } | null | undefined;
+}
+
+export function renderRotationalAxisReview(result: unknown, dependencies: RotationalAxisReviewDependencies): boolean {
+  const data = record(result);
+  const axis = record(data?.['axis']);
+  if (!data || !axis) return false;
+  const mesh = record(data['mesh_review']);
+  const afterPreview = record(mesh?.['after_preview']);
+  const ready = mesh?.['status'] === 'REVIEW_REQUIRED' && Boolean(afterPreview && mesh['mask_sha256']);
+  const deviation = record(mesh?.['simplification_deviation']);
+  const difference = deviation?.['max_mm'] ?? deviation?.['max_source_units'];
+  const simplification = (): string => {
+    if (!mesh || !deviation || typeof difference !== 'number' || !Number.isFinite(difference)) return '';
+    return dependencies.translate('app.renderCleaningReview.the.mesh.was.simplified.from.faces.the.maximum', {
+      p1: finiteCount(mesh['original_face_count']),
+      p2: difference.toLocaleString(dependencies.locale(), { maximumSignificantDigits: 4 }),
+      p3: deviation['max_mm'] !== undefined ? 'mm' : dependencies.translate('copy.scan.units'),
+    });
+  };
+  const supportMessage = (): string => mesh?.['reason'] === 'FULL_RESOLUTION_SUPPORT_REQUIRED'
+    ? dependencies.translate('app.renderCleaningReview.supporting.faces.cannot.be.verified.sufficiently.after.simplification')
+    : '';
+  const confidence = dependencies.confidenceLabel();
+  dependencies.bindText(dependencies.element('clean-review'), () => ready
+    ? dependencies.translate('app.renderCleaningReview.before.original.scan.after.estimated.added.faces.from', {
+      p1: finiteCount(mesh?.['added_face_count']), p2: confidence, p3: simplification(),
+    })
+    : !data['repair_available']
+      ? dependencies.translate('app.renderCleaningReview.an.axis.was.proposed.but.the.scan.shows', { p1: confidence })
+        + dependencies.translate('app.renderCleaningReview.the.original.scan.is.preserved')
+      : dependencies.translate('app.renderCleaningReview.before.original.scan.after.rotary.repair.proposal.axis', {
+        p1: dependencies.formatVector(axis['origin']), p2: dependencies.coordinateUnitLabel(),
+      }) + dependencies.translate('app.renderCleaningReview.direction.overall.four.part.match', {
+        p1: dependencies.formatVector(axis['direction']),
+        p2: Math.round(finiteCount(data['four_sector_similarity']) * 100),
+      }) + dependencies.translate('app.renderCleaningReview.estimated.additions.points.not.a.measurement.orange.shows', {
+        p1: finiteCount(data['added_count']), p2: arrayLength(data['added_preview']),
+      }) + dependencies.translate('app.renderCleaningReview.unscanned.extent.this.proposal.cannot.create.cad.yet', {
+        p1: confidence, p2: dependencies.unknownSummary(),
+      }));
+  dependencies.appendText(dependencies.element('clean-review'), supportMessage);
+  const preview = ready && Array.isArray(mesh?.['added_preview'])
+    ? mesh['added_preview']
+    : Array.isArray(data['added_preview']) ? data['added_preview'] : [];
+  dependencies.viewer()?.setProposalPreview?.(preview);
+  dependencies.renderAxisProposal(data);
+  const axisControls = dependencies.element('clean-axis-controls');
+  if (axisControls) axisControls.hidden = false;
+  const adjust = dependencies.element('clean-adjust');
+  if (adjust) adjust.hidden = false;
+  if (ready && afterPreview) {
+    dependencies.viewer()?.setFixtureComparison?.(afterPreview);
+    dependencies.bindText(dependencies.element('clean-face-label'), () => dependencies.translate(
+      'app.renderCleaningReview.i.confirm.the.axis.and.proposed.added.faces',
+    ));
+    const comparison = dependencies.element('clean-comparison');
+    if (comparison) comparison.hidden = false;
+  }
+  return true;
+}
+
 export function renderMirrorPlaneReview(result: unknown, dependencies: MirrorPlaneReviewDependencies): boolean {
   const data = record(result);
   const plane = record(data?.['plane']);

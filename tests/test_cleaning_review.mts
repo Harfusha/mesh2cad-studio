@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderMirrorPlaneReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderMirrorPlaneReview, renderRotationalAxisReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
 
@@ -349,4 +349,51 @@ test("mirror plane review shows estimated geometry and keeps unavailable preview
   });
   assert.equal(unavailable.get("clean-comparison").hidden, true);
   assert.match(unavailable.get("clean-review").text ?? "", /face.preview.could.not.be.prepared.safely/);
+});
+
+test("rotational axis review keeps proposal controls and gates before/after comparison", () => {
+  const harness = createHarness();
+  const proposals: unknown[] = [];
+  const result = {
+    axis: { origin: [1, 2, 3], direction: [0, 0, 1] }, repair_available: true,
+    four_sector_similarity: 0.875, added_count: 10, added_preview: [[3, 2, 1]],
+    mesh_review: {
+      status: "REVIEW_REQUIRED", mask_sha256: "digest", added_face_count: 12, original_face_count: 80,
+      simplification_deviation: { max_mm: 0.01 }, added_preview: [[5, 5, 5]],
+      after_preview: { display_points: [[0, 0, 0]] },
+    },
+  };
+  assert.equal(renderRotationalAxisReview(result, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    appendText(target, text) { if (target) (target as unknown as FakeElement).text += text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    confidenceLabel: () => "high confidence", coordinateUnitLabel: () => "mm", locale: () => "en-US",
+    formatVector: value => `[${Array.isArray(value) ? value.join(",") : "invalid"}]`,
+    unknownSummary: () => "unseen region", renderAxisProposal: proposal => proposals.push(proposal),
+    viewer: () => ({
+      setProposalPreview: points => harness.events.push(["preview", points]),
+      setFixtureComparison: preview => harness.events.push(["comparison", preview]),
+    }),
+  }), true);
+  assert.deepEqual(proposals, [result]);
+  assert.equal(harness.get("clean-axis-controls").hidden, false);
+  assert.equal(harness.get("clean-adjust").hidden, false);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+  assert.equal(harness.get("clean-face-label").text, "app.renderCleaningReview.i.confirm.the.axis.and.proposed.added.faces:{}");
+  assert.match(harness.get("clean-review").text ?? "", /12/);
+  assert.match(harness.get("clean-review").text ?? "", /0\.01/);
+  assert.deepEqual(harness.events, [["preview", result.mesh_review.added_preview], ["comparison", result.mesh_review.after_preview]]);
+
+  const incomplete = createHarness();
+  renderRotationalAxisReview({ ...result, repair_available: false, mesh_review: { reason: "FULL_RESOLUTION_SUPPORT_REQUIRED" } }, {
+    element: id => incomplete.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    appendText(target, text) { if (target) (target as unknown as FakeElement).text += text(); },
+    translate: key => key, confidenceLabel: () => "", coordinateUnitLabel: () => "mm", locale: () => "en-US",
+    formatVector: () => "vector", unknownSummary: () => "unknown", renderAxisProposal() {}, viewer: () => null,
+  });
+  assert.equal(incomplete.get("clean-comparison").hidden, true);
+  assert.match(incomplete.get("clean-review").text ?? "", /original.scan.is.preserved/);
+  assert.match(incomplete.get("clean-review").text ?? "", /supporting.faces.cannot.be.verified/);
 });
