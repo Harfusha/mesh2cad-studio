@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 import numpy as np
-import scipy.spatial
+import scipy.spatial  # type: ignore[import-untyped]
 import trimesh
 
 from ..result_quality import classify_reconstruction_result
@@ -37,7 +37,7 @@ def _snapshot_json_default(value: Any) -> Any:
         if value.dtype.kind in "buif":
             array = np.ascontiguousarray(value)
             return {
-                "__numpy_array_sha256__": hashlib.sha256(array.view(np.uint8)).hexdigest(),
+                "__numpy_array_sha256__": hashlib.sha256(array.data).hexdigest(),
                 "dtype": value.dtype.str,
                 "shape": list(value.shape),
             }
@@ -140,7 +140,12 @@ def _verify_step_roundtrip(geom: Any) -> bool | None:
                 return False
             reimported = cq.importers.importStep(str(step_path))
             sols = reimported.solids().vals() if hasattr(reimported, "solids") else []
-            return bool(len(sols) > 0 and float(reimported.val().Volume()) > 0.0)
+            reimported_shape = reimported.val()
+            return bool(
+                len(sols) > 0
+                and hasattr(reimported_shape, "Volume")
+                and float(reimported_shape.Volume()) > 0.0
+            )
     except Exception:
         return False
 
@@ -161,7 +166,8 @@ def _source_surface_distances(
     elif isinstance(geometry, trimesh.Trimesh):
         mesh = geometry
     else:
-        return scipy.spatial.KDTree(sampled_surface).query(measured_points)[0]
+        distances = scipy.spatial.KDTree(sampled_surface).query(measured_points)[0]
+        return np.asarray(distances, dtype=np.float64)
 
     from .. import triangle_distance
     from ..scan_cleaning import _closest_surface_distances
@@ -175,7 +181,10 @@ def _source_surface_distances(
     points = points - origin
     if not np.isfinite(triangles).all() or not np.isfinite(points).all():
         raise ValueError("POINT_TRIANGLE_NUMERIC_RANGE")
-    distances, complete = _closest_surface_distances(points, triangles, point_batch_size=64)
+    raw_distances, complete = _closest_surface_distances(
+        points, triangles, point_batch_size=64
+    )
+    distances = np.asarray(raw_distances, dtype=np.float64)
     for index in np.flatnonzero(~complete):
         best = np.inf
         for face_start in range(0, len(triangles), 4096):
