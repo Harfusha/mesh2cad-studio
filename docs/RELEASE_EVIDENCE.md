@@ -1236,6 +1236,17 @@ On exact source HEAD `b175bf6`, the supported point-cloud surface module now has
 
 The checks cover synthetic and project tests, not real-scanner acceptance.
 
+## Multiscan registration added to strict mypy — 2026-12-07 — `e469c0c`
+
+On exact source HEAD `e469c0c`, pairwise registration and pose-graph code gained strict array, callback and result annotations. The private grouped-Jacobian helper now returns its callback and color count explicitly rather than attaching a dynamic attribute; public results and algorithm behavior remain unchanged. The CI mypy target now checks 64 source files.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/multiscan_registration.py`: **passed**.
+- Updated CI mypy step: **64 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_multiscan_workflow.py tests/test_multiscan_registration.py`: **67 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/multiscan_registration.py`: **passed**.
+
+The tests use synthetic scans and do not establish physical scanner accuracy.
+
 ## Whole-package strict typing inventory — 2026-12-07 — `0a378c1`
 
 On exact source HEAD `0a378c1cb1fe1205e4f287e09c92396043cb9368`, a local whole-package run of `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,183 errors across 98 of 199 source files**. No output report was added to Git.
