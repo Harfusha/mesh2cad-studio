@@ -42,6 +42,7 @@ import { buildCleaningProposalRequest } from './dist/app/cleaning-proposal-reque
 import { buildCleaningResumeRequest } from './dist/app/cleaning-resume-request.mjs';
 import { canConfirmCleaning, buildCleaningConfirmationRequest } from './dist/app/cleaning-confirmation-gate.mjs';
 import { createAddCleaningExclusion, createPickCleaningExclusion } from './dist/app/cleaning-exclusion-actions.mjs';
+import { createCleaningRegionBrushPicker } from './dist/app/cleaning-region-brush-picker.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2137,28 +2138,26 @@ const pickCleaningExclusion=createPickCleaningExclusion({
  unavailablePreviewError:()=>localizedError(()=>(t("app.module.load.the.scan.preview.first")))
 });
 if($('clean-pick-exclusion'))$('clean-pick-exclusion').onclick=()=>run(pickCleaningExclusion);
-if($('clean-region-pick'))$('clean-region-pick').onclick=()=>run(async()=>{
- const assetId=$('asset-list').value,projectId=state.project?.id;
- const radius=Number($('clean-region-radius').value);
- if(!projectId||!assetId)throw localizedError(()=>(t("app.module.choose.a.project.and.part.scan")));
- if(state.asset?.asset_id!==assetId||!isOriginalRawCleaningAsset(state.asset))throw localizedError(()=>(t("app.module.regions.can.only.be.marked.on.an.original")));
- if(state.asset?.asset_id!==assetId||(!state.asset?.calibrated&&$('cleaning-kind').value!=='outlier'))throw localizedError(()=>(t("app.module.confirm.the.selected.scan.s.scale.first")));
- if(!Number.isFinite(radius)||radius<=0)throw localizedError(()=>(t("app.module.enter.a.positive.brush.radius")));
- resetCleaningRegionsForAsset();
- const generation=cleanGeneration;if(!await loadAssetPreview(assetId,{cleaning:true,generation}))return;
- const started=window.scan2cadViewer?.startMultiPointSelection(point=>{
-  if(state.project?.id!==projectId)return false;
-  const role=$('clean-region-role').value==='keep'?'keep':'remove',strokes=cleanRegionState[role];
-  if(strokes.length>=32){bindText($('clean-region-status'),()=>t("app.module.you.can.mark.up.to.32.locations.of"));return true;}
-  rememberCleaningRegionStep();
-  strokes.push({center:point,radius});
-  invalidateManualRegionReview({keepPicker:true});renderCleaningRegionStrokes();
-  return true;
- });
- if(!started)throw localizedError(()=>(t("app.module.the.scan.preview.is.unavailable")));
- $('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'});
- report(()=>t("app.module.click.to.mark.surface.locations.change.mode.to"));
+const pickCleaningRegion=createCleaningRegionBrushPicker({
+ projectId:()=>state.project?.id,assetId:()=>$('asset-list').value,asset:()=>state.asset,
+ isOriginalRaw:isOriginalRawCleaningAsset,cleaningKind:()=>$('cleaning-kind').value,
+ radius:()=>Number($('clean-region-radius').value),generation:()=>cleanGeneration,
+ resetRegions:resetCleaningRegionsForAsset,loadPreview:loadAssetPreview,
+ startMultiPointSelection:callback=>window.scan2cadViewer?.startMultiPointSelection(callback)||false,
+ role:()=>$('clean-region-role').value==='keep'?'keep':'remove',strokes:role=>cleanRegionState[role],
+ rememberStep:rememberCleaningRegionStep,invalidateReview:options=>invalidateManualRegionReview(options),renderStrokes:renderCleaningRegionStrokes,
+ showLimit:()=>bindText($('clean-region-status'),()=>t("app.module.you.can.mark.up.to.32.locations.of")),
+ scrollToViewport:()=>$('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'}),
+ reportStarted:()=>report(()=>t("app.module.click.to.mark.surface.locations.change.mode.to")),
+ invalidInputError:reason=>localizedError(()=>t(({
+  'project-asset':"app.module.choose.a.project.and.part.scan",
+  original:"app.module.regions.can.only.be.marked.on.an.original",
+  calibration:"app.module.confirm.the.selected.scan.s.scale.first",
+  radius:"app.module.enter.a.positive.brush.radius",
+ })[reason])),
+ unavailablePreviewError:()=>localizedError(()=>(t("app.module.the.scan.preview.is.unavailable")))
 });
+if($('clean-region-pick'))$('clean-region-pick').onclick=()=>run(pickCleaningRegion);
 const startCleaningAreaSelection=createCleaningAreaSelection({
  projectId:()=>state.project?.id||null,assetId:()=>$('asset-list').value,asset:()=>state.asset||null,
  isOriginalRawAsset:isOriginalRawCleaningAsset,cleaningKind:()=>$('cleaning-kind').value,
