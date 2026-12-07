@@ -8,14 +8,24 @@ import os
 import stat
 import threading
 import weakref
+from _thread import LockType
 from contextlib import ExitStack
 from pathlib import Path
+from typing import BinaryIO, Protocol, cast
 
 from scan2cad_recovery import path_policy
 
 
 class WorkflowAttemptBusy(RuntimeError):
     pass
+
+
+class _PosixFlock(Protocol):
+    LOCK_EX: int
+    LOCK_NB: int
+    LOCK_UN: int
+
+    def flock(self, fd: int, operation: int) -> None: ...
 
 
 _thread_lock_guard = threading.Lock()
@@ -27,7 +37,9 @@ _thread_locks: weakref.WeakValueDictionary[str, threading.Lock] = (
 class WorkflowAttemptLock:
     """Hold an OS lock for one workflow attempt; process exit releases it."""
 
-    def __init__(self, handle, thread_lock, directory_guard):
+    def __init__(
+        self, handle: BinaryIO, thread_lock: LockType, directory_guard: ExitStack
+    ) -> None:
         self._handle = handle
         self._thread_lock = thread_lock
         self._directory_guard = directory_guard
@@ -43,9 +55,9 @@ class WorkflowAttemptLock:
         lock_path = lock_dir / f"{digest}.lock"
         thread_key = str(lock_path)
         directory_guard = ExitStack()
-        handle = None
-        fd = None
-        thread_lock = None
+        handle: BinaryIO | None = None
+        fd: int | None = None
+        thread_lock: LockType | None = None
         thread_lock_acquired = False
         try:
             try:
@@ -105,7 +117,11 @@ class WorkflowAttemptLock:
             else:
                 import fcntl
 
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                posix_flock = cast(_PosixFlock, fcntl)
+                posix_flock.flock(
+                    handle.fileno(), posix_flock.LOCK_EX | posix_flock.LOCK_NB
+                )
+            assert thread_lock is not None
             return cls(handle, thread_lock, directory_guard)
         except BaseException as exc:
             try:
@@ -116,6 +132,7 @@ class WorkflowAttemptLock:
             finally:
                 try:
                     if thread_lock_acquired:
+                        assert thread_lock is not None
                         thread_lock.release()
                 finally:
                     directory_guard.close()
@@ -136,7 +153,8 @@ class WorkflowAttemptLock:
             else:
                 import fcntl
 
-                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+                posix_flock = cast(_PosixFlock, fcntl)
+                posix_flock.flock(self._handle.fileno(), posix_flock.LOCK_UN)
         finally:
             try:
                 self._handle.close()
