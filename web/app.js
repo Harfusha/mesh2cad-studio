@@ -181,7 +181,7 @@ const clearAsset=createClearAsset({
  state,
  resetCandidatePreview,
  clearViewer:()=>window.scan2cadViewer?.clear(),
- clearEditorAssetId:()=>{const editor=$('editor-panel');if(editor)delete editor.dataset.pcvrAssetId;},
+ clearEditorAssetId:()=>{const editor=$('editor-panel');if(editor)delete editor.dataset['pcvrAssetId'];},
  updateAssetLabel:message=>bindText($('asset'),message),
  clearAssetList:()=>$('asset-list').replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),'')),
  clearDraft,
@@ -275,8 +275,8 @@ const candidateHasEditableParameters=createCandidateEditableParameterCheck(
 );
 function controls(){
  const compare=$('reference-compare');
- if(compare&&compare.dataset.projectId!==(state.project?.id||'')){
-  compare.hidden=true;compare.open=false;compare.dataset.projectId='';
+ if(compare&&compare.dataset['projectId']!==(state.project?.id||'')){
+  compare.hidden=true;compare.open=false;compare.dataset['projectId']='';
   $('reference-compare-choices').replaceChildren();$('reference-compare-image').removeAttribute('src');
  }
  const availability=getControlAvailability({
@@ -311,7 +311,7 @@ const {revision,updateRevision}=projectRevision;
 const api=createApiClient();
 studioStageSync=createStudioStageSynchronizer({
  projectId:()=>state.project?.id||null,currentStep:()=>currentWizardStep,setStep:setWizardStep,
- isActive:()=>document.body.dataset.studioView==='workspace',
+ isActive:()=>document.body.dataset['studioView']==='workspace',
  request:(path,method,body)=>api(path,method,body,false,5000),
  onError:error=>report(()=>errorCopy.friendlyErrorMessage(error)||t('workflow.failure'),'error'),
 });
@@ -587,7 +587,7 @@ if(savedProjects)savedProjects.addEventListener('toggle',()=>{
  if(savedProjects.open){if(state.project)run(refreshCurrentSavedItems);else void refreshProjectLibrary();}
 });
 $('workspace-sources-toggle')?.addEventListener('click',()=>{
- if($('editor-workspace')?.dataset.sourcesCollapsed==='false')run(refreshCurrentSavedItems);
+ if($('editor-workspace')?.dataset['sourcesCollapsed']==='false')run(refreshCurrentSavedItems);
 });
 function enterProjectWorkspace(){
  document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
@@ -596,16 +596,16 @@ function enterProjectWorkspace(){
 function showScanUploadProgress(generation){
  const progress=$('wizard-upload-progress');
  if(!progress)return;
- progress.dataset.uploadGeneration=String(generation);
+ progress.dataset['uploadGeneration']=String(generation);
  progress.hidden=false;
 }
 function clearScanUploadProgress(generation){
  const progress=$('wizard-upload-progress');
- if(!progress||progress.dataset.uploadGeneration!==String(generation))return;
- progress.hidden=true;delete progress.dataset.uploadGeneration;
+ if(!progress||progress.dataset['uploadGeneration']!==String(generation))return;
+ progress.hidden=true;delete progress.dataset['uploadGeneration'];
 }
 const applyProjectSnapshot=createProjectSnapshotApplier({
- uploadGeneration:()=>$('wizard-upload-progress')?.dataset.uploadGeneration,
+ uploadGeneration:()=>$('wizard-upload-progress')?.dataset['uploadGeneration'],
  clearUploadProgress:clearScanUploadProgress,
  resetCleaning:()=>{invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();},
  advanceGenerations:()=>{projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;},
@@ -620,7 +620,7 @@ const applyProjectSnapshot=createProjectSnapshotApplier({
  selectAsset:asset=>selectAsset(asset),setSelectedAssetId:id=>{$('asset-list').value=id;},
  setReconstructionJob:(id,prompt)=>{state.reconstructionJobId=id;state.reconstructionPrompt=prompt;},
  renderReconstructionProgress,
- renderSavedItems:snapshot=>renderSavedItems({assets:snapshot.assets,candidates:snapshot.candidates,workflows:snapshot.workflows,questions:snapshot.questions,projectId:snapshot.project.id}),
+ renderSavedItems:snapshot=>renderSavedItems({assets:snapshot.assets,candidates:snapshot.candidates,workflows:snapshot.workflows,questions:snapshot.questions,projectId:snapshot.project['id']}),
  renderProjectsOverview:()=>renderProjectsOverview(state.projects),
  currentProjectId:()=>state.project?.id,projectSelectionGeneration:()=>projectSelectionGeneration,
  candidateSelectionGeneration:()=>candidateSelectionGeneration,activeJobStates:ACTIVE_JOB_STATES,
@@ -640,7 +640,7 @@ const openProject=createProjectOpener({
  readProjectSnapshot:id=>readProjectSnapshot(path=>api(path,'GET',null,false,20_000),id),
  setProjectFeedback,bindSavedStatus:render=>bindText($('wizard-saved-status'),render),syncProjectActions,enterProjectWorkspace,
  applyProjectSnapshot,translate:(key,values)=>t(key,values),projectErrorMessage,
- studioView:()=>document.body.dataset.studioView,report
+ studioView:()=>document.body.dataset['studioView'],report
 });
 if($('wizard-project-select'))$('wizard-project-select').onchange=()=>openProject($('wizard-project-select').value);
 if($('wizard-model-select'))$('wizard-model-select').onchange=()=>{
@@ -783,7 +783,7 @@ const createProject=createProjectCreator({
  markProjectNameInvalid:invalid=>{if(invalid)$('projects-overview-name')?.setAttribute('aria-invalid','true');else $('projects-overview-name')?.removeAttribute('aria-invalid');},
  focusProjectName:()=>$('projects-overview-name')?.focus(),
  clearProjectNameIfMatches:name=>{const input=$('projects-overview-name');if(input?.value.trim()===name)input.value='';},
- isProjectsView:()=>document.body.dataset.studioView==='projects',
+ isProjectsView:()=>document.body.dataset['studioView']==='projects',
  setProjectFeedback,setCreateFeedback,syncProjectActions,
  invalidateProjectRefresh:()=>{projectsRefreshGeneration++;projectsRefreshPending=false;},
  renderProjectChoices,applyProjectSnapshot,report,enterProjectWorkspace,
@@ -898,7 +898,7 @@ $('candidate-list').onchange=candidateSelectionChange;
 const candidateFeatureSelectionAction=createCandidateFeatureSelectionAction({
  startCadFeatureSelection:callback=>window.scan2cadViewer?.startCadFeatureSelection?.(callback),
  input:key=>{const input=$('edit-'+key);return input&&'focus' in input?{focus:()=>input.focus()}:null;},
- hasParameter:key=>Boolean(state.candidate?.cad_ir?.parameters?.[key]),
+ hasParameter:key=>Boolean(state.candidate?.cad_ir?.['parameters']?.[key]),
  selectFeature:featureId=>$('cad-feature-tree').querySelectorAll('button[data-feature-id]').forEach(node=>
   node.setAttribute('aria-pressed',String(node.dataset.featureId===featureId))),
  setStatus:render=>bindText($('cad-feature-select-status'),render),
@@ -962,8 +962,8 @@ $('da-load-exports').onclick=()=>run(designAroundActions.loadExports);$('cad-vie
  if(!cid)throw localizedError(()=>(t("copy.choose.a.cad.model.first")));
  const data=await loadModelPreview(projectId,cid,isCurrent);
  if(!data||!isCurrent())return;
- const editable=new Set(parameterKeys(state.candidate?.cad_ir?.family||''));
- const hasEditableBinding=cid===state.candidate?.candidate_id&&Array.isArray(data.display_face_bindings)&&data.display_face_bindings.some(binding=>binding&&editable.has(binding.parameter_key)&&state.candidate.cad_ir.parameters?.[binding.parameter_key]);
+ const editable=new Set(parameterKeys(state.candidate?.cad_ir?.['family']||''));
+ const hasEditableBinding=cid===state.candidate?.candidate_id&&Array.isArray(data.display_face_bindings)&&data.display_face_bindings.some(binding=>binding&&editable.has(binding['parameter_key'])&&state.candidate.cad_ir['parameters']?.[binding['parameter_key']]);
  $('cad-feature-select').disabled=!hasEditableBinding;
  bindText($('cad-feature-select-status'),()=>hasEditableBinding?t("app.module.you.can.select.a.face.with.a.unique"):t("app.module.this.model.has.no.loaded.unique.link.between"));
  renderCadFeatureTree(data,cid);
@@ -1203,7 +1203,7 @@ const uploadScanFile=createSingleScanUploadHandler({
    :'—';
   if($('wizard-stat-name'))bindText($('wizard-stat-name'),()=>t("copy.scan.e99d13",{p1:file.name}));
   if($('wizard-stat-details')){
-   const unitEvidence=()=>metadataScaleDetected?t("app.uploadScanFile.units.declared.in.the.file.header",{p1:asset.unit_metadata.unit}):'';
+   const unitEvidence=()=>metadataScaleDetected?t("app.uploadScanFile.units.declared.in.the.file.header",{p1:asset['unit_metadata']['unit']}):'';
    bindText($('wizard-stat-details'),()=>t("copy.approximate.size",{p1:extentsStr(),p2:unitEvidence()}));
   }
   setWizardStep(2);
@@ -1221,7 +1221,7 @@ const renderMultiscanReview=createMultiscanReviewRenderer({
 const multiscanReviewActions=createMultiscanReviewActions({
  current:()=>state.multiscan||null,projectId:()=>state.project?.id||null,
  projectSelectionGeneration:()=>projectSelectionGeneration,revision,api,updateRevision,renderAssets,
- selectAsset:asset=>{$('asset-list').value=asset.asset_id;selectAsset(asset);},
+ selectAsset:asset=>{$('asset-list').value=asset['asset_id'];selectAsset(asset);},
  setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
  setReviewVisible:visible=>{$('wizard-multiscan-review').hidden=!visible;},
  setCurrent:review=>{state.multiscan=review;},clearViewer:()=>window.scan2cadViewer?.clear(),setWizardStep,
@@ -1249,9 +1249,9 @@ document.addEventListener('click',event=>{
 
 if($('wizard-multiscan-preview-toggle'))$('wizard-multiscan-preview-toggle').onclick=()=>{
  const current=state.multiscan;if(!current)return;
- current.showingBaseline=!current.showingBaseline;
- window.scan2cadViewer?.setPreview(current.showingBaseline?current.baselinePreview:current.proposal.preview);
- bindText($('wizard-multiscan-preview-toggle'),()=>current.showingBaseline
+ current['showingBaseline']=!current['showingBaseline'];
+ window.scan2cadViewer?.setPreview(current['showingBaseline']?current['baselinePreview']:current['proposal']['preview']);
+ bindText($('wizard-multiscan-preview-toggle'),()=>current['showingBaseline']
   ?t("app.module.show.the.adjusted.position"):t("app.renderMultiscanReview.compare.with.the.previous.position"));
 };
 
@@ -1375,7 +1375,7 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
   }finally{
    if(state.project?.id===projectId&&projectSelectionGeneration===generation){
     state.workflowBusy=false;updateWizardRunAvailability();
-    if(document.body.dataset.studioView==='workspace'&&
+    if(document.body.dataset['studioView']==='workspace'&&
       [ $('wizard-prepare-btn'),$('workflow-next-action') ].includes(focusOrigin)&&
       (document.activeElement===document.body||document.activeElement===focusOrigin)){
      (currentWizardStep!==startStep?$('workflow-stage-title'):focusOrigin)?.focus({preventScroll:true});
@@ -1449,13 +1449,13 @@ if ($('hub-compile-script')) {
    const doc=await readCandidateForReview(projectId,savedId);
    if(!stillSelected())return;
    const checked=errorCopy.savedCandidateValidation(doc);
-   if(!checked||!['VALID','OPEN_SURFACE'].includes(checked.status))throw localizedError(()=>t('app.module.the.model.could.not.be.verified.try.another'));
-   candidateId=doc.candidate_id;
+   if(!checked||!['VALID','OPEN_SURFACE'].includes(checked['status']))throw localizedError(()=>t('app.module.the.model.could.not.be.verified.try.another'));
+   candidateId=doc['candidate_id'];
    renderReviewedCandidate(doc,checked);
    if(review)review.hidden=true;
-   await loadCandidatePreviews(doc,projectId,doc.candidate_id,stillSelected);
+   await loadCandidatePreviews(doc,projectId,doc['candidate_id'],stillSelected);
    if(!stillSelected())return;
-   if(status)bindText(status,()=>t('app.module.model.compiled.and.updated.in.the.3d.viewer',{p1:Math.round(doc.validation?.volume_mm3||0)}));
+   if(status)bindText(status,()=>t('app.module.model.compiled.and.updated.in.the.3d.viewer',{p1:Math.round(doc['validation']?.volume_mm3||0)}));
    report(()=>t('app.module.cad.model.compiled.from.code.and.updated'));
    // Saved-list availability must not turn a successful compilation into a retry of the POST.
    void refreshCurrentSavedItems().catch(()=>{});
@@ -2198,9 +2198,9 @@ if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
  if(result.kind==='MANUAL_FIXTURE_CUT')updateManualCutGizmo();
 });
 if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
- const current=state.cleanWorkflow;if(!state.project||!current?.workflow_id)throw localizedError(()=>(t("app.module.preview.the.proposal.first")));
+ const current=state.cleanWorkflow;if(!state.project||!current?.['workflow_id'])throw localizedError(()=>(t("app.module.preview.the.proposal.first")));
  const generation=cleanGeneration,projectId=state.project.id;
- const common={projectId,workflowId:current.workflow_id,expectedRevision:revision(),excludedRegions:selectedCleaningExclusions()};
+ const common={projectId,workflowId:current['workflow_id'],expectedRevision:revision(),excludedRegions:selectedCleaningExclusions()};
  const fields=['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim());
  const planeFields=['px','py','pz','nx','ny','nz'].map(key=>String(Number($('clean-plane-'+key).value)));
  const rotation=['x','y','z'].map(key=>Number($('clean-axis-r'+key).value)||0);
@@ -2228,7 +2228,7 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
 if($('clean-confirm'))$('clean-confirm').onchange=()=>{
  const workflow=state.cleanWorkflow;
  $('clean-accept').disabled=!canConfirmCleaning(workflow?{
-  kind:workflow.kind,status:workflow.status,meshMaskSha256:workflow.mesh_review?.mask_sha256,
+  kind:workflow.kind,status:workflow.status,meshMaskSha256:workflow.mesh_review?.['mask_sha256'],
  }:null,$('clean-confirm').checked,cleanState.axisDirty,$('clean-confirm-faces').checked);
 };
 const useCandidateForCleaning=createCleaningDerivedSourceAction({
@@ -2251,8 +2251,8 @@ const useCandidateForCleaning=createCleaningDerivedSourceAction({
   projectId:state.project?.id,expectedRevision:revision(),confirmed:$('clean-confirm').checked,axisDirty:cleanState.axisDirty,
   facesConfirmed:$('clean-confirm-faces').checked,
   workflow:current?{
-   workflowId:current.workflow_id,kind:current.kind,proposalSha256:current.proposal_sha256,
-   proposalRevision:current.proposal_revision,meshMaskSha256:current.mesh_review?.mask_sha256,
+   workflowId:current['workflow_id'],kind:current.kind,proposalSha256:current['proposal_sha256'],
+   proposalRevision:current['proposal_revision'],meshMaskSha256:current.mesh_review?.['mask_sha256'],
   }:null,
  },key=>localizedError(()=>t(({
   'review-again':"app.module.review.and.preview.the.edited.proposal.again.first",
