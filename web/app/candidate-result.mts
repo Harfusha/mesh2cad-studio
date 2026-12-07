@@ -212,7 +212,7 @@ export interface CandidateRenderDependencies {
   element(id: string): HTMLElement | null;
   input(id: string): HTMLInputElement | null;
   button(id: string): HTMLButtonElement | null;
-  bindText(element: Element | null | undefined, render: () => string): unknown;
+  bindText(element: Element | null, render: () => string): unknown;
   translate(key: string, values?: Record<string, string | number>): string;
   intlLocale(): string;
   isCompilerCandidate(candidate: unknown): boolean;

@@ -41,7 +41,7 @@ export interface ReconstructionProgressDependencies {
   reconstructionJobTitles: ReadonlyMap<string, string>;
   element: (id: string) => HTMLElement | null;
   translate: (key: string, values?: Record<string, string | number | null | undefined>) => string;
-  bindText: (element: Element | null | undefined, render: () => string) => void;
+  bindText: (element: Element | null, render: () => string) => void;
   projectErrorMessage: (error: unknown) => string;
   commandPending: (jobId: string | null | undefined) => boolean;
   renderWorkflowState: () => void;
