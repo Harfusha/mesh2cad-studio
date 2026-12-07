@@ -10,28 +10,29 @@ import tempfile
 import threading
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import cadquery as cq
-from OCP import Interface, STEPCAFControl, StepBasic, StepDimTol, StepShape, TCollection, TDataStd, TDF, TDocStd
+from OCP import Interface, STEPCAFControl, StepBasic, StepDimTol, StepShape, TCollection, TDataStd, TDF, TDocStd  # type: ignore[import-untyped]
 from OCP import XCAFDimTolObjects as X
 from OCP import XCAFDoc as D
-from OCP.IFSelect import IFSelect_RetDone
+from OCP.IFSelect import IFSelect_RetDone  # type: ignore[import-untyped]
 
 AP242_SCHEMA = "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF"
 _EXPORT_LOCK = threading.RLock()
 
 
-def _read_solid(path: Path) -> Any:
+def _read_solid(path: Path) -> cq.Shape:
     try:
         _validate_step_envelope(path.read_bytes())
         shapes = cq.importers.importStep(str(path)).vals()
         if len(shapes) == 1:
             shape = shapes[0]
-            solids = shape.Solids()
-            if (len(solids) == 1 and shape.isValid() and shape.Volume() > 0
-                    and _contains_only_solid_geometry(shape, solids[0])):
-                return shape
+            if isinstance(shape, cq.Shape):
+                solids = shape.Solids()
+                if (len(solids) == 1 and shape.isValid() and shape.Volume() > 0
+                        and _contains_only_solid_geometry(shape, solids[0])):
+                    return shape
     except Exception as exc:
         raise ValueError("INVALID_STEP_FILE: Cannot import a valid solid") from exc
     raise ValueError("INVALID_STEP_FILE: Expected exactly one valid solid")
@@ -97,9 +98,12 @@ def inspect_step_pmi_features(base_step_path: Path | str) -> dict[str, Any]:
 
 def _numeric(annotation: dict[str, Any], key: str) -> float:
     value = annotation.get(key)
-    if type(value) not in (int, float) or not math.isfinite(value):
+    if type(value) not in (int, float):
         raise ValueError(f"INVALID_PMI_VALUE: {key}")
-    return float(value)
+    number = cast(int | float, value)
+    if not math.isfinite(number):
+        raise ValueError(f"INVALID_PMI_VALUE: {key}")
+    return float(number)
 
 
 def _ascii_name(value: Any) -> str:
@@ -140,7 +144,9 @@ def export_step_with_pmi(
         dt = D.XCAFDoc_DocumentTool.DimTolTool_s(doc.Main())
         root = st.AddShape(shape.wrapped, False)
         TDataStd.TDataStd_Name.Set_s(root, TCollection.TCollection_ExtendedString(part))
-        expected = []
+        expected: list[
+            tuple[str, Any, tuple[float, ...], tuple[str, tuple[float, ...]]]
+        ] = []
         face_signatures: list[tuple[str, tuple[float, ...]] | None] = [None] * len(faces)
         unique_faces: dict[int, bool] = {}
 
@@ -278,7 +284,12 @@ def _normalize_pmi_measures(writer: Any) -> None:
         bound.SetUnitComponent(unit)
 
 
-def _verify_semantic_roundtrip(path: Path, source: Any, expected: list[Any], part_number: str) -> None:
+def _verify_semantic_roundtrip(
+    path: Path,
+    source: cq.Shape,
+    expected: list[tuple[str, Any, tuple[float, ...], tuple[str, tuple[float, ...]]]],
+    part_number: str,
+) -> None:
     text = path.read_text(encoding="latin-1")
     escaped_part = part_number.replace("'", "''")
     if f"PRODUCT('{escaped_part}'" not in text:
@@ -311,11 +322,12 @@ def _verify_semantic_roundtrip(path: Path, source: Any, expected: list[Any], par
                       if kind == "dimension" else (obj.GetValue(),))
             observed.append((kind, obj.GetType(), values, _face_signature(face)))
     remaining = list(observed)
-    for kind, typ, values, signature in expected:
+    for kind, typ, expected_values, signature in expected:
         match = next((i for i, (k, t, v, s) in enumerate(remaining)
                       if k == kind and t == typ and _same_face(signature, s)
-                      and len(v) == len(values) and all(math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
-                                                       for a, b in zip(values, v, strict=True))), None)
+                      and len(v) == len(expected_values) and all(
+                          math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+                          for a, b in zip(expected_values, v, strict=True))), None)
         if match is None:
             raise RuntimeError("AP242_PMI_ROUNDTRIP_MISMATCH")
         remaining.pop(match)
