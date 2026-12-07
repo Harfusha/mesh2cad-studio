@@ -1028,4 +1028,14 @@ On source HEAD `b1d073fd316b5d89671c32a56834db40c8671faf`, AI model and adaptive
 
 These are source/API contract and adaptive workflow tests. Whole-package strict typing and installed desktop/VR acceptance remain open.
 
+## Photo annotation core added to strict mypy — 2026-12-07 — `4064137`
+
+On source HEAD `40641370e6bd977f003db1562d8c9cd70d98904b`, polygon/correspondence validation and annotation persistence have explicit input and result types. CI strict-mypy selection includes `photo_annotations.py` and checks **47 source files**.
+
+- The exact CI command completed with **no issues found in 47 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/photo_annotations.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_photo_annotations.py tests/test_photo_annotation_api.py`: **39 passed**, one upstream Starlette/httpx warning, 4.22 s.
+
+This verifies annotation validation, persistence and API behavior. The broader reference-photo router, pose review and projection modules are not included in strict CI yet.
+
 
