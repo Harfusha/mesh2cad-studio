@@ -37,6 +37,7 @@ import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.m
 import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
+import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
 import { createStudioState } from './dist/app/studio-state.mjs';
 import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
 import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
@@ -640,13 +641,15 @@ if($('wizard-multiscan-select'))$('wizard-multiscan-select').onchange=()=>{
 if($('wizard-cleaning-select'))$('wizard-cleaning-select').onchange=()=>{
  savedProjectGeneration++;resetCandidatePreview();$('wizard-open-cleaning').disabled=!$('wizard-cleaning-select').value;
 };
-if($('wizard-open-cleaning'))$('wizard-open-cleaning').onclick=()=>run(async()=>{
- const id=$('wizard-cleaning-select').value;if(!state.project||!id)throw localizedError(()=>(t("app.module.choose.an.unfinished.edit")));
- const projectId=state.project.id,generation=++savedProjectGeneration;
- $('advanced-tools-section').open=true;$('scan-cleaning-panel').open=true;
- await restoreCleaningWorkflow(id);
- if(generation===savedProjectGeneration&&state.project?.id===projectId)$('scan-cleaning-panel').scrollIntoView({block:'start'});
+const openSavedCleaning=createWizardCleaningOpenAction({
+ workflowId:()=>$('wizard-cleaning-select').value,projectId:()=>state.project?.id,
+ generation:()=>savedProjectGeneration,nextGeneration:()=>++savedProjectGeneration,
+ openAdvancedTools:()=>{$('advanced-tools-section').open=true;},
+ openCleaningPanel:()=>{$('scan-cleaning-panel').open=true;},restore:workflowId=>restoreCleaningWorkflow(workflowId),
+ scrollCleaningPanel:()=> $('scan-cleaning-panel').scrollIntoView({block:'start'}),
+ missingSelectionError:()=>localizedError(()=>(t("app.module.choose.an.unfinished.edit")))
 });
+if($('wizard-open-cleaning'))$('wizard-open-cleaning').onclick=()=>run(openSavedCleaning);
 if($('wizard-open-scan'))$('wizard-open-scan').onclick=()=>openSavedScan($('wizard-scan-select').value);
 if($('wizard-open-multiscan'))$('wizard-open-multiscan').onclick=()=>run(async()=>{
  const workflowId=$('wizard-multiscan-select').value,projectId=state.project?.id;
