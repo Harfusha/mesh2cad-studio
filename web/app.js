@@ -1937,8 +1937,8 @@ function renderCleaningReview(result){
   }else if(result.kind==='MIRROR_PLANE'&&result.plane){
    $('clean-axis-controls').hidden=true;$('clean-plane-controls').hidden=false;
    cleanState.basePlanePoint=result.plane.point;cleanState.basePlaneNormal=result.plane.normal;
-   ['px','py','pz'].forEach((k,i)=>$('clean-plane-'+k).value=result.plane.point[i]);
-   ['nx','ny','nz'].forEach((k,i)=>$('clean-plane-'+k).value=result.plane.normal[i]);
+   ['px','py','pz'].forEach((k,i)=>requiredStudioInput('clean-plane-'+k).value=result.plane.point[i]);
+   ['nx','ny','nz'].forEach((k,i)=>requiredStudioInput('clean-plane-'+k).value=result.plane.normal[i]);
    $('clean-adjust').hidden=!result.workflow_id;
   }else $('clean-axis-controls').hidden=true;
   $('clean-confirm-wrap').hidden=true;$('clean-accept').disabled=true;
@@ -1971,7 +1971,7 @@ function renderCleaningReview(result){
    element:id=>$(id),bindText,translate:(key,values)=>t(key,values),confidenceLabel:confidence,
    coordinateUnitLabel:()=>unit,locale:getIntlLocale,formatVector:fmtCleanVector,unknownSummary:unknownBounds,
    setBasePlane:(point,normal)=>{cleanState.basePlanePoint=point;cleanState.basePlaneNormal=normal;},
-   setPlaneControl:(axis,value)=>{$('clean-plane-'+axis).value=value;},viewer:()=>window.scan2cadViewer,
+   setPlaneControl:(axis,value)=>{requiredStudioInput('clean-plane-'+axis).value=value;},viewer:()=>window.scan2cadViewer,
   });
  }else if(result.axis){
   renderRotationalAxisReview(result,{
@@ -1984,18 +1984,18 @@ function renderCleaningReview(result){
 }
 const cleaningGizmoController=createCleaningGizmoController({
  translate:(key,values)=>t(key,values),formatVector:vector=>fmtCleanVector(vector),
- getManualCut:()=>({active:$('cleaning-kind')?.value==='manual',fields:['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim())}),
+  getManualCut:()=>({active:$('cleaning-kind')?.value==='manual',fields:['px','py','pz','nx','ny','nz'].map(key=>requiredStudioInput('clean-cut-'+key).value.trim())}),
  clearAxisGizmo:()=>window.scan2cadViewer?.clearAxisGizmo(),
  setAxisGizmo:(spec,moved)=>window.scan2cadViewer?.setAxisGizmo(spec,moved),
- setManualCutOrigin:values=>['px','py','pz'].forEach((key,index)=>$('clean-cut-'+key).value=values[index]),
+ setManualCutOrigin:values=>['px','py','pz'].forEach((key,index)=>{requiredStudioInput('clean-cut-'+key).value=String(values[index]??0);}),
  markManualChanged:()=>markCleaningChanged(),updateManual:()=>updateManualCutGizmo(),
  getAxisEdit:()=>({
   base:cleanState.axisOrigin||null,direction:cleanState.axisDirection||null,normals:cleanState.crossNormals||null,
-  mode:$('clean-symmetry-mode')?.value||'',translation:['tx','ty','tz'].map(key=>Number($('clean-axis-'+key).value||0)),
-  rotation:['x','y','z'].map(key=>Number($('clean-axis-r'+key).value||0)),gizmo:$('clean-axis-gizmo').value,
+  mode:$('clean-symmetry-mode')?.value||'',translation:['tx','ty','tz'].map(key=>Number(requiredStudioValueControl('clean-axis-'+key).value||0)),
+  rotation:['x','y','z'].map(key=>Number(requiredStudioInput('clean-axis-r'+key).value||0)),gizmo:$('clean-axis-gizmo').value,
  }),
  rotateVector,
- setAxisTranslation:values=>['tx','ty','tz'].forEach((key,index)=>$('clean-axis-'+key).value=values[index]),
+ setAxisTranslation:values=>['tx','ty','tz'].forEach((key,index)=>{requiredStudioValueControl('clean-axis-'+key).value=String(values[index]??0);}),
  markAxisChanged:()=>markAxisChanged(),bindAxisCenter:message=>bindText($('clean-axis-center'),message),
 });
 function updateManualCutGizmo(){
@@ -2102,7 +2102,7 @@ const pickManualCutPoint=createManualCutPointPicker({
  projectId:()=>state.project?.id,assetId:()=>$('asset-list').value,generation:()=>cleanGeneration,
  loadPreview:(assetId,options)=>loadAssetPreview(assetId,options),
  startPointSelection:callback=>window.scan2cadViewer?.startPointSelection(callback)||false,
- setPoint:point=>{['px','py','pz'].forEach((key,index)=>$('clean-cut-'+key).value=point[index].toFixed(3));},
+ setPoint:point=>{['px','py','pz'].forEach((key,index)=>{requiredStudioInput('clean-cut-'+key).value=point[index].toFixed(3);});},
  markChanged:markCleaningChanged,updateGizmo:updateManualCutGizmo,
  scrollToViewport:()=> $('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'}),
  missingAssetError:()=>localizedError(()=>(t("app.module.choose.the.part.scan.first"))),
@@ -2114,7 +2114,7 @@ if($('clean-cut-pick'))$('clean-cut-pick').onclick=()=>run(pickManualCutPoint);
   markAxisChanged();updateAxisGizmoPreview();
  }));
 const addCleaningExclusion=createAddCleaningExclusion({
- fields:()=>['x','y','z','radius'].map(key=>$('clean-ex-'+key).value.trim()),count:()=>cleanState.exclusions.length,
+ fields:()=>['x','y','z','radius'].map(key=>requiredStudioInput('clean-ex-'+key).value.trim()),count:()=>cleanState.exclusions.length,
  add:exclusion=>cleanState.exclusions.push(exclusion),render:renderCleaningExclusions,markChanged:markCleaningChanged,
  invalidInputError:reason=>localizedError(()=>t(({empty:"app.module.enter.the.region.center.and.radius",invalid:"app.module.enter.the.center.and.a.positive.radius.in",limit:"app.module.you.can.add.up.to.32.regions"})[reason]))
 });
@@ -2123,7 +2123,7 @@ const pickCleaningExclusion=createPickCleaningExclusion({
  workflow:()=>state.cleanWorkflow,generation:()=>cleanGeneration,
  showBefore:()=>window.scan2cadViewer?.showFixtureComparison('before'),
  startPointSelection:callback=>window.scan2cadViewer?.startPointSelection(callback)||false,
- setCoordinate:(axis,value)=>{$('clean-ex-'+axis).value=value;},
+  setCoordinate:(axis,value)=>{requiredStudioInput('clean-ex-'+axis).value=value;},
  showInstruction:()=>bindText($('clean-exclusions'),()=>t("app.module.center.selected.in.the.scan.check.it.enter")),
  focusRadius:()=> $('clean-ex-radius').focus(),reportStarted:()=>report(()=>t("app.module.click.a.scan.point.in.the.preview.to")),
  unavailableWorkflowError:()=>localizedError(()=>(t("app.module.preview.the.proposal.over.the.scan.first"))),

@@ -829,6 +829,14 @@ Follow-up on `e589dfb` plus the current uncommitted TS slice: keep the selected 
 - Strict `checkJs` with the exact command and declaration files above: **78 errors remain**, down from 83.
 - Browser, Python product suite, Unity, OCP stress, and headset acceptance were not run.
 
+Follow-up on `f742969` plus the current uncommitted frontend slice: route cleaning plane, cut, axis, and exclusion value access through the existing typed DOM accessors. This preserves the established fail-fast behavior while eliminating nullable `HTMLElement.value` accesses in this slice.
+
+- `npm run typecheck`: passed.
+- `npm run test:typescript`: **748 passed, 0 failed, 0 skipped** (includes TS build).
+- `uv run --locked --no-sync pytest -q tests/test_release_evidence_truth.py tests/test_docs_and_product_polish.py`: **16 passed, 1 upstream Starlette/httpx warning**.
+- Strict `checkJs` with command and global declarations above: **58 errors remain**, down from 78.
+- Browser, Python product suite, Unity, OCP stress, and headset acceptance were not run.
+
 Follow-up on `0652dcef5d347f6f176a41e2ec49381b00f57035` (dirty shared master worktree): constrain rotational gizmos to `line`/`cross`, reject cross proposals that do not contain exactly two finite directions, and resolve lazy localized accessibility labels when attributes refresh. The viewer regression was RED because a label callback itself reached the attribute; after the fix the label follows language changes.
 
 - `npm run typecheck`: passed.
