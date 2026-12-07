@@ -891,4 +891,10 @@ On local `master` at `504677b8877eac0c158cc1b45619e7c00d0685e6`, migrate the aut
 
 These are source/API contract checks, not a live browser-to-Unity stage-sync run. The full browser-marked Python suite was interrupted before a report; it is not a pass. No full Python suite, installer acceptance, Unity build/runtime, OCP load/cancel test, or headset/physical metrology acceptance was performed for this checkpoint. The worktree contains unrelated dirty files from other owners; they were not included in the source commits.
 
+## Browser GUI subset on dirty master after 1bbb782
+
+On the shared dirty Windows worktree after source commit `504677b8877eac0c158cc1b45619e7c00d0685e6` and docs commit `1bbb782c8785d6d8c318a6a29b01edf8f87cd955`, `uv run --locked --no-sync pytest -q --no-testmon -m browser tests/test_ai_browser_gui.py tests/test_compiler_workflow_browser.py tests/test_guided_studio_browser.py tests/test_project_library_browser.py tests/test_reference_comparison_browser.py tests/test_rotational_profile_browser.py tests/test_viewer_heatmap_browser.py` completed in 222.13 s: **33 passed, 1 failed**, one upstream Starlette/httpx warning.
+
+The failure was `tests/test_ai_browser_gui.py::test_ai_assistant_and_opencode_gui_flow` at the expectation that the proposal review closes after confirmation. The test's mocked `GET /cad/candidates/cad-review-confirmed` response omits `revision`; the strict candidate-review parser requires a safe nonnegative revision, and the actual `candidate_detail` endpoint returns the project revision. This points to an invalid test fixture, but a corrected rerun was not performed. `tests/test_ai_browser_gui.py` is another owner's dirty file and was not edited. This subset does not establish a clean browser-suite pass or resolve rare reload timing behavior.
+
 
