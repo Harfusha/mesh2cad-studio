@@ -10,12 +10,13 @@ from itertools import product
 import logging
 import math
 import sys
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
-from scipy.optimize import least_squares
-from scipy.spatial import cKDTree
-from scipy.spatial.transform import Rotation
+from scipy.optimize import least_squares  # type: ignore[import-untyped]
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 from .gpu_runtime import cuda_is_usable
 from .rust_geometry import farthest_point_sample_indices_rust
 
@@ -32,7 +33,7 @@ MAX_ACCEPTED_RMS_FRACTION = 0.008
 logger = logging.getLogger(__name__)
 
 
-def _points(value) -> np.ndarray:
+def _points(value: object) -> np.ndarray:
     points = np.asarray(value, dtype=np.float64)
     if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
         raise ValueError("INVALID_SCAN_POINTS")
@@ -70,7 +71,7 @@ def _farthest_point_sample(points: np.ndarray, count: int) -> np.ndarray:
     """Cap voxel representatives while keeping broad spatial coverage."""
     indices = farthest_point_sample_indices_rust(points, count)
     if indices is not None:
-        return points[indices]
+        return points[np.asarray(indices, dtype=np.int64)]
     center = np.mean(points, axis=0)
     nearest_sq = np.einsum("ij,ij->i", points - center, points - center)
     selected = np.empty(count, dtype=np.int64)
@@ -104,7 +105,7 @@ def _voxel_grid_representatives(
             if use_gpu and torch is None:
                 import torch
 
-            if use_gpu and cuda_is_usable(torch):
+            if use_gpu and torch is not None and cuda_is_usable(torch):
                 normalized = np.ascontiguousarray(
                     (points - minimum) / diagonal, dtype=np.float32
                 )
@@ -151,7 +152,9 @@ def _principal_axes(points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndar
     return center, vectors[:, order], values[order]
 
 
-def _initial_rotations(reference_axes: np.ndarray, moving_axes: np.ndarray):
+def _initial_rotations(
+    reference_axes: np.ndarray, moving_axes: np.ndarray
+) -> Iterator[np.ndarray]:
     # PCA eigenvectors are sorted by descending variance on both clouds, so
     # permutations only repeat six equivalent expensive ICP searches.
     for signs in product((-1.0, 1.0), repeat=3):
@@ -202,14 +205,17 @@ def _same_pose(left: np.ndarray, right: np.ndarray, scale: float) -> bool:
     angle = math.degrees(
         math.acos(float(np.clip((np.trace(relative) - 1.0) / 2.0, -1.0, 1.0)))
     )
-    return angle < 3.0 and np.linalg.norm(left[:3, 3] - right[:3, 3]) < max(
-        scale * 0.03, 1e-4
+    return bool(
+        angle < 3.0
+        and np.linalg.norm(left[:3, 3] - right[:3, 3]) < max(scale * 0.03, 1e-4)
     )
 
 
 def propose_pairwise_alignment(
-    reference_points, moving_points, min_overlap: float = MIN_ACCEPTED_OVERLAP_FRACTION
-) -> dict:
+    reference_points: object,
+    moving_points: object,
+    min_overlap: float = MIN_ACCEPTED_OVERLAP_FRACTION,
+) -> dict[str, Any]:
     """Propose a proper rigid transform from `moving` into `reference` frame.
 
     Returns `NEEDS_REVIEW` with a reason when overlap is weak, the data is
@@ -439,9 +445,11 @@ def propose_pairwise_alignment(
     }
 
 
-def _grouped_pose_graph_jacobian(residual, n_views: int, edges: np.ndarray):
-    neighbors = [set() for _ in range(n_views)]
-    rows = [[] for _ in range(n_views)]
+def _grouped_pose_graph_jacobian(
+    residual: Callable[[np.ndarray], np.ndarray], n_views: int, edges: np.ndarray
+) -> tuple[Callable[[np.ndarray], np.ndarray], int]:
+    neighbors: list[set[int]] = [set() for _ in range(n_views)]
+    rows: list[list[int]] = [[] for _ in range(n_views)]
     for edge_index, (source, target) in enumerate(edges):
         source, target = int(source), int(target)
         neighbors[source].add(target)
@@ -485,8 +493,7 @@ def _grouped_pose_graph_jacobian(residual, n_views: int, edges: np.ndarray):
                     )
         return result
 
-    jacobian.color_count = len(groups)
-    return jacobian
+    return jacobian, len(groups)
 
 
 def optimize_pose_graph(
@@ -501,7 +508,7 @@ def optimize_pose_graph(
     Anchor view (index 0) remains fixed at its initial coordinate frame.
     """
 
-    def rigid_matrix(value) -> np.ndarray:
+    def rigid_matrix(value: object) -> np.ndarray:
         try:
             matrix = np.asarray(value, dtype=np.float64)
         except (TypeError, ValueError, OverflowError) as exc:
@@ -553,7 +560,9 @@ def optimize_pose_graph(
         raise ValueError("INVALID_POSE_GRAPH_INPUT")
     relative_edges = normalized_edges
 
-    def pose_error_metrics(poses: list[np.ndarray]) -> dict[str, float]:
+    def pose_error_metrics(
+        poses: list[np.ndarray] | np.ndarray,
+    ) -> dict[str, float]:
         translation_errors = []
         rotation_errors_degrees = []
         for edge in relative_edges:
@@ -638,20 +647,20 @@ def optimize_pose_graph(
         rotation_delta = edge_matrices[:, :3, :3].transpose(0, 2, 1) @ model_rotations
         rotation_errors = Rotation.from_matrix(rotation_delta).as_rotvec() * 50.0
         translation_errors = model_translations - edge_matrices[:, :3, 3]
-        return (
+        return np.asarray(
             np.concatenate((rotation_errors, translation_errors), axis=1)
             * edge_weights[:, None]
         ).ravel()
 
     initial_metrics = pose_error_metrics(poses_np)
 
-    jac = "2-point"
+    jac: str | Callable[[np.ndarray], np.ndarray] = "2-point"
     if n_views >= 6:
-        jacobian = _grouped_pose_graph_jacobian(
+        jacobian, color_count = _grouped_pose_graph_jacobian(
             _residuals, n_views, np.column_stack((edge_sources, edge_targets))
         )
         # shortcut: on the measured host grouping needs at least 10% fewer colors; remeasure for other hardware.
-        if jacobian.color_count * 10 <= (n_views - 1) * 9:
+        if color_count * 10 <= (n_views - 1) * 9:
             jac = jacobian
     opt = least_squares(
         _residuals,
