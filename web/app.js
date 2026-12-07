@@ -45,7 +45,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
-import { renderCleaningFailureSummary, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2184,19 +2184,12 @@ function renderCleaningReview(result){
    confidenceLabel:confidence,updateManualCutGizmo,viewer:()=>window.scan2cadViewer,
   });
  }else if(result.kind==='FIXTURE_REMOVAL'){
-  bindText($('clean-face-label'),()=>t("app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal"));
-  bindText($('clean-review'),()=>t("app.renderCleaningReview.in.the.approximate.sample.points.match.the.stand",{p1:result.removed_count||0,p2:confidence()})+
-   t("app.renderCleaningReview.protected.points.a.match.alone.does.not.prove",{p1:result.protected_count||0,p2:unknown})+
-   errorCopy.fixtureMeshReviewLabel(result.mesh_review));
-  const list=$('clean-mask-controls');list.replaceChildren();const preview=result.removed_preview||[];
-  window.scan2cadViewer?.setProposalPreview(preview.map(item=>item.point).filter(Array.isArray));
-  if(result.mesh_review?.after_preview){
-   window.scan2cadViewer?.setFixtureComparison(result.mesh_review.after_preview);
-   $('clean-comparison').hidden=false;
-  }
-  if(!result.mesh_review?.after_preview||!result.mesh_review?.mask_sha256)
-   appendText($('clean-review'),()=>t("app.renderCleaningReview.this.proposal.cannot.create.a.cad.model.yet"));
-  $('clean-adjust').hidden=!result.workflow_id;
+  renderFixtureRemovalReview(result,{
+   element:id=>$(id),bindText,appendText,translate:(key,values)=>t(key,values),
+   confidenceLabel:confidence,unknownSummary:()=>unknown,
+   fixtureMeshReviewLabel:mesh=>errorCopy.fixtureMeshReviewLabel(mesh),
+   clearMaskControls:()=>$('clean-mask-controls').replaceChildren(),viewer:()=>window.scan2cadViewer,
+  });
  }else if(result.kind==='MIRROR_CROSS'&&result.cross){
   const mesh=result.mesh_review,ready=mesh?.status==='REVIEW_REQUIRED'&&mesh.after_preview&&mesh.mask_sha256;
   const deviation=mesh?.simplification_deviation;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderCleaningFailureSummary, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
 
@@ -226,4 +226,45 @@ test("manual mesh review without mesh payload clears stale confirmation", () => 
   assert.equal(harness.get("clean-confirm-wrap").hidden, true);
   assert.equal(harness.get("clean-accept").disabled, true);
   assert.match(harness.get("clean-review").text ?? "", /cannot.create.a.cad.model.yet/);
+});
+
+test("fixture removal renders valid face points and withholds CAD readiness without hashed mesh", () => {
+  const harness = createHarness();
+  const appended: string[] = [];
+  const dependencies = {
+    element: (id: string) => harness.get(id) as unknown as HTMLElement,
+    bindText(target: Element | null | undefined, text: () => string) {
+      if (target) (target as unknown as FakeElement).text = text();
+    },
+    appendText(target: Element | null | undefined, text: () => string) {
+      if (target) {
+        const element = target as unknown as FakeElement;
+        element.text = `${element.text ?? ""}${text()}`;
+        appended.push(text());
+      }
+    },
+    translate: (key: string, values?: Record<string, string | number | null | undefined>) => `${key}:${JSON.stringify(values ?? {})}`,
+    confidenceLabel: () => "high confidence",
+    unknownSummary: () => "one unobserved region",
+    fixtureMeshReviewLabel: () => "mesh unavailable",
+    clearMaskControls() {},
+    viewer: () => ({
+      setProposalPreview: (points: unknown[]) => harness.events.push(["preview", points]),
+      setFixtureComparison: (preview: Record<string, unknown>) => harness.events.push(["comparison", preview]),
+    }),
+  };
+
+  assert.equal(renderFixtureRemovalReview({
+    kind: "FIXTURE_REMOVAL", workflow_id: "workflow", removed_count: 7, protected_count: 2,
+    removed_preview: [{ point: [1, 2, 3] }, { point: "invalid" }],
+    mesh_review: { after_preview: { display_points: [[0, 0, 0]] } },
+  }, dependencies), true);
+  assert.equal(harness.get("clean-adjust").hidden, false);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+  assert.match(harness.get("clean-review").text ?? "", /7/);
+  assert.match(harness.get("clean-review").text ?? "", /one unobserved region/);
+  assert.match(harness.get("clean-review").text ?? "", /mesh unavailable/);
+  assert.deepEqual(harness.events, [["preview", [[1, 2, 3]]], ["comparison", { display_points: [[0, 0, 0]] }]]);
+  assert.deepEqual(appended, ["app.renderCleaningReview.this.proposal.cannot.create.a.cad.model.yet:{}"]);
+  assert.equal(renderFixtureRemovalReview({ kind: "MANUAL_FIXTURE_CUT" }, dependencies), false);
 });

@@ -45,6 +45,57 @@ export interface ManualMeshReviewDependencies {
   } | null | undefined;
 }
 
+export interface FixtureRemovalReviewDependencies {
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  appendText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string, values?: Record<string, string | number | null | undefined>): string;
+  confidenceLabel(): string;
+  unknownSummary(): string;
+  fixtureMeshReviewLabel(mesh: unknown): string;
+  clearMaskControls(): void;
+  viewer(): {
+    setProposalPreview?(points: unknown[]): void;
+    setFixtureComparison?(preview: Record<string, unknown>): void;
+  } | null | undefined;
+}
+
+export function renderFixtureRemovalReview(result: unknown, dependencies: FixtureRemovalReviewDependencies): boolean {
+  const data = record(result);
+  if (data?.['kind'] !== 'FIXTURE_REMOVAL') return false;
+  const mesh = record(data['mesh_review']);
+  const afterPreview = record(mesh?.['after_preview']);
+  dependencies.bindText(dependencies.element('clean-face-label'), () => dependencies.translate(
+    'app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal',
+  ));
+  dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(
+    'app.renderCleaningReview.in.the.approximate.sample.points.match.the.stand',
+    { p1: finiteCount(data['removed_count']), p2: dependencies.confidenceLabel() },
+  ) + dependencies.translate(
+    'app.renderCleaningReview.protected.points.a.match.alone.does.not.prove',
+    { p1: finiteCount(data['protected_count']), p2: dependencies.unknownSummary() },
+  ) + dependencies.fixtureMeshReviewLabel(data['mesh_review']));
+  dependencies.clearMaskControls();
+  const preview = Array.isArray(data['removed_preview']) ? data['removed_preview'] : [];
+  dependencies.viewer()?.setProposalPreview?.(preview.flatMap(item => {
+    const point = record(item)?.['point'];
+    return Array.isArray(point) ? [point] : [];
+  }));
+  if (afterPreview) {
+    dependencies.viewer()?.setFixtureComparison?.(afterPreview);
+    const comparison = dependencies.element('clean-comparison');
+    if (comparison) comparison.hidden = false;
+  }
+  if (!afterPreview || !mesh?.['mask_sha256']) {
+    dependencies.appendText(dependencies.element('clean-review'), () => dependencies.translate(
+      'app.renderCleaningReview.this.proposal.cannot.create.a.cad.model.yet',
+    ));
+  }
+  const adjust = dependencies.element('clean-adjust');
+  if (adjust) adjust.hidden = !data['workflow_id'];
+  return true;
+}
+
 export function renderManualMeshReview(result: unknown, dependencies: ManualMeshReviewDependencies): boolean {
   const data = record(result);
   if (!data || (data['kind'] !== 'MANUAL_FIXTURE_CUT' && data['kind'] !== 'MANUAL_FIXTURE_REGION')) return false;
