@@ -1957,6 +1957,15 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Command launcher added to strict mypy — 2026-12-07 — `d6415d9`
+
+On exact source HEAD `d6415d9aece61a956e929fabd7f7dd4cffe6dc8c`, the explicit `server`, `reconstruct` and `workflow` dispatch entrypoint is covered by the general CI strict selection. Locally typed callable boundaries constrain the existing untyped server and reconstruction CLI imports; the server's `None` return continues to map to exit code 0.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/launcher.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_server_launcher.py tests/test_workflow_cli.py`: **54 passed**, one existing Starlette/httpx warning.
+- `git diff --check -- scan2cad_recovery/launcher.py pyproject.toml .github/workflows/ci.yml`: **passed**.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `0bea399`
 
 On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, the full-package strict run found **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
