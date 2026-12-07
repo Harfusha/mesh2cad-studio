@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 
 
-def cleaning_proposal_sha256(payload: dict) -> str:
+def cleaning_proposal_sha256(payload: Mapping[str, object]) -> str:
     """Hash the exact persisted proposal, excluding digest and build result ID."""
     hashed = {
         key: value
@@ -33,8 +34,8 @@ def cleaning_proposal_sha256(payload: dict) -> str:
 
 
 def validate_cleaning_confirmation(
-    payload: dict, submitted_sha256: str | None, expected_revision: int
-) -> dict | None:
+    payload: Mapping[str, object], submitted_sha256: str | None, expected_revision: int
+) -> dict[str, object] | None:
     """Return a fail-closed result, or ``None`` when the proposal can proceed."""
     if not submitted_sha256:
         return {"status": "PROPOSAL_HASH_REQUIRED", "candidate_created": False}
