@@ -1534,3 +1534,17 @@ On exact source HEAD `834c790e2bb5f9b62a1df3bb4dbfdf309a0365b3`, the shared alig
 On exact source HEAD `834c790e2bb5f9b62a1df3bb4dbfdf309a0365b3`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,970 errors across 82 of 199 source files**. This is down from 1,974 errors across 83 files at `3366052`; selected CI coverage remains partial.
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+## Process isolation added to strict mypy — 2026-12-07 — `7164041`
+
+On exact source HEAD `716404135fd2e6f1a395c2f8382497ef862ef0d5`, process-tree shutdown now has no strict typing errors. The two ignored `SIGKILL` attributes are used only in POSIX branches; the Windows path continues using Job Objects and `taskkill`.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/process_isolation.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 79 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_process_isolation.py`: **2 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/process_isolation.py` and owned-file `git diff --check`: **passed**.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `7164041`
+
+On exact source HEAD `716404135fd2e6f1a395c2f8382497ef862ef0d5`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,968 errors across 81 of 199 source files**. This is down from 1,970 errors across 82 files at `834c790`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
