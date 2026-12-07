@@ -1859,3 +1859,16 @@ On exact source HEAD `dfd2d66c677dbd2f73f4e228cd16246d2e360bf2`, CI now checks t
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `dfd2d66`
 
 On exact source HEAD `dfd2d66c677dbd2f73f4e228cd16246d2e360bf2`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from `0b6cf90`.
+
+## Adaptive evidence map added to strict mypy — 2026-12-07 — `5a377c5`
+
+On exact source HEAD `5a377c5ec332e327575edd74ce4460d4f2e7d92a`, coordinate tuples now state the fixed 3D shape, voxel lookup narrows the optional entry before reuse, and point and normal eigenvalue results have separate names. Pose/calibration updates call the known `EvidenceMap` initializer directly. No geometry algorithm or serialized contract changed. CI strict typing covers the full decision package plus `evidence_map.py`.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py`: **passed**, seven source files.
+- Focused evidence-map accumulation, sensor-ray, metadata, checkpoint and lineage tests: **15 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/evidence_map.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,890 errors across 60 of 199 source files**, down from 1,900 across 61 files at `0b6cf90`; whole-package strict typing remains incomplete.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `5a377c5`
+
+On exact source HEAD `5a377c5ec332e327575edd74ce4460d4f2e7d92a`, the full-package strict run found **1,890 errors across 60 of 199 source files**, down from 1,900 across 61 files at `0b6cf90`.
