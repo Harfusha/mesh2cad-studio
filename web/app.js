@@ -44,6 +44,7 @@ import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderS
 import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
+import { invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/manual-region-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2049,16 +2050,10 @@ function renderCleaningRegionStrokes(){
  });
 }
 function invalidateManualRegionReview({keepPicker=false}={}){
- cleanGeneration++;
- if(!keepPicker)window.scan2cadViewer?.cancelPointSelection();
- if(state.cleanWorkflow&&state.cleanWorkflow.kind!=='MANUAL_FIXTURE_REGION'){
-  invalidateCleaningReview({keepPicker});return;
- }
- if(state.cleanWorkflow?.kind!=='MANUAL_FIXTURE_REGION')return;
- state.cleanWorkflow.mesh_review=null;state.cleanWorkflow.status='NEEDS_REVIEW';
- $('clean-confirm').checked=false;$('clean-confirm-faces').checked=false;$('clean-accept').disabled=true;$('clean-confirm-wrap').hidden=true;
- $('clean-comparison').hidden=true;bindText($('clean-review'),()=>t("app.invalidateManualRegionReview.selection.changed.preview.the.proposal.again.and.review"));
- window.scan2cadViewer?.clearProposalPreview();
+ invalidateManualRegionReviewModule({
+  state,element:id=>$(id),bindText,translate:key=>t(key),viewer:()=>window.scan2cadViewer,
+  incrementGeneration:()=>{cleanGeneration++;},invalidateCleaningReview,
+ },{keepPicker});
 }
 function clearCleaningHistory(){
  cleanGeneration++;window.scan2cadViewer?.cancelAreaSelection();window.scan2cadViewer?.cancelPointSelection();
