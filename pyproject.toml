@@ -134,6 +134,7 @@ module = [
     "scan2cad_recovery.photo_annotations",
     "scan2cad_recovery.question_contracts",
     "scan2cad_recovery.result_quality",
+    "scan2cad_recovery.release_manifest",
     "scan2cad_recovery.routes.events",
     "scan2cad_recovery.routes.ai",
     "scan2cad_recovery.routes.context",

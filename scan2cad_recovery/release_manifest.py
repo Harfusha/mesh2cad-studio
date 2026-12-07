@@ -15,7 +15,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Literal
+from collections.abc import Mapping
+from typing import Literal, TypedDict
 
 SCHEMA_VERSION = 1
 PRODUCT_NAME = "Scan2CAD Studio"
@@ -45,6 +46,15 @@ MetrologyStatus = Literal[
     "INDEPENDENT_PHYSICAL_VALIDATION_PASSED",
     "METROLOGY_CERTIFIED",
 ]
+TreeIdentityStatus = Literal[
+    "VERIFIED_CLEAN_COMMIT", "SOURCE_REF_UNATTESTED", "UNVERIFIED"
+]
+
+
+class WorkingTreeIdentity(TypedDict):
+    clean: bool
+    status: TreeIdentityStatus
+    working_tree_manifest_sha256: str | None
 
 
 def get_build_sha(repo_root: Path | None = None) -> str | None:
@@ -129,8 +139,8 @@ def get_installer_sha256(repo_root: Path | None = None) -> str | None:
         with installer.open("rb") as artifact:
             for chunk in iter(lambda: artifact.read(1024 * 1024), b""):
                 digest.update(chunk)
-        digest = digest.hexdigest()
-        return digest if digest == expected else None
+        digest_hex = digest.hexdigest()
+        return digest_hex if digest_hex == expected else None
     except (OSError, KeyError, TypeError, json.JSONDecodeError):
         return None
 
@@ -169,7 +179,7 @@ def determine_product_status(
     return "SOURCE_PREVIEW_NOT_RELEASED"
 
 
-def get_working_tree_identity(repo_root: Path) -> dict[str, Any]:
+def get_working_tree_identity(repo_root: Path) -> WorkingTreeIdentity:
     try:
         proc = subprocess.run(
             ["git", "status", "--porcelain=v1"],
@@ -214,7 +224,7 @@ def get_working_tree_identity(repo_root: Path) -> dict[str, Any]:
 def get_release_manifest(
     repo_root: Path | None = None,
     channel_override: ReleaseChannel | None = None,
-) -> dict:
+) -> dict[str, object]:
     """Assemble unified release manifest dictionary (S2C-421)."""
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
@@ -228,6 +238,7 @@ def get_release_manifest(
     from .runtime_identity import _build_metadata
 
     build_metadata = _build_metadata()
+    tree_identity: WorkingTreeIdentity
     if build_metadata:
         source_dirty = build_metadata.get("source_dirty")
         tree_identity = {
@@ -283,7 +294,7 @@ def get_release_manifest(
     }
 
 
-def validate_channel_policy(manifest: dict) -> tuple[bool, str]:
+def validate_channel_policy(manifest: Mapping[str, object]) -> tuple[bool, str]:
     """Verify release channel policy constraints (S2C-430)."""
     channel = manifest.get("channel", "beta")
     metrology = manifest.get("metrology_status", "UNVERIFIED")
@@ -296,14 +307,17 @@ def validate_channel_policy(manifest: dict) -> tuple[bool, str]:
     return True, "POLICY_COMPLIANT"
 
 
-def format_about_summary(manifest: dict) -> str:
+def format_about_summary(manifest: Mapping[str, object]) -> str:
     """Format Czech-localized summary string for About UI."""
     channel_map = {
         "alpha": "Alpha (vývojový náhled)",
         "beta": "Beta (funkční vydání bez certifikace)",
         "stable": "Stabilní (produkční vydání)",
     }
-    channel_cz = channel_map.get(manifest.get("channel", "beta"), "Beta")
+    channel_value = manifest.get("channel", "beta")
+    channel_cz = channel_map.get(
+        channel_value if isinstance(channel_value, str) else "beta", "Beta"
+    )
     metro_cz = (
         "Ověřeno nezávislou metrologií (15 fyzických skenů)"
         if manifest.get("metrology_status") == "METROLOGY_CERTIFIED"
