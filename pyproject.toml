@@ -123,6 +123,7 @@ module = [
     "scan2cad_recovery.statistical_denoiser",
     "scan2cad_recovery.llm_copilot",
     "scan2cad_recovery.mesh_quality_budget",
+    "scan2cad_recovery.mcp_preview",
     "scan2cad_recovery.nurbs_fitter",
     "scan2cad_recovery.path_policy",
     "scan2cad_recovery.pipe_geometry",
