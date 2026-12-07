@@ -5,8 +5,11 @@ import {
   clearStudioCheckbox,
   createStudioElementAccessor,
   readStudioControlValue,
+  studioCheckboxControl,
   studioCheckboxChecked,
+  studioDisabledControl,
   studioElementIdsByTag,
+  studioValueControl,
 } from '../web/app/studio-element-accessor.mts';
 
 const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
@@ -44,4 +47,20 @@ test('reads value controls and clears only checkbox inputs', () => {
   assert.equal(checkbox.checked, false);
   clearStudioCheckbox(select as unknown as HTMLElement);
   assert.equal(studioCheckboxChecked(select as unknown as HTMLElement), false);
+});
+
+test('narrows nullable value, checkbox, and disabled controls from their runtime shape', () => {
+  const text = { tagName: 'INPUT', value: '12.5' } as unknown as HTMLElement;
+  const textarea = { tagName: 'TEXTAREA', value: 'notes' } as unknown as HTMLElement;
+  const checkbox = { tagName: 'INPUT', type: 'checkbox', checked: false } as unknown as HTMLElement;
+  const button = { tagName: 'BUTTON', disabled: true } as unknown as HTMLElement;
+  const wrong = { tagName: 'DIV', value: 'ignored', disabled: 'yes' } as unknown as HTMLElement;
+
+  assert.equal(studioValueControl(text), text);
+  assert.equal(studioValueControl(textarea), textarea);
+  assert.equal(studioValueControl(button), null);
+  assert.equal(studioCheckboxControl(checkbox), checkbox);
+  assert.equal(studioCheckboxControl(text), null);
+  assert.equal(studioDisabledControl(button), button);
+  assert.equal(studioDisabledControl(wrong), null);
 });

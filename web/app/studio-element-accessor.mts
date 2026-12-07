@@ -324,6 +324,26 @@ export function readStudioControlValue(element: HTMLElement | null): string {
   return element.value;
 }
 
+export function studioValueControl(element: HTMLElement | null): HTMLInputElement | HTMLTextAreaElement | null {
+  return element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA')
+    && 'value' in element && typeof element['value'] === 'string'
+    ? element as HTMLInputElement | HTMLTextAreaElement
+    : null;
+}
+
+export function studioCheckboxControl(element: HTMLElement | null): HTMLInputElement | null {
+  return element?.tagName === 'INPUT' && 'type' in element && element['type'] === 'checkbox'
+    && 'checked' in element && typeof element['checked'] === 'boolean'
+    ? element as HTMLInputElement
+    : null;
+}
+
+export function studioDisabledControl(element: HTMLElement | null): { disabled: boolean } | null {
+  return element && 'disabled' in element && typeof element['disabled'] === 'boolean'
+    ? element as { disabled: boolean }
+    : null;
+}
+
 export function studioCheckboxChecked(element: HTMLElement | null): boolean {
   return element?.tagName === 'INPUT' && 'type' in element && element.type === 'checkbox'
     && 'checked' in element && element.checked === true;

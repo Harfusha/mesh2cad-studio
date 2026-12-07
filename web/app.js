@@ -5,7 +5,7 @@ import { createFriendlyErrorMessage, createRunErrorReporting } from './dist/app/
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createCleaningRegionState } from './dist/app/cleaning-history.mjs';
-import { clearStudioCheckbox, createStudioElementAccessor, readStudioControlValue, studioCheckboxChecked } from './dist/app/studio-element-accessor.mjs';
+import { clearStudioCheckbox, createStudioElementAccessor, readStudioControlValue, studioCheckboxChecked, studioCheckboxControl, studioDisabledControl, studioValueControl } from './dist/app/studio-element-accessor.mjs';
 import { createCleaningRegionHistoryActions } from './dist/app/cleaning-region-history-actions.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
@@ -136,6 +136,16 @@ import { createLocalizedCopilotMessageAppender } from './dist/app/localized-copi
 import { createCopilotChangePreviewRenderer } from './dist/app/copilot-change-preview.mjs';
 import { createCopilotChangeActions } from './dist/app/copilot-change-actions.mjs';
 const $=createStudioElementAccessor(document);
+function requiredStudioValueControl(id){
+ const control=studioValueControl($(id));
+ if(!control)throw new Error(`Studio value control is invalid: ${id}`);
+ return control;
+}
+function requiredStudioCheckbox(id){
+ const control=studioCheckboxControl($(id));
+ if(!control)throw new Error(`Studio checkbox is invalid: ${id}`);
+ return control;
+}
 setupLocalization(document,window);
 const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText,appendText,
  translate:(key,values)=>t(key,values),photoPoseTitle,photoProjectionTitle,photoReviewHints});
@@ -305,7 +315,7 @@ function clearDraft(){
  clearDraftModule({
   state,cleaning:cleanState,
   incrementDesignGeneration:()=>{designGeneration++},incrementExportHubGeneration:()=>{exportHubGeneration++},
-  element:id=>$(id),valueControl:id=>$(id),checkbox:id=>$(id),disabledControl:id=>$(id),
+  element:id=>$(id),valueControl:id=>studioValueControl($(id)),checkbox:id=>studioCheckboxControl($(id)),disabledControl:id=>studioDisabledControl($(id)),
   bindText,translate:key=>t(key),translatedOption,controls,
  });
 }
@@ -960,23 +970,23 @@ const confirmCandidate=createCandidateConfirmation({
 });
 if($('candidate-confirm'))$('candidate-confirm').onclick=()=>run(confirmCandidate);
 function invalidateDesign(){
- invalidateDesignProposal({state,advanceGeneration:()=>{designGeneration++},element:id=>$(id),valueControl:id=>$(id),checkbox:id=>$(id),bindText,translate:key=>t(key),clearDownloads:()=>$('da-downloads').replaceChildren(),controls});
+ invalidateDesignProposal({state,advanceGeneration:()=>{designGeneration++},element:id=>$(id),valueControl:requiredStudioValueControl,checkbox:requiredStudioCheckbox,bindText:(element,render)=>{if(element)bindText(element,render);},translate:key=>t(key),clearDownloads:()=>$('da-downloads').replaceChildren(),controls});
 }
 for(const id of ['da-clearance','da-wall','da-height','da-hole','da-travel','da-forbidden'])
- $(id).addEventListener('input',invalidateDesign);
+ requiredStudioValueControl(id).addEventListener('input',invalidateDesign);
 $('da-mounts').addEventListener('input',()=>{designGeneration++;$('da-build-confirm').checked=false});
 /** @param {Parameters<typeof renderDesignProposalModule>[1]} doc */
 function renderDesignProposal(doc){
  state.designProposal=doc;
  renderDesignProposalModule({
-  valueControl:id=>$(id),checkbox:id=>$(id),element:id=>$(id),bindText,
+  valueControl:requiredStudioValueControl,checkbox:requiredStudioCheckbox,element:id=>$(id),bindText:(element,render)=>{if(element)bindText(element,render);},
   translate:(key,values)=>t(key,values),controls,
  },doc);
 }
 const designAroundActions=createDesignAroundActions({
  project:()=>state.project,asset:()=>state.asset,proposal:()=>state.designProposal,
  revision,generation:()=>designGeneration,invalidate:invalidateDesign,
- value:id=>$(id).value,checked:id=>$(id).checked,setChecked:(id,value)=>{$(id).checked=value;},
+ value:id=>readStudioControlValue($(id)),checked:id=>studioCheckboxChecked($(id)),setChecked:(id,value)=>{requiredStudioCheckbox(id).checked=value;},
  setValidation:render=>bindText($('da-validation'),render),translate:(key,values)=>t(key,values),
  localizedError,api,updateRevision,renderProposal:renderDesignProposal,report,showDownloads,
 });
