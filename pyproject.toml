@@ -128,6 +128,7 @@ module = [
     "scan2cad_recovery.mesh_quality_budget",
     "scan2cad_recovery.mcp_preview",
     "scan2cad_recovery.multiscan_registration",
+    "scan2cad_recovery.multiscan_state",
     "scan2cad_recovery.nurbs_fitter",
     "scan2cad_recovery.orchestrator",
     "scan2cad_recovery.path_policy",

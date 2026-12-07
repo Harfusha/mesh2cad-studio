@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -15,7 +16,7 @@ class AlignmentViewState:
     confidence: float | None = None
     confidence_kind: str = "UNKNOWN"
 
-    def to_document(self) -> dict:
+    def to_document(self) -> dict[str, Any]:
         return {
             "source_id": self.source_id,
             "status": self.status,
@@ -28,9 +29,11 @@ class AlignmentViewState:
 
 
 def alignment_view_records(
-    source_ids: list[str], transforms: list, pairwise: list[dict]
-) -> list[dict]:
-    records = []
+    source_ids: list[str],
+    transforms: list[list[list[float]] | None],
+    pairwise: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
     for index, (source_id, transform) in enumerate(
         zip(source_ids, transforms, strict=True)
     ):
