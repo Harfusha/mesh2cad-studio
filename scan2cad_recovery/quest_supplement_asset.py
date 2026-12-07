@@ -6,9 +6,10 @@ import json
 import re
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 from .importers import MAX_POINTS, load_scan, write_binary_ply
 from .quest_observations import parse_provisional_ply
@@ -18,7 +19,15 @@ from .store import Conflict, ident, utc
 SUPPLEMENT_UNITS_REFERENCE = "QUEST_SUPPLEMENT_MM"
 
 
-def build_supplement_asset(store, pid, workflow_id, revision, digest, confirmed, acknowledged):
+def build_supplement_asset(
+    store: Any,
+    pid: str,
+    workflow_id: str,
+    revision: int,
+    digest: str,
+    confirmed: bool,
+    acknowledged: bool,
+) -> dict[str, Any]:
     if not confirmed or not acknowledged:
         raise Conflict("QUEST_REVIEW_CONFIRMATION_AND_RISK_ACK_REQUIRED")
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
