@@ -27,6 +27,28 @@ test('one calibrated source enables estimate and explicit pose confirmation', ()
   });
 });
 
+test('malformed annotations cannot unlock camera pose estimation', () => {
+  const state = {
+    annotations: [null, 'invalid', { geometry_link: { asset_id: 'asset-a' }, scan_correspondences: 'six' }],
+    cameraPoseProposal: null,
+  } as unknown as PhotoPoseControlState;
+  const result = derivePhotoPoseControlState(state, 'asset-a', '', []);
+  assert.equal(result.estimateHidden, true);
+  assert.equal(result.estimateDisabled, true);
+  assert.equal(result.projectionDisabled, true);
+});
+
+test('malformed pose proposal metadata cannot enable confirmation', () => {
+  const state = {
+    annotations: [annotation('asset-a', 6)],
+    cameraPoseProposal: { status: 'READY_FOR_REVIEW', pose_review_sha256: 12 },
+    confirmedPoseWorkflowId: null,
+  } as unknown as PhotoPoseControlState;
+  const result = derivePhotoPoseControlState(state, 'asset-a', '', []);
+  assert.equal(result.confirmationHidden, false);
+  assert.equal(result.confirmationDisabled, true);
+});
+
 test('multiple sources require a selected confirmed registration covering every source', () => {
   const state = { ...ready, annotations: [annotation('asset-a', 3), annotation('asset-b', 3)] };
   const registrations = [
