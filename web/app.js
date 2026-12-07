@@ -40,6 +40,7 @@ import { createManualCutPointPicker } from './dist/app/manual-cut-point-picker.m
 import { createFixtureScanUpload } from './dist/app/fixture-scan-upload.mjs';
 import { buildCleaningProposalRequest } from './dist/app/cleaning-proposal-request.mjs';
 import { buildCleaningResumeRequest } from './dist/app/cleaning-resume-request.mjs';
+import { canConfirmCleaning } from './dist/app/cleaning-confirmation-gate.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2270,9 +2271,10 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
  result.kind=current.kind;renderCleaningReview(result);
 });
 if($('clean-confirm'))$('clean-confirm').onchange=()=>{
- const kind=state.cleanWorkflow?.kind,meshKinds=['FIXTURE_REMOVAL','MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS','MANUAL_FIXTURE_CUT','MANUAL_FIXTURE_REGION'];
- const requiresMesh=meshKinds.includes(kind),outlier=kind==='STATISTICAL_OUTLIER_REMOVAL';
- $('clean-accept').disabled=!$('clean-confirm').checked||!state.cleanWorkflow||state.cleanWorkflow.status!=='REVIEW_REQUIRED'||cleanState.axisDirty||!(requiresMesh||outlier)||(requiresMesh&&!$('clean-confirm-faces').checked)||(requiresMesh&&!state.cleanWorkflow.mesh_review?.mask_sha256);
+ const workflow=state.cleanWorkflow;
+ $('clean-accept').disabled=!canConfirmCleaning(workflow?{
+  kind:workflow.kind,status:workflow.status,meshMaskSha256:workflow.mesh_review?.mask_sha256,
+ }:null,$('clean-confirm').checked,cleanState.axisDirty,$('clean-confirm-faces').checked);
 };
 const useCandidateForCleaning=createCleaningDerivedSourceAction({
  projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,generation:()=>cleanGeneration,
