@@ -19,6 +19,12 @@ export interface CandidatePreviewUiDependencies {
   candidateObservedOpenBoundaries(document: unknown): unknown;
 }
 
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
 export function createCandidatePreviewUi(deps: CandidatePreviewUiDependencies) {
   function setFeedback(key: string | null = null, retry: (() => unknown) | null = null): void {
     const feedback = deps.element('viewer-preview-feedback');
@@ -57,9 +63,11 @@ export function createCandidatePreviewUi(deps: CandidatePreviewUiDependencies) {
 
   function restoreEvidence(document: CandidatePreviewEvidence): void {
     const viewer = deps.viewer();
+    const validation = record(document.validation);
+    const lineage = record(document.lineage);
     viewer?.setUnknownRegions?.(deps.candidateUnknownRegions(document) || []);
     viewer?.setObservedOpenBoundaries?.(deps.candidateObservedOpenBoundaries(document) || []);
-    viewer?.setGeometryEvidence?.(document.validation?.geometry_evidence || document.lineage?.geometry_evidence || null);
+    viewer?.setGeometryEvidence?.(validation?.['geometry_evidence'] || lineage?.['geometry_evidence'] || null);
   }
 
   return { setFeedback, reset, begin, restoreEvidence };

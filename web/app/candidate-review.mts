@@ -1,4 +1,7 @@
+import type { CandidatePreviewDocument } from './candidate-preview.mjs';
+
 type DataRecord = Record<string, unknown>;
+type CandidateReviewDocument = CandidatePreviewDocument & DataRecord;
 
 export interface CandidateReviewDependencies {
   request(path: string, timeoutMs: number): Promise<unknown>;
@@ -21,16 +24,16 @@ function record(value: unknown): DataRecord | null {
     : null;
 }
 
-function candidate(value: unknown): DataRecord {
+function candidate(value: unknown): CandidateReviewDocument {
   const parsed = record(value);
   if (!parsed || typeof parsed['candidate_id'] !== 'string' || parsed['candidate_id'].length === 0) {
     throw new TypeError('Candidate review response is missing its candidate ID.');
   }
-  return parsed;
+  return parsed as CandidateReviewDocument;
 }
 
 export function createCandidateReviewController(deps: CandidateReviewDependencies) {
-  async function read(projectId: string, candidateId: string): Promise<DataRecord> {
+  async function read(projectId: string, candidateId: string): Promise<CandidateReviewDocument> {
     const path = `/projects/${projectId}/cad/candidates/${candidateId}`;
     const document = candidate(await deps.request(path, 15_000));
     const storedValidation = record(document['validation']) ?? {};
@@ -82,7 +85,7 @@ export function createCandidateReviewController(deps: CandidateReviewDependencie
       deviationBadge.className = 'hub-code-deviation-badge';
       deviationBadge.hidden = true;
     }
-    deps.selectCandidate(document['candidate_id'] as string);
+    deps.selectCandidate(document['candidate_id']);
     deps.renderCandidate(document);
     deps.setResultCopy(document);
     deps.renderDownloads(document);
@@ -98,10 +101,10 @@ export interface WizardSavedModelOpenDependencies {
   generation(): number;
   nextGeneration(): number;
   incrementCandidateGeneration(): void;
-  readCandidate(projectId: string, candidateId: string): Promise<unknown>;
+  readCandidate(projectId: string, candidateId: string): Promise<CandidateReviewDocument>;
   savedValidation(candidate: unknown): { status: unknown } | null;
   renderCandidate(candidate: unknown, validation: { status: unknown }): void;
-  loadPreviews(candidate: unknown, projectId: string, candidateId: string, isCurrent: () => boolean): void;
+  loadPreviews(candidate: CandidatePreviewDocument, projectId: string, candidateId: string, isCurrent: () => boolean): void;
   setButtonDisabled(disabled: boolean): void;
   setSavedStatus(render: () => string): void;
   missingSelectionError(): Error;

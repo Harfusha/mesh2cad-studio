@@ -52,7 +52,7 @@ test('opens a saved model after its stored review is accepted', async () => {
 
 test('ignores a saved model response after project selection changes', async () => {
   let subject: ReturnType<typeof fixture>;
-  subject = fixture({ readCandidate: async () => { subject.changeProject('project-b'); return {}; } });
+  subject = fixture({ readCandidate: async () => { subject.changeProject('project-b'); return { candidate_id: 'candidate-a' }; } });
   await subject.open();
   assert.deepEqual(subject.calls, [['candidate-generation'], ['disabled', true], ['status', 'app.module.loading.saved.model'], ['disabled', false]]);
 });

@@ -71,3 +71,9 @@ test('restore accepts candidate documents without optional evidence', () => {
   subject.ui.restoreEvidence(candidate);
   assert.deepEqual(subject.assigned, [['unknown'], ['boundary'], null]);
 });
+
+test('restore ignores malformed evidence records from an API response', () => {
+  const subject = fixture();
+  subject.ui.restoreEvidence({ validation: 'invalid', lineage: [] });
+  assert.deepEqual(subject.assigned, [['unknown'], ['boundary'], null]);
+});
