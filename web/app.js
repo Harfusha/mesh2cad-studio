@@ -35,6 +35,7 @@ import { applyCopilotResponse } from './dist/app/copilot-message-actions.mjs';
 import { createCopilotMessageHandler } from './dist/app/copilot-message.mjs';
 import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
 import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
+import { createManualCutSuggestAction } from './dist/app/manual-cut-suggest-action.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2081,21 +2082,23 @@ if($('clean-axis-gizmo'))$('clean-axis-gizmo').onchange=()=>{invalidateCleaningR
 for(const id of ['clean-part','clean-fixture'])if($(id))$(id).onchange=()=>{invalidateCleaningReview();clearCleaningExclusions()};
 ['px','py','pz','nx','ny','nz'].forEach(key=>$('clean-cut-'+key)?.addEventListener('input',()=>{markCleaningChanged();updateManualCutGizmo()}));
 for(const id of ['clean-cut-side','clean-cut-margin'])$(id)?.addEventListener('change',invalidateCleaningReview);
-if($('clean-cut-suggest'))$('clean-cut-suggest').onclick=()=>run(async()=>{
- const asset=$('asset-list').value;if(!state.project||!asset)throw localizedError(()=>(t("app.module.choose.a.project.and.part.scan.first")));
- invalidateCleaningReview();const generation=cleanGeneration,projectId=state.project.id;
- const result=await api(`/projects/${projectId}/scan-cleaning/manual-cut/suggest`,'POST',{
-  asset_id:asset,expected_revision:revision()});
- if(generation!==cleanGeneration||state.project?.id!==projectId||$('asset-list').value!==asset)return;
- if(result.status!=='REVIEW_REQUIRED'){
-  bindText($('clean-review'),()=>cleaningGuidance(result,{boundary:true}));return;
- }
- ['px','py','pz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(result.point[i],3));
- ['nx','ny','nz'].forEach((key,i)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(result.normal[i],4));
- $('clean-cut-side').value=String(result.removed_side);$('clean-cut-margin').value=cleaningUnits.formatInputValue(result.margin,3);
- bindText($('clean-review'),()=>t("app.module.comparing.the.proposed.boundary.with.the.scan"));
- $('clean-propose').click();
+const suggestManualCut=createManualCutSuggestAction({
+ projectId:()=>state.project?.id,assetId:()=>$('asset-list').value,revision,generation:()=>cleanGeneration,
+ invalidateReview:invalidateCleaningReview,
+ request:(projectId,assetId,expectedRevision)=>api(`/projects/${projectId}/scan-cleaning/manual-cut/suggest`,'POST',{
+  asset_id:assetId,expected_revision:expectedRevision}),
+ applySuggestion:(point,normal,side,margin)=>{
+  ['px','py','pz'].forEach((key,index)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(point[index],3));
+  ['nx','ny','nz'].forEach((key,index)=>$('clean-cut-'+key).value=cleaningUnits.formatInputValue(normal[index],4));
+  $('clean-cut-side').value=String(side);$('clean-cut-margin').value=cleaningUnits.formatInputValue(margin,3);
+ },
+ showGuidance:result=>bindText($('clean-review'),()=>cleaningGuidance(result,{boundary:true})),
+ showComparing:()=>bindText($('clean-review'),()=>t("app.module.comparing.the.proposed.boundary.with.the.scan")),
+ startProposal:()=>{$('clean-propose').click();},
+ missingSelectionError:()=>localizedError(()=>(t("app.module.choose.a.project.and.part.scan.first"))),
+ invalidSuggestionError:()=>localizedError(()=>(t('workflow.failure')))
 });
+if($('clean-cut-suggest'))$('clean-cut-suggest').onclick=()=>run(suggestManualCut);
 if($('clean-cut-pick'))$('clean-cut-pick').onclick=()=>run(async()=>{
  const asset=$('asset-list').value;if(!asset)throw localizedError(()=>(t("app.module.choose.the.part.scan.first")));
  const generation=cleanGeneration;
