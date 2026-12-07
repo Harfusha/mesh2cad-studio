@@ -1148,3 +1148,14 @@ The worktree was dirty and preserved. Relevant snapshot identities:
 - `tests/test_browser_gui.py` SHA-256 `72FE61FBC32D4C52387F524DAFAC1EC29F33A54132A315EA90EFF05E0185B1D7`
 
 The failure was not reproduced in these four runs. This does not prove a rare timing race impossible or constitute the full browser suite on this exact snapshot.
+
+## Workspace backup added to strict mypy — 2026-12-07 — `c5df17d`
+
+On exact source HEAD `c5df17dde7923b587bd1cf39c15cf4cabca69113`, the workspace backup manifest, file entries, public results, archive extraction, passphrase resolver and CLI have strict types. A regression test established that a JSON array manifest previously escaped as `AttributeError`; validation now returns `BackupError(INVALID_MANIFEST)` before field access. Valid archive format and confirmation flow remain unchanged.
+
+- The exact CI mypy command completed with **no issues found in 57 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/workspace_backup.py`: **no issues found**.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/workspace_backup.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_workspace_backup.py tests/test_backup_passphrase_transport.py tests/test_workspace_backup_registry.py tests/test_workspace_backup_http.py`: **26 passed, 1 skipped**, one upstream Starlette/httpx warning, 51.06 s. Skip: Windows host does not support symlinks.
+
+The malformed manifest regression passed after the fix; all archive, passphrase and HTTP backup tests in these files passed. This is not a full Python suite or installer acceptance result.
