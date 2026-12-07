@@ -1835,3 +1835,15 @@ On exact source HEAD `be410661c898390fb9b4b8491682d31b279eedb5`, the CI strict m
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `be41066`
 
 On exact source HEAD `be410661c898390fb9b4b8491682d31b279eedb5`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from `aa97491`.
+
+## Adaptive decision layer added to strict mypy — 2026-12-07 — `0b6cf90`
+
+On exact source HEAD `0b6cf9087b9e90883d0b5bad9ad6b428154a9054`, the CI strict mypy selection covers four related modules: `decision_engine.py`, `local_model_client.py`, `action_ranker.py` and `tabular_predictor.py`. The added predictor module already passed strict typing; no algorithm or serialized model contract changed.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision/decision_engine.py scan2cad_recovery/adaptive/decision/local_model_client.py scan2cad_recovery/adaptive/decision/action_ranker.py scan2cad_recovery/adaptive/decision/tabular_predictor.py`: **passed**, four source files.
+- Focused decision/model, ranker and predictor regression tests: **6 passed** across the tested source snapshots; one existing Starlette/httpx warning per test command.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,900 errors across 61 of 199 source files** at this exact HEAD; whole-package strict typing remains incomplete.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `0b6cf90`
+
+On exact source HEAD `0b6cf9087b9e90883d0b5bad9ad6b428154a9054`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from `be41066`.
