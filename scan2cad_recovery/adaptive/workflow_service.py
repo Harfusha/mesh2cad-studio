@@ -250,7 +250,14 @@ def _load_existing_seed_candidates(
                     from ..cad_compiler import CadCompiler
 
                     seed_geometry = CadCompiler(parametric_ir).compile_geometry().val()
-                    if not seed_geometry.isValid() or not seed_geometry.Solids():
+                    is_valid = getattr(seed_geometry, "isValid", None)
+                    solids = getattr(seed_geometry, "Solids", None)
+                    if (
+                        not callable(is_valid)
+                        or not callable(solids)
+                        or not is_valid()
+                        or not solids()
+                    ):
                         parametric_ir = None
                         seed_geometry = mesh
                 except Exception:
@@ -266,7 +273,14 @@ def _load_existing_seed_candidates(
                             store.read_checked(pid, step_art["relative_path"], step_art["sha256"])
                         )
                         shape = cq.importers.importStep(str(step_path)).val()
-                    if shape.isValid() and shape.Solids():
+                    is_valid = getattr(shape, "isValid", None)
+                    solids = getattr(shape, "Solids", None)
+                    if (
+                        callable(is_valid)
+                        and callable(solids)
+                        and is_valid()
+                        and solids()
+                    ):
                         seed_geometry = shape
                         orig_is_solid = True
                 except Exception:
@@ -335,8 +349,10 @@ def _export_candidate_to_files(
         cq.exporters.export(geom, str(step_path), "STEP")
         cq.exporters.export(geom, str(stl_path), "STL")
         imported = cq.importers.importStep(str(step_path)).val()
-        step_roundtrip_valid = bool(imported.isValid())
-        solids = imported.Solids() if hasattr(imported, "Solids") else []
+        is_valid = getattr(imported, "isValid", None)
+        solids_method = getattr(imported, "Solids", None)
+        step_roundtrip_valid = bool(is_valid()) if callable(is_valid) else False
+        solids = solids_method() if callable(solids_method) else []
         solid_count = len(solids)
         family_name = "GENERAL_ARBITRARY"
     elif isinstance(geom, dict) and ("cad_part" in geom or "organic_part" in geom):
@@ -355,6 +371,8 @@ def _export_candidate_to_files(
         if isinstance(org_part, trimesh.Trimesh):
             parts.append(org_part)
         combined = trimesh.util.concatenate(parts)
+        if not isinstance(combined, trimesh.Trimesh):
+            raise ValueError("ADAPTIVE_CANDIDATE_MESH_COMBINATION_FAILED")
         keep_f = combined.nondegenerate_faces()
         combined = trimesh.Trimesh(
             vertices=combined.vertices, faces=combined.faces[keep_f], process=True
@@ -389,17 +407,33 @@ def _export_candidate_to_files(
         try:
             rebuilt = CadCompiler(parametric_ir).compile_geometry().val()
             original = geom.val() if hasattr(geom, "val") else geom
-            tolerance = max(1e-6, float(original.Volume()) * 1e-9)
-            difference = float(original.cut(rebuilt).Volume()) + float(
-                rebuilt.cut(original).Volume()
+            original_volume = getattr(original, "Volume", None)
+            rebuilt_volume = getattr(rebuilt, "Volume", None)
+            original_cut = getattr(original, "cut", None)
+            rebuilt_cut = getattr(rebuilt, "cut", None)
+            rebuilt_is_valid = getattr(rebuilt, "isValid", None)
+            if (
+                not callable(original_volume)
+                or not callable(rebuilt_volume)
+                or not callable(original_cut)
+                or not callable(rebuilt_cut)
+                or not callable(rebuilt_is_valid)
+            ):
+                raise TypeError("CAD compiler returned a non-solid shape")
+            original_volume_mm3 = float(original_volume())
+            rebuilt_volume_mm3 = float(rebuilt_volume())
+            rebuilt_valid = bool(rebuilt_is_valid())
+            tolerance = max(1e-6, original_volume_mm3 * 1e-9)
+            difference = float(original_cut(rebuilt).Volume()) + float(
+                rebuilt_cut(original).Volume()
             )
         except Exception as exc:
             raise ValueError("ADAPTIVE_PARAMETRIC_MODEL_REBUILD_FAILED") from exc
         if (
-            not rebuilt.isValid()
+            not rebuilt_valid
             or not math.isclose(
-                float(original.Volume()),
-                float(rebuilt.Volume()),
+                original_volume_mm3,
+                rebuilt_volume_mm3,
                 rel_tol=0.0,
                 abs_tol=tolerance,
             )
@@ -686,10 +720,9 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     )
 
     # F-012 & F-022: Calibration receipt comes strictly from verified `calibrations` row or explicit resolved scale
-    resolved_inputs = (
-        payload.get("resolved_inputs")
-        if isinstance(payload.get("resolved_inputs"), dict)
-        else {}
+    raw_resolved_inputs = payload.get("resolved_inputs")
+    resolved_inputs: dict[str, Any] = (
+        raw_resolved_inputs if isinstance(raw_resolved_inputs, dict) else {}
     )
     resolved_scale = (
         resolved_inputs.get("MARKER")
