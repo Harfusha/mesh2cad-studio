@@ -1945,3 +1945,18 @@ On exact source HEAD `5f109f3ea8fbba2b92d690e649d4bab708016dfc`, workflow artifa
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `5f109f3`
 
 On exact source HEAD `5f109f3ea8fbba2b92d690e649d4bab708016dfc`, the full-package strict run found **1,824 errors across 54 of 199 source files**, down from 1,848 across 55 files at `5392aa5`.
+
+## Adaptive surface backends added to strict mypy — 2026-12-07 — `0bea399`
+
+On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backends.py` is part of the strict adaptive CI selection. QEF fallback collections now have explicit tuple/array types, optional native outputs are narrowed before use, NumPy outputs have explicit float64 types, and the CadQuery/trimesh type unions are narrowed at library boundaries. Reconstruction behavior is covered by the same existing tests. The optional SciPy, PyMeshLab and VTK dependencies do not ship usable stubs in the locked environment; only this module suppresses mypy's `import-untyped` diagnostic for those imports.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/adaptive/backends/surface_backends.py`: **passed**, one source file.
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py scan2cad_recovery/adaptive/backends/registry.py scan2cad_recovery/adaptive/backends/photogrammetry_backend.py scan2cad_recovery/adaptive/backends/cad_backends.py scan2cad_recovery/adaptive/backends/surface_backends.py scan2cad_recovery/adaptive/validation.py scan2cad_recovery/adaptive/workflow_service.py`: **passed**, 15 source files; this is the current CI adaptive type-check command.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_dual_contouring_resolution.py tests/test_qef_edge_grouping_rust.py tests/test_qef_rust.py tests/test_qef_grid_workers.py tests/test_qef_topology_validation.py tests/test_rbf_density_precision.py tests/test_surface_normal_kernel.py tests/test_w2_reconstruction_algorithms.py tests/test_adaptive_reconstruction_e2e.py`: **56 passed**, three warnings (one existing Starlette/httpx deprecation and two VTK `GetData` deprecations).
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/backends/surface_backends.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `0bea399`
+
+On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, the full-package strict run found **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
