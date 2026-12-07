@@ -108,6 +108,7 @@ import { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalSc
  refreshPendingMultiscanReview as refreshPendingMultiscanReviewModule,
  resetMultiscanSource as resetMultiscanSourceModule } from './dist/app/multiscan-review.mjs';
 import { createMultiscanReviewActions } from './dist/app/multiscan-review-actions.mjs';
+import { createMultiscanAdjustmentAction } from './dist/app/multiscan-adjustment-action.mjs';
 import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './dist/app/i18n.mjs';
 import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './dist/app/backend-copy.mjs';
 import { updatePhotoPoseControls as applyPhotoPoseControls } from './dist/app/photo-pose-controls.mjs';
@@ -1254,50 +1255,14 @@ if($('wizard-multiscan-preview-toggle'))$('wizard-multiscan-preview-toggle').onc
   ?t("app.module.show.the.adjusted.position"):t("app.renderMultiscanReview.compare.with.the.previous.position"));
 };
 
-if($('wizard-multiscan-adjust-apply'))$('wizard-multiscan-adjust-apply').onclick=()=>run(async()=>{
- const current=state.multiscan,projectId=state.project?.id;
- if(!current||!projectId)throw localizedError(()=>(t("app.resetMultiscanSource.the.alignment.proposal.is.no.longer.available")));
- if(revision()!==current.revision)throw localizedError(()=>(t("app.module.the.project.changed.reload.the.pending.proposal.before")));
- const button=$('wizard-multiscan-adjust-apply');button.disabled=true;
- let lastResult=null,requiresReload=false;
- try{
-  for(const fieldset of $('wizard-multiscan-adjust-controls').querySelectorAll('fieldset')){
-   const assetId=fieldset.dataset.assetId;
-   const read=(kind)=>['x','y','z'].map(axis=>Number(fieldset.querySelector(`input[data-kind="${kind}"][data-axis="${axis}"]`)?.value||0));
-   const rotation=read('rotation'),translation=read('translation');
-   const acceptCurrent=fieldset.querySelector('input[data-accept-current]')?.checked===true;
-   const changed=[...rotation,...translation].some(value=>value!==0);
-   if(!changed&&!acceptCurrent)continue;
-   lastResult=await api(`/projects/${projectId}/multiscan/${current.workflowId}/adjust`,'POST',{
-    expected_revision:current.revision,asset_id:assetId,
-    rotation_delta_deg:rotation,translation_delta:translation,
-   });
-   if(lastResult.status==='REFUSED'||!Number.isInteger(lastResult.revision))
-    throw localizedError(()=>(lastResult.error||t("app.module.the.server.did.not.confirm.the.alignment.change")));
-   updateRevision(lastResult.revision);current.revision=lastResult.revision;
-  }
-  if(!lastResult)throw localizedError(()=>(t("app.module.adjust.at.least.one.scan.position.or.explicitly")));
-  const proposal={...current.proposal,...lastResult,sources:current.sources,
-   pairwise:current.proposal.pairwise,workflow_id:current.workflowId};
-  renderMultiscanReview(proposal);
- }catch(error){
-  if(lastResult){
-   try{
-    await refreshPendingMultiscanReview(current,projectId);
-   }catch{
-    requiresReload=true;
-    if(state.multiscan)state.multiscan.revision=-1;
-    $('wizard-multiscan-confirm').disabled=true;
-    throw localizedError(()=>(t("app.module.some.edits.were.saved.but.the.preview.could")));
-   }
-   report(()=>t("app.module.some.edits.were.saved.and.the.preview.was"));
-   return;
-  }
-  throw error;
- }finally{button.disabled=requiresReload;}
+const multiscanAdjustmentAction=createMultiscanAdjustmentAction({
+ current:()=>state.multiscan||null,projectId:()=>state.project?.id||null,revision,api,updateRevision,
+ adjustmentControls:()=>Array.from($('wizard-multiscan-adjust-controls').querySelectorAll('fieldset')),
+ applyButton:()=>$('wizard-multiscan-adjust-apply'),disableConfirmation:()=>{$('wizard-multiscan-confirm').disabled=true;},
+ refreshPendingReview:refreshPendingMultiscanReview,renderReview:renderMultiscanReview,
+ localizedError,translate:key=>t(key),report:render=>report(render),
 });
-
-
+if($('wizard-multiscan-adjust-apply'))$('wizard-multiscan-adjust-apply').onclick=()=>run(multiscanAdjustmentAction);
 const multipleScanUploader=createMultiscanUploader({
  api,element:id=>$(id),bindText,translateOption:translatedOption,
  getProject:()=>state.project,setProject:project=>{state.project=project;},

@@ -20,6 +20,7 @@ const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanView = readFileSync(path.resolve("web/app/multiscan-review-view.mts"), "utf8");
 const multiscanActions = readFileSync(path.resolve("web/app/multiscan-review-actions.mts"), "utf8");
+const multiscanAdjustment = readFileSync(path.resolve("web/app/multiscan-adjustment-action.mts"), "utf8");
 const multiscanOpenAction = readFileSync(path.resolve("web/app/saved-multiscan-open-action.mts"), "utf8");
 const scansRouteSource = readFileSync(path.resolve("scan2cad_recovery/routes/scans.py"), "utf8");
 const mcpSource = readFileSync(path.resolve("scan2cad_recovery/mcp_server.py"), "utf8");
@@ -127,7 +128,8 @@ test("saved multiscan reviews have UI resume, preview and revision-bound confirm
   assert.match(multiscanOpenAction, /\/projects\/\$\{projectId\}\/multiscan\/\$\{workflowId\}\/preview/);
   assert.match(multiscanOpenAction, /safeRevision\(status\?\.\['revision'\]\)/);
   assert.match(multiscanOpenAction, /if \(!isCurrent\(\)\) return/);
-  assert.match(app, /expected_revision:current\.revision/);
+  assert.match(multiscanActions, /expected_revision: review\.revision/);
+  assert.match(multiscanAdjustment, /expected_revision: current\.revision/);
   assert.match(app, /listPendingMultiscanReviews\(workflows\)/);
   assert.match(app, /resolveAsset:resolveConfirmedMultiscanAsset/);
   assert.match(multiscanActions, /deps\.resolveAsset\(result, assets\)/);
@@ -137,7 +139,7 @@ test("uncertain review offers rigid adjustment before explicit confirmation", ()
   assert.match(studio, /id="wizard-multiscan-adjust-controls"/);
   assert.match(studio, /id="wizard-multiscan-adjust-apply"/);
   assert.match(multiscanView, /needs_user_input/);
-  assert.match(app, /\/multiscan\/\$\{[^}]+\}\/adjust/);
+  assert.match(multiscanAdjustment, /\/multiscan\/\$\{current\.workflowId\}\/adjust/);
   assert.match(studio, /data-i18n="ui.wizard-multiscan-confirm.confirm.alignment.and.continue"/);
   assert.equal(messages.cs["ui.wizard-multiscan-confirm.confirm.alignment.and.continue"], "Potvrdit zarovnání a pokračovat");
   assert.match(app, /wizard-multiscan-confirm/);
