@@ -40,9 +40,9 @@ function fixture() {
     setValidation: render => labels.set('da-validation', render()),
     translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
     localizedError: render => new Error(render()),
-    async api<T>(path: string, method?: string, body?: unknown): Promise<T> {
+    async api(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<unknown> {
       calls.push([path, method, body]);
-      return response as T;
+      return response;
     },
     updateRevision: value => { currentRevision = value; },
     renderProposal: value => { proposal = value; },
@@ -132,4 +132,25 @@ test('build sends explicitly confirmed points and reports verification without o
   assert.equal(state.checks.get('da-unknown-ack'), false);
   assert.match(state.labels.get('da-validation') ?? '', /step.file.was.reimported/);
   assert.deepEqual(state.downloads, [result.artifacts]);
+});
+
+test('design-around rejects malformed API results before updating project state', async () => {
+  const state = fixture();
+  state.setResponse({ design_proposal_id: 'proposal-1', revision: -1, suggested_mounting_points: [] });
+  await assert.rejects(state.actions.propose(), /missing required fields/);
+  assert.equal(state.revision, 4);
+  assert.equal(state.proposal, null);
+
+  state.setResponse([{ design_proposal_id: 'proposal-1', revision: 5, suggested_mounting_points: [{}] }]);
+  await assert.rejects(state.actions.loadProposal(), /missing required fields/);
+  assert.equal(state.proposal, null);
+
+  state.setProposal({ design_proposal_id: 'proposal-1', revision: 4, suggested_mounting_points: [] });
+  state.setResponse({ revision: 5 });
+  await assert.rejects(state.actions.build(), /missing required fields/);
+  assert.equal(state.revision, 4);
+
+  state.setResponse([{}]);
+  await assert.rejects(state.actions.loadExports(), /Saved design exports response is invalid/);
+  assert.deepEqual(state.downloads, []);
 });

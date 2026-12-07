@@ -22,9 +22,9 @@ function fixture() {
     frameAvailable: () => frameAvailable,
     revision: () => revision,
     updateRevision: value => { revision = value; },
-    api: async <T,>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T> => {
+    api: async (path, method, body): Promise<unknown> => {
       calls.push([path, method, body]);
-      const response = responses.shift() as T;
+      const response = responses.shift();
       if (projectId === 'switch-on-response') {
         projectId = 'project-2';
         assetId = 'scan-2';
@@ -93,4 +93,16 @@ test('analysis discards a response after the selected project or scan changes', 
   assert.equal(state.state().revision, 7);
   assert.deepEqual(state.drafts, []);
   assert.deepEqual(state.messages, []);
+});
+
+test('analysis rejects malformed proposals from the API', async () => {
+  const state = fixture();
+  state.responses.push({ revision: -1 });
+  await assert.rejects(state.actions.analyze(), /missing its revision/);
+  assert.equal(state.state().revision, 7);
+  assert.deepEqual(state.drafts, []);
+
+  state.responses.push([{}]);
+  await assert.rejects(state.actions.loadProposal(), /missing its revision/);
+  assert.deepEqual(state.drafts, []);
 });

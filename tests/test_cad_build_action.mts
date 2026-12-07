@@ -28,9 +28,9 @@ function fixture() {
     revision: () => revision,
     updateRevision: value => { revision = value; },
     clearConfirmation: () => { confirmed = false; },
-    api: async <T,>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T> => {
+    api: async (path, method, body): Promise<unknown> => {
       calls.push([path, method, body]);
-      const response = responses.shift() as T;
+      const response = responses.shift();
       if (projectId === 'switch-on-response') {
         projectId = 'project-2';
         assetId = 'scan-2';
@@ -103,4 +103,13 @@ test('CAD build ignores a result after project selection changes', async () => {
   assert.equal(state.state().confirmed, true);
   assert.equal(state.state().refreshCount, 0);
   assert.deepEqual(state.validations, []);
+});
+
+test('CAD build rejects incomplete API response before updating project state', async () => {
+  const state = fixture();
+  state.responses.push({ revision: -1, validation: {}, artifacts: {} });
+  await assert.rejects(state.action.build(), /missing required fields/);
+  assert.equal(state.state().revision, 6);
+  assert.equal(state.state().confirmed, true);
+  assert.equal(state.state().refreshCount, 0);
 });

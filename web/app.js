@@ -895,7 +895,7 @@ $('analysis-family').onchange=()=>{clearDraft();};
 const analysisActions=createAnalysisActions({
  projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,projectGeneration:()=>projectSelectionGeneration,
   family:()=>readStudioControlValue($('analysis-family')),frameAvailable:()=>Boolean(state.frame),revision,updateRevision,api,
- startReconstructionJob,renderDraft,translate:(key,values)=>t(key,values),report,localizedError,
+ startReconstructionJob:async(request,prompt)=>{await startReconstructionJob(request,prompt);},renderDraft,translate:(key,values)=>t(key,values),report,localizedError,
 });
 $('analyze').onclick=()=>run(analysisActions.analyze);
 $('load-proposal').onclick=()=>run(analysisActions.loadProposal);

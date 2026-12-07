@@ -8,6 +8,7 @@ import {
 
 const candidate = (candidateId: string): CandidateRebuildModel => ({
   candidate_id: candidateId,
+  revision: 5,
   validation: { status: "VALID" },
   cad_ir: { family: "PLATE_FOUR_HOLES", parameters: { thickness: { value: 5 }, hole_diameter: { value: 2 } } },
 });
@@ -119,4 +120,11 @@ test("rebuild ignores stale project result and refreshes after candidate switch"
   assert.equal(switchedCandidate.effects[0], "revision:6");
   assert.ok(switchedCandidate.effects.includes("refresh"));
   assert.equal(switchedCandidate.effects.includes("render:candidate-b:[object Object]"), false);
+});
+
+test("rebuild rejects malformed API result before accepting its revision", async () => {
+  const state = fixture({ api: async () => ({ revision: -1 }) });
+  await assert.rejects(state.action(), /Candidate rebuild response is invalid/);
+  assert.equal(state.effects.some(effect => effect.startsWith("revision:")), false);
+  assert.deepEqual(state.effects, []);
 });

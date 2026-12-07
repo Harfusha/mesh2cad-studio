@@ -17,7 +17,7 @@ interface AnalysisActionsDependencies {
   frameAvailable(): boolean;
   revision(): number;
   updateRevision(revision: number): void;
-  api<T>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T>;
+  api(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<unknown>;
   startReconstructionJob(request: ReconstructionRequest, prompt: () => string): Promise<void>;
   renderDraft(draft: Record<string, unknown>): void;
   translate(key: string, values?: Record<string, string | number>): string;
@@ -27,6 +27,22 @@ interface AnalysisActionsDependencies {
 
 export function createAnalysisActions(dependencies: AnalysisActionsDependencies) {
   const { projectId, assetId, api, renderDraft, translate, report, localizedError } = dependencies;
+
+  function parseProposal(value: unknown): AnalysisProposal {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new TypeError('Analysis proposal response must be an object.');
+    }
+    const proposal = value as Record<string, unknown>;
+    if (typeof proposal['revision'] !== 'number' || !Number.isSafeInteger(proposal['revision']) || proposal['revision'] < 0) {
+      throw new TypeError('Analysis proposal response is missing its revision.');
+    }
+    return value as AnalysisProposal;
+  }
+
+  function parseProposals(value: unknown): AnalysisProposal[] {
+    if (!Array.isArray(value)) throw new TypeError('Saved proposals response must be an array.');
+    return value.map(parseProposal);
+  }
 
   function isCurrent(selectedProjectId: string, selectedAssetId: string, generation: number): boolean {
     return projectId() === selectedProjectId && assetId() === selectedAssetId
@@ -52,11 +68,11 @@ export function createAnalysisActions(dependencies: AnalysisActionsDependencies)
       }, () => translate('app.module.the.first.proposal.from.the.scan.surface.is'));
       return;
     }
-    const proposal = await api<AnalysisProposal>(`/projects/${selectedProjectId}/analyze`, 'POST', {
+    const proposal = parseProposal(await api(`/projects/${selectedProjectId}/analyze`, 'POST', {
       expected_revision,
       asset_id: selectedAssetId,
       family,
-    });
+    }));
     if (!isCurrent(selectedProjectId, selectedAssetId, generation)) return;
     dependencies.updateRevision(proposal.revision);
     renderDraft(proposal);
@@ -69,9 +85,7 @@ export function createAnalysisActions(dependencies: AnalysisActionsDependencies)
     const generation = dependencies.projectGeneration();
     if (!selectedProjectId) throw localizedError(() => translate('app.revision.create.or.open.a.project'));
     if (!selectedAssetId) throw localizedError(() => translate('copy.choose.a.scan'));
-    const proposals = await api<readonly AnalysisProposal[]>(
-      `/projects/${selectedProjectId}/proposals?asset_id=${selectedAssetId}`,
-    );
+    const proposals = parseProposals(await api(`/projects/${selectedProjectId}/proposals?asset_id=${selectedAssetId}`));
     if (!isCurrent(selectedProjectId, selectedAssetId, generation)) return;
     if (!proposals.length) throw localizedError(() => translate('app.module.no.proposal.is.saved.for.this.scan'));
     const [proposal] = proposals;

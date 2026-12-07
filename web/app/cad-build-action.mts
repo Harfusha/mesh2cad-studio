@@ -21,7 +21,7 @@ interface CadBuildActionDependencies {
   revision(): number;
   updateRevision(revision: number): void;
   clearConfirmation(): void;
-  api<T>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T>;
+  api(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<unknown>;
   bindValidation(render: () => string): void;
   showDownloads(artifacts: unknown): void;
   refreshCandidates(): Promise<unknown>;
@@ -32,6 +32,18 @@ interface CadBuildActionDependencies {
 
 export function createCadBuildAction(dependencies: CadBuildActionDependencies) {
   const { projectId, assetId, api, translate, report, localizedError } = dependencies;
+
+  function parseBuildResult(value: unknown): CadBuildResult {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new TypeError('CAD build response must be an object.');
+    }
+    const result = value as Record<string, unknown>;
+    if (typeof result['revision'] !== 'number' || !Number.isSafeInteger(result['revision']) || result['revision'] < 0
+      || !Object.hasOwn(result, 'validation') || !Object.hasOwn(result, 'artifacts')) {
+      throw new TypeError('CAD build response is missing required fields.');
+    }
+    return value as CadBuildResult;
+  }
 
   async function build(): Promise<void> {
     const selectedProjectId = projectId();
@@ -66,13 +78,13 @@ export function createCadBuildAction(dependencies: CadBuildActionDependencies) {
           : proposal.family === 'GENERAL_ARBITRARY'
             ? 'cad/build/general'
             : 'cad/build';
-    const result = await api<CadBuildResult>(`/projects/${selectedProjectId}/${endpoint}`, 'POST', {
+    const result = parseBuildResult(await api(`/projects/${selectedProjectId}/${endpoint}`, 'POST', {
       expected_revision: dependencies.revision(),
       asset_id: selectedAssetId,
       proposal_id: proposal.proposal_id,
       user_confirmed: true,
       ...(storedIr ? { family: proposal.family } : params),
-    });
+    }));
     if (!isCurrent()) return;
     dependencies.updateRevision(result.revision);
     dependencies.clearConfirmation();

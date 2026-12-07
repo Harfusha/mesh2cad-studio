@@ -29,7 +29,7 @@ export interface DesignAroundActionsDependencies {
   setValidation(render: () => string): void;
   translate(key: string, values?: Record<string, string | number>): string;
   localizedError(render: () => string): Error;
-  api<T>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T>;
+  api(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<unknown>;
   updateRevision(revision: number): void;
   renderProposal(proposal: DesignProposalRef): void;
   report(render: () => string): void;
@@ -43,6 +43,54 @@ function finitePositive(value: string): number | null {
 
 export function createDesignAroundActions(dependencies: DesignAroundActionsDependencies) {
   const { translate, localizedError } = dependencies;
+
+  function parseProposal(value: unknown): DesignProposalRef {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new TypeError('Design proposal response must be an object.');
+    }
+    const proposal = value as Record<string, unknown>;
+    const points = proposal['suggested_mounting_points'];
+    if (typeof proposal['design_proposal_id'] !== 'string' || proposal['design_proposal_id'].length === 0
+      || typeof proposal['revision'] !== 'number' || !Number.isSafeInteger(proposal['revision']) || proposal['revision'] < 0
+      || !Array.isArray(points) || !points.every(point => typeof point === 'object' && point !== null
+        && !Array.isArray(point) && typeof (point as Record<string, unknown>)['x_mm'] === 'number'
+        && Number.isFinite((point as Record<string, unknown>)['x_mm'])
+        && typeof (point as Record<string, unknown>)['y_mm'] === 'number'
+        && Number.isFinite((point as Record<string, unknown>)['y_mm']))) {
+      throw new TypeError('Design proposal response is missing required fields.');
+    }
+    return value as DesignProposalRef;
+  }
+
+  function parseProposals(value: unknown): DesignProposalRef[] {
+    if (!Array.isArray(value)) throw new TypeError('Saved design proposals response must be an array.');
+    return value.map(parseProposal);
+  }
+
+  function parseBuildResult(value: unknown): BuildResult {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new TypeError('Design build response must be an object.');
+    }
+    const result = value as Record<string, unknown>;
+    if (typeof result['revision'] !== 'number' || !Number.isSafeInteger(result['revision']) || result['revision'] < 0
+      || !Object.hasOwn(result, 'artifacts')) {
+      throw new TypeError('Design build response is missing required fields.');
+    }
+    const validation = result['validation'];
+    if (validation !== undefined && validation !== null
+      && (typeof validation !== 'object' || Array.isArray(validation))) {
+      throw new TypeError('Design build validation response is invalid.');
+    }
+    return value as BuildResult;
+  }
+
+  function parseExports(value: unknown): ExportRecord[] {
+    if (!Array.isArray(value) || !value.every(item => typeof item === 'object' && item !== null
+      && !Array.isArray(item) && Object.hasOwn(item, 'artifacts'))) {
+      throw new TypeError('Saved design exports response is invalid.');
+    }
+    return value as ExportRecord[];
+  }
 
   async function propose(): Promise<void> {
     const asset = dependencies.asset();
@@ -74,11 +122,11 @@ export function createDesignAroundActions(dependencies: DesignAroundActionsDepen
     const projectId = dependencies.project()?.id;
     if (!projectId) throw localizedError(() => translate('app.revision.create.or.open.a.project'));
     const assetId = asset.asset_id;
-    const proposal = await dependencies.api<DesignProposalRef>(`/projects/${projectId}/design-around/propose`, 'POST', {
+    const proposal = parseProposal(await dependencies.api(`/projects/${projectId}/design-around/propose`, 'POST', {
       expected_revision: dependencies.revision(), asset_id: assetId, reference_frame_confirmed: true,
       clearance_mm: clearance, wall_mm: wall, guard_height_mm: height, hole_diameter_mm: hole,
       assembly_travel_mm: travel, assembly_direction: 'APPROACH_NEG_Z', forbidden_volumes: forbidden,
-    });
+    }));
     if (dependencies.project()?.id !== projectId) return;
     dependencies.updateRevision(proposal.revision);
     if (generation !== dependencies.generation() || dependencies.asset()?.asset_id !== assetId) {
@@ -98,9 +146,7 @@ export function createDesignAroundActions(dependencies: DesignAroundActionsDepen
     const assetId = dependencies.asset()?.asset_id;
     if (!projectId || !assetId) throw localizedError(() => translate('app.revision.create.or.open.a.project'));
     const generation = dependencies.generation();
-    const proposals = await dependencies.api<DesignProposalRef[]>(
-      `/projects/${projectId}/design-around/proposals?asset_id=${assetId}`,
-    );
+    const proposals = parseProposals(await dependencies.api(`/projects/${projectId}/design-around/proposals?asset_id=${assetId}`));
     if (dependencies.project()?.id !== projectId || dependencies.asset()?.asset_id !== assetId
       || generation !== dependencies.generation()) return;
     const proposal = proposals[0];
@@ -135,11 +181,11 @@ export function createDesignAroundActions(dependencies: DesignAroundActionsDepen
     if (!projectId || !asset) throw localizedError(() => translate('app.revision.create.or.open.a.project'));
     const generation = dependencies.generation();
     const assetId = asset.asset_id;
-    const result = await dependencies.api<BuildResult>(`/projects/${projectId}/design-around/build`, 'POST', {
+    const result = parseBuildResult(await dependencies.api(`/projects/${projectId}/design-around/build`, 'POST', {
       expected_revision: dependencies.revision(), asset_id: assetId,
       design_proposal_id: proposal.design_proposal_id, mounting_points: points,
       user_confirmed: true, acknowledge_incomplete_scan: true,
-    });
+    }));
     if (dependencies.project()?.id !== projectId) return;
     dependencies.updateRevision(result.revision);
     if (generation !== dependencies.generation() || dependencies.asset()?.asset_id !== assetId) {
@@ -158,7 +204,7 @@ export function createDesignAroundActions(dependencies: DesignAroundActionsDepen
   async function loadExports(): Promise<void> {
     const projectId = dependencies.project()?.id;
     if (!projectId) throw localizedError(() => translate('app.revision.create.or.open.a.project'));
-    const exports = await dependencies.api<ExportRecord[]>(`/projects/${projectId}/design-around/candidates`);
+    const exports = parseExports(await dependencies.api(`/projects/${projectId}/design-around/candidates`));
     const latest = exports.at(-1);
     if (!latest) throw localizedError(() => translate('app.module.no.cad.frame.is.saved'));
     dependencies.showDownloads(latest.artifacts, 'da-downloads');
