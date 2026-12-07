@@ -1016,9 +1016,10 @@ if($('metrology-cert-view'))$('metrology-cert-view').onclick=()=>run(async()=>{
  report(()=>t("app.module.the.iso.2768.inspection.report.opened.in.a"));
 });
 const aiAssistantActions=createAiAssistantActions({
- value:id=>$(id).value,hasControl:id=>Boolean($(id)),
- setValue:(id,value)=>{const control=$(id);if(control)control.value=value;},
- disabled:id=>$(id).disabled,setDisabled:(id,value)=>{$(id).disabled=value;},
+ value:id=>readStudioControlValue($(id)),hasControl:id=>Boolean($(id)),
+ setValue:(id,value)=>{const control=$(id);if(control&&'value' in control&&typeof control['value']==='string')control['value']=value;},
+ disabled:id=>{const control=$(id);return Boolean(control&&'disabled' in control&&control['disabled']===true);},
+ setDisabled:(id,value)=>{const control=$(id);if(control&&'disabled' in control&&typeof control['disabled']==='boolean')control['disabled']=value;},
  setHidden:(id,value)=>{$(id).hidden=value;},bindText:(id,render)=>bindText($(id),render),
  renderModels:models=>$('ai-model-list').replaceChildren(...models.map(model=>{
   const item=document.createElement('li');item.textContent=`${model.model_id} (${model.runtime})`;return item;
