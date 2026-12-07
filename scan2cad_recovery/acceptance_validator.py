@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 from typing import Any
 import numpy as np
+from numpy.typing import NDArray
 
 from .importers import load_scan, ScanError
 from .geometry import plate_proposal
@@ -120,12 +121,12 @@ def generate_cmm_template(output_path: Path) -> dict[str, Any]:
 
 
 def _compute_scenario_metrics(
-    pts: np.ndarray,
+    pts: NDArray[np.float64],
     family: str,
     recon: dict[str, Any],
     proposal: dict[str, Any],
     deviations: dict[str, Any],
-) -> dict[str, float]:
+) -> dict[str, float | bool | str | None]:
     """Compute in-sample scan/CAD proxies without pretending independent validation.
 
     The reconstruction was fitted on the entire scan upstream. Withholding
@@ -147,7 +148,7 @@ def _compute_scenario_metrics(
     reference_min = train_pts.min(axis=0)
     reference_max = train_pts.max(axis=0)
 
-    def _eval_pts_dist(p: np.ndarray) -> np.ndarray:
+    def _eval_pts_dist(p: NDArray[np.float64]) -> NDArray[np.float64]:
         if not len(p):
             return np.array([0.0], dtype=np.float64)
         if family == "COAXIAL_THROUGH_BORE_SLEEVE":
@@ -158,12 +159,12 @@ def _compute_scenario_metrics(
             d_cyl = np.minimum(np.abs(r - r_out), np.abs(r - r_bore))
             lo_z = float(reference_min[2])
             d_caps = np.minimum(np.abs(p[:, 2] - lo_z), np.abs(p[:, 2] - (lo_z + h)))
-            return np.minimum(d_cyl, d_caps)
+            return np.asarray(np.minimum(d_cyl, d_caps), dtype=np.float64)
         elif family == "ANGLE_BRACKET_L":
             d_x = np.abs(p[:, 0])
             d_y = np.abs(p[:, 1])
             d_z = np.abs(p[:, 2])
-            return np.minimum(d_x, np.minimum(d_y, d_z))
+            return np.asarray(np.minimum(d_x, np.minimum(d_y, d_z)), dtype=np.float64)
         else:  # PLATE_FOUR_HOLES
             lo = reference_min
             hi = reference_max
@@ -178,7 +179,7 @@ def _compute_scenario_metrics(
             for cx, cy in ((-px, -py), (px, -py), (-px, py), (px, py)):
                 d_hole = np.abs(np.sqrt((p[:, 0] - cx) ** 2 + (p[:, 1] - cy) ** 2) - hr)
                 d_box = np.minimum(d_box, d_hole)
-            return d_box
+            return np.asarray(d_box, dtype=np.float64)
 
     train_dists = _eval_pts_dist(train_pts)
     train_rms = float(np.sqrt(np.mean(train_dists**2))) if len(train_dists) else 0.0

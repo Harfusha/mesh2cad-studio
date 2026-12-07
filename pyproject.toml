@@ -123,6 +123,7 @@ module = [
     "scan2cad_recovery.scan_units",
     "scan2cad_recovery.design_around",
     "scan2cad_recovery.design_geometry_worker",
+    "scan2cad_recovery.acceptance_validator",
     "scan2cad_recovery.analysis_worker",
     "scan2cad_recovery.assembly_separator",
     "scan2cad_recovery.auto_family_classifier",
