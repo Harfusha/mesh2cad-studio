@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
-from scipy.spatial import cKDTree
-from scipy.spatial.transform import Rotation
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
 from .symmetry_analysis import reflect_points_across_plane
 
 
-def symmetry_candidates(points: np.ndarray, edited: dict | None = None) -> list[dict]:
+def symmetry_candidates(
+    points: np.ndarray,
+    edited: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     points = np.unique(np.asarray(points, dtype=float), axis=0)
     if (
         points.ndim != 2
@@ -30,7 +35,12 @@ def symmetry_candidates(points: np.ndarray, edited: dict | None = None) -> list[
         np.clip(np.median(neighbors[:, 1]) * 1.65, extent * 0.004, extent * 0.025)
     )
 
-    def score(kind, origin, axis, order):
+    def score(
+        kind: str,
+        origin: np.ndarray,
+        axis: np.ndarray,
+        order: int,
+    ) -> dict[str, Any]:
         if kind == "mirror":
             transformed = reflect_points_across_plane(sample, origin, axis)
         else:
@@ -69,8 +79,8 @@ def symmetry_candidates(points: np.ndarray, edited: dict | None = None) -> list[
             raise ValueError("QUEST_SYMMETRY_AXIS_INVALID")
         return [score(kind, origin, axis / np.linalg.norm(axis), order)]
 
-    result = []
-    axes = []
+    result: list[dict[str, Any]] = []
+    axes: list[np.ndarray] = []
     for axis in (*basis.T[::-1], *np.eye(3)):
         if any(abs(axis @ other) > 0.985 for other in axes):
             continue
