@@ -988,4 +988,14 @@ On source HEAD `5027eb9d885d245386ea34afd1bef5c9a04f3195`, the authenticated wor
 
 The focused route tests preserve the encrypted and explicitly acknowledged unencrypted export behavior. This is one typed API boundary; whole-package strict typing, full-suite verification and Unity analyzer coverage remain open.
 
+## System routes added to strict mypy — 2026-12-07 — `5a83309`
+
+On source HEAD `5a8330901848c102c08676f7137a6c4919e4db65`, the system router now declares explicit response types for health, release manifest, about, version and MCP status. CI strict-mypy selection includes this module and preserves all previous targets; it checks **42 source files**.
+
+- The exact CI command completed with **no issues found in 42 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/routes/system.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_api_route_contract.py tests/test_desktop_e2e_and_manifest.py tests/test_runtime_identity.py`: **15 passed**, one upstream Starlette/httpx warning.
+
+These are API source/contract tests, not desktop startup or MCP client acceptance. Whole-package strict typing and Unity analyzers remain open.
+
 
