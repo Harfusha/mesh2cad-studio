@@ -4,7 +4,7 @@ import { createClearAsset, type ClearAssetState } from "../web/app/clear-asset.m
 
 test("clear asset resets workspace state and UI in order", () => {
   const state: ClearAssetState = {
-    frame: { id: "frame" },
+    frame: { status: "REGISTERED", id: "frame" },
     asset: { asset_id: "asset" },
     reconstructionJob: { id: "job" },
     reconstructionJobId: "job",

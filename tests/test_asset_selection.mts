@@ -22,7 +22,7 @@ test("selecting an asset resets calibration UI while retaining its multiscan ses
   const state = createStudioState();
   state.pendingMultiscanAssetIds = ["scan-a", "scan-b"];
   state.pendingMultiscanCalibratedIds = ["scan-a"];
-  state.frame = { previous: true };
+  state.frame = { status: "REGISTERED", previous: true };
   const elements = new Map<string, FakeElement>();
   const get = (id: string): FakeElement => {
     let element = elements.get(id);

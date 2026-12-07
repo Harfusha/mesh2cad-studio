@@ -1,4 +1,5 @@
 import type { CandidateResultDocument } from "./candidate-result.mjs";
+import type { FrameDocument } from "./frame-registration.mjs";
 
 export interface StudioProject extends Record<string, unknown> {
   id: string;
@@ -39,7 +40,7 @@ export interface StudioState {
   proposal: StudioProposal | null;
   candidate: CandidateResultDocument | null;
   designProposal: StudioDesignProposal | null;
-  frame: Record<string, unknown> | null;
+  frame: FrameDocument | null;
   cleanWorkflow: StudioCleaningWorkflow | null;
   cadReconstructionAvailable: boolean | null;
   smartReconstructionAvailable: boolean | null;

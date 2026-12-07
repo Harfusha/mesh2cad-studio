@@ -918,11 +918,19 @@ $('candidate-list').onchange=candidateSelectionChange;
 const candidateFeatureSelectionAction=createCandidateFeatureSelectionAction({
  startCadFeatureSelection:callback=>window.scan2cadViewer?.startCadFeatureSelection?.(callback),
  input:key=>{const input=$('edit-'+key);return input&&'focus' in input?{focus:()=>input.focus()}:null;},
- hasParameter:key=>Boolean(state.candidate?.cad_ir?.['parameters']?.[key]),
- selectFeature:featureId=>$('cad-feature-tree').querySelectorAll('button[data-feature-id]').forEach(node=>
-  node.setAttribute('aria-pressed',String(node.dataset.featureId===featureId))),
+ hasParameter:key=>{
+  const parameters=state.candidate?.cad_ir?.['parameters'];
+  return typeof parameters==='object'&&parameters!==null&&!Array.isArray(parameters)
+   &&Boolean(Object.getOwnPropertyDescriptor(parameters,key)?.value);
+ },
+ selectFeature:featureId=>$('cad-feature-tree').querySelectorAll('button[data-feature-id]').forEach(node=>{
+  if(node instanceof HTMLButtonElement)node.setAttribute('aria-pressed',String(node.dataset['featureId']===featureId));
+ }),
  setStatus:render=>bindText($('cad-feature-select-status'),render),
- translate:(key,values)=>t(key,values),parameterLabel:key=>labels[key],
+ translate:(key,values)=>t(key,values),parameterLabel:key=>{
+  const label=Object.getOwnPropertyDescriptor(labels,key)?.value;
+  return typeof label==='string'?label:undefined;
+ },
 });
 $('cad-feature-select').onclick=candidateFeatureSelectionAction;
 $('continue-candidate').onclick=()=>run(candidateLibraryActions.continueCandidateToCleaning);

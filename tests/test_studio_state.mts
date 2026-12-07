@@ -30,7 +30,7 @@ test("project-required callbacks fail clearly when no project is selected", () =
 
 test("selecting an asset clears frame and preserves only matching multiscan state", () => {
   const state = createStudioState();
-  state.frame = { frame_id: "old" };
+  state.frame = { status: "REGISTERED", frame_id: "old" };
   state.pendingMultiscanAssetIds = ["scan-a", "scan-b"];
   state.pendingMultiscanCalibratedIds = ["scan-a"];
   const asset = { asset_id: "scan-b", original_name: "part.ply", calibrated: false };
