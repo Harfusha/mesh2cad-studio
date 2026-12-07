@@ -1447,9 +1447,10 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
    if(state.project?.id===projectId&&projectSelectionGeneration===generation){
     state.workflowBusy=false;updateWizardRunAvailability();
     if(document.body.dataset['studioView']==='workspace'&&
-      [ $('wizard-prepare-btn'),$('workflow-next-action') ].includes(focusOrigin)&&
+      (focusOrigin===$('wizard-prepare-btn')||focusOrigin===$('workflow-next-action'))&&
       (document.activeElement===document.body||document.activeElement===focusOrigin)){
-     (currentWizardStep!==startStep?$('workflow-stage-title'):focusOrigin)?.focus({preventScroll:true});
+     const target=currentWizardStep!==startStep?$('workflow-stage-title'):focusOrigin;
+     if(target instanceof HTMLElement)target.focus({preventScroll:true});
     }
    }
   }
@@ -1472,10 +1473,15 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
    },()=>t('workflow.reviewHelp'));
   }catch(error){
    if(!isCurrent())return;
-   const detail=error?.data?.detail;
-   const observedFailure=state.reconstructionJob?.status==='FAILED_TERMINAL';
-   if(!observedFailure)state.reconstructionJob={status:'FAILED_TERMINAL',request_failure:true,error:detail?.code?detail:{code:'REQUEST_FAILED'}};
-   renderReconstructionProgress(state.reconstructionJob);
+   const errorRecord=error!==null&&typeof error==='object'&&!Array.isArray(error)?/** @type {Record<string, unknown>} */ (error):{};
+   const data=errorRecord['data'];
+   const detail=data!==null&&typeof data==='object'&&!Array.isArray(data)?/** @type {Record<string, unknown>} */ (data)['detail']:undefined;
+   const getCurrentJob=()=>state.reconstructionJob;
+   const currentJob=getCurrentJob();
+   const observedFailure=currentJob?.status==='FAILED_TERMINAL';
+   const job=observedFailure&&currentJob?currentJob:{status:'FAILED_TERMINAL',request_failure:true,error:detail&&typeof detail==='object'&&'code' in detail?detail:{code:'REQUEST_FAILED'}};
+   if(!observedFailure)state.reconstructionJob=job;
+   renderReconstructionProgress(job);
    setWizardStep(3);
    report(()=>observedFailure?t('workflow.originalScanSafe'):projectErrorMessage(error)+' '+t('workflow.originalScanSafe'),observedFailure?'info':'error');
   }
@@ -1489,7 +1495,7 @@ function setWizardResultCopy(recDoc){
 }
 
 const updateProExportHub=createProExportHubUpdater({
- element:id=>$(id),button:id=>$(id),editor:()=>$('hub-code-editor'),
+ element:id=>$(id),button:id=>{const button=$(id);return button instanceof HTMLButtonElement?button:null;},editor:()=>$('hub-code-editor'),
  projectId:()=>state.project?.id,candidateId:()=>state.candidate?.candidate_id,
  nextGeneration:()=>++exportHubGeneration,generation:()=>exportHubGeneration,
  scriptBuildPending:()=>scriptBuildPending,isOpenSurfaceCandidate,
