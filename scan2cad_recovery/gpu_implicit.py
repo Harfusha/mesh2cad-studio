@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import math
-from typing import Dict, Tuple, Optional, Any
+from typing import Dict, Tuple, Optional, Any, cast
 import numpy as np
 import torch
 import torch.nn as nn
@@ -11,6 +11,8 @@ from .gpu_pointcloud import get_torch_device
 
 class FourierFeatures(nn.Module):
     """Random Fourier Features for coordinate encoding."""
+
+    b_matrix: torch.Tensor
 
     def __init__(
         self, in_features: int = 3, num_frequencies: int = 16, scale: float = 1.0
@@ -44,7 +46,7 @@ class NeuralSDF(nn.Module):
 
     def forward(self, coords: torch.Tensor) -> torch.Tensor:
         feats = self.encoder(coords)
-        return self.net(feats)
+        return cast(torch.Tensor, self.net(feats))
 
 
 class GPUImplicitReconstruction:
@@ -147,5 +149,5 @@ def repair_and_remesh_gpu(
     mesh.remove_unreferenced_vertices()
     if fill_holes:
         trimesh.repair.fill_holes(mesh)
-    trimesh.repair.fix_normals(mesh)
+    trimesh.repair.fix_normals(mesh)  # type: ignore[no-untyped-call]
     return mesh.vertices, mesh.faces
