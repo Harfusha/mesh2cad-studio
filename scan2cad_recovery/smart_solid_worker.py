@@ -7,16 +7,19 @@ import json
 import math
 from pathlib import Path
 import sys
+from typing import Any
 
 import numpy as np
 
 
-def _closed_solid_compound(cq, sewed_shape, expected_count: int):
-    from OCP.BRep import BRep_Builder
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
-    from OCP.TopAbs import TopAbs_SHELL
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopoDS import TopoDS, TopoDS_Compound
+def _closed_solid_compound(
+    cq: Any, sewed_shape: Any, expected_count: int
+) -> tuple[Any, int] | None:
+    from OCP.BRep import BRep_Builder  # type: ignore[import-untyped]
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid  # type: ignore[import-untyped]
+    from OCP.TopAbs import TopAbs_SHELL  # type: ignore[import-untyped]
+    from OCP.TopExp import TopExp_Explorer  # type: ignore[import-untyped]
+    from OCP.TopoDS import TopoDS, TopoDS_Compound  # type: ignore[import-untyped]
 
     explorer = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
     solids = []
@@ -45,12 +48,18 @@ def _closed_solid_compound(cq, sewed_shape, expected_count: int):
     return shape, expected_count
 
 
-def build_and_export(input_path: Path, request_path: Path, output_dir: Path) -> dict:
+def build_and_export(
+    input_path: Path, request_path: Path, output_dir: Path
+) -> dict[str, Any]:
     import cadquery as cq
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Sewing
-    from OCP.BRepGProp import BRepGProp
-    from OCP.GProp import GProp_GProps
-    from OCP.gp import gp_Pnt
+    from OCP.BRepBuilderAPI import (
+        BRepBuilderAPI_MakeFace,
+        BRepBuilderAPI_MakePolygon,
+        BRepBuilderAPI_Sewing,
+    )
+    from OCP.BRepGProp import BRepGProp  # type: ignore[import-untyped]
+    from OCP.GProp import GProp_GProps  # type: ignore[import-untyped]
+    from OCP.gp import gp_Pnt  # type: ignore[import-untyped]
 
     with np.load(input_path, allow_pickle=False) as arrays:
         vertices = np.asarray(arrays["vertices"], dtype=np.float64)
@@ -118,14 +127,14 @@ def build_and_export(input_path: Path, request_path: Path, output_dir: Path) -> 
     return result
 
 
-def _count_unique_faces(shape) -> int:
+def _count_unique_faces(shape: Any) -> int:
     from OCP.TopAbs import TopAbs_FACE
     from OCP.TopExp import TopExp
-    from OCP.TopTools import TopTools_IndexedMapOfShape
+    from OCP.TopTools import TopTools_IndexedMapOfShape  # type: ignore[import-untyped]
 
     faces = TopTools_IndexedMapOfShape()
     TopExp.MapShapes_s(shape.wrapped, TopAbs_FACE, faces)
-    return faces.Extent()
+    return int(faces.Extent())
 
 
 def validate_step(path: Path) -> bool:
@@ -136,6 +145,8 @@ def validate_step(path: Path) -> bool:
         import cadquery as cq
 
         shape = cq.importers.importStep(str(path)).val()
+        if not isinstance(shape, cq.Shape):
+            return False
         solids = shape.Solids()
         if not shape.isValid() or not solids:
             return False
@@ -150,7 +161,7 @@ def validate_step(path: Path) -> bool:
         return False
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--build-solid", action="store_true")
