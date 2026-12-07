@@ -13,7 +13,7 @@ def _complete_web_root(path: Path) -> Path | None:
     if (
         root.is_dir()
         and (root / "index.html").is_file()
-        and (root / "app.js").is_file()
+        and (root / "dist" / "app.js").is_file()
     ):
         return root
     return None

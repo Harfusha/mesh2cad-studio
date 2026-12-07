@@ -14,7 +14,8 @@ const { createApiClient } = await import(new URL("../web/dist/app/api-client.mjs
 };
 
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
-const app = readFileSync(path.resolve("web/app.js"), "utf8");
+const app = readFileSync(path.resolve("web/app.ts"), "utf8");
+const appRuntime = readFileSync(path.resolve("web/dist/app.js"), "utf8");
 const candidateAutotuneAction = readFileSync(path.resolve("web/app/candidate-autotune-action.mts"), "utf8");
 const cadBuildActionSource = readFileSync(path.resolve("web/app/cad-build-action.mts"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
@@ -292,16 +293,16 @@ test('single and multiple scan uploads pass a sliced file without copying it int
 });
 
 test('stale scan uploads cannot hide a newer upload indicator', () => {
-  const start = app.indexOf('function clearScanUploadProgress(generation){');
-  const end = app.indexOf('\nconst applyProjectSnapshot', start);
+  const start = appRuntime.indexOf('function clearScanUploadProgress(generation) {');
+  const end = appRuntime.indexOf('\nconst applyProjectSnapshot', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const progress = { hidden: false, dataset: { uploadGeneration: '8' } };
   const sandbox = { $: (id: string) => id === 'wizard-upload-progress' ? progress : null };
-  vm.runInNewContext(`${app.slice(start, end)}; clearScanUploadProgress(7)`, sandbox);
+  vm.runInNewContext(`${appRuntime.slice(start, end)}; clearScanUploadProgress(7)`, sandbox);
   assert.equal(progress.hidden, false);
   assert.equal(progress.dataset.uploadGeneration, '8');
-  vm.runInNewContext(`${app.slice(start, end)}; clearScanUploadProgress(8)`, sandbox);
+  vm.runInNewContext(`${appRuntime.slice(start, end)}; clearScanUploadProgress(8)`, sandbox);
   assert.equal(progress.hidden, true);
   assert.equal(progress.dataset.uploadGeneration, undefined);
 });
@@ -342,7 +343,7 @@ test('symmetry gizmo rejects malformed or non-perpendicular geometry', () => {
 });
 
 test('saved-candidate API requests abort and report a timeout', async () => {
-  assert.match(app, /import \{ createApiClient \} from '\.\/dist\/app\/api-client\.mjs'/);
+  assert.match(app, /import \{ createApiClient \} from '\.\/app\/api-client\.mjs'/);
   assert.match(app, /const api=createApiClient\(\);/);
 });
 

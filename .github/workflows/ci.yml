@@ -97,7 +97,7 @@ jobs:
         run: npm run test:typescript
       - name: Check browser scripts
         run: |
-          for f in web/*.js web/app/*.js web/app/*.mjs web/app/locales/*.js web/app/locales/*.mjs; do
+          for f in web/dist/*.js web/dist/*.mjs web/dist/app/*.js web/dist/app/*.mjs web/dist/app/locales/*.js web/dist/app/locales/*.mjs; do
             node --check "$f"
           done
 

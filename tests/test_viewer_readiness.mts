@@ -28,7 +28,7 @@ test('viewer wait returns an already registered viewer', async () => {
 });
 
 test('asset preview waits for viewer registration before applying its response', () => {
-  const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../web/app.ts', import.meta.url), 'utf8');
   const preview = readFileSync(new URL('../web/app/asset-preview-loader.mts', import.meta.url), 'utf8');
   const viewer = readFileSync(new URL('../web/viewer.ts', import.meta.url), 'utf8');
 
@@ -41,7 +41,7 @@ test('asset preview waits for viewer registration before applying its response',
 });
 
 test('candidate previews wait for viewer registration before rendering API results', () => {
-  const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../web/app.ts', import.meta.url), 'utf8');
   const preview = readFileSync(new URL('../web/app/candidate-preview.mts', import.meta.url), 'utf8');
 
   assert.match(app, /createCandidatePreviewLoader/);

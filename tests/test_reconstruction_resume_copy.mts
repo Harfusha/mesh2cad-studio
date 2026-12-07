@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
-const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+const app = readFileSync(new URL("../web/app.ts", import.meta.url), "utf8");
 const studio = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const messages = require("../web/dist/app/locales/messages.js") as {
   en: Record<string, string | undefined>;

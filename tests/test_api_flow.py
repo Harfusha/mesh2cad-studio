@@ -1027,7 +1027,7 @@ def test_studio_uses_http_only_browser_session(tmp_path):
         page = browser.get("/studio/")
         assert page.status_code == 200
         assert b'id="token"' not in page.content
-        app_script = browser.get("/studio/app.js")
+        app_script = browser.get("/studio/dist/app.js")
         assert app_script.status_code == 200
         assert "no-store" in app_script.headers.get("cache-control", "")
         cookie = page.cookies.get("scan2cad_session")

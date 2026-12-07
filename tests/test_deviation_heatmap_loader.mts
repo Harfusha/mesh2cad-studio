@@ -80,7 +80,7 @@ test('digest failure never publishes a parsed heatmap', async () => {
 });
 
 test('Studio wires artifact lists and heatmap mode changes to the typed loader', () => {
-  const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../web/app.ts', import.meta.url), 'utf8');
 
   assert.match(app, /createDeviationHeatmapLoader/);
   assert.match(app, /renderDownloadLinks\(/);

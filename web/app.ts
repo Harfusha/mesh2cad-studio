@@ -1,160 +1,164 @@
-import { appendCopilotMessage } from './dist/safe-render.js';
-import { loadPhotoAnnotationImage } from './dist/app/photo-annotation-image.mjs';
-import { waitForViewer } from './dist/app/viewer-readiness.mjs';
-import { createFriendlyErrorMessage, createRunErrorReporting } from './dist/app/run-error-reporting.mjs';
-import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
-import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
-import { createCleaningRegionState } from './dist/app/cleaning-history.mjs';
-import { clearStudioCheckbox, createStudioElementAccessor, readStudioControlValue, studioCheckboxChecked, studioCheckboxControl, studioDisabledControl, studioValueControl } from './dist/app/studio-element-accessor.mjs';
-import { createCleaningRegionHistoryActions } from './dist/app/cleaning-region-history-actions.mjs';
-import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
-import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
-import { invalidateSymmetryForCalibration as invalidateSymmetryForCalibrationModule } from './dist/app/cleaning-calibration-invalidation.mjs';
-import { createCleaningReviewChangeActions } from './dist/app/cleaning-review-change-actions.mjs';
-import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
-import { confirmSymmetryHeatmap, configureSymmetryMapControls as configureSymmetryMapControlsModule, resetSymmetryMap as resetSymmetryMapModule } from './dist/app/cleaning-symmetry-map.mjs';
-import { parseCleaningExclusions, renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
-import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
-import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
-import { createDesignAroundActions } from './dist/app/design-around-actions.mjs';
-import { createCleaningDerivedSourceAction } from './dist/app/cleaning-derived-source.mjs';
-import { createAiAssistantActions } from './dist/app/ai-assistant-actions.mjs';
-import { createConstraintActions } from './dist/app/constraint-actions.mjs';
-import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs';
-import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
-import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
-import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
-import { createCadInspectionActions } from './dist/app/cad-inspection-actions.mjs';
-import { createEditorCopyAction } from './dist/app/editor-copy-action.mjs';
-import { createWizardNewScanAction } from './dist/app/wizard-new-scan-action.mjs';
-import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
-import { createCandidateLibraryActions } from './dist/app/candidate-library-actions.mjs';
-import { createCandidateLoadAction } from './dist/app/candidate-load-action.mjs';
-import { createCandidateRebuildAction } from './dist/app/candidate-rebuild-action.mjs';
-import { createCandidateSelectionChangeHandler } from './dist/app/candidate-selection-change.mjs';
-import { createCandidateFeatureSelectionAction } from './dist/app/candidate-feature-selection-action.mjs';
-import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
-import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
-import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
-import { getControlAvailability } from './dist/app/control-availability.mjs';
-import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
-import { applyCopilotResponse } from './dist/app/copilot-message-actions.mjs';
-import { createCopilotMessageHandler } from './dist/app/copilot-message.mjs';
-import { createSingleScanUploadHandler } from './dist/app/scan-upload-workflow.mjs';
-import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.mjs';
-import { createManualCutSuggestAction } from './dist/app/manual-cut-suggest-action.mjs';
-import { createManualCutPointPicker } from './dist/app/manual-cut-point-picker.mjs';
-import { createFixtureScanUpload } from './dist/app/fixture-scan-upload.mjs';
-import { buildCleaningProposalRequest } from './dist/app/cleaning-proposal-request.mjs';
-import { buildCleaningResumeRequest } from './dist/app/cleaning-resume-request.mjs';
-import { canConfirmCleaning, buildCleaningConfirmationRequest } from './dist/app/cleaning-confirmation-gate.mjs';
-import { parseCleaningConfirmationResponse } from './dist/app/cleaning-confirmation-response.mjs';
-import { parseCleaningWorkflowResponse } from './dist/app/cleaning-workflow-response.mjs';
-import { createAddCleaningExclusion, createPickCleaningExclusion } from './dist/app/cleaning-exclusion-actions.mjs';
-import { createCleaningRegionBrushPicker } from './dist/app/cleaning-region-brush-picker.mjs';
-import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
-import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
-import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
-import { createSavedMultiscanOpenAction } from './dist/app/saved-multiscan-open-action.mjs';
-import { createStudioState, requireStudioProject } from './dist/app/studio-state.mjs';
-import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
-import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
-import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
-import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
-import { createCandidateReviewController, createWizardSavedModelOpenAction } from './dist/app/candidate-review.mjs';
-import { createCandidateConfirmation } from './dist/app/candidate-confirmation.mjs';
-import { createAssetPreviewLoader, createScanViewLoadAction } from './dist/app/asset-preview-loader.mjs';
-import { createWorkspaceBackupExporter } from './dist/app/workspace-backup-export.mjs';
-import { createProjectMediaLoader } from './dist/app/project-media-loader.mjs';
-import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
-import { rotateVector } from './dist/app/cleaning-transform.mjs';
-import { createErrorCopy } from './dist/app/error-copy.mjs';
-import { renderCadFeatureTree as renderCadFeatureTreeModule } from './dist/app/cad-feature-tree.mjs';
-import { renderDraft as renderDraftModule } from './dist/app/draft-renderer.mjs';
-import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
-import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
-import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
-import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
-import { createScaleControls } from './dist/app/scale-controls.mjs';
-import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
-import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
-import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
-import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderMirrorPlaneReview, renderRotationalAxisReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
-import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
-import { createReconstructionJobPoller, parseReconstructionJob } from './dist/app/reconstruction-poller.mjs';
-import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
-import { createCandidateResultController, readCandidateBuildReference, renderCandidateView } from './dist/app/candidate-result.mjs';
-import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
-import { ArtifactByteLimitError, createDeviationHeatmapLoader } from './dist/app/deviation-heatmap-loader.mjs';
-import { createMultiscanReviewRenderer } from './dist/app/multiscan-review-view.mjs';
-import { createMultiscanUploader } from './dist/app/multiscan-uploader.mjs';
-import { createWorkflowFeedbackController } from './dist/app/workflow-feedback.mjs';
-import { setupToolFinder } from './dist/app/tool-finder.mjs';
-import { readProjectSnapshot, parseProjectAssets, filterProjects } from './dist/app/project-library.mjs';
-import { createProjectCreator, createProjectOpener } from './dist/app/project-controller.mjs';
-import { createSavedScanOpener } from './dist/app/saved-scan-opener.mjs';
-import { createProjectRevisionController } from './dist/app/project-revision.mjs';
-import { createApiClient } from './dist/app/api-client.mjs';
-import { createStudioStageSynchronizer } from './dist/app/studio-stage-sync.mjs';
-import { createMultiscanCapabilityChecker } from './dist/app/multiscan-capability.mjs';
-import { createWizardDownloadRenderer } from './dist/app/wizard-download-options.mjs';
-import { createProjectListController } from './dist/app/project-list-controller.mjs';
-import { createProjectOverviewRenderer } from './dist/app/project-overview.mjs';
-import { createProjectChoiceLabeler } from './dist/app/project-choice.mjs';
-import { createProjectFeedbackController } from './dist/app/project-feedback.mjs';
-import { createProjectActionSynchronizer } from './dist/app/project-actions.mjs';
-import { createProjectResumeRenderer } from './dist/app/project-resume.mjs';
-import { cleaningHistoryOptions, createCleaningHistoryRefreshAction, createSavedItemsRefresher, createSavedItemsRenderer } from './dist/app/saved-items.mjs';
-import { createSavedSurfaceQuestionRenderer } from './dist/app/saved-questions.mjs';
-import { createCandidateListController } from './dist/app/candidate-list.mjs';
-import { createCandidateEditableParameterCheck, createParameterLabels, parameterKeys, usesStoredProposalIr } from './dist/app/cad-parameter-policy.mjs';
+import { appendCopilotMessage } from './safe-render.js';
+import { loadPhotoAnnotationImage } from './app/photo-annotation-image.mjs';
+import { waitForViewer } from './app/viewer-readiness.mjs';
+import { createFriendlyErrorMessage, createRunErrorReporting } from './app/run-error-reporting.mjs';
+import { copilotDisplayValue } from './app/copilot-display-value.mjs';
+import { formatCleanVector } from './app/clean-vector-format.mjs';
+import { createCleaningRegionState } from './app/cleaning-history.mjs';
+import { clearStudioCheckbox, createStudioElementAccessor, readStudioControlValue, studioCheckboxChecked, studioCheckboxControl, studioDisabledControl, studioValueControl } from './app/studio-element-accessor.mjs';
+import { createCleaningRegionHistoryActions } from './app/cleaning-region-history-actions.mjs';
+import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './app/cleaning-source.mjs';
+import { createCleaningUnits } from './app/cleaning-units.mjs';
+import { invalidateSymmetryForCalibration as invalidateSymmetryForCalibrationModule } from './app/cleaning-calibration-invalidation.mjs';
+import { createCleaningReviewChangeActions } from './app/cleaning-review-change-actions.mjs';
+import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule } from './app/cleaning-sector-review.mjs';
+import { confirmSymmetryHeatmap, configureSymmetryMapControls as configureSymmetryMapControlsModule, resetSymmetryMap as resetSymmetryMapModule } from './app/cleaning-symmetry-map.mjs';
+import { parseCleaningExclusions, renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule, type CleaningExclusion } from './app/cleaning-exclusions.mjs';
+import type { CleaningProposalInput } from './app/cleaning-proposal-request.mjs';
+import type { CleaningResumeInput } from './app/cleaning-resume-request.mjs';
+import type { CleaningWorkflowResponse } from './app/cleaning-workflow-response.mjs';
+import type { Scan2CADPoint3 } from './types';
+import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './app/cleaning-region-strokes.mjs';
+import { renderDesignProposal as renderDesignProposalModule } from './app/design-proposal.mjs';
+import { createDesignAroundActions, type DesignProposalRef } from './app/design-around-actions.mjs';
+import { createCleaningDerivedSourceAction } from './app/cleaning-derived-source.mjs';
+import { createAiAssistantActions } from './app/ai-assistant-actions.mjs';
+import { createConstraintActions } from './app/constraint-actions.mjs';
+import { createCompilerBuildAction } from './app/compiler-build-action.mjs';
+import { createCalibrationActions } from './app/calibration-actions.mjs';
+import { createAnalysisActions } from './app/analysis-actions.mjs';
+import { createCadBuildAction } from './app/cad-build-action.mjs';
+import { createCadInspectionActions } from './app/cad-inspection-actions.mjs';
+import { createEditorCopyAction } from './app/editor-copy-action.mjs';
+import { createWizardNewScanAction } from './app/wizard-new-scan-action.mjs';
+import { createCandidateAutotuneAction } from './app/candidate-autotune-action.mjs';
+import { createCandidateLibraryActions } from './app/candidate-library-actions.mjs';
+import { createCandidateLoadAction } from './app/candidate-load-action.mjs';
+import { createCandidateRebuildAction } from './app/candidate-rebuild-action.mjs';
+import { createCandidateSelectionChangeHandler } from './app/candidate-selection-change.mjs';
+import { createCandidateFeatureSelectionAction } from './app/candidate-feature-selection-action.mjs';
+import { createProjectScanUpload } from './app/project-scan-upload.mjs';
+import { invalidateDesignProposal } from './app/design-proposal-invalidation.mjs';
+import { renderWizardResultCopy } from './app/wizard-result-copy.mjs';
+import { getControlAvailability } from './app/control-availability.mjs';
+import { clearDraft as clearDraftModule } from './app/clear-draft.mjs';
+import { applyCopilotResponse } from './app/copilot-message-actions.mjs';
+import { createCopilotMessageHandler } from './app/copilot-message.mjs';
+import { createSingleScanUploadHandler } from './app/scan-upload-workflow.mjs';
+import { createCleaningAreaSelection } from './app/cleaning-area-selection.mjs';
+import { createManualCutSuggestAction } from './app/manual-cut-suggest-action.mjs';
+import { createManualCutPointPicker } from './app/manual-cut-point-picker.mjs';
+import { createFixtureScanUpload } from './app/fixture-scan-upload.mjs';
+import { buildCleaningProposalRequest } from './app/cleaning-proposal-request.mjs';
+import { buildCleaningResumeRequest } from './app/cleaning-resume-request.mjs';
+import { canConfirmCleaning, buildCleaningConfirmationRequest } from './app/cleaning-confirmation-gate.mjs';
+import { parseCleaningConfirmationResponse } from './app/cleaning-confirmation-response.mjs';
+import { parseCleaningWorkflowResponse } from './app/cleaning-workflow-response.mjs';
+import { createAddCleaningExclusion, createPickCleaningExclusion } from './app/cleaning-exclusion-actions.mjs';
+import { createCleaningRegionBrushPicker } from './app/cleaning-region-brush-picker.mjs';
+import { createCleaningWorkflowLoader } from './app/cleaning-workflow-loader.mjs';
+import { createCleaningWorkflowRestorer } from './app/cleaning-workflow-restorer.mjs';
+import { createWizardCleaningOpenAction } from './app/wizard-cleaning-open-action.mjs';
+import { createSavedMultiscanOpenAction } from './app/saved-multiscan-open-action.mjs';
+import { createStudioState, requireStudioProject, type StudioProposal } from './app/studio-state.mjs';
+import { createProjectSnapshotApplier } from './app/project-snapshot-applier.mjs';
+import { createFrameRegistrationController } from './app/frame-registration.mjs';
+import { createProExportHubUpdater } from './app/pro-export-hub.mjs';
+import { createCandidatePreviewUi } from './app/candidate-preview-ui.mjs';
+import { createCandidateReviewController, createWizardSavedModelOpenAction } from './app/candidate-review.mjs';
+import { createCandidateConfirmation } from './app/candidate-confirmation.mjs';
+import { createAssetPreviewLoader, createScanViewLoadAction } from './app/asset-preview-loader.mjs';
+import { createWorkspaceBackupExporter } from './app/workspace-backup-export.mjs';
+import { createProjectMediaLoader } from './app/project-media-loader.mjs';
+import { createCleaningGizmoController } from './app/cleaning-gizmos.mjs';
+import { rotateVector } from './app/cleaning-transform.mjs';
+import { createErrorCopy } from './app/error-copy.mjs';
+import { renderCadFeatureTree as renderCadFeatureTreeModule } from './app/cad-feature-tree.mjs';
+import { renderDraft as renderDraftModule } from './app/draft-renderer.mjs';
+import { mergeCleaningResumeResult } from './cleaning-resume.mjs';
+import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './app/layout.mjs';
+import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './app/workflow.mjs';
+import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState as renderWorkflowUi } from './app/workflow-ui.mjs';
+import { createScaleControls } from './app/scale-controls.mjs';
+import { createStudioAssetSelector } from './app/asset-selection.mjs';
+import { updateCleaningMode, updateCleaningSymmetryControls } from './app/cleaning-mode.mjs';
+import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './app/cleaning-review-invalidation.mjs';
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderMirrorPlaneReview, renderRotationalAxisReview, renderStatisticalOutlierReview } from './app/cleaning-review.mjs';
+import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './app/reconstruction-progress.mjs';
+import { createReconstructionJobPoller, parseReconstructionJob } from './app/reconstruction-poller.mjs';
+import { createReconstructionJobStarter } from './app/reconstruction-start.mjs';
+import { createCandidateResultController, readCandidateBuildReference, renderCandidateView, type CandidateResultDocument } from './app/candidate-result.mjs';
+import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './app/candidate-preview.mjs';
+import { ArtifactByteLimitError, createDeviationHeatmapLoader } from './app/deviation-heatmap-loader.mjs';
+import { createMultiscanReviewRenderer } from './app/multiscan-review-view.mjs';
+import { createMultiscanUploader } from './app/multiscan-uploader.mjs';
+import { createWorkflowFeedbackController } from './app/workflow-feedback.mjs';
+import { setupToolFinder } from './app/tool-finder.mjs';
+import { readProjectSnapshot, parseProjectAssets, filterProjects } from './app/project-library.mjs';
+import { createProjectCreator, createProjectOpener } from './app/project-controller.mjs';
+import { createSavedScanOpener } from './app/saved-scan-opener.mjs';
+import { createProjectRevisionController } from './app/project-revision.mjs';
+import { createApiClient } from './app/api-client.mjs';
+import { createStudioStageSynchronizer } from './app/studio-stage-sync.mjs';
+import { createMultiscanCapabilityChecker } from './app/multiscan-capability.mjs';
+import { createWizardDownloadRenderer } from './app/wizard-download-options.mjs';
+import { createProjectListController } from './app/project-list-controller.mjs';
+import { createProjectOverviewRenderer } from './app/project-overview.mjs';
+import { createProjectChoiceLabeler } from './app/project-choice.mjs';
+import { createProjectFeedbackController } from './app/project-feedback.mjs';
+import { createProjectActionSynchronizer } from './app/project-actions.mjs';
+import { createProjectResumeRenderer } from './app/project-resume.mjs';
+import { cleaningHistoryOptions, createCleaningHistoryRefreshAction, createSavedItemsRefresher, createSavedItemsRenderer } from './app/saved-items.mjs';
+import { createSavedSurfaceQuestionRenderer } from './app/saved-questions.mjs';
+import { createCandidateListController } from './app/candidate-list.mjs';
+import { createCandidateEditableParameterCheck, createParameterLabels, parameterKeys, usesStoredProposalIr } from './app/cad-parameter-policy.mjs';
 import { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalScanAssetIds,
  confirmedCommonScanScale, confirmedMultiscanCandidateReadiness,
  refreshPendingMultiscanReview as refreshPendingMultiscanReviewModule,
- resetMultiscanSource as resetMultiscanSourceModule } from './dist/app/multiscan-review.mjs';
-import { createMultiscanReviewActions } from './dist/app/multiscan-review-actions.mjs';
-import { createMultiscanAdjustmentAction } from './dist/app/multiscan-adjustment-action.mjs';
-import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './dist/app/i18n.mjs';
-import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './dist/app/backend-copy.mjs';
-import { updatePhotoPoseControls as applyPhotoPoseControls } from './dist/app/photo-pose-controls.mjs';
-import { createPhotoResultsRenderer } from './dist/app/photo-results.mjs';
-import { createPhotoPoseEstimator } from './dist/app/photo-pose-estimator.mjs';
-import { createPhotoPoseConfirmer } from './dist/app/photo-pose-confirmer.mjs';
-import { createPhotoPoseRestorer } from './dist/app/photo-pose-restorer.mjs';
-import { createPhotoRegionProjector } from './dist/app/photo-region-projector.mjs';
-import { createPhotoAnnotationSaver } from './dist/app/photo-annotation-saver.mjs';
-import { drawPhotoAnnotationCanvas as renderPhotoAnnotationCanvas } from './dist/app/photo-annotation-canvas.mjs';
-import { bindPhotoAnnotationEvents } from './dist/app/photo-annotation-events.mjs';
-import { loadPhotoAnnotationData } from './dist/app/photo-annotation-data-loader.mjs';
-import { uploadScanFile as uploadScanFileData } from './dist/app/scan-file-uploader.mjs';
-import { createReferencePhotoUploader } from './dist/app/reference-photo-uploader.mjs';
-import { renderPhotoAnnotationList as renderPhotoAnnotationListModule } from './dist/app/photo-annotation-list.mjs';
-import { renderReferencePhotoGallery } from './dist/app/reference-photo-gallery.mjs';
-import { setupPcvrControls } from './dist/app/pcvr-controls.mjs';
-import { setupTerminalController } from './dist/app/terminal-controller.mjs';
-import { createArtifactDownloader, renderDownloadLinks } from './dist/app/artifact-downloader.mjs';
-import { renderAssetSelectors } from './dist/app/asset-selectors.mjs';
-import { isOpenSurfaceCandidate } from './dist/app/candidate-guards.mjs';
-import { createClearAsset } from './dist/app/clear-asset.mjs';
-import { createPhotoAnnotationEditor } from './dist/app/photo-annotation-editor.mjs';
-import { createLocalizedCopilotMessageAppender } from './dist/app/localized-copilot-message.mjs';
-import { createCopilotChangePreviewRenderer } from './dist/app/copilot-change-preview.mjs';
-import { createCopilotChangeActions } from './dist/app/copilot-change-actions.mjs';
+ resetMultiscanSource as resetMultiscanSourceModule } from './app/multiscan-review.mjs';
+import { createMultiscanReviewActions } from './app/multiscan-review-actions.mjs';
+import { createMultiscanAdjustmentAction } from './app/multiscan-adjustment-action.mjs';
+import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, translatedOption, setupLocalization } from './app/i18n.mjs';
+import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './app/backend-copy.mjs';
+import { updatePhotoPoseControls as applyPhotoPoseControls } from './app/photo-pose-controls.mjs';
+import { createPhotoResultsRenderer } from './app/photo-results.mjs';
+import { createPhotoPoseEstimator } from './app/photo-pose-estimator.mjs';
+import { createPhotoPoseConfirmer } from './app/photo-pose-confirmer.mjs';
+import { createPhotoPoseRestorer } from './app/photo-pose-restorer.mjs';
+import { createPhotoRegionProjector } from './app/photo-region-projector.mjs';
+import { createPhotoAnnotationSaver } from './app/photo-annotation-saver.mjs';
+import { drawPhotoAnnotationCanvas as renderPhotoAnnotationCanvas } from './app/photo-annotation-canvas.mjs';
+import { bindPhotoAnnotationEvents } from './app/photo-annotation-events.mjs';
+import { loadPhotoAnnotationData } from './app/photo-annotation-data-loader.mjs';
+import { uploadScanFile as uploadScanFileData } from './app/scan-file-uploader.mjs';
+import { createReferencePhotoUploader } from './app/reference-photo-uploader.mjs';
+import { renderPhotoAnnotationList as renderPhotoAnnotationListModule } from './app/photo-annotation-list.mjs';
+import { renderReferencePhotoGallery } from './app/reference-photo-gallery.mjs';
+import { setupPcvrControls } from './app/pcvr-controls.mjs';
+import { setupTerminalController } from './app/terminal-controller.mjs';
+import { createArtifactDownloader, renderDownloadLinks } from './app/artifact-downloader.mjs';
+import { renderAssetSelectors } from './app/asset-selectors.mjs';
+import { isOpenSurfaceCandidate } from './app/candidate-guards.mjs';
+import { createClearAsset } from './app/clear-asset.mjs';
+import { createPhotoAnnotationEditor, type PhotoAnnotationEditorState } from './app/photo-annotation-editor.mjs';
+import { createLocalizedCopilotMessageAppender } from './app/localized-copilot-message.mjs';
+import { createCopilotChangePreviewRenderer, type PendingCopilotChange } from './app/copilot-change-preview.mjs';
+import { createCopilotChangeActions } from './app/copilot-change-actions.mjs';
 const $=createStudioElementAccessor(document);
 /** @param {string} id */
-function requiredStudioValueControl(id){
+function requiredStudioValueControl(id: string){
  const control=studioValueControl($(id));
  if(!control)throw new Error(`Studio value control is invalid: ${id}`);
  return control;
 }
 /** @param {string} id */
-function requiredStudioInput(id){
+function requiredStudioInput(id: string){
  const input=$(id);
  if(!(input instanceof HTMLInputElement))throw new Error(`Studio input is invalid: ${id}`);
  return input;
 }
 /** @param {string} id */
-function requiredStudioCheckbox(id){
+function requiredStudioCheckbox(id: string){
  const control=studioCheckboxControl($(id));
  if(!control)throw new Error(`Studio checkbox is invalid: ${id}`);
  return control;
@@ -224,7 +228,7 @@ const syncProjectActions=createProjectActionSynchronizer({
 });
 const renderProjectResume=createProjectResumeRenderer({
  document,panel:()=>$('wizard-resume'),actions:()=>$('wizard-resume-actions'),
- savedSnapshot:()=>savedResumeSnapshot,setSavedSnapshot:snapshot=>{savedResumeSnapshot=snapshot;},
+  savedSnapshot:()=>savedResumeSnapshot,setSavedSnapshot:(snapshot:unknown)=>{savedResumeSnapshot=snapshot;},
  currentProjectId:()=>state.project?.id,hasWorkspaceContent:()=>Boolean(state.asset||state.candidate||state.reconstructionJob),
  pendingAlignments:workflows=>listPendingMultiscanReviews(workflows).length,
  pendingEdits:workflows=>cleaningHistoryOptions(workflows,(key)=>t(key),getIntlLocale()).length,
@@ -258,8 +262,7 @@ const refreshCandidates=candidateListController.refresh;
 const renderCandidates=candidateListController.render;
 const updateModelIdentity=candidateListController.updateModelIdentity;
 let currentWizardStep = 1;
-/** @type {ReturnType<typeof createStudioStageSynchronizer> | null} */
-let studioStageSync = null;
+let studioStageSync: ReturnType<typeof createStudioStageSynchronizer> | null = null;
 const reconstructionCommands = new Set();
 const workflowFeedbackController=createWorkflowFeedbackController({element:id=>$(id),getLocale,bindText});
 const {render:renderWorkflowFeedback,report,clear:clearWorkflowFeedback}=workflowFeedbackController;
@@ -278,11 +281,8 @@ const projectMedia=createProjectMediaLoader({
  readReferencePhotos:id=>api(`/projects/${id}/reference-photos`),renderReferencePhotos
 });
 const {refreshAssets,refreshReferencePhotos}=projectMedia;
-/** @type {Window & {state?: ReturnType<typeof createStudioState>}} */
-const studioWindow=window;
-studioWindow.state = state;
-/** @type {import('./dist/app/photo-annotation-editor.mjs').PhotoAnnotationEditorState} */
-const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
+Object.assign(window,{state});
+const photoAnnotationState: PhotoAnnotationEditorState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
 let savedProjectGeneration=0;
 let savedQuestionsSignature='';
@@ -294,10 +294,8 @@ let pendingProjectId='';
 let projectCreatePending=false;
 let compilerBuildPending=false;
 let scriptBuildPending=false;
-/** @type {unknown} */
-let savedResumeSnapshot=null;
-/** @type {(() => string) | null} */
-let savedItemsStatus=null;
+let savedResumeSnapshot: unknown = null;
+let savedItemsStatus: (() => string) | null = null;
 const labels=createParameterLabels(t);
 const candidateHasEditableParameters=createCandidateEditableParameterCheck(
  candidate=>errorCopy.isCompilerCandidate(candidate)===true
@@ -551,15 +549,14 @@ const projectLists=createProjectListController({
  projectChoiceName,projectChoiceLabel,renderProjectsOverview,setProjectFeedback,
  isProjectFeedbackCurrent:projectFeedbackController.isCurrentGeneration,projectErrorMessage
 });
-const {renderProjectChoices,refreshProjects,refreshProjectLibrary}=projectLists;
+const {renderProjectChoices,refreshProjectLibrary}=projectLists;
 if($('projects-overview'))void refreshProjectLibrary();
 window.addEventListener('scan2cad:projects-view',()=>void refreshProjectLibrary());
 $('projects-overview-search')?.addEventListener('input',()=>renderProjectsOverview(state.projects));
 $('projects-overview-clear')?.addEventListener('click',()=>{
  $('projects-overview-search').value='';renderProjectsOverview(state.projects);$('projects-overview-search').focus();
 });
-/** @param {unknown} list */
-function renderAssets(list){
+function renderAssets(list: unknown){
  const assetList=$('asset-list'),part=$('clean-part'),fixture=$('clean-fixture');
  const fixtureUpload=$('clean-fixture-upload'),propose=$('clean-propose');
  if(!(assetList instanceof HTMLSelectElement)||!(part instanceof HTMLSelectElement)
@@ -568,16 +565,14 @@ function renderAssets(list){
  renderAssetSelectors({assetList,part,fixture,fixtureUpload,propose,assets:list,
   hasProject:Boolean(state.project),translatedOption,translate:key=>t(key)});
 }
-/** @param {unknown} result @param {string} projectId */
-function renderReferencePhotos(result,projectId){
+function renderReferencePhotos(result: unknown,projectId: string){
  return renderReferencePhotoGallery({document,projectId,result,gallery:$('wizard-reference-photos'),
   compare:$('reference-compare'),choices:$('reference-compare-choices'),preview:$('reference-compare-image'),
   bindText,bindAttribute,translate:(key,params)=>t(key,params),loadPhotoAnnotationEditor,
   setStatus:setPhotoAnnotationStatus});
 }
 let photoScanPointPicked=false;
-/** @param {string} message */
-function setPhotoAnnotationStatus(message){const status=$('photo-annotation-status');if(status)bindText(status,()=>message)}
+function setPhotoAnnotationStatus(message: string){const status=$('photo-annotation-status');if(status)bindText(status,()=>message)}
 function updatePhotoPoseControls(){
  const estimateButton=$('photo-camera-pose-estimate');if(!estimateButton)return;
  const registration=$('photo-camera-pose-registration'),registrationLabel=$('photo-camera-pose-registration-label');
@@ -597,10 +592,8 @@ function renderPhotoAnnotationList(){
  renderPhotoAnnotationListModule({document,list:$('photo-annotation-list'),annotations:photoAnnotationState.annotations,
   bindText,annotationTypeLabel:photoAnnotationTypeLabel,translate:(key,params)=>t(key,params),updateControls:updatePhotoPoseControls});
 }
-/** @param {Parameters<typeof selectAssetInStudio>[0]} a */
-function selectAsset(a){selectAssetInStudio(a)}
-/** @param {import('./dist/app/studio-state.mjs').StudioProposal} doc */
-function renderDraft(doc){state.proposal=doc;
+function selectAsset(a: Parameters<typeof selectAssetInStudio>[0]){selectAssetInStudio(a)}
+function renderDraft(doc: StudioProposal){state.proposal=doc;
  renderDraftModule({document,proposal:$('proposal'),params:$('params'),
   confirmation:$('cad-confirm'),confirmationLabel:$('cad-confirm-label'),labels,bindText,
   translate:key=>t(key),usesStoredProposalIr,parameterKeys,updateControls:controls},doc);
@@ -625,19 +618,17 @@ $('workspace-sources-toggle')?.addEventListener('click',()=>{
 });
 function enterProjectWorkspace(){
   /** @type {HTMLAnchorElement | null} */
-  const editorLink=document.querySelector('#studio-primary-nav a[href="#editor-panel"]');
+  const editorLink=document.querySelector<HTMLAnchorElement>('#studio-primary-nav a[href="#editor-panel"]');
   editorLink?.click();
  if(currentWizardStep===1&&!$('wizard-resume')?.hidden)$('wizard-resume-title')?.focus({preventScroll:true});
 }
-/** @param {string | number} generation */
-function showScanUploadProgress(generation){
+function showScanUploadProgress(generation: string | number){
  const progress=$('wizard-upload-progress');
  if(!progress)return;
  progress.dataset['uploadGeneration']=String(generation);
  progress.hidden=false;
 }
-/** @param {string | number} generation */
-function clearScanUploadProgress(generation){
+function clearScanUploadProgress(generation: string | number){
  const progress=$('wizard-upload-progress');
  if(!progress||progress.dataset['uploadGeneration']!==String(generation))return;
  progress.hidden=true;delete progress.dataset['uploadGeneration'];
@@ -744,8 +735,7 @@ const loadCandidatePreviews=createCandidatePreviewLoader({
  waitForViewer:()=>waitForViewer(window),restoreEvidence:restoreCandidatePreviewEvidence,
  setFeedback:setCandidatePreviewFeedback,bindText,element:id=>$(id),translate:(key,values)=>t(key,values)
 });
-/** @param {import('./dist/app/candidate-result.mjs').CandidateResultDocument} doc */
-function renderCandidate(doc){
+function renderCandidate(doc: CandidateResultDocument){
  state.candidate=doc;
  renderCandidateView({document,element:id=>$(id),input:id=>{const el=$(id);return el instanceof HTMLInputElement?el:null;},button:id=>{const el=$(id);return el instanceof HTMLButtonElement?el:null;},bindText,
   translate:(key,values)=>t(key,values),intlLocale:getIntlLocale,
@@ -758,8 +748,7 @@ function renderCandidate(doc){
   updateProExportHub,controls
  },doc);
 }
-/** @param {unknown} preview @param {string} candidateId */
-function renderCadFeatureTree(preview,candidateId){
+function renderCadFeatureTree(preview: unknown,candidateId: string){
  return renderCadFeatureTreeModule({document,tree:$('cad-feature-tree'),status:$('cad-feature-select-status'),
   candidate:state.candidate,candidateId,preview,labels,editableParameterKeys:new Set(parameterKeys(state.candidate?.cad_ir?.['family']||'')),bindText,translate:(key,values)=>t(key,values),
    viewer:()=>window.scan2cadViewer??null,parameterInput:key=>$('edit-'+key)});
@@ -784,8 +773,7 @@ const deviationHeatmap=createDeviationHeatmapLoader({
    ?t('app.module.the.ply.file.exceeds.the.100.mb.limit'):error instanceof Error?error.message:t('copy.file.error')}));
  }
 });
-/** @param {unknown} artifacts @param {string} [target='downloads'] */
-function showDownloads(artifacts,target='downloads'){
+function showDownloads(artifacts: unknown,target='downloads'){
  renderDownloadLinks({document,container:$(target),artifacts,projectId:$('project-list')?.value||'',
   setArtifacts:(value,projectId)=>deviationHeatmap.setArtifacts(value,projectId),bindText,download:downloadFileFromUrl,
   reportError:error=>report(()=>errorCopy.friendlyErrorMessage(error)||t("app.showDownloads.the.download.could.not.be.verified.safely.please"))});
@@ -988,8 +976,7 @@ function invalidateDesign(){
 for(const id of ['da-clearance','da-wall','da-height','da-hole','da-travel','da-forbidden'])
  requiredStudioValueControl(id).addEventListener('input',invalidateDesign);
 $('da-mounts').addEventListener('input',()=>{designGeneration++;$('da-build-confirm').checked=false});
-/** @param {import('./dist/app/design-around-actions.mjs').DesignProposalRef} doc */
-function renderDesignProposal(doc){
+function renderDesignProposal(doc: DesignProposalRef){
  state.designProposal=doc;
  renderDesignProposalModule({
   valueControl:requiredStudioValueControl,checkbox:requiredStudioCheckbox,element:id=>$(id),bindText:(element,render)=>{if(element)bindText(element,render);},
@@ -1182,7 +1169,7 @@ setupToolFinder(document,window,{
  }),
  navigateStage:stage=>window.jumpToWizardStep(stage),
 });
-for(const [button,input] of /** @type {const} */ ([['wizard-add-photos-btn','wizard-reference-photo-input'],['wizard-add-scans-btn','wizard-add-scans-input']])){
+for(const [button,input] of /** @type {const} */ ([['wizard-add-photos-btn','wizard-reference-photo-input'],['wizard-add-scans-btn','wizard-add-scans-input']]) as readonly [string,string][]){
  const trigger=$(button),fileInput=$(input);
  if(trigger instanceof HTMLButtonElement&&fileInput instanceof HTMLInputElement)trigger.addEventListener('click',()=>fileInput.click());
 }
@@ -1294,17 +1281,17 @@ const multiscanReviewActions=createMultiscanReviewActions({
 });
 
 /** @param {readonly File[]} files */
-function uploadScanFiles(files) {
+function uploadScanFiles(files: readonly File[]) {
  if (files.length > 1) return uploadMultipleScans(files);
  if (files.length === 1) {const file=files[0];if(file)return uploadScanFile(file);}
 }
 
 /** @param {Parameters<typeof refreshPendingMultiscanReviewModule>[1]} current @param {string} projectId */
-function refreshPendingMultiscanReview(current,projectId){
+function refreshPendingMultiscanReview(current: Parameters<typeof refreshPendingMultiscanReviewModule>[1],projectId: string){
  return refreshPendingMultiscanReviewModule({api,renderReview:renderMultiscanReview},current,projectId);
 }
 /** @param {string} assetId */
-function resetMultiscanSource(assetId){
+function resetMultiscanSource(assetId: string){
  return resetMultiscanSourceModule({api,renderReview:renderMultiscanReview,updateRevision},
   state.multiscan,state.project?.id??null,assetId,revision());
 }
@@ -1349,7 +1336,7 @@ const multipleScanUploader=createMultiscanUploader({
  },report:render=>report(render),run,
 });
 /** @param {readonly File[]} files */
-function uploadMultipleScans(files){multipleScanUploader(files);}
+function uploadMultipleScans(files: readonly File[]){multipleScanUploader(files);}
 if($('wizard-multiscan-confirm'))$('wizard-multiscan-confirm').onclick=()=>multiscanReviewActions.confirm();
 if($('wizard-multiscan-cancel'))$('wizard-multiscan-cancel').onclick=()=>multiscanReviewActions.cancel();
 if($('wizard-multiscan-close'))$('wizard-multiscan-close').onclick=()=>{
@@ -1410,7 +1397,7 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
     });
     if(!isCurrent())return;
     const result=response&&typeof response==='object'&&!Array.isArray(response)
-     ?/** @type {Record<string, unknown>} */ (response)['revision']:undefined;
+     ?(response as Record<string, unknown>)['revision']:undefined;
     if(typeof result!=='number'||!Number.isInteger(result))throw localizedError(()=>(t("app.module.scale.could.not.be.saved.original.scans.are")));
     updateRevision(result);calibrated.add(asset.asset_id);state.pendingMultiscanCalibratedIds=[...calibrated];asset.calibrated=true;
    }
@@ -1429,7 +1416,7 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
    });
    if(!isCurrent())return;
    if(!proposalValue||typeof proposalValue!=='object'||Array.isArray(proposalValue))throw localizedError(()=>(t('backend.multiscan.fallback')));
-   const proposal=/** @type {Record<string, unknown>} */ (proposalValue);
+   const proposal=proposalValue as Record<string, unknown>;
    const proposalRevision=proposal['revision'];
    if(typeof proposalRevision==='number'&&Number.isInteger(proposalRevision))updateRevision(proposalRevision);
    if(proposal['status']!=='REVIEW_REQUIRED'){
@@ -1455,7 +1442,7 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
     });
     if(!isCurrent())return;
     const result=response&&typeof response==='object'&&!Array.isArray(response)
-     ?/** @type {Record<string, unknown>} */ (response)['revision']:undefined;
+     ?(response as Record<string, unknown>)['revision']:undefined;
     if(typeof result!=='number'||!Number.isInteger(result))throw localizedError(()=>(t('workflow.failure')));
     updateRevision(result);invalidateSymmetryForCalibration(asset.asset_id);
     asset.calibrated=true;asset.scale_mm_per_source_unit=scale;
@@ -1492,9 +1479,9 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
    },()=>t('workflow.reviewHelp'));
   }catch(error){
    if(!isCurrent())return;
-   const errorRecord=error!==null&&typeof error==='object'&&!Array.isArray(error)?/** @type {Record<string, unknown>} */ (error):{};
+   const errorRecord=error!==null&&typeof error==='object'&&!Array.isArray(error)?error as Record<string, unknown>:{};
    const data=errorRecord['data'];
-   const detail=data!==null&&typeof data==='object'&&!Array.isArray(data)?/** @type {Record<string, unknown>} */ (data)['detail']:undefined;
+   const detail=data!==null&&typeof data==='object'&&!Array.isArray(data)?(data as Record<string, unknown>)['detail']:undefined;
    const getCurrentJob=()=>state.reconstructionJob;
    const currentJob=getCurrentJob();
    const observedFailure=currentJob?.status==='FAILED_TERMINAL';
@@ -1508,7 +1495,7 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
 };
 
 /** @param {unknown} recDoc */
-function setWizardResultCopy(recDoc){
+function setWizardResultCopy(recDoc: unknown){
  renderWizardResultCopy({element:id=>$(id),bindText,translate:(key,values)=>t(key,values),locale:getIntlLocale,
   candidateResultCopy:candidate=>errorCopy.candidateResultCopy(candidate)},recDoc);
 }
@@ -1539,7 +1526,7 @@ if ($('hub-compile-script')) {
   const projectId=state.project.id,expectedRevision=state.project.revision,scriptCode=editor.value;
   const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
   let candidateId=state.candidate?.candidate_id||null;
-  /** @type {string | null} */ let savedId=null;
+  let savedId: string | null = null;
   const stillSelected=()=>state.project?.id===projectId&&
    projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration&&
    (state.candidate?.candidate_id||null)===candidateId;
@@ -1651,7 +1638,7 @@ if ($('audio-sonification-toggle')) {
 
 const viewportCanvas = $('scan-viewport');
 if (viewportCanvas) {
- viewportCanvas.addEventListener('pointermove', (e) => {
+  viewportCanvas.addEventListener('pointermove', () => {
   window.Scan2CADAuditoryInspection?.updateDeviation(null, 0.05);
  });
  viewportCanvas.addEventListener('pointerleave', () => {
@@ -1680,8 +1667,7 @@ if ($('wizard-inspect-cad-btn')) {
 /* ========================================================
    LOKÁLNÍ AI CAD CO-PILOT & INTERAKTIVNÍ LADĚNÍ (RTX 5070 Ti)
    ======================================================== */
-/** @type {import('./dist/app/copilot-change-preview.mjs').PendingCopilotChange | null} */
-let pendingCopilotChange = null;
+let pendingCopilotChange: PendingCopilotChange | null = null;
  const appendLocalizedCopilotMessage = createLocalizedCopilotMessageAppender({
   appendMessage: appendCopilotMessage, bindText, document,
  });
@@ -1763,14 +1749,12 @@ if ($('copilot-input')) $('copilot-input').onkeydown = (e) => {
  if (e.key === 'Enter') sendCopilotMessage();
 };
 
-/** @typedef {import('./dist/app/cleaning-exclusions.mjs').CleaningExclusion} CleaningExclusion */
-/** @type {{axisOrigin:import('./types').Scan2CADPoint3|null;axisDirection:import('./types').Scan2CADPoint3|null;crossNormals:[import('./types').Scan2CADPoint3,import('./types').Scan2CADPoint3]|null;basePlanePoint:unknown;basePlaneNormal:unknown;exclusions:CleaningExclusion[];axisDirty:boolean}} */
-const cleanState={axisOrigin:null,axisDirection:null,crossNormals:null,basePlanePoint:null,basePlaneNormal:null,exclusions:[],axisDirty:false};
+const cleanState: {axisOrigin: Scan2CADPoint3 | null; axisDirection: Scan2CADPoint3 | null; crossNormals: [Scan2CADPoint3, Scan2CADPoint3] | null; basePlanePoint: unknown; basePlaneNormal: unknown; exclusions: CleaningExclusion[]; axisDirty: boolean} = {axisOrigin:null,axisDirection:null,crossNormals:null,basePlanePoint:null,basePlaneNormal:null,exclusions:[],axisDirty:false};
 function resetSymmetryMap(){
  resetSymmetryMapModule($('clean-symmetry-map-confirm'),window.scan2cadViewer);
 }
 /** @param {string | null} kind */
-function configureSymmetryMapControls(kind){
+function configureSymmetryMapControls(kind: string | null){
  configureSymmetryMapControlsModule(kind,$('clean-symmetry-map-controls'),$('clean-symmetry-map-confirm'),window.scan2cadViewer);
 }
 function confirmSymmetryMap(){
@@ -1834,7 +1818,7 @@ function invalidateCleaningReview({keepPicker=false}={}){
  },{keepPicker});
 }
 /** @param {string} assetId */
-function invalidateSymmetryForCalibration(assetId){
+function invalidateSymmetryForCalibration(assetId: string){
  invalidateSymmetryForCalibrationModule({
   state,invalidateCleaningReview,clearCleaningExclusions,
   showScaleChanged:()=>bindText($('clean-review'),()=>t("app.invalidateSymmetryForCalibration.scale.changed.create.a.new.proposal.and.mark")),
@@ -1855,9 +1839,9 @@ function cleaningSymmetryChanged(){
  });
 }
 /** @param {unknown} vector */
-function fmtCleanVector(vector){return formatCleanVector(vector,getIntlLocale,()=>t("app.fmtCleanVector.unknown"))}
+function fmtCleanVector(vector: unknown){return formatCleanVector(vector,getIntlLocale,()=>t("app.fmtCleanVector.unknown"))}
 /** @param {string} space */
-function applyCleaningCoordinateSpace(space){
+function applyCleaningCoordinateSpace(space: string){
  const unit=()=>(cleaningUnits.coordinateUnitLabel(space));
  document.querySelectorAll('[data-clean-unit]').forEach(node=>bindText(node,()=>unit()));
  if($('clean-coordinate-space'))bindText($('clean-coordinate-space'),()=>space==='MM'
@@ -1866,7 +1850,7 @@ function applyCleaningCoordinateSpace(space){
  return unit();
 }
 /** @param {Parameters<typeof renderAxisProposalModule>[1]} result */
-function renderAxisProposal(result){
+function renderAxisProposal(result: Parameters<typeof renderAxisProposalModule>[1]){
  return renderAxisProposalModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
    translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>requiredStudioInput(id),
@@ -1875,15 +1859,8 @@ function renderAxisProposal(result){
   updateAxisGizmoPreview
  },result);
 }
-/** @param {readonly unknown[]} counts @param {readonly unknown[]} similarities */
-function renderFourPartReview(counts,similarities){
- renderFourPartReviewModule({
-  container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
-  translate:(key,values)=>t(key,values)
- },counts,similarities);
-}
 /** @param {Parameters<typeof renderCrossProposalModule>[1]} result */
-function renderCrossProposal(result){
+function renderCrossProposal(result: Parameters<typeof renderCrossProposalModule>[1]){
  return renderCrossProposalModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
    translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>requiredStudioInput(id),
@@ -1893,8 +1870,7 @@ function renderCrossProposal(result){
   setProposalPreview:(points,describe)=>window.scan2cadViewer?.setProposalPreview(points,describe)
  },result);
 }
-/** @param {import('./dist/app/cleaning-workflow-response.mjs').CleaningWorkflowResponse} result */
-function renderCleaningReview(result){
+function renderCleaningReview(result: CleaningWorkflowResponse){
  const currentDetails=$('clean-backend-details');
  const details=currentDetails instanceof HTMLDetailsElement?currentDetails:document.createElement('details');
  if(details!==currentDetails){details.id='clean-backend-details';$('clean-review')?.after(details);}
@@ -1933,10 +1909,10 @@ function renderCleaningReview(result){
    bindText($('clean-review'),()=>cleaningGuidance(result)+guidance()+confidence());
   }
   if(result.kind==='MIRROR_CROSS'&&result.cross){
-   renderCrossProposal(/** @type {Parameters<typeof renderCrossProposalModule>[1]} */(/** @type {unknown} */(result)));
+   renderCrossProposal(result as unknown as Parameters<typeof renderCrossProposalModule>[1]);
    $('clean-axis-controls').hidden=false;$('clean-adjust').hidden=!result.workflow_id;
   }else if(result.kind==='ROTATIONAL_AXIS'&&result.axis){
-   renderAxisProposal(/** @type {Parameters<typeof renderAxisProposalModule>[1]} */(/** @type {unknown} */(result)));
+   renderAxisProposal(result as unknown as Parameters<typeof renderAxisProposalModule>[1]);
    $('clean-axis-controls').hidden=false;$('clean-adjust').hidden=!result.workflow_id;
   }else if(result.kind==='MIRROR_PLANE'&&result.plane){
    const plane=result.plane;
@@ -2071,12 +2047,11 @@ const restoreCleaningWorkflow=createCleaningWorkflowRestorer({
   $('clean-cut-side').value=String(payload['removed_side']);$('clean-cut-margin').value=cleaningUnits.formatInputValue(payload['margin']??0,3);updateManualCutGizmo();
  },
  restoreManualRegions:payload=>{
-  /** @param {unknown} value */
-  const parseStrokes=value=>{
+  const parseStrokes=(value: unknown): CleaningRegionState['remove']=>{
    if(value===undefined)return [];
    const parsed=parseCleaningExclusions(value);
    if(!parsed)throw localizedError(()=>(t("app.openCleaningWorkflow.this.proposal.can.no.longer.be.opened.for")));
-   return parsed.map(region=>({center:/** @type {[number,number,number]} */ ([...region.center]),radius:region.radius}));
+   return parsed.map(region=>({center:[...region.center] as [number,number,number],radius:region.radius}));
   };
   cleanRegionState.remove=parseStrokes(payload['remove_strokes']);
   cleanRegionState.keep=parseStrokes(payload['keep_strokes']);
@@ -2218,8 +2193,7 @@ if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
  invalidateCleaningReview();
  const generation=cleanGeneration,projectId=state.project.id;
  if(cleaningKind==='outlier')resetCleaningRegionsForAsset();
-  /** @type {Parameters<typeof buildCleaningProposalRequest>[0]} */
- const input=cleaningKind==='outlier'?{
+ const input: CleaningProposalInput=cleaningKind==='outlier'?{
   projectId,expectedRevision:revision(),kind:'outlier',assetId:$('asset-list').value,
   neighbors:Number($('clean-outlier-neighbors').value),stdRatio:Number($('clean-outlier-ratio').value),protectedRegions:cleanRegionState.keep,
  }:cleaningKind==='manual'?{
@@ -2264,12 +2238,9 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
   const common={projectId,workflowId,expectedRevision:revision(),excludedRegions:selectedCleaningExclusions()};
   const fields=['px','py','pz','nx','ny','nz'].map(key=>requiredStudioInput('clean-cut-'+key).value.trim());
   const planeFields=['px','py','pz','nx','ny','nz'].map(key=>String(Number(requiredStudioInput('clean-plane-'+key).value)));
-  /** @type {[number,number,number]} */
-  const rotation=[Number(requiredStudioInput('clean-axis-rx').value)||0,Number(requiredStudioInput('clean-axis-ry').value)||0,Number(requiredStudioInput('clean-axis-rz').value)||0];
-  /** @type {[number,number,number]} */
-  const translation=[Number(requiredStudioInput('clean-axis-tx').value||0),Number(requiredStudioInput('clean-axis-ty').value||0),Number(requiredStudioInput('clean-axis-tz').value||0)];
-  /** @type {import('./dist/app/cleaning-resume-request.mjs').CleaningResumeInput} */
- const input=current.kind==='FIXTURE_REMOVAL'?{...common,kind:'FIXTURE_REMOVAL'}:
+  const rotation: Scan2CADPoint3=[Number(requiredStudioInput('clean-axis-rx').value)||0,Number(requiredStudioInput('clean-axis-ry').value)||0,Number(requiredStudioInput('clean-axis-rz').value)||0];
+  const translation: Scan2CADPoint3=[Number(requiredStudioInput('clean-axis-tx').value||0),Number(requiredStudioInput('clean-axis-ty').value||0),Number(requiredStudioInput('clean-axis-tz').value||0)];
+ const input: CleaningResumeInput = current.kind==='FIXTURE_REMOVAL'?{...common,kind:'FIXTURE_REMOVAL'}:
   current.kind==='MANUAL_FIXTURE_CUT'?{...common,kind:'MANUAL_FIXTURE_CUT',fields}:
   current.kind==='MANUAL_FIXTURE_REGION'?{...common,kind:'MANUAL_FIXTURE_REGION',removeStrokes:cleanRegionState.remove,keepStrokes:cleanRegionState.keep}:
   current.kind==='MIRROR_PLANE'?{...common,kind:'MIRROR_PLANE',fields:planeFields}:

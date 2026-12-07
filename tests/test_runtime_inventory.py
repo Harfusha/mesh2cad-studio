@@ -47,7 +47,9 @@ def test_inventory_includes_tauri_runtime_rust(tmp_path: Path, monkeypatch) -> N
     )
     web_root = tmp_path / "web"
     web_root.mkdir()
-    (web_root / "app.js").write_text("function render() {}\n", encoding="utf-8")
+    app_bundle = web_root / "dist" / "app.js"
+    app_bundle.parent.mkdir()
+    app_bundle.write_text("function render() {}\n", encoding="utf-8")
     shader_root = cs_root
     (shader_root / "scan.compute").write_text(
         "#pragma kernel Scan\n", encoding="utf-8"

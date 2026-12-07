@@ -89,14 +89,16 @@ function navigationFixture() {
 }
 
 test("Studio entry imports only existing local modules", () => {
-  const entry = path.resolve("web/app.js");
+  const entry = path.resolve("web/app.ts");
   const source = readFileSync(entry, "utf8");
   const imports = [...source.matchAll(/from\s+['"](\.[^'"]+)['"]/g)];
   assert.ok(imports.length > 0);
   for (const match of imports) {
     const specifier = match[1];
     assert.ok(specifier);
-    assert.ok(existsSync(path.resolve(path.dirname(entry), specifier)), `${specifier} is missing`);
+    const sourcePaths = [specifier, specifier.replace(/\.mjs$/, ".mts"), specifier.replace(/\.js$/, ".ts"), `${specifier}.d.ts`]
+      .map(candidate => path.resolve(path.dirname(entry), candidate));
+    assert.ok(sourcePaths.some(existsSync), `${specifier} has no TypeScript source`);
   }
 });
 

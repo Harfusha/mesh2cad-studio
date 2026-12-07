@@ -8,7 +8,7 @@ pytestmark = pytest.mark.unit
 
 def test_photo_pose_action_is_explained_as_a_review_only_estimate():
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    javascript = (ROOT / "web" / "app.ts").read_text(encoding="utf-8")
     estimator = (ROOT / "web" / "app" / "photo-pose-estimator.mts").read_text(encoding="utf-8")
     messages = (ROOT / "web" / "app" / "locales" / "messages.ts").read_text(encoding="utf-8")
 
@@ -22,7 +22,7 @@ def test_photo_pose_action_is_explained_as_a_review_only_estimate():
 
 def test_audit6_camera_pose_requires_explicit_confirm_and_receipt_in_browser():
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    javascript = (ROOT / "web" / "app.ts").read_text(encoding="utf-8")
     confirmer = (ROOT / "web" / "app" / "photo-pose-confirmer.mts").read_text(encoding="utf-8")
     projector = (ROOT / "web" / "app" / "photo-region-projector.mts").read_text(encoding="utf-8")
     assert 'id="photo-camera-pose-confirm"' in html
@@ -45,7 +45,7 @@ def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract():
 
 
 def test_audit7_photo_pose_approval_restores_after_browser_reload():
-    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    javascript = (ROOT / "web" / "app.ts").read_text(encoding="utf-8")
     editor = (ROOT / "web" / "app" / "photo-annotation-editor.mts").read_text(encoding="utf-8")
     restorer = (ROOT / "web" / "app" / "photo-pose-restorer.mts").read_text(encoding="utf-8")
     api = (ROOT / "scan2cad_recovery" / "routes" / "photos.py").read_text(encoding="utf-8")

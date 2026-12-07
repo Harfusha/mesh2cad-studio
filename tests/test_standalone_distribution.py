@@ -31,7 +31,7 @@ def test_wheel_contains_studio_assets_and_native_geometry():
         assert "Tag: py3-none-win_amd64" in wheel.read(metadata).decode("utf-8")
     assert wheels[-1].name.endswith("-py3-none-win_amd64.whl")
     assert any(name.endswith(".data/data/share/scan2cad/web/index.html") for name in entries)
-    assert any(name.endswith(".data/data/share/scan2cad/web/app.js") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/dist/app.js") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/dist/app/layout.mjs") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/dist/app/i18n.mjs") for name in entries)
     assert any(name.endswith(".data/data/share/scan2cad/web/dist/app/locales/messages.js") for name in entries)

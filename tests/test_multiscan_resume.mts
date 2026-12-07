@@ -17,7 +17,7 @@ const i18nCore = require("../web/dist/app/i18n-core.js") as { setLocale(locale: 
 const messages = require("../web/dist/app/locales/messages.js") as { cs: Record<string, string> };
 i18nCore.setLocale("cs");
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
-const app = readFileSync(path.resolve("web/app.js"), "utf8");
+const app = readFileSync(path.resolve("web/app.ts"), "utf8");
 const multiscanView = readFileSync(path.resolve("web/app/multiscan-review-view.mts"), "utf8");
 const multiscanActions = readFileSync(path.resolve("web/app/multiscan-review-actions.mts"), "utf8");
 const multiscanAdjustment = readFileSync(path.resolve("web/app/multiscan-adjustment-action.mts"), "utf8");
@@ -120,9 +120,9 @@ test("saved multiscan reviews have UI resume, preview and revision-bound confirm
   assert.match(studio, /id="wizard-saved-multiscan"/);
   assert.match(studio, /id="wizard-open-multiscan"/);
   assert.doesNotMatch(studio, /multiscan-review\.js/);
-  assert.match(app, /from '.\/dist\/app\/saved-multiscan-open-action\.mjs'/);
+  assert.match(app, /from '.\/app\/saved-multiscan-open-action\.mjs'/);
   assert.match(app, /createSavedMultiscanOpenAction/);
-  assert.match(app, /from '.\/dist\/app\/multiscan-review\.mjs'/);
+  assert.match(app, /from '.\/app\/multiscan-review\.mjs'/);
   assert.match(app, /createMultiscanReviewRenderer/);
   assert.match(app, /createMultiscanReviewActions/);
   assert.match(multiscanView, /export function createMultiscanReviewRenderer/);

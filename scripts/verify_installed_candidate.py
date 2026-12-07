@@ -113,7 +113,7 @@ with TestClient(app, base_url='http://127.0.0.1', headers={'Authorization': 'Bea
             value = attrs.get('src') if tag == 'script' else attrs.get('href') if tag == 'link' and attrs.get('rel') == 'stylesheet' else None
             if value and value.startswith('/studio/'): self.paths.append(value)
     assets = Assets(); assets.feed(entry.text)
-    if '/studio/app.js' not in assets.paths or not assets.paths: raise RuntimeError('Installed Studio assets are missing')
+    if '/studio/dist/app.js' not in assets.paths or not assets.paths: raise RuntimeError('Installed Studio assets are missing')
     installed_web = Path(sys.prefix) / 'share' / 'scan2cad' / 'web'
     for path in sorted(set(assets.paths)):
         response = client.get(path); response.raise_for_status()

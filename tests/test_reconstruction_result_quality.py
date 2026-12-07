@@ -214,7 +214,7 @@ class ReconstructionResultQualityTests(unittest.TestCase):
 
     def test_candidate_confirmation_ui_sends_revision_and_exact_hash(self):
         root = Path(__file__).resolve().parents[1]
-        source = (root / "web" / "app.js").read_text(encoding="utf-8")
+        source = (root / "web" / "app.ts").read_text(encoding="utf-8")
         confirmation = (root / "web" / "app" / "candidate-confirmation.mts").read_text(encoding="utf-8")
         review = (root / "web" / "app" / "candidate-review.mts").read_text(encoding="utf-8")
         self.assertIn("createCandidateConfirmation", source)
@@ -240,7 +240,7 @@ class ReconstructionResultQualityTests(unittest.TestCase):
         self.assertIn("document['result_assessment'] = validation['result_assessment'] ?? null", source)
 
     def test_candidate_ui_keeps_geometry_validation_and_approval_states_distinct(self):
-        ui_path = Path(__file__).resolve().parents[1] / "web" / "app.js"
+        ui_path = Path(__file__).resolve().parents[1] / "web" / "app.ts"
         source = ui_path.read_text(encoding="utf-8")
 
         geometry_start = source.index("const geometryLabel=")

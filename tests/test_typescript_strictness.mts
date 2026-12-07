@@ -4,7 +4,7 @@ import test from "node:test";
 import { resolve } from "node:path";
 import * as ts from "typescript";
 
-test("only known browser entry files remain as first-party JavaScript", () => {
+test("no first-party JavaScript source remains", () => {
   const files = execFileSync(
     "git",
     ["ls-files", "-co", "--exclude-standard", "--", "*.js", "*.jsx", "*.mjs", "*.cjs"],
@@ -15,7 +15,7 @@ test("only known browser entry files remain as first-party JavaScript", () => {
     .filter((file) => ts.sys.fileExists(file))
     .sort();
 
-  assert.deepEqual(files, ["web/app.js"]);
+  assert.deepEqual(files, []);
 });
 
 test("first-party TypeScript sources avoid explicit any", () => {

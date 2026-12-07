@@ -38,7 +38,7 @@ def test_http_export_requires_bearer_and_explicit_unencrypted_ack(fixture_client
 def test_html_offline_backup_cannot_restore_while_server_running(fixture_client):
     c,root=fixture_client
     html=c.get('/studio/').text
-    js=c.get('/studio/app.js').text
+    js=c.get('/studio/dist/app.js').text
     backup_source=(Path(__file__).parents[1]/'web/app/workspace-backup-export.mts').read_text(encoding='utf-8')
     assert 'id="backup-export"' in html and 'id="backup-confirm"' in html
     assert 'createWorkspaceBackupExporter' in js

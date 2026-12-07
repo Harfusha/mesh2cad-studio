@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import ts from "typescript";
 import { createCandidateResultController, type CandidateResultDependencies } from "../web/dist/app/candidate-result.mjs";
 import {
   createCandidateModelPreviewLoader,
@@ -94,7 +95,7 @@ interface Deferred<T> { promise: Promise<T>; resolve(value?: T): void; reject(er
 type Api = (path: string) => Promise<unknown>;
 type SelectionKind = "project" | "candidate";
 
-const app = readFileSync(path.resolve("web/app.js"), "utf8");
+const app = readFileSync(path.resolve("web/app.ts"), "utf8");
 
 function section(start: string, end: string): string {
   const first = app.indexOf(start);
@@ -105,7 +106,7 @@ function section(start: string, end: string): string {
 
 const production = [
   section("let candidatePreviewGeneration=0;", "const errorCopy=createErrorCopy"),
-  section("const projectMedia=createProjectMediaLoader", "studioWindow.state = state;"),
+  section("const projectMedia=createProjectMediaLoader", "Object.assign(window,{state});"),
   section("if($('wizard-model-select'))", "if($('wizard-scan-select'))"),
   section("const openSavedModel=createWizardSavedModelOpenAction", "const loadCandidatePreviews="),
 ].join("\n");
@@ -246,7 +247,8 @@ function fixture(api: Api): Fixture {
     setFeedback: key => context.bindText($('viewer-preview-feedback'), () => key ?? ''),
   });
 
-  vm.runInNewContext(production, context as unknown as vm.Context, { filename: "app-guided-selection.js" });
+  const executable = ts.transpileModule(production, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+  vm.runInNewContext(executable, context as unknown as vm.Context, { filename: "app-guided-selection.js" });
   const deps: CandidateResultDependencies = {
     state: context.state as unknown as CandidateResultDependencies['state'],
     currentProject: () => context.state.project,

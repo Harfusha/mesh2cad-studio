@@ -39,7 +39,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             page = browser.new_page()
             page.goto(url + '/studio/')
             page.locator('#studio-language').select_option('cs')
-            page.evaluate("""async () => { window.__scan2cadTestModule = await import('/studio/app.js') }""")
+            page.evaluate("""async () => { window.__scan2cadTestModule = await import('/studio/dist/app.js') }""")
             create_project_in_browser(page, 'fixture review')
             wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
             page.locator('#wizard-file-input').set_input_files(str(PLY))

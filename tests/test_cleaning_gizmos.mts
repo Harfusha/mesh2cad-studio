@@ -98,8 +98,8 @@ test('clears the cross gizmo when the proposal does not contain exactly two norm
 test('loads strict gizmo controller before app and removes manual and axis calculations from JavaScript', () => {
   const html = readFileSync(path.resolve('web/index.html'), 'utf8');
   assert.equal(html.includes('dist/cleaning-gizmos.js'), false);
-  const app = readFileSync(path.resolve('web/app.js'), 'utf8');
-  assert.match(app, /import \{ createCleaningGizmoController \} from '\.\/dist\/app\/cleaning-gizmos\.mjs'/);
+  const app = readFileSync(path.resolve('web/app.ts'), 'utf8');
+  assert.match(app, /import \{ createCleaningGizmoController \} from '\.\/app\/cleaning-gizmos\.mjs'/);
   assert.match(app, /setAxisGizmo:\(spec,moved\)=>window\.scan2cadViewer\?\.setAxisGizmo\(spec,moved\)/);
   assert.match(app, /function updateManualCutGizmo\(\)\{\s*cleaningGizmoController\.updateManual\(\);\s*\}/);
   assert.match(app, /function updateAxisGizmoPreview\(\)\{\s*cleaningGizmoController\.updateAxis\(\);\s*\}/);

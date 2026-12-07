@@ -11,7 +11,9 @@ def _assets(root: Path) -> Path:
     web = root / "web"
     web.mkdir(parents=True)
     (web / "index.html").write_text("<main>studio</main>", encoding="utf-8")
-    (web / "app.js").write_text("export {};", encoding="utf-8")
+    app_bundle = web / "dist" / "app.js"
+    app_bundle.parent.mkdir()
+    app_bundle.write_text("export {};", encoding="utf-8")
     return web
 
 
@@ -48,7 +50,7 @@ def test_rejects_incomplete_web_assets(tmp_path: Path) -> None:
     from scan2cad_recovery.package_resources import resolve_studio_web_root
 
     _assets(tmp_path / "checkout")
-    (tmp_path / "checkout" / "web" / "app.js").unlink()
+    (tmp_path / "checkout" / "web" / "dist" / "app.js").unlink()
 
     with pytest.raises(FileNotFoundError, match="STUDIO_ASSETS_NOT_FOUND"):
         resolve_studio_web_root(tmp_path / "checkout", tmp_path / "package", tmp_path, None)
