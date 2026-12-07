@@ -1668,3 +1668,16 @@ On exact source HEAD `972a788f3567b7df8ca39089cfed57483a86bb3b`, the feature-wei
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `972a788`
 
 On exact source HEAD `972a788f3567b7df8ca39089cfed57483a86bb3b`, the full-package strict run found **1,933 errors across 72 of 199 source files**, down from 1,935 across 73 files at `4d5c1d8`. The CI selection passes but does not represent whole-package strictness.
+
+## Sleeve geometry added to strict mypy — 2026-12-07 — `5bc3bb7`
+
+On exact source HEAD `5bc3bb7dea4bb6f964f1a10ef8d3649811d6cb05`, sleeve CAD IR inputs/outputs and measured proposals now carry generic mapping types. The generated OpenAPI snapshot was refreshed after the parity test exposed existing drift; no runtime route contract was changed by the type annotation.
+
+- CI strict mypy command: **passed**, reporting 89 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_sleeve_feature_graph.py tests/test_sleeve_reconstruction.py`: **19 passed**, including the exact generated OpenAPI parity test; one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/sleeve_geometry.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,931 errors across 71 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `5bc3bb7`
+
+On exact source HEAD `5bc3bb7dea4bb6f964f1a10ef8d3649811d6cb05`, the full-package strict run found **1,931 errors across 71 of 199 source files**, down from 1,933 across 72 files at `972a788`. The CI selection passes but does not represent whole-package strictness.
