@@ -318,6 +318,22 @@ export interface StudioElementAccessor {
   (id: string): HTMLElement | null;
 }
 
+export function readStudioControlValue(element: HTMLElement | null): string {
+  if (!element || !['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName)
+    || !('value' in element) || typeof element.value !== 'string') return '';
+  return element.value;
+}
+
+export function studioCheckboxChecked(element: HTMLElement | null): boolean {
+  return element?.tagName === 'INPUT' && 'type' in element && element.type === 'checkbox'
+    && 'checked' in element && element.checked === true;
+}
+
+export function clearStudioCheckbox(element: HTMLElement | null): void {
+  if (element?.tagName === 'INPUT' && 'type' in element && element.type === 'checkbox'
+    && 'checked' in element && typeof element.checked === 'boolean') element.checked = false;
+}
+
 const requiredStudioElementIds = new Set<string>();
 for (const ids of Object.values(studioElementIdsByTag)) {
   for (const id of ids) requiredStudioElementIds.add(id);

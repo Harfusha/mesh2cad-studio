@@ -5,7 +5,7 @@ import { createFriendlyErrorMessage, createRunErrorReporting } from './dist/app/
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createCleaningRegionState } from './dist/app/cleaning-history.mjs';
-import { createStudioElementAccessor } from './dist/app/studio-element-accessor.mjs';
+import { clearStudioCheckbox, createStudioElementAccessor, readStudioControlValue, studioCheckboxChecked } from './dist/app/studio-element-accessor.mjs';
 import { createCleaningRegionHistoryActions } from './dist/app/cleaning-region-history-actions.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
@@ -793,7 +793,7 @@ const exportWorkspaceBackup=createWorkspaceBackupExporter({
 $('backup-export').onclick=()=>run(exportWorkspaceBackup);
 const loadScanView=createScanViewLoadAction({
  hasSelection:()=>Boolean(state.project&&state.asset),assetId:()=>state.asset?.asset_id,loadAssetPreview,
- displayedCount:()=>window.scan2cadViewer.displayedCount,
+  displayedCount:()=>window.scan2cadViewer?.displayedCount??0,
  missingSelectionError:()=>localizedError(()=>(t("copy.choose.a.scan.first"))),translate:key=>t(key),report
 });
 $('scan-view-load').onclick=()=>run(loadScanView);
@@ -855,8 +855,8 @@ const openSavedScan=createSavedScanOpener({
 $('asset-list').onchange=()=>openSavedScan($('asset-list').value);
 const calibrationActions=createCalibrationActions({
  projectId:()=>state.project?.id,projectGeneration:()=>projectSelectionGeneration,
- assetId:()=>state.asset?.asset_id,value:id=>$(id).value,
- confirmed:id=>$(id).checked,clearConfirmation:id=>{$(id).checked=false;},revision,updateRevision,
+  assetId:()=>state.asset?.asset_id,value:id=>readStudioControlValue($(id)),
+  confirmed:id=>studioCheckboxChecked($(id)),clearConfirmation:id=>clearStudioCheckbox($(id)),revision,updateRevision,
  markAssetCalibrated:id=>{if(state.asset?.asset_id===id)state.asset.calibrated=true;},invalidateSymmetry:invalidateSymmetryForCalibration,
  refreshControls:controls,refreshReferencePhotos,api,
  bindReport:render=>bindText($('calibration-report'),render),translate:key=>t(key),report,localizedError,
@@ -868,8 +868,8 @@ const frameRegistration=createFrameRegistrationController({
  projectId:()=>state.project?.id||null,
  asset:()=>state.asset?{asset_id:state.asset.asset_id,calibrated:state.asset.calibrated===true}:null,
  frame:()=>state.frame,setFrame:frame=>{state.frame=frame;},api,revision,updateRevision,
- input:id=>$('frame-'+id)?.value||'',confirmed:()=>$('frame-confirm')?.checked===true,
- clearConfirmation:()=>{$('frame-confirm').checked=false;},
+  input:id=>readStudioControlValue($('frame-'+id)),confirmed:()=>studioCheckboxChecked($('frame-confirm')),
+  clearConfirmation:()=>clearStudioCheckbox($('frame-confirm')),
  bindReport:render=>bindText($('frame-report'),render),controls,clearDraft,
  clearViewer:()=>window.scan2cadViewer?.clear(),run,localizedError,
  translate:key=>t(key),report
@@ -879,15 +879,15 @@ $('frame-register').onclick=frameRegistration.register;
 $('analysis-family').onchange=()=>{clearDraft();};
 const analysisActions=createAnalysisActions({
  projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,projectGeneration:()=>projectSelectionGeneration,
- family:()=>$('analysis-family').value,frameAvailable:()=>Boolean(state.frame),revision,updateRevision,api,
+  family:()=>readStudioControlValue($('analysis-family')),frameAvailable:()=>Boolean(state.frame),revision,updateRevision,api,
  startReconstructionJob,renderDraft,translate:(key,values)=>t(key,values),report,localizedError,
 });
 $('analyze').onclick=()=>run(analysisActions.analyze);
 $('load-proposal').onclick=()=>run(analysisActions.loadProposal);
 const cadBuildAction=createCadBuildAction({
  projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,projectGeneration:()=>projectSelectionGeneration,
- proposal:()=>state.proposal,confirmed:()=>$('cad-confirm').checked,value:key=>$('value-'+key).value,
- parameterKeys,usesStoredProposalIr,revision,updateRevision,clearConfirmation:()=>{$('cad-confirm').checked=false;},api,
+  proposal:()=>state.proposal,confirmed:()=>studioCheckboxChecked($('cad-confirm')),value:key=>readStudioControlValue($('value-'+key)),
+  parameterKeys,usesStoredProposalIr,revision,updateRevision,clearConfirmation:()=>clearStudioCheckbox($('cad-confirm')),api,
  bindValidation:render=>bindText($('validation'),render),showDownloads,refreshCandidates,
  translate:key=>t(key),report,localizedError,
 });
@@ -937,9 +937,9 @@ $('load-candidate').onclick=candidateLoadAction;
 const candidateRebuildAction=createCandidateRebuildAction({
  currentProjectId:()=>state.project?.id??null,currentCandidate:()=>state.candidate,
  projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
- confirmed:()=>$('rebuild-confirm').checked,unlocked:()=>$('unlock-edited').checked,
- parameterKeys,value:key=>$('edit-'+key).value,revision,updateRevision,api,
- clearConfirmation:()=>{$('rebuild-confirm').checked=false;$('unlock-edited').checked=false;},
+  confirmed:()=>studioCheckboxChecked($('rebuild-confirm')),unlocked:()=>studioCheckboxChecked($('unlock-edited')),
+  parameterKeys,value:key=>readStudioControlValue($('edit-'+key)),revision,updateRevision,api,
+  clearConfirmation:()=>{clearStudioCheckbox($('rebuild-confirm'));clearStudioCheckbox($('unlock-edited'));},
  bindValidation:render=>bindText($('validation'),render),showDownloads,refreshCandidates,
  readCandidateForReview,renderReviewedCandidate,loadCandidatePreviews,
  translate:key=>t(key),localizedError,report,
