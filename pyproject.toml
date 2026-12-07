@@ -181,6 +181,7 @@ module = [
     "scan2cad_recovery.upload_guard",
     "scan2cad_recovery.visual_marking_inspector",
     "scan2cad_recovery.workflow_cli",
+    "scan2cad_recovery.worker_protocol",
     "scan2cad_recovery.workspace_api_lock",
     "scan2cad_recovery.workspace_backup",
 ]

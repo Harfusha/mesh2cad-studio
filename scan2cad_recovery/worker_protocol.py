@@ -10,8 +10,11 @@ from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, BinaryIO, Callable, Literal, TYPE_CHECKING
 import tempfile
+
+if TYPE_CHECKING:
+    from scan2cad_recovery.job_objects import JobObjectGuard
 
 if os.name == "nt":
     import msvcrt
@@ -112,7 +115,7 @@ def _job_resource_policy(job_class: JobClass) -> JobResourcePolicy:
 
 
 class _JobClassAdmission:
-    def __init__(self, handle):
+    def __init__(self, handle: BinaryIO) -> None:
         self._handle = handle
         self._released = False
 
@@ -132,7 +135,10 @@ class _JobClassAdmission:
                 if os.name == "nt":
                     msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
                 else:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(  # type: ignore[attr-defined]  # POSIX-only
+                        handle.fileno(),
+                        fcntl.LOCK_EX | fcntl.LOCK_NB,  # type: ignore[attr-defined]
+                    )
                 return cls(handle)
             except OSError:
                 handle.close()
@@ -149,7 +155,9 @@ class _JobClassAdmission:
             if os.name == "nt":
                 msvcrt.locking(self._handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
-                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+                fcntl.flock(  # type: ignore[attr-defined]  # POSIX-only
+                    self._handle.fileno(), fcntl.LOCK_UN  # type: ignore[attr-defined]
+                )
         finally:
             self._handle.close()
 
@@ -212,7 +220,7 @@ class JobManifest:
         ):
             raise ValueError("JOB_RESOURCE_CLASS_LIMIT_EXCEEDED")
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         self.validate_resource_policy()
         return {
             "schema_version": 1,
@@ -235,7 +243,7 @@ class JobManifest:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> JobManifest:
+    def from_dict(cls, data: dict[str, Any]) -> JobManifest:
         if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
             raise ValueError("JOB_SCHEMA_VERSION_UNSUPPORTED")
         if "job_class" not in data:
@@ -264,7 +272,7 @@ class JobManifest:
         return manifest
 
 
-def emit_jsonl(event_type: str, **kwargs):
+def emit_jsonl(event_type: str, **kwargs: Any) -> None:
     """Write structured JSONL line to stdout per §29.2."""
     payload = {"type": event_type, **kwargs}
     sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
@@ -272,7 +280,7 @@ def emit_jsonl(event_type: str, **kwargs):
 
 
 class JobExecutionError(Exception):
-    def __init__(self, message: str, exit_code: int = -1, logs: str = ""):
+    def __init__(self, message: str, exit_code: int = -1, logs: str = "") -> None:
         super().__init__(message)
         self.exit_code = exit_code
         self.logs = logs
@@ -282,7 +290,7 @@ class JobCancelledError(Exception):
     pass
 
 
-def _resume_suspended_process(process: subprocess.Popen) -> None:
+def _resume_suspended_process(process: subprocess.Popen[str]) -> None:
     class THREADENTRY32(ctypes.Structure):
         _fields_ = [
             ("dwSize", ctypes.c_uint32),
@@ -340,20 +348,20 @@ class ActiveJob:
         cmd: list[str],
         cwd: Path | None = None,
         env: dict[str, str] | None = None,
-    ):
+    ) -> None:
         self.manifest = manifest
         self.cmd = cmd
         self.cwd = cwd or Path.cwd()
         self.env = env or {}
-        self.process: subprocess.Popen | None = None
-        self.events: list[dict] = []
+        self.process: subprocess.Popen[str] | None = None
+        self.events: list[dict[str, Any]] = []
         self.status: str = "CREATED"
         self._cancelled: bool = False
         self.error_message: str = ""
         self.exit_code: int | None = None
-        self.job_guard = None
+        self.job_guard: JobObjectGuard | None = None
         self._admission_lease: _JobClassAdmission | None = None
-        self._event_queue: queue.Queue[dict] = queue.Queue(maxsize=2048)
+        self._event_queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=2048)
         self._event_lock = threading.Lock()
         self._dropped_events = 0
         self._stderr_lock = threading.Lock()
@@ -364,7 +372,7 @@ class ActiveJob:
         self._max_line_chars = 65_536
         self._max_stderr_chars = 65_536
 
-    def _record_event(self, event: dict, enqueue: bool = True) -> None:
+    def _record_event(self, event: dict[str, Any], enqueue: bool = True) -> None:
         with self._event_lock:
             self.events.append(event)
             if len(self.events) > self._max_event_history:
@@ -474,7 +482,10 @@ class ActiveJob:
             return
         if os.name != "nt":
             try:
-                os.killpg(self.process.pid, signal.SIGKILL if force else signal.SIGTERM)
+                os.killpg(  # type: ignore[attr-defined]  # POSIX-only
+                    self.process.pid,
+                    signal.SIGKILL if force else signal.SIGTERM,  # type: ignore[attr-defined]
+                )
             except ProcessLookupError:
                 pass
             except OSError:
@@ -510,7 +521,7 @@ class ActiveJob:
             except OSError:
                 pass
 
-    def start(self):
+    def start(self) -> None:
         """Start subprocess without blocking."""
         self.manifest.validate_resource_policy()
         capabilities = worker_capability_profile()
@@ -548,7 +559,7 @@ class ActiveJob:
             )
         }
         safe_env.update(self.env)
-        popen_options = {}
+        popen_options: dict[str, Any] = {}
         if os.name != "nt":
             popen_options["start_new_session"] = True
         else:
@@ -580,7 +591,7 @@ class ActiveJob:
             self._release_admission()
             raise
         if sys.platform == "win32" and self.manifest.limits:
-            guard = None
+            guard: JobObjectGuard | None = None
             memory_budget_mb = int(getattr(self.manifest.limits, "memory_budget_mb", 0))
             try:
                 from scan2cad_recovery.job_objects import JobObjectGuard
@@ -590,7 +601,7 @@ class ActiveJob:
             except Exception as exc:
                 assigned = False
                 self.error_message = str(exc)
-            if not assigned:
+            if guard is None or not assigned:
                 if guard:
                     guard.close()
                 self._terminate_tree(force=True)
@@ -628,9 +639,9 @@ class ActiveJob:
         )
         self._start_readers()
 
-    def poll_events(self) -> list[dict]:
+    def poll_events(self) -> list[dict[str, Any]]:
         """Read any ready stdout JSONL events."""
-        new_events = []
+        new_events: list[dict[str, Any]] = []
         while True:
             try:
                 new_events.append(self._event_queue.get_nowait())
@@ -642,7 +653,7 @@ class ActiveJob:
             new_events.append({"type": "EVENTS_DROPPED", "count": dropped})
         return new_events
 
-    def cancel(self):
+    def cancel(self) -> None:
         """Cancel running job per §29.4 & §30."""
         if not self.manifest.limits.can_cancel:
             raise ValueError("JOB_CANNOT_BE_CANCELLED")
@@ -696,7 +707,9 @@ class ActiveJob:
                     self.error_message, exit_code=self.exit_code, logs=stderr_data
                 )
 
-            stats = self.job_guard.query_stats() if self.job_guard else {}
+            stats: dict[str, Any] = (
+                self.job_guard.query_stats() if self.job_guard else {}
+            )
             self.status = "COMPLETED"
             self._record_event(
                 {
