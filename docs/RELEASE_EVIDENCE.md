@@ -1424,3 +1424,20 @@ Synthetic stereo fixtures do not establish camera calibration or headset accepta
 On exact source HEAD `8fdcd0ee840c50795350a773ed17c199fc191faf`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,019 errors across 88 of 199 source files**. This is down from 2,029 errors across 89 files at `a7ec29d`; selected CI coverage remains partial.
 
 No generated report was added to Git.
+
+## Quest supplement asset added to strict mypy — 2026-12-07 — `86a2136`
+
+On exact source HEAD `86a2136c86d3a34a2ac5db157e04cd8fe986fa33`, the reviewed Quest supplement publisher now has explicit arguments and result mapping types. The locked SciPy package lacks stubs, so only its `cKDTree` import is ignored. Publication checks, provenance and output behavior are unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_supplement_asset.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 72 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_observations.py tests/test_quest_capture.py tests/test_quest_workspace.py`: **31 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_supplement_asset.py` and owned-file `git diff --check`: **passed**.
+
+These are local software tests, not Quest camera or headset acceptance.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `86a2136`
+
+On exact source HEAD `86a2136c86d3a34a2ac5db157e04cd8fe986fa33`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,016 errors across 87 of 199 source files**. This is down from 2,019 errors across 88 files at `8fdcd0e`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
