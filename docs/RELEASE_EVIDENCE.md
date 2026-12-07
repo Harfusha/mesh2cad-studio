@@ -1008,4 +1008,14 @@ On source HEAD `0bc537002dc6f875acbef012f911292668a37f0d`, REST event responses,
 
 This verifies the REST/SSE source route and a full synthetic HTTP CAD round-trip. It does not verify physical scans, broad backend strictness or installed desktop/VR runtime.
 
+## Project routes added to strict mypy — 2026-12-07 — `4dc97b5`
+
+On source HEAD `4dc97b5d74ffa9b549fe6efda402f516dbf639f5`, the project list/create/get, asset, proposal and CAD-candidate endpoints now declare JSON response types; the candidate aggregation map has an explicit nested type. CI strict-mypy selection includes `routes/projects.py` and checks **44 source files**.
+
+- The exact CI command completed with **no issues found in 44 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/routes/projects.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_api_route_contract.py tests/test_api_flow.py::test_full_http_cad_roundtrip`: **2 passed**, one upstream Starlette/httpx warning, 25.56 s.
+
+The round-trip covers project APIs used in the synthetic CAD workflow. Whole-package strict typing, full-suite verification and physical acceptance remain open.
+
 
