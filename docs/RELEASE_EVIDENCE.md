@@ -2233,3 +2233,13 @@ On exact source HEAD `2aab7809c9ae1c6fddf1dfc23e1d8a1243890781`, AP242 validatio
 - `uv run --locked --no-sync ruff check scan2cad_recovery/tessellated_step.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,596 errors across 29 of 199 source files**, down from 1,611 across 30 files at `0d0c383`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Candidate change service added to strict mypy — 2026-12-08 — `f5aabff`
+
+On exact source HEAD `f5aabff59689b8ad86c5d214af21c2c3e8bbd90d`, candidate artifact and proposal maps, SQLite connections, public result objects, and the CAD builder callback have explicit types. Proposal hashing, persisted payloads, compare-and-swap revision checks, and confirmation/recovery behavior are unchanged. The service now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/candidate_change.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_candidate_change_service.py tests/test_candidate_change_races.py`: **18 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/candidate_change.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,584 errors across 28 of 199 source files**, down from 1,596 across 29 files at `2aab780`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
