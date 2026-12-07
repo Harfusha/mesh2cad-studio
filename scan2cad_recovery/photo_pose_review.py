@@ -12,12 +12,13 @@ import hashlib
 import json
 import math
 import re
+from typing import Any
 
 from .photo_pose import estimate_project_photo_pose
-from .store import Conflict, ident, utc
+from .store import Conflict, Store, ident, utc
 
 
-def pose_fingerprint(pose: dict) -> str:
+def pose_fingerprint(pose: dict[str, Any]) -> str:
     """Deterministic hash of geometry, correspondence and immutable source bindings.
 
     Project revision changes only as a consequence of the review transaction;
@@ -46,14 +47,14 @@ def pose_fingerprint(pose: dict) -> str:
 
 
 def estimate_photo_pose_for_review(
-    store,
+    store: Store,
     project_id: str,
     photo_id: str,
     *,
     expected_revision: int,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     pose = estimate_project_photo_pose(
         store,
         project_id,
@@ -67,7 +68,7 @@ def estimate_photo_pose_for_review(
     return pose
 
 
-def _valid_review_pose(pose: dict) -> bool:
+def _valid_review_pose(pose: dict[str, Any]) -> bool:
     confidence = pose.get("confidence")
     return (
         pose.get("status") == "READY_FOR_REVIEW"
@@ -82,7 +83,7 @@ def _valid_review_pose(pose: dict) -> bool:
 
 
 def confirm_photo_pose(
-    store,
+    store: Store,
     project_id: str,
     photo_id: str,
     *,
@@ -91,7 +92,7 @@ def confirm_photo_pose(
     user_confirmed: bool,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     if user_confirmed is not True:
         raise Conflict("PHOTO_POSE_USER_CONFIRMATION_REQUIRED")
     if (
@@ -174,7 +175,7 @@ def confirm_photo_pose(
 
 
 def confirmed_photo_pose(
-    store,
+    store: Store,
     project_id: str,
     photo_id: str,
     *,
@@ -182,7 +183,7 @@ def confirmed_photo_pose(
     confirmed_pose_workflow_id: str,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     if (
         not isinstance(confirmed_pose_workflow_id, str)
         or not confirmed_pose_workflow_id
@@ -261,14 +262,14 @@ def confirmed_photo_pose(
 
 
 def active_photo_pose_confirmation(
-    store,
+    store: Store,
     project_id: str,
     photo_id: str,
     *,
     expected_revision: int,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Recover a previously approved pose while its source bindings remain current.
 
     This permits a browser reload without treating a locally cached workflow ID
