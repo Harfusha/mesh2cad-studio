@@ -25,6 +25,7 @@ import { createCandidateLibraryActions } from './dist/app/candidate-library-acti
 import { createCandidateLoadAction } from './dist/app/candidate-load-action.mjs';
 import { createCandidateRebuildAction } from './dist/app/candidate-rebuild-action.mjs';
 import { createCandidateSelectionChangeHandler } from './dist/app/candidate-selection-change.mjs';
+import { createCandidateFeatureSelectionAction } from './dist/app/candidate-feature-selection-action.mjs';
 import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
@@ -899,16 +900,16 @@ const candidateSelectionChange=createCandidateSelectionChangeHandler({
  setFeatureStatus:render=>bindText($('cad-feature-select-status'),render),controls,translate:key=>t(key),
 });
 $('candidate-list').onchange=candidateSelectionChange;
-$('cad-feature-select').onclick=()=>{
- const started=window.scan2cadViewer?.startCadFeatureSelection?.(binding=>{
-  const input=$('edit-'+binding.parameter_key);
-  if(!input||!state.candidate?.cad_ir?.parameters?.[binding.parameter_key])return false;
-  $('cad-feature-tree').querySelectorAll('button[data-feature-id]').forEach(node=>node.setAttribute('aria-pressed',String(node.dataset.featureId===binding.feature_id)));
-  bindText($('cad-feature-select-status'),()=>t("app.module.selected.edits.parameter.enter.a.value.and.confirm",{p1:binding.source_kind==='SCAN_POINT'?t("app.module.scan.region.corresponding.to.the.feature"):t("copy.surface"),p2:binding.label,p3:labels[binding.parameter_key]||binding.parameter_key}));
-  input.focus();return false;
- });
- bindText($('cad-feature-select-status'),()=>started?t("app.module.click.a.parametric.cad.face.or.a.matching"):t("app.module.this.preview.has.no.verified.link.between.the"));
-};
+const candidateFeatureSelectionAction=createCandidateFeatureSelectionAction({
+ startCadFeatureSelection:callback=>window.scan2cadViewer?.startCadFeatureSelection?.(callback),
+ input:key=>{const input=$('edit-'+key);return input&&'focus' in input?{focus:()=>input.focus()}:null;},
+ hasParameter:key=>Boolean(state.candidate?.cad_ir?.parameters?.[key]),
+ selectFeature:featureId=>$('cad-feature-tree').querySelectorAll('button[data-feature-id]').forEach(node=>
+  node.setAttribute('aria-pressed',String(node.dataset.featureId===featureId))),
+ setStatus:render=>bindText($('cad-feature-select-status'),render),
+ translate:(key,values)=>t(key,values),parameterLabel:key=>labels[key],
+});
+$('cad-feature-select').onclick=candidateFeatureSelectionAction;
 $('continue-candidate').onclick=()=>run(async()=>{
  const id=$('candidate-list').value;if(!id)throw localizedError(()=>(t("app.module.choose.a.model.to.edit")));
  await useCandidateForCleaning(id);
