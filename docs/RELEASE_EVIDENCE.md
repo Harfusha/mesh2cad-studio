@@ -1823,3 +1823,15 @@ On exact source HEAD `aa9749164fba673cda8bd9719732684f6fb308f5`, the dedicated C
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `aa97491`
 
 On exact source HEAD `aa9749164fba673cda8bd9719732684f6fb308f5`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from the code checkpoint `74acfba`.
+
+## Adaptive decision modules and ranker added to strict mypy — 2026-12-07 — `be41066`
+
+On exact source HEAD `be410661c898390fb9b4b8491682d31b279eedb5`, the CI strict mypy selection now includes the adaptive decision engine, local model client and action ranker. The ranker already passed strict typing; no algorithm or model protocol changed in this checkpoint.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision/decision_engine.py scan2cad_recovery/adaptive/decision/local_model_client.py scan2cad_recovery/adaptive/decision/action_ranker.py`: **passed**, three source files.
+- Focused decision/model and ranker tests: **4 passed** across the preceding tested source snapshots; one existing Starlette/httpx warning in each test command.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,900 errors across 61 of 199 source files** at this exact HEAD; the broader package remains far from fully strict.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `be41066`
+
+On exact source HEAD `be410661c898390fb9b4b8491682d31b279eedb5`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from `aa97491`.
