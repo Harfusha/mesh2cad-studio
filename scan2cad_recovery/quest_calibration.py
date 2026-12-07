@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
-from scipy.spatial import cKDTree
+from numpy.typing import ArrayLike, NDArray
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 DEFAULT_MIN_DEPTH_M: float = 0.15
 DEFAULT_MAX_DEPTH_M: float = 1.20
@@ -94,7 +95,7 @@ class EnvironmentFilter:
             # Table plane horizontal clipping (y >= table_plane_y - 5mm threshold)
             valid &= pts[:, 1] >= (self.table_plane_y_m - 0.005)
 
-        return pts[valid]
+        return np.asarray(pts[valid], dtype=np.float64)
 
 
 class OpticalCalibration:
@@ -217,8 +218,8 @@ class OpticalCalibration:
 
 
 def compute_rigid_auto_snap(
-    observed_points_mm: np.ndarray | list,
-    reference_points_mm: np.ndarray | list,
+    observed_points_mm: ArrayLike,
+    reference_points_mm: ArrayLike,
     *,
     max_iterations: int = 35,
     convergence_tol_mm: float = 0.005,
@@ -264,12 +265,19 @@ def compute_rigid_auto_snap(
             rotation = (obs_axes * [first, second, first * second * handedness]) @ ref_axes.T
             seeds.append((rotation, obs_center - rotation @ ref_center))
 
-    def matches(rotation, offset, points=obs_sample):
+    def matches(
+        rotation: np.ndarray,
+        offset: np.ndarray,
+        points: np.ndarray = obs_sample,
+    ) -> tuple[NDArray[np.float64], NDArray[np.intp]]:
         # Rigid distances are invariant in the reference frame, so the tree is built once.
-        return tree.query((points - offset) @ rotation)
+        return cast(
+            tuple[NDArray[np.float64], NDArray[np.intp]],
+            tree.query((points - offset) @ rotation),
+        )
 
-    def score(distance):
-        return np.mean(np.minimum(distance, max_inlier_dist_mm * 2) ** 2)
+    def score(distance: NDArray[np.float64]) -> float:
+        return float(np.mean(np.minimum(distance, max_inlier_dist_mm * 2) ** 2))
 
     ranked = sorted((score(matches(r, t)[0]), i) for i, (r, t) in enumerate(seeds))
     best_error = float("inf")
@@ -338,8 +346,8 @@ def compute_rigid_auto_snap(
 
 
 def compute_tolerance_heatmap(
-    observed_points_mm: np.ndarray | list,
-    reference_points_mm: np.ndarray | list,
+    observed_points_mm: ArrayLike,
+    reference_points_mm: ArrayLike,
     *,
     tolerance_green_mm: float = DEFAULT_TOLERANCE_GREEN_MM,
     tolerance_yellow_mm: float = DEFAULT_TOLERANCE_YELLOW_MM,
