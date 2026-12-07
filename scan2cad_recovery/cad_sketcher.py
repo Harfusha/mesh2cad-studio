@@ -348,6 +348,9 @@ def compile_sketch_to_cadquery(
             (float(p_orig[0]), float(p_orig[1]), float(p_orig[2]))
         )
         code_lines.append(f"result = result.translate({tuple(p_orig)})")
+    shape = cq_solid.val()
+    if not isinstance(shape, cq.Shape):
+        raise SketcherError("CADQUERY_DID_NOT_RETURN_SHAPE")
 
     # Export to STEP bytes
     step_bytes = b""
@@ -366,9 +369,9 @@ def compile_sketch_to_cadquery(
         "workplane": cq_solid,
         "python_code": generated_code,
         "step_bytes": step_bytes,
-        "is_solid": cq_solid.val().isValid(),
-        "volume_mm3": float(cq_solid.val().Volume()),
-        "surface_area_mm2": float(cq_solid.val().Area()),
+        "is_solid": shape.isValid(),
+        "volume_mm3": float(shape.Volume()),
+        "surface_area_mm2": float(shape.Area()),
     }
 
 
@@ -502,7 +505,7 @@ def slice_and_reconstruct_sketch(
     if len(pts_2d) < 4:
         raise SketcherError("INSUFFICIENT_POINTS_IN_SLICE_PLANE")
 
-    from scipy.spatial import ConvexHull
+    from scipy.spatial import ConvexHull  # type: ignore[import-untyped]
 
     hull = ConvexHull(pts_2d)
     boundary_pts = pts_2d[hull.vertices].tolist()
