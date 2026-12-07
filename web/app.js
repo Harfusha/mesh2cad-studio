@@ -40,7 +40,7 @@ import { createManualCutPointPicker } from './dist/app/manual-cut-point-picker.m
 import { createFixtureScanUpload } from './dist/app/fixture-scan-upload.mjs';
 import { buildCleaningProposalRequest } from './dist/app/cleaning-proposal-request.mjs';
 import { buildCleaningResumeRequest } from './dist/app/cleaning-resume-request.mjs';
-import { canConfirmCleaning } from './dist/app/cleaning-confirmation-gate.mjs';
+import { canConfirmCleaning, buildCleaningConfirmationRequest } from './dist/app/cleaning-confirmation-gate.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2291,14 +2291,20 @@ const useCandidateForCleaning=createCleaningDerivedSourceAction({
  },
  setReviewMessage:render=>bindText($('clean-review'),render),loadAssetPreview,
 });if($('clean-accept'))$('clean-accept').onclick=()=>run(async()=>{
- const current=state.cleanWorkflow;if(!state.project||!current?.workflow_id||!$('clean-confirm').checked||cleanState.axisDirty)throw localizedError(()=>(t("app.module.review.and.preview.the.edited.proposal.again.first")));
- if(!current.proposal_sha256||current.proposal_revision!==revision())throw localizedError(()=>(t("app.module.the.proposal.is.out.of.date.preview.and")));
- const body={expected_revision:revision(),confirmed:true,proposal_sha256:current.proposal_sha256};
- if(['FIXTURE_REMOVAL','MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS','MANUAL_FIXTURE_CUT','MANUAL_FIXTURE_REGION'].includes(current.kind)){
-  if(!$('clean-confirm-faces').checked||!current.mesh_review?.mask_sha256)throw localizedError(()=>(t("app.module.confirm.the.displayed.face.proposal.first")));
-  body.mesh_mask_sha256=current.mesh_review.mask_sha256;
- }
- const result=await api(`/projects/${state.project.id}/scan-cleaning/${current.workflow_id}/confirm`,'POST',body);
+ const current=state.cleanWorkflow;
+ const request=buildCleaningConfirmationRequest({
+  projectId:state.project?.id,expectedRevision:revision(),confirmed:$('clean-confirm').checked,axisDirty:cleanState.axisDirty,
+  facesConfirmed:$('clean-confirm-faces').checked,
+  workflow:current?{
+   workflowId:current.workflow_id,kind:current.kind,proposalSha256:current.proposal_sha256,
+   proposalRevision:current.proposal_revision,meshMaskSha256:current.mesh_review?.mask_sha256,
+  }:null,
+ },key=>localizedError(()=>t(({
+  'review-again':"app.module.review.and.preview.the.edited.proposal.again.first",
+  'proposal-stale':"app.module.the.proposal.is.out.of.date.preview.and",
+  'face-confirmation':"app.module.confirm.the.displayed.face.proposal.first",
+ })[key])));
+ const result=await api(request.path,'POST',request.payload);
  if(result.revision!==undefined)updateRevision(result.revision);
  if(current.kind==='STATISTICAL_OUTLIER_REMOVAL'){
   if(result.status!=='DERIVED_SOURCE_CREATED'){
