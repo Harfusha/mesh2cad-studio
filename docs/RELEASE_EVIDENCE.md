@@ -1048,4 +1048,14 @@ On source HEAD `0e232ea09c6dea63eedc08ecf8c67596067bea6d`, the shared `ApiContex
 
 The API route test checks registration and ownership boundaries; this is source-level validation, not a desktop or live runtime run.
 
+## Reference-photo router added to strict mypy — 2026-12-07 — `67d5abf`
+
+On source HEAD `67d5abfad8728759a2ac4d33fe6cf3ce46e272c3`, reference-photo upload/list/download, annotation, pose review and projection endpoints now have explicit response signatures. The body remains `dict[str, Any]` to preserve the existing permissive JSON contract. CI strict-mypy selection includes `routes/photos.py` and checks **49 source files**.
+
+- The exact CI command completed with **no issues found in 49 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/routes/photos.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_photo_annotations.py tests/test_photo_annotation_api.py tests/test_reference_photos.py tests/test_photo_pose.py tests/test_photo_projection.py`: **102 passed**, one upstream Starlette/httpx warning, 11.24 s.
+
+These tests cover photo metadata and content, annotations, camera-pose review, projection and the HTTP API. They do not prove physical camera calibration or measured CAD accuracy.
+
 
