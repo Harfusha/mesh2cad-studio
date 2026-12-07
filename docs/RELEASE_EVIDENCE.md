@@ -1159,3 +1159,14 @@ On exact source HEAD `c5df17dde7923b587bd1cf39c15cf4cabca69113`, the workspace b
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_workspace_backup.py tests/test_backup_passphrase_transport.py tests/test_workspace_backup_registry.py tests/test_workspace_backup_http.py`: **26 passed, 1 skipped**, one upstream Starlette/httpx warning, 51.06 s. Skip: Windows host does not support symlinks.
 
 The malformed manifest regression passed after the fix; all archive, passphrase and HTTP backup tests in these files passed. This is not a full Python suite or installer acceptance result.
+
+## Project store schema added to strict mypy — 2026-12-07 — `9f4857b`
+
+On exact source HEAD `9f4857bb3ba33d5dffb1af6470e498335d6a8b91`, the database connection context manager and schema-version reader have strict types. Invalid/non-integer SQLite version values now fail with `DATABASE_SCHEMA_VERSION_INVALID`; ordinary versioned migration behavior is unchanged.
+
+- The exact CI mypy command completed with **no issues found in 58 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/store_schema.py`: **no issues found**.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/store_schema.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_store_migrations.py tests/test_database_migration_resume.py`: **10 passed**, one upstream Starlette/httpx warning, 1.14 s. The regression test rejects a non-integer pragma value.
+
+This covers the schema migration helpers and resume tests, not the entire database/API suite or an on-disk upgrade from every historical release.
