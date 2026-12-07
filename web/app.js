@@ -2221,7 +2221,7 @@ if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
   projectId,expectedRevision:revision(),kind:'symmetry',assetId:$('asset-list').value,
   mode:$('clean-symmetry-mode').value,gizmo:$('clean-axis-gizmo').value,excludedRegions:selectedCleaningExclusions(),
  };
- const request=buildCleaningProposalRequest(input,key=>localizedError(()=>t(({ 
+ const request=buildCleaningProposalRequest(input,key=>localizedError(()=>t(({
   'missing-asset':"app.module.choose.the.part.scan.first.959057",
   'outlier-parameters':"app.module.check.the.outlier.parameters",
   'select-boundary':"app.module.select.the.boundary.point.and.direction",
