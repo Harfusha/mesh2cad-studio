@@ -61,7 +61,7 @@ test('single calibration requires explicit confirmation and applies measured sca
   state.confirmed.set('cal-confirm', false);
   await assert.rejects(state.actions.calibrate(), /scale.requires.explicit.confirmation/);
   state.confirmed.set('cal-confirm', true);
-  state.responses.push({ revision: 5, scale_mm_per_source_unit: 2.5 });
+  state.responses.push({ status: 'USER_CONFIRMED', revision: 5 });
   await state.actions.calibrate();
   assert.deepEqual(state.calls, [['/projects/project-1/calibrate', 'POST', {
     expected_revision: 4, asset_id: 'scan-1', scale_mm_per_source_unit: 2.5,
@@ -77,7 +77,7 @@ test('single calibration requires explicit confirmation and applies measured sca
 test('completed calibration does not update a different selection', async () => {
   const state = fixture();
   state.setProjectId('switch-on-response');
-  state.responses.push({ revision: 5, scale_mm_per_source_unit: 2.5 });
+  state.responses.push({ status: 'USER_CONFIRMED', revision: 5 });
   await state.actions.calibrate();
   assert.deepEqual(state.calls[0]?.[0], '/projects/switch-on-response/calibrate');
   assert.equal(state.state().revision, 4);
@@ -121,4 +121,24 @@ test('saved calibration loads into the report', async () => {
   assert.deepEqual(state.calls, [['/projects/project-1/calibration/scan-1', undefined, undefined]]);
   assert.match(state.reports.get('calibration-report') ?? '', /scan-1/);
   assert.match(state.messages[0] ?? '', /saved.calibration.evidence.loaded/);
+});
+
+test('rejects a malformed calibration revision before changing selected state', async () => {
+  const state = fixture();
+  state.responses.push({ status: 'USER_CONFIRMED', revision: '5' });
+
+  await assert.rejects(state.actions.calibrate(), /calibration response is invalid/i);
+  assert.equal(state.state().revision, 4);
+  assert.equal(state.state().calibrated, false);
+  assert.equal(state.state().referencesRefreshed, 0);
+});
+
+test('rejects a malformed multi-reference scale response before changing selected state', async () => {
+  const state = fixture();
+  state.responses.push({ revision: 5, scale_mm_per_source_unit: Number.NaN });
+
+  await assert.rejects(state.actions.calibrateMultiple(), /calibration response is invalid/i);
+  assert.equal(state.state().revision, 4);
+  assert.equal(state.state().calibrated, false);
+  assert.equal(state.state().referencesRefreshed, 0);
 });

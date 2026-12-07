@@ -1,6 +1,7 @@
 interface CalibrationResult {
   revision: number;
   scale_mm_per_source_unit: number;
+  [field: string]: unknown;
 }
 
 interface CalibrationActionsDependencies {
@@ -15,12 +16,26 @@ interface CalibrationActionsDependencies {
   markAssetCalibrated(assetId: string): void;
   invalidateSymmetry(assetId: string): void;
   refreshControls(): void;
-  refreshReferencePhotos(): Promise<void>;
-  api<T>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T>;
+  refreshReferencePhotos(): Promise<unknown>;
+  api(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<unknown>;
   bindReport(render: () => string): void;
   translate(key: string, values?: Record<string, string | number>): string;
   report(render: () => string): void;
   localizedError(render: () => string): Error;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function parseRevision(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function invalidCalibrationResponse(): TypeError {
+  return new TypeError('Calibration response is invalid.');
 }
 
 export function createCalibrationActions(dependencies: CalibrationActionsDependencies) {
@@ -38,15 +53,19 @@ export function createCalibrationActions(dependencies: CalibrationActionsDepende
     }
     const scale = Number(value('scale'));
     if (!Number.isFinite(scale) || scale <= 0) throw localizedError(() => translate('app.module.invalid.scale'));
-    const result = await api<CalibrationResult>(`/projects/${selectedProjectId}/calibrate`, 'POST', {
+    const response = record(await api(`/projects/${selectedProjectId}/calibrate`, 'POST', {
       expected_revision: revision(),
       asset_id: selectedAssetId,
       scale_mm_per_source_unit: scale,
       reference_id: value('reference').trim(),
       user_confirmed: true,
-    });
+    }));
+    const nextRevision = parseRevision(response?.['revision']);
+    if (!response || response['status'] !== 'USER_CONFIRMED' || nextRevision === null) {
+      throw invalidCalibrationResponse();
+    }
     if (!isCurrent()) return;
-    updateRevision(result.revision);
+    updateRevision(nextRevision);
     dependencies.invalidateSymmetry(selectedAssetId);
     dependencies.markAssetCalibrated(selectedAssetId);
     dependencies.clearConfirmation('cal-confirm');
@@ -83,15 +102,21 @@ export function createCalibrationActions(dependencies: CalibrationActionsDepende
       }
       return { reference_id, scan_distance, physical_distance_mm, sigma_mm };
     });
-    const result = await api<CalibrationResult>(`/projects/${selectedProjectId}/calibrate/references`, 'POST', {
+    const response = record(await api(`/projects/${selectedProjectId}/calibrate/references`, 'POST', {
       expected_revision: revision(),
       asset_id: selectedAssetId,
       reference_id: value('reference').trim(),
       references,
       user_confirmed: true,
-    });
+    }));
+    const nextRevision = parseRevision(response?.['revision']);
+    const nextScale = response?.['scale_mm_per_source_unit'];
+    if (!response || nextRevision === null || typeof nextScale !== 'number' || !Number.isFinite(nextScale) || nextScale <= 0) {
+      throw invalidCalibrationResponse();
+    }
+    const result: CalibrationResult = { ...response, revision: nextRevision, scale_mm_per_source_unit: nextScale };
     if (!isCurrent()) return;
-    updateRevision(result.revision);
+    updateRevision(nextRevision);
     dependencies.invalidateSymmetry(selectedAssetId);
     dependencies.markAssetCalibrated(selectedAssetId);
     dependencies.clearConfirmation('cal-multi-confirm');
@@ -108,7 +133,7 @@ export function createCalibrationActions(dependencies: CalibrationActionsDepende
     const selectedAssetId = assetId();
     const generation = dependencies.projectGeneration();
     if (!selectedProjectId || !selectedAssetId) throw localizedError(() => translate('copy.choose.a.scan'));
-    const result = await api<unknown>(`/projects/${selectedProjectId}/calibration/${selectedAssetId}`);
+    const result = await api(`/projects/${selectedProjectId}/calibration/${selectedAssetId}`);
     if (projectId() !== selectedProjectId || assetId() !== selectedAssetId || dependencies.projectGeneration() !== generation) return;
     bindReport(() => JSON.stringify(result, null, 2));
     report(() => translate('app.module.saved.calibration.evidence.loaded'));
