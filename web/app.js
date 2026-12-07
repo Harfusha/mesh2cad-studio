@@ -15,6 +15,7 @@ import { renderDesignProposal as renderDesignProposalModule } from './dist/app/d
 import { createDesignAroundActions } from './dist/app/design-around-actions.mjs';
 import { createCleaningDerivedSourceAction } from './dist/app/cleaning-derived-source.mjs';
 import { createAiAssistantActions } from './dist/app/ai-assistant-actions.mjs';
+import { createConstraintActions } from './dist/app/constraint-actions.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -1090,31 +1091,14 @@ const aiAssistantActions=createAiAssistantActions({
 $('ai-check-status').onclick=()=>aiAssistantActions.checkStatus();
 $('ai-interpret-btn').onclick=()=>run(aiAssistantActions.interpret);
 $('ai-hypotheses-btn').onclick=()=>run(aiAssistantActions.hypotheses);
-$('ai-repair-btn').onclick=()=>run(aiAssistantActions.repair);if($('const-add'))$('const-add').onclick=()=>run(async()=>{
- if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));
- const type=$('const-type').value;
- const target=$('const-target').value.trim();
- const operator=$('const-op').value;
- let value=$('const-val').value.trim();
- if(!isNaN(Number(value))&&value!=='')value=Number(value);
- const description=$('const-desc').value.trim();
- const res=await api(`/projects/${state.project.id}/constraints`,'POST',{type,target,operator,value,description,expected_revision:revision()});
- updateRevision(res.revision);
- bindText($('const-report'),()=>JSON.stringify(res,null,2));
- report(()=>t("app.module.constraint.added",{p1:res.id}));
+$('ai-repair-btn').onclick=()=>run(aiAssistantActions.repair);
+const constraintActions=createConstraintActions({
+ value:id=>$(id).value,projectId:()=>state.project?.id,revision,updateRevision,api,
+ bindReport:render=>bindText($('const-report'),render),translate:t,report,localizedError,
 });
-if($('const-list'))$('const-list').onclick=()=>run(async()=>{
- if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));
- const list=await api(`/projects/${state.project.id}/constraints`);
- bindText($('const-report'),()=>JSON.stringify(list,null,2));
- report(()=>t("app.module.loaded.project.constraints",{p1:list.length}));
-});
-if($('const-solve'))$('const-solve').onclick=()=>run(async()=>{
- if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));
- const sol=await api(`/projects/${state.project.id}/constraints/solve`,'POST');
- bindText($('const-report'),()=>JSON.stringify(sol,null,2));
- report(()=>t("app.module.constraints.solved.status",{p1:sol.status}));
-});
+if($('const-add'))$('const-add').onclick=()=>run(constraintActions.add);
+if($('const-list'))$('const-list').onclick=()=>run(constraintActions.list);
+if($('const-solve'))$('const-solve').onclick=()=>run(constraintActions.solve);
 if($('compiler-build'))$('compiler-build').onclick=()=>{
  if(compilerBuildPending)return;
  const projectId=state.project?.id,projectGeneration=projectSelectionGeneration;
