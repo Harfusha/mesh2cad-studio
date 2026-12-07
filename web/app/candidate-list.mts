@@ -20,7 +20,7 @@ interface CandidateListDependencies {
   identity(): HTMLElement | null;
   translatedOption(render: () => string, value: string): HTMLOptionElement;
   translate(key: string, values?: Record<string, string | number>): string;
-  bindText(node: Node, render: () => string): void;
+  bindText(node: Element, render: () => string): void;
   controls(): void;
 }
 

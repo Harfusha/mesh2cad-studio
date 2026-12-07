@@ -27,7 +27,7 @@ interface SavedQuestionDependencies {
   section(): HTMLElement;
   host(): HTMLElement;
   translate(key: string, values?: Record<string, string | number>): string;
-  bindText(node: Node, render: () => string): void;
+  bindText(node: Element, render: () => string): void;
   bindAttribute(node: Element, name: string, render: () => string): void;
   translatedOption(render: () => string, value: string): HTMLOptionElement;
   localizedError(render: () => string): Error;
