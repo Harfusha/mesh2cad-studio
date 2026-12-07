@@ -9,13 +9,27 @@ from __future__ import annotations
 import math
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from scan2cad_recovery.dxf_exporter import DxfWriter, _val
 from scan2cad_recovery.dxf_exporter import validate_cad_drawing_parameters
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
+
+
+class _DrawingHole(TypedDict):
+    x: float
+    y: float
+    radius: float
+
+
+class _DrawingBounds(TypedDict):
+    length: float
+    width: float
+    height: float
+    holes: list[_DrawingHole]
+    outline_circles: list[_DrawingHole]
 
 
 class TechnicalDrawingGenerator:
@@ -38,9 +52,9 @@ class TechnicalDrawingGenerator:
         self.family = family
         self.part_name = part_name
         self.metadata = dict(metadata or {})
-        self.bounds = self._extract_bounds()
+        self.bounds: _DrawingBounds = self._extract_bounds()
 
-    def _extract_bounds(self) -> dict[str, float]:
+    def _extract_bounds(self) -> _DrawingBounds:
         """Determine 3D bounding envelope and key geometric entities."""
         params = self.data.get("parameters", self.data)
         if self.family == "PLATE_FOUR_HOLES":
@@ -51,12 +65,12 @@ class TechnicalDrawingGenerator:
             )
             radius = _val(params["hole_diameter"]) / 2
             px, py = _val(params["pitch_x"]), _val(params["pitch_y"])
-            holes = [
+            holes: list[_DrawingHole] = [
                 {"x": x, "y": y, "radius": radius}
                 for x in (-px / 2, px / 2)
                 for y in (-py / 2, py / 2)
             ]
-            outline_circles = []
+            outline_circles: list[_DrawingHole] = []
         else:
             radius = _val(params["outer_radius"])
             length = width = radius * 2
@@ -91,7 +105,7 @@ class TechnicalDrawingGenerator:
         }
 
         # View 1: TOP VIEW (XY plane, centered around 0,0)
-        top_view = {
+        top_view: dict[str, Any] = {
             "name": "TOP VIEW",
             "plane": "XY",
             "outline": [] if self.family == "COAXIAL_THROUGH_BORE_SLEEVE" else [
@@ -258,7 +272,7 @@ class TechnicalDrawingGenerator:
         c111 = iso_pt(l / 2, w / 2, h)
         c011 = iso_pt(-l / 2, w / 2, h)
 
-        iso_view = {
+        iso_view: dict[str, Any] = {
             "name": "ISOMETRIC VIEW",
             "plane": "ISO_30_30",
             "status": "NOT_GENERATED" if self.family == "COAXIAL_THROUGH_BORE_SLEEVE" else "GENERATED",
