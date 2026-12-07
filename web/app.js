@@ -24,6 +24,7 @@ import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs'
 import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
+import { createCadInspectionActions } from './dist/app/cad-inspection-actions.mjs';
 import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
 import { createCandidateLibraryActions } from './dist/app/candidate-library-actions.mjs';
 import { createCandidateLoadAction } from './dist/app/candidate-load-action.mjs';
@@ -1620,81 +1621,16 @@ if ($('hub-copy-editor-script')) {
  };
 }
 
-if ($('hub-symmetry-detect')) {
- $('hub-symmetry-detect').onclick = () => {
-  const editor = $('hub-code-editor');
-  const status = $('hub-code-status');
-  if (!state.project?.id) {
-   report(()=>t("app.module.select.or.create.a.project.first"));
-   return;
-  }
-  if (status) bindText(status,()=>t("app.module.detecting.axial.mirror.symmetry.and.circular.hole.patterns"));
-  run(async () => {
-   try {
-    const res = await api(`/projects/${state.project.id}/cad/symmetry-detect`, 'POST', {
-     tolerance_mm: 0.5,
-    });
-    if (res.cadquery_script && editor) {
-     editor.value = res.cadquery_script;
-     if ($('hub-code-details')) $('hub-code-details').open = true;
-    }
-    const pat = res.pattern;
-    const sym = res.symmetry;
-    let msg = ()=>('');
-    if (pat?.is_pattern) {
-     msg = ()=>(t("app.module.found.a.circular.pattern.of.holes.pcd.mm",{p1:pat.count,p2:pat.pitch_circle_diameter_mm,p3:pat.missing_instances_count}));
-    } else if (sym?.is_symmetric) {
-     msg = ()=>(t("app.module.found.mirror.plane.confidence",{p1:sym.plane_name,p2:Math.round(sym.confidence * 100)}));
-    } else {
-     msg = ()=>(t("app.module.general.geometry.with.no.pronounced.symmetry"));
-    }
-    if (status) bindText(status,()=>msg() + t("app.module.code.updated.click.build.in.3d"));
-    report(()=>msg());
-   } catch (err) {
-    if (status) bindText(status,()=>t("copy.symmetry.detection.failed",{p1:err.message}));
-    report(()=>t("copy.symmetry.error",{p1:err.message}));
-   }
-  });
- };
-}
-
-if ($('hub-section-slice')) {
- $('hub-section-slice').onclick = () => {
-  const details = $('hub-section-details');
-  const svgWrap = $('section-svg-wrap');
-  const perim = $('section-perimeter');
-  const entities = $('section-entities');
-  const code = $('section-sketch-code');
-  if (!state.project?.id) {
-   report(()=>t("app.module.select.a.project.with.a.generated.cad.model"));
-   return;
-  }
-  run(async () => {
-   try {
-    const res = await api(`/projects/${state.project.id}/cad/section-slice`, 'POST', {
-     normal: [0.0, 0.0, 1.0],
-     offset_d: 0.0,
-    });
-    if (details) {
-     details.hidden = false;
-     details.open = true;
-     details.scrollIntoView({ behavior: 'smooth' });
-    }
-    if (svgWrap && res.svg_data) {
-     const doc = new DOMParser().parseFromString(res.svg_data, 'image/svg+xml');
-     const svgNode = doc.documentElement;
-     if (svgNode) svgWrap.replaceChildren(svgNode);
-    }
-    if (perim) bindText(perim,()=>`${res.total_perimeter_mm} mm`);
-    if (entities) bindText(entities,()=>t("app.module.lines.arcs",{p1:res.line_count,p2:res.arc_count}));
-    if (code && res.cadquery_sketch) code.value = res.cadquery_sketch;
-    report(()=>t("app.module.2d.section.extracted.and.vectorized.lines.arcs",{p1:res.line_count,p2:res.arc_count}));
-   } catch (err) {
-    report(()=>t("app.module.2d.section.failed",{p1:err.message}));
-   }
-  });
- };
-}
+const cadInspectionActions=createCadInspectionActions({
+ projectId:()=>state.project?.id,api,editor:()=>studioValueControl($('hub-code-editor')),
+ codeDetails:()=>{const element=$('hub-code-details');return element instanceof HTMLDetailsElement?element:null;},
+ status:()=>$('hub-code-status'),sectionDetails:()=>{const element=$('hub-section-details');return element instanceof HTMLDetailsElement?element:null;},
+ sectionPerimeter:()=>$('section-perimeter'),sectionEntities:()=>$('section-entities'),sectionCode:()=>studioValueControl($('section-sketch-code')),
+ showSvg:svg=>{const wrap=$('section-svg-wrap');if(!wrap)return;const node=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;if(node)wrap.replaceChildren(node);},
+ bindText,translate:(key,values)=>t(key,values),report,errorMessage:error=>projectErrorMessage(error),
+});
+if ($('hub-symmetry-detect')) $('hub-symmetry-detect').onclick=()=>run(cadInspectionActions.detectSymmetry);
+if ($('hub-section-slice')) $('hub-section-slice').onclick=()=>run(cadInspectionActions.extractSection);
 
 if ($('audio-sonification-toggle')) {
  const audioBtn = $('audio-sonification-toggle');
