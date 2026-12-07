@@ -25,8 +25,8 @@ export interface DownloadArtifact {
 
 export interface DownloadLinksDependencies {
   document: Pick<Document, 'createElement'>;
-  container: Pick<HTMLElement, 'append' | 'replaceChildren'>;
-  artifacts: Readonly<Record<string, DownloadArtifact>>;
+  container: Pick<HTMLElement, 'append' | 'replaceChildren'> | null;
+  artifacts: unknown;
   projectId: string;
   setArtifacts(artifacts: unknown, projectId: string): void;
   bindText(element: Element, render: () => string): void;
@@ -34,11 +34,32 @@ export interface DownloadLinksDependencies {
   reportError(error: unknown): void;
 }
 
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
 export function renderDownloadLinks(dependencies: DownloadLinksDependencies): void {
   const { document, container, artifacts, projectId, setArtifacts, bindText, download, reportError } = dependencies;
   setArtifacts(artifacts, projectId);
-  container.replaceChildren();
-  for (const [filename, artifact] of Object.entries(artifacts)) {
+  container?.replaceChildren();
+  if (!container) return;
+  const entries = record(artifacts);
+  if (!entries) {
+    if (artifacts !== null && artifacts !== undefined) reportError(new TypeError('Download artifacts must be an object.'));
+    return;
+  }
+  for (const [filename, value] of Object.entries(entries)) {
+    const item = record(value);
+    if (typeof item?.['url'] !== 'string' || item['url'].length === 0) {
+      reportError(new TypeError(`Download artifact ${filename} has no URL.`));
+      continue;
+    }
+    const digest = item['sha256'];
+    const artifact: DownloadArtifact = digest === undefined
+      ? { url: item['url'] }
+      : { url: item['url'], sha256: digest };
     const anchor = document.createElement('a');
     anchor.href = '#';
     bindText(anchor, () => filename);

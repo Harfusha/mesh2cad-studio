@@ -141,3 +141,41 @@ test('reports download-link failures through the established friendly error path
   assert.equal(errors.length, 1);
   assert.equal(errors[0] instanceof Error && errors[0].message, 'integrity failure');
 });
+
+test('ignores malformed artifact collections without creating unsafe download links', () => {
+  const errors: unknown[] = [];
+  const anchors: FakeAnchor[] = [];
+  renderDownloadLinks({
+    document: { createElement: () => {
+      const anchor: FakeAnchor = { href: '', download: '', clicks: 0, onclick: null, click() { anchor.clicks += 1; } };
+      anchors.push(anchor);
+      return anchor as unknown as HTMLAnchorElement;
+    } } as Pick<Document, 'createElement'>,
+    container: { append() {}, replaceChildren() {} },
+    artifacts: { 'model.step': { url: 42 } } as unknown as Readonly<Record<string, { url: string }>>,
+    projectId: 'project-1',
+    setArtifacts() {},
+    bindText() {},
+    download: async () => {},
+    reportError: error => errors.push(error),
+  });
+
+  assert.equal(anchors.length, 0);
+  assert.equal(errors.length, 1);
+});
+
+test('keeps artifact state current when the download container is absent', () => {
+  const states: unknown[][] = [];
+  renderDownloadLinks({
+    document: { createElement: () => { throw new Error('no links should be created'); } } as Pick<Document, 'createElement'>,
+    container: null,
+    artifacts: {},
+    projectId: 'project-1',
+    setArtifacts: (...values) => states.push(values),
+    bindText() {},
+    download: async () => {},
+    reportError: error => { throw error; },
+  });
+
+  assert.deepEqual(states, [[{}, 'project-1']]);
+});
