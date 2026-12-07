@@ -18,6 +18,7 @@ import { createAiAssistantActions } from './dist/app/ai-assistant-actions.mjs';
 import { createConstraintActions } from './dist/app/constraint-actions.mjs';
 import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs';
 import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
+import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -853,27 +854,13 @@ const frameRegistration=createFrameRegistrationController({
 $('frame-load').onclick=frameRegistration.load;
 $('frame-register').onclick=frameRegistration.register;
 $('analysis-family').onchange=()=>{clearDraft();};
-$('analyze').onclick=()=>run(async()=>{
- if(!state.asset)throw localizedError(()=>(t("copy.choose.a.scan")));
- const family=$('analysis-family').value;
- if(family==='COAXIAL_THROUGH_BORE_SLEEVE'&&!state.frame)throw localizedError(()=>(t("app.module.for.a.sleeve.load.and.confirm.part.local")));
- if(family==='GENERAL_ARBITRARY'){
-   await startReconstructionJob({
-   expected_revision:revision(),asset_id:state.asset.asset_id,user_confirmed:true,
-   enable_design_intent:false,
-   },()=>t("app.module.the.first.proposal.from.the.scan.surface.is"));
-  return;
- }
- const doc=await api(`/projects/${state.project.id}/analyze`,'POST',{
-  expected_revision:revision(),asset_id:state.asset.asset_id,family});
- updateRevision(doc.revision);renderDraft(doc);
- report(()=>t("app.module.proposal.ready.for.review.no.cad.model.has"));
+const analysisActions=createAnalysisActions({
+ projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,projectGeneration:()=>projectSelectionGeneration,
+ family:()=>$('analysis-family').value,frameAvailable:()=>Boolean(state.frame),revision,updateRevision,api,
+ startReconstructionJob,renderDraft,translate:(key,values)=>t(key,values),report,localizedError,
 });
-$('load-proposal').onclick=()=>run(async()=>{
- const list=await api(`/projects/${state.project.id}/proposals?asset_id=${state.asset.asset_id}`);
- if(!list.length)throw localizedError(()=>(t("app.module.no.proposal.is.saved.for.this.scan")));
- renderDraft(list[0]);report(()=>t("app.module.saved.proposal.loaded.and.integrity.checked.for.further"));
-});
+$('analyze').onclick=()=>run(analysisActions.analyze);
+$('load-proposal').onclick=()=>run(analysisActions.loadProposal);
 $('build').onclick=()=>run(async()=>{
  if(!state.proposal||!$('cad-confirm').checked)throw localizedError(()=>(t("app.module.confirm.the.topology.and.dimensions")));
  const params={};for(const k of (usesStoredProposalIr(state.proposal.family)?[]:parameterKeys(state.proposal.family))){params[k]=Number($('value-'+k).value);
