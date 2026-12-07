@@ -1442,6 +1442,23 @@ On exact source HEAD `86a2136c86d3a34a2ac5db157e04cd8fe986fa33`, `uv run --locke
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
 
+## Quest symmetry added to strict mypy — 2026-12-07 — `687c540`
+
+On exact source HEAD `687c540049ceba6b6539d14ba8956cbd88bff4f5`, Quest symmetry candidate parsing, score output and axis collection now use explicit mapping and array types. SciPy lacks stubs in the locked environment; ignores are limited to the spatial tree and rotation imports. Candidate ranking and thresholds are unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_symmetry.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 74 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_symmetry.py tests/test_quest_workspace.py tests/test_quest_capture.py`: **25 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_symmetry.py` and owned-file `git diff --check`: **passed**.
+
+Symmetry fixtures do not certify physical geometry or headset measurements.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `687c540`
+
+On exact source HEAD `687c540049ceba6b6539d14ba8956cbd88bff4f5`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,993 errors across 85 of 199 source files**. This is down from 2,001 errors across 86 files at `414a572`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+
 ## Quest calibration added to strict mypy — 2026-12-07 — `414a572`
 
 On exact source HEAD `414a572322dc2f1e006f395ccec731874c6ea643`, Quest optical calibration, ICP auto-snap and tolerance heatmap inputs now use `ArrayLike`; ICP helpers have explicit array/result types. SciPy lacks stubs in the locked environment; only its `cKDTree` import is ignored, and its query result is locally cast to the documented distance/index tuple. Calculation and endpoint behavior remain unchanged.
