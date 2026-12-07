@@ -1079,3 +1079,14 @@ On source HEAD `59c15df089d79274444f793d15e890a7af11dd22`, the artifact path/typ
 This verifies the review-only mesh and CAD document path classifications and size policy. It does not represent a full project strict-mypy audit.
 
 
+
+## Cleaning proposal payload made strict — 2026-12-07 — `80bdb42`
+
+On source HEAD `80bdb42393e6c3846b2cc1b086b385033b779edc`, cleaning proposal hashing now accepts a read-only `Mapping[str, object]`, and confirmation results expose `dict[str, object]` rather than unparameterized dictionaries. The configured CI strict-mypy selection contains **53 source files**.
+
+- The exact CI strict-mypy command completed with **no issues found in 53 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/cleaning_proposal.py`: **no issues found**.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/cleaning_proposal.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_cleaning_proposal_hash.py`: **3 passed**, one upstream Starlette/httpx warning, 0.21 s.
+
+These checks preserve the existing proposal digest and fail-closed confirmation behavior; they do not prove whole-package strict typing.
