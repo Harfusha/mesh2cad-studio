@@ -9,24 +9,24 @@ def create_system_router(context: ApiContext) -> APIRouter:
     router = APIRouter()
 
     @router.get("/health")
-    def health():
+    def health() -> dict[str, str]:
         return {"status": "ok"}
 
     @router.get("/api/v1/manifest", dependencies=[Depends(context.auth)])
-    def manifest_endpoint():
+    def manifest_endpoint() -> dict[str, object]:
         from ..release_manifest import get_release_manifest
 
         return get_release_manifest()
 
     @router.get("/api/v1/about", dependencies=[Depends(context.auth)])
-    def about_endpoint():
+    def about_endpoint() -> dict[str, object]:
         from ..release_manifest import get_release_manifest, format_about_summary
 
         manifest = get_release_manifest()
         return {"manifest": manifest, "summary": format_about_summary(manifest)}
 
     @router.get("/api/v1/version", dependencies=[Depends(context.auth)])
-    def version():
+    def version() -> dict[str, object]:
         from ..release_manifest import get_release_manifest
 
         manifest = get_release_manifest()
@@ -51,7 +51,7 @@ def create_system_router(context: ApiContext) -> APIRouter:
         }
 
     @router.get("/api/v1/mcp/status", dependencies=[Depends(context.auth)])
-    async def mcp_status():
+    async def mcp_status() -> dict[str, object]:
         from ..mcp_server import mcp
 
         tools = await mcp.list_tools()

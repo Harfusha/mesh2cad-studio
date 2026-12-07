@@ -133,6 +133,7 @@ module = [
     "scan2cad_recovery.rust_geometry",
     "scan2cad_recovery.runtime_identity",
     "scan2cad_recovery.routes.workspace",
+    "scan2cad_recovery.routes.system",
     "scan2cad_recovery.scale_transfer",
     "scan2cad_recovery.scanner_noise_model",
     "scan2cad_recovery.step_canonicalizer",
