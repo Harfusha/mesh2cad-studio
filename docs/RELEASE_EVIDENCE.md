@@ -2203,3 +2203,13 @@ On exact source HEAD `b8520daca2ec64c2a3c0716d63bbf419d5c95444`, the reconstruct
 - `uv run --locked --no-sync ruff check scan2cad_recovery/cli.py scan2cad_recovery/cad_worker.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,633 errors across 32 of 199 source files**, down from 1,645 across 33 files at `d054c37`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## CAD sketcher added to strict mypy — 2026-12-08 — `961f456`
+
+On exact source HEAD `961f4568c801b7335906b2d4194388aad9ca3071`, the sketch compiler checks CadQuery's returned value is a shape before reading validity, volume and area. This narrows the dependency's broad return union and fails explicitly if CadQuery returns another object. SciPy's absent stubs are suppressed only on its import line; slicing and geometry behavior are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/cad_sketcher.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_cad_sketcher.py tests/test_sketch_constraints.py`: **12 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/cad_sketcher.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,623 errors across 31 of 199 source files**, down from 1,633 across 32 files at `b8520da`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
