@@ -1971,6 +1971,20 @@ On exact source HEAD `5ca6a0fa0c5051c455a5e034d31ff28118bea53e`, `normalize_scan
 
 On exact source HEAD `5ca6a0fa0c5051c455a5e034d31ff28118bea53e`, the full-package strict run found **1,777 errors across 51 of 199 source files**, down from 1,785 across 53 files at `0bea399`.
 
+## Design geometry planning added to strict mypy — 2026-12-07 — `793b97f`
+
+On exact source HEAD `793b97f29a594c678e0f7af4d245a7dbe3023bf9`, the design guard/adapter planners and isolated geometry worker are strict-typed and included in a dedicated CI mypy step. Geometry arrays, finite parameters, vector sequences and mapping payloads have explicit boundaries. The worker now refuses a loader result without mesh vertices as `INVALID_MESH_REFERENCE_ENVELOPE`, rather than raising `AttributeError`; a new regression reproduces the failure and checks that no proposal file is written. Planning output remains marked `REVIEW_REQUIRED` and does not approve clearance.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/design_around.py scan2cad_recovery/design_geometry_worker.py`: **passed**, two source files.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_design_around.py tests/test_design_geometry_worker.py tests/test_design_worker.py`: **31 passed, 1 skipped**, one existing Starlette/httpx warning. The skip is `test_symlink_proposal_and_origin_protection`: symlinks are unavailable on this host.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/design_around.py scan2cad_recovery/design_geometry_worker.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,755 errors across 49 of 199 source files**, down from 1,777 across 51 files at `5ca6a0f`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `793b97f`
+
+On exact source HEAD `793b97f29a594c678e0f7af4d245a7dbe3023bf9`, the full-package strict run found **1,755 errors across 49 of 199 source files**, down from 1,777 across 51 files at `5ca6a0f`.
+
 ## Command launcher added to strict mypy — 2026-12-07 — `d6415d9`
 
 On exact source HEAD `d6415d9aece61a956e929fabd7f7dd4cffe6dc8c`, the explicit `server`, `reconstruct` and `workflow` dispatch entrypoint is covered by the general CI strict selection. Locally typed callable boundaries constrain the existing untyped server and reconstruction CLI imports; the server's `None` return continues to map to exit code 0.
