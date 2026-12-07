@@ -1,4 +1,5 @@
 import type { ProjectSnapshot } from "./project-library.mjs";
+import type { StudioAsset, StudioProject } from "./studio-state.mjs";
 
 export interface ProjectSnapshotApplierDependencies {
   uploadGeneration(): string | undefined;
@@ -6,20 +7,20 @@ export interface ProjectSnapshotApplierDependencies {
   resetCleaning(): void;
   advanceGenerations(): void;
   clearSavedState(): void;
-  setProject(project: Record<string, unknown>): void;
+  setProject(project: StudioProject): void;
   clearMultiscan(): void;
   clearCompilerState(): void;
   clearPendingMultiscan(): void;
-  syncWorkspaceVisibility(project: Record<string, unknown>): void;
+  syncWorkspaceVisibility(project: StudioProject): void;
   clearAsset(): void;
   updateRevision(revision: unknown): void;
   setProjectSelectors(projectId: string): void;
-  renderAssets(assets: readonly unknown[]): void;
+  renderAssets(assets: readonly StudioAsset[]): void;
   renderCandidates(candidates: readonly unknown[]): void;
   renderReferencePhotos(photos: unknown, projectId: string): void;
   setWizardStep(step: number): void;
   clearWorkflowFeedback(): void;
-  selectAsset(asset: Record<string, unknown>): void;
+  selectAsset(asset: StudioAsset): void;
   setSelectedAssetId(assetId: string): void;
   setReconstructionJob(id: string, prompt: () => string): void;
   renderReconstructionProgress(job: unknown): void;
