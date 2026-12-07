@@ -35,7 +35,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Upload Quest Capture Api V1 Projects  Pid  Quest Captures Post"
+                }
               }
             }
           },
@@ -81,7 +85,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Retrieve Quest Capture Api V1 Projects  Pid  Quest Captures  Workflow Id  Get"
+                }
               }
             }
           },
@@ -137,7 +145,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Accept Quest Observed Scan Api V1 Projects  Pid  Quest Captures  Workflow Id  Observations Accept Post"
+                }
               }
             }
           },
@@ -193,7 +205,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Prepare Quest Supplement Api V1 Projects  Pid  Quest Captures  Workflow Id  Supplement Post"
+                }
               }
             }
           },
@@ -219,7 +235,13 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
               }
             }
           }
@@ -235,7 +257,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Manifest Endpoint Api V1 Manifest Get"
+                }
               }
             }
           }
@@ -251,7 +277,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response About Endpoint Api V1 About Get"
+                }
               }
             }
           }
@@ -267,7 +297,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Version Api V1 Version Get"
+                }
               }
             }
           }
@@ -283,7 +317,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Mcp Status Api V1 Mcp Status Get"
+                }
               }
             }
           }
@@ -336,7 +374,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Ai Models Api V1 Ai Models Get"
+                }
               }
             }
           }
@@ -392,7 +434,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Events Api V1 Projects  Pid  Events Get"
+                }
               }
             }
           },
@@ -487,7 +536,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Workflows Api V1 Projects  Pid  Workflows Get"
+                }
               }
             }
           },
@@ -532,7 +588,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Workflow Api V1 Projects  Pid  Workflows Post"
+                }
               }
             }
           },
@@ -578,7 +638,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Workflow Status Api V1 Projects  Pid  Workflows  Wid  Get"
+                }
               }
             }
           },
@@ -624,7 +688,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Resume Workflow Route Api V1 Projects  Pid  Workflows  Wid  Resume Post"
+                }
               }
             }
           },
@@ -650,7 +718,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response List Projects Api V1 Projects Get"
+                }
               }
             }
           }
@@ -674,7 +749,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Create Project Api V1 Projects Post"
+                }
               }
             }
           },
@@ -711,7 +790,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Project Api V1 Projects  Pid  Get"
+                }
               }
             }
           },
@@ -748,7 +831,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Assets Api V1 Projects  Pid  Assets Get"
+                }
               }
             }
           },
@@ -794,7 +884,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Proposals Api V1 Projects  Pid  Proposals Get"
+                }
               }
             }
           },
@@ -831,7 +928,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Candidates Api V1 Projects  Pid  Cad Candidates Get"
+                }
               }
             }
           },
@@ -1576,7 +1680,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Add Reference Photo Api V1 Projects  Pid  Reference Photos Post"
+                }
               }
             }
           },
@@ -1611,7 +1719,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Reference Photos Api V1 Projects  Pid  Reference Photos Get"
+                }
               }
             }
           },
@@ -1703,7 +1815,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Reference Photo Annotations Api V1 Projects  Pid  Reference Photos  Photo Id  Annotations Get"
+                }
               }
             }
           },
@@ -1759,7 +1875,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Add Reference Photo Annotation Api V1 Projects  Pid  Reference Photos  Photo Id  Annotations Post"
+                }
               }
             }
           },
@@ -1817,7 +1937,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Estimate Reference Photo Camera Pose Api V1 Projects  Pid  Reference Photos  Photo Id  Camera Pose Post"
+                }
               }
             }
           },
@@ -1905,7 +2029,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Confirmed Reference Photo Camera Pose Api V1 Projects  Pid  Reference Photos  Photo Id  Camera Pose Confirmed Get"
+                }
               }
             }
           },
@@ -1963,7 +2091,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Confirm Reference Photo Camera Pose Api V1 Projects  Pid  Reference Photos  Photo Id  Camera Pose Confirm Post"
+                }
               }
             }
           },
@@ -2021,7 +2153,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Project Reference Photo Regions Api V1 Projects  Pid  Reference Photos  Photo Id  Region Projection Post"
+                }
               }
             }
           },
@@ -6209,7 +6345,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Workspace Symmetry Api V1 Projects  Pid  Quest Workspace Models  Model Kind   Model Id  Symmetry Post"
+                }
               }
             }
           },
