@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { updateCleaningMode } from "../web/dist/app/cleaning-mode.mjs";
+import { updateCleaningMode, updateCleaningSymmetryControls } from "../web/dist/app/cleaning-mode.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; value: string; text?: string; querySelector(selector: string): FakeElement | null };
 
@@ -47,4 +47,51 @@ test("symmetry mode reveals symmetry controls and updates symmetry setup", () =>
   assert.equal(get("cleaning-symmetry-fields").hidden, false);
   assert.equal(get("cleaning-region-fields").hidden, true);
   assert.deepEqual(calls, ["symmetry"]);
+});
+
+test("symmetry controls distinguish mirror plane, cross and rotational axis", () => {
+  const elements = new Map<string, FakeElement>();
+  const get = (id: string): FakeElement => {
+    let element = elements.get(id);
+    if (!element) { element = { hidden: false, disabled: false, value: "", querySelector: () => null }; elements.set(id, element); }
+    return element;
+  };
+  const headings: string[] = [];
+  const calls: string[] = [];
+  const update = (mode: string) => updateCleaningSymmetryControls({
+    mode, element: id => get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) headings.push(text()); },
+    translate: key => key,
+    updateAxisGizmoPreview: () => calls.push("update-axis"),
+    clearAxisGizmo: () => calls.push("clear-axis"),
+  });
+
+  update("MIRROR_PLANE");
+  assert.equal(get("clean-axis-controls").hidden, true);
+  assert.equal(get("clean-plane-controls").hidden, false);
+  assert.equal(get("clean-axis-gizmo").disabled, true);
+  assert.equal(get("clean-axis-cross-view").hidden, true);
+  assert.equal(get("clean-axis-line-view").hidden, true);
+
+  update("MIRROR_CROSS");
+  assert.equal(get("clean-axis-gizmo").disabled, true);
+  assert.equal(get("clean-axis-cross-view").hidden, false);
+  assert.equal(get("clean-axis-line-view").hidden, true);
+
+  get("clean-axis-gizmo").value = "cross";
+  update("ROTATIONAL_AXIS");
+  assert.equal(get("clean-axis-gizmo").disabled, false);
+  assert.equal(get("clean-axis-cross-view").hidden, false);
+  assert.equal(get("clean-axis-line-view").hidden, true);
+  get("clean-axis-gizmo").value = "line";
+  update("ROTATIONAL_AXIS");
+  assert.equal(get("clean-axis-cross-view").hidden, true);
+  assert.equal(get("clean-axis-line-view").hidden, false);
+  assert.deepEqual(headings, [
+    "app.cleaningSymmetryChanged.adjust.axis.position.and.rotation",
+    "app.cleaningSymmetryChanged.adjust.cross.position.and.rotation",
+    "app.cleaningSymmetryChanged.adjust.axis.position.and.rotation",
+    "app.cleaningSymmetryChanged.adjust.axis.position.and.rotation",
+  ]);
+  assert.deepEqual(calls, ["clear-axis", "update-axis", "update-axis", "update-axis"]);
 });

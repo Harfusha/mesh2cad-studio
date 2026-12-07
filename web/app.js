@@ -43,7 +43,7 @@ import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflo
 import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
 import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
-import { updateCleaningMode } from './dist/app/cleaning-mode.mjs';
+import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2095,14 +2095,10 @@ function cleaningModeChanged(){
  });
 }
 function cleaningSymmetryChanged(){
- const mode=$('clean-symmetry-mode')?.value,mirror=mode==='MIRROR_PLANE',mirrorCross=mode==='MIRROR_CROSS';
- $('clean-axis-controls').hidden=mirror;$('clean-plane-controls').hidden=!mirror;$('clean-axis-gizmo').disabled=mirror||mirrorCross;
- $('clean-axis-gizmo-label').hidden=mirror||mirrorCross;
- bindText($('clean-axis-heading'),()=>mirrorCross?t("app.cleaningSymmetryChanged.adjust.cross.position.and.rotation"):t("app.cleaningSymmetryChanged.adjust.axis.position.and.rotation"));
- const cross=mirrorCross||$('clean-axis-gizmo')?.value==='cross';
- $('clean-axis-cross-view').hidden=mirror||!cross;
- $('clean-axis-line-view').hidden=mirror||cross;
- if(mirror)window.scan2cadViewer?.clearAxisGizmo();else updateAxisGizmoPreview();
+ updateCleaningSymmetryControls({
+  mode:$('clean-symmetry-mode')?.value||'',element:id=>$(id),bindText,translate:key=>t(key),
+  updateAxisGizmoPreview,clearAxisGizmo:()=>window.scan2cadViewer?.clearAxisGizmo(),
+ });
 }
 function fmtCleanVector(vector){return formatCleanVector(vector,getIntlLocale,()=>t("app.fmtCleanVector.unknown"))}
 function applyCleaningCoordinateSpace(space){

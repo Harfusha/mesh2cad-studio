@@ -10,6 +10,35 @@ export interface CleaningModeDependencies {
   clearAxisGizmo(): void;
 }
 
+export interface CleaningSymmetryControlDependencies {
+  mode: string;
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string): string;
+  updateAxisGizmoPreview(): void;
+  clearAxisGizmo(): void;
+}
+
+export function updateCleaningSymmetryControls(dependencies: CleaningSymmetryControlDependencies): void {
+  const mirror = dependencies.mode === 'MIRROR_PLANE';
+  const mirrorCross = dependencies.mode === 'MIRROR_CROSS';
+  dependencies.element('clean-axis-controls')!.hidden = mirror;
+  dependencies.element('clean-plane-controls')!.hidden = !mirror;
+  const axisGizmo = dependencies.element('clean-axis-gizmo') as HTMLInputElement;
+  axisGizmo.disabled = mirror || mirrorCross;
+  dependencies.element('clean-axis-gizmo-label')!.hidden = mirror || mirrorCross;
+  dependencies.bindText(dependencies.element('clean-axis-heading'), () => dependencies.translate(
+    mirrorCross
+      ? 'app.cleaningSymmetryChanged.adjust.cross.position.and.rotation'
+      : 'app.cleaningSymmetryChanged.adjust.axis.position.and.rotation',
+  ));
+  const cross = mirrorCross || axisGizmo.value === 'cross';
+  dependencies.element('clean-axis-cross-view')!.hidden = mirror || !cross;
+  dependencies.element('clean-axis-line-view')!.hidden = mirror || cross;
+  if (mirror) dependencies.clearAxisGizmo();
+  else dependencies.updateAxisGizmoPreview();
+}
+
 export function updateCleaningMode(dependencies: CleaningModeDependencies): void {
   const { mode, calibrated } = dependencies;
   const outlierMode = mode === 'outlier';
