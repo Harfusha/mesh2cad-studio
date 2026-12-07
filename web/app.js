@@ -21,6 +21,7 @@ import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
 import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
+import { createSavedExportsAction } from './dist/app/saved-exports-action.mjs';
 import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
@@ -872,20 +873,13 @@ const cadBuildAction=createCadBuildAction({
  translate:key=>t(key),report,localizedError,
 });
 $('build').onclick=()=>run(cadBuildAction.build);
-$('load-exports').onclick=()=>run(async()=>{
-  const projectId=state.project?.id,candidateId=$('candidate-list').value;
-  const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
-  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&
-   candidateSelectionGeneration===candidateGeneration&&$('candidate-list').value===candidateId;
-  if(!projectId||!candidateId)throw localizedError(()=>(t("app.module.choose.a.model.to.edit")));
-  const candidate=await readCandidateForReview(projectId,candidateId);
-  if(!isCurrent())return;
-  await refreshCandidates();
-  if(!isCurrent())return;
-  renderReviewedCandidate(candidate,candidate.validation);
-  void loadCandidatePreviews(candidate,projectId,candidateId,isCurrent);
- report(()=>t("app.module.saved.exports.restored.from.project.files"));
+const savedExportsAction=createSavedExportsAction({
+ currentProjectId:()=>state.project?.id??null,selectedCandidateId:()=>$('candidate-list')?.value??null,
+ projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
+ readCandidateForReview,refreshCandidates,renderReviewedCandidate,loadCandidatePreviews,localizedError,
+ translate:key=>t(key),report,
 });
+$('load-exports').onclick=()=>run(savedExportsAction);
 $('refresh-candidates').onclick=()=>run(async()=>{
  const list=await refreshCandidates();report(()=>t("app.module.loaded")+list.length+t("app.module.immutable.cad.candidates"));
 });

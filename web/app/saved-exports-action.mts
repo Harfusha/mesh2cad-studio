@@ -1,0 +1,47 @@
+export interface SavedExportsCandidate extends Record<string, unknown> {
+  candidate_id: string;
+  validation?: unknown;
+}
+
+export interface SavedExportsDependencies {
+  currentProjectId(): string | null;
+  selectedCandidateId(): string | null;
+  projectGeneration(): number;
+  candidateGeneration(): number;
+  readCandidateForReview(projectId: string, candidateId: string): Promise<SavedExportsCandidate>;
+  refreshCandidates(): Promise<unknown>;
+  renderReviewedCandidate(candidate: SavedExportsCandidate, validation: unknown): void;
+  loadCandidatePreviews(
+    candidate: SavedExportsCandidate,
+    projectId: string,
+    candidateId: string,
+    isCurrent: () => boolean,
+  ): void;
+  localizedError(render: () => string): Error;
+  translate(key: string): string;
+  report(message: () => string): void;
+}
+
+export function createSavedExportsAction(dependencies: SavedExportsDependencies): () => Promise<void> {
+  return async () => {
+    const projectId = dependencies.currentProjectId();
+    const candidateId = dependencies.selectedCandidateId();
+    if (!projectId || !candidateId) {
+      throw dependencies.localizedError(() => dependencies.translate("app.module.choose.a.model.to.edit"));
+    }
+
+    const projectGeneration = dependencies.projectGeneration();
+    const candidateGeneration = dependencies.candidateGeneration();
+    const isCurrent = () => dependencies.currentProjectId() === projectId
+      && dependencies.projectGeneration() === projectGeneration
+      && dependencies.candidateGeneration() === candidateGeneration
+      && dependencies.selectedCandidateId() === candidateId;
+    const candidate = await dependencies.readCandidateForReview(projectId, candidateId);
+    if (!isCurrent()) return;
+    await dependencies.refreshCandidates();
+    if (!isCurrent()) return;
+    dependencies.renderReviewedCandidate(candidate, candidate.validation);
+    void dependencies.loadCandidatePreviews(candidate, projectId, candidateId, isCurrent);
+    dependencies.report(() => dependencies.translate("app.module.saved.exports.restored.from.project.files"));
+  };
+}
