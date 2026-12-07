@@ -1262,3 +1262,21 @@ Largest remaining error counts:
 - `scan2cad_recovery/general_reconstruction.py`: **80**.
 
 The focused strict CI set passed independently on the same source tree. It does not make the remaining package strict.
+
+## Quest workspace API added to strict mypy — 2026-12-07 — `1848cdd`
+
+On exact source HEAD `1848cddcada599503d38b4f5094cda010b5b55c7`, the Quest workspace API route and preview boundary gained strict input, callback, and result annotations. Numeric preview normalization and existing validation semantics are covered by the endpoint and packer tests. The CI mypy command now includes `quest_workspace_api.py`.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_workspace_api.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 63 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_workspace.py tests/test_quest_pack_numbers.py tests/test_quest_symmetry.py tests/test_quest_calibration.py`: **74 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_workspace_api.py`: **passed**.
+- `git diff --check` on the owned code/config files: **passed**. The unrestricted check also sees unrelated dirty Unity and evidence files with existing trailing whitespace.
+
+This verifies the local source and synthetic/project fixtures only; no Unity player or headset acceptance is claimed.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `1848cdd`
+
+On exact source HEAD `1848cddcada599503d38b4f5094cda010b5b55c7`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,131 errors across 96 of 199 source files**. This is down from the earlier recorded 2,183 errors across 98 files at `0a378c1`; selected CI coverage remains partial.
+
+The largest remaining groups are `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
