@@ -31,7 +31,7 @@ export interface AiAssistantActionsDependencies {
   projectErrorMessage(error: unknown): string;
   report(render: () => string): void;
   localizedError(render: () => string): Error;
-  api<T>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T>;
+  api(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<unknown>;
   projectId(): string | null | undefined;
   assetId(): string | null | undefined;
   parameterKeys(family: string): readonly string[];
@@ -41,6 +41,61 @@ export interface AiAssistantActionsDependencies {
 export function createAiAssistantActions(dependencies: AiAssistantActionsDependencies) {
   const { translate, bindText, report, api, localizedError } = dependencies;
 
+  function record(value: unknown): Record<string, unknown> | null {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? value as Record<string, unknown> : null;
+  }
+
+  function modelStatus(value: unknown): AiModelStatus {
+    const status = record(value);
+    const models = status?.['models'];
+    const probe = record(status?.['ollama_probe']);
+    const budget = record(status?.['vram_budget']);
+    if (typeof status?.['active_model'] !== 'string' || !Array.isArray(models)
+      || !models.every(item => typeof record(item)?.['model_id'] === 'string'
+        && typeof record(item)?.['runtime'] === 'string')
+      || (status && 'ollama_probe' in status && (!probe || typeof probe['online'] !== 'boolean'
+        || (probe['version'] !== undefined && typeof probe['version'] !== 'string')))
+      || (status && 'vram_budget' in status && (!budget || typeof budget['device_name'] !== 'string'
+        || typeof budget['usable_budget_mb'] !== 'number' || !Number.isFinite(budget['usable_budget_mb'])
+        || budget['usable_budget_mb'] < 0))) {
+      throw new TypeError('AI model status response is invalid.');
+    }
+    return value as AiModelStatus;
+  }
+
+  function mcpStatus(value: unknown): McpStatus {
+    const status = record(value);
+    if (typeof status?.['tools_count'] !== 'number' || !Number.isSafeInteger(status['tools_count'])
+      || status['tools_count'] < 0) throw new TypeError('MCP status response is invalid.');
+    return value as McpStatus;
+  }
+
+  function interpretResult(value: unknown): InterpretResult {
+    const result = record(value);
+    if (!result || typeof result['confidence'] !== 'number' || !Number.isFinite(result['confidence'])
+      || (result['family'] !== undefined && typeof result['family'] !== 'string')
+      || (result['parameters'] !== undefined && (record(result['parameters']) === null
+        || !Object.values(record(result['parameters']) ?? {}).every(item => typeof item === 'number' && Number.isFinite(item))))) {
+      throw new TypeError('AI interpretation response is invalid.');
+    }
+    return value as InterpretResult;
+  }
+
+  function repairResult(value: unknown): RepairResult {
+    const result = record(value);
+    if (!result || typeof result['status'] !== 'string'
+      || (result['missing_parameters'] !== undefined
+        && (!Array.isArray(result['missing_parameters']) || !result['missing_parameters'].every(item => typeof item === 'string')))
+      || (result['invalid_parameters'] !== undefined
+        && (!Array.isArray(result['invalid_parameters']) || !result['invalid_parameters'].every(item => typeof item === 'string')))
+      || (result['repaired_parameters'] !== undefined && (record(result['repaired_parameters']) === null
+        || !Object.values(record(result['repaired_parameters']) ?? {}).every(item => typeof item === 'number' && Number.isFinite(item))))) {
+      throw new TypeError('AI repair response is invalid.');
+    }
+    return value as RepairResult;
+  }
+
   async function checkStatus(): Promise<void> {
     if (dependencies.disabled('ai-check-status')) return;
     dependencies.setDisabled('ai-check-status', true);
@@ -48,8 +103,8 @@ export function createAiAssistantActions(dependencies: AiAssistantActionsDepende
     bindText('ai-status-badge', () => translate('settings.aiChecking'));
     try {
       const [aiData, mcpData] = await Promise.all([
-        api<AiModelStatus>('/ai/models'),
-        api<McpStatus>('/mcp/status'),
+        api('/ai/models').then(modelStatus),
+        api('/mcp/status').then(mcpStatus),
       ]);
       dependencies.renderModels(aiData.models);
       dependencies.setHidden('ai-model-inventory', aiData.models.length === 0);
@@ -80,7 +135,7 @@ export function createAiAssistantActions(dependencies: AiAssistantActionsDepende
   async function interpret(): Promise<void> {
     const text = dependencies.value('ai-intent-text').trim();
     if (!text) throw localizedError(() => translate('app.module.describe.your.design.intent'));
-    const result = await api<InterpretResult>('/ai/interpret', 'POST', { text });
+    const result = interpretResult(await api('/ai/interpret', 'POST', { text }));
     bindText('ai-report', () => JSON.stringify(result, null, 2));
     if (result.family) {
       dependencies.setValue('analysis-family', result.family);
@@ -102,9 +157,10 @@ export function createAiAssistantActions(dependencies: AiAssistantActionsDepende
   async function hypotheses(): Promise<void> {
     const projectId = dependencies.projectId();
     if (!projectId) throw localizedError(() => translate('app.revision.create.or.open.a.project'));
-    const hypotheses = await api<readonly unknown[]>(`/projects/${projectId}/ai/hypotheses`, 'POST', {
+    const hypotheses = await api(`/projects/${projectId}/ai/hypotheses`, 'POST', {
       asset_id: dependencies.assetId() || null,
     });
+    if (!Array.isArray(hypotheses)) throw new TypeError('AI hypotheses response must be an array.');
     if (hypotheses.length > 0) {
       bindText('ai-report', () => JSON.stringify(hypotheses, null, 2));
       report(() => translate('app.module.generated.construction.hypotheses', { p1: hypotheses.length }));
@@ -125,7 +181,7 @@ export function createAiAssistantActions(dependencies: AiAssistantActionsDepende
       report(() => translate('app.module.actual.dimensions.are.required.to.check.parameters'));
       return;
     }
-    const result = await api<RepairResult>('/ai/repair', 'POST', { family, parameters });
+    const result = repairResult(await api('/ai/repair', 'POST', { family, parameters }));
     bindText('ai-report', () => JSON.stringify(result, null, 2));
     if (result.status === 'NEEDS_USER_INPUT') {
       const needed = [...(result.missing_parameters ?? []), ...(result.invalid_parameters ?? [])];

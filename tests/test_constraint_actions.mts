@@ -18,9 +18,9 @@ function fixture() {
     projectId: () => projectId,
     revision: () => revision,
     updateRevision: value => { revision = value; },
-    api: async <T,>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T> => {
+    api: async (path, method, body): Promise<unknown> => {
       calls.push([path, method, body]);
-      return responses.shift() as T;
+      return responses.shift();
     },
     bindReport: render => { reports.set('const-report', render()); },
     translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
@@ -73,4 +73,14 @@ test('constraint actions fail closed without an open project and preserve text v
   state.responses.push({ id: 'constraint-2', revision: 13 });
   await state.actions.add();
   assert.equal((state.calls[0]?.[2] as { value: unknown }).value, 'M6');
+});
+
+test('constraint actions reject malformed API responses before changing revision', async () => {
+  const state = fixture();
+  state.responses.push({ id: 'constraint-1', revision: -1 });
+  await assert.rejects(state.actions.add(), /invalid/);
+  assert.equal(state.revision(), 12);
+
+  state.responses.push({ status: 1 });
+  await assert.rejects(state.actions.solve(), /invalid/);
 });

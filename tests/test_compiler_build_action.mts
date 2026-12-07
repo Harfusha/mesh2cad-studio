@@ -27,9 +27,9 @@ function fixture() {
     bindValidation: render => validation.push(render()),
     translate: key => key,
     localizedError: render => new Error(render()),
-    api: async <T,>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T> => {
+    api: async (path, method, body): Promise<unknown> => {
       calls.push([path, method, body]);
-      const response = responses.shift() as T;
+      const response = responses.shift();
       if (projectId === 'change-on-response') projectId = 'project-2';
       return response;
     },
@@ -75,6 +75,15 @@ test('compiler build refuses missing project or confirmation before starting', a
   await assert.rejects(state.action.build(), /explicitly.confirm.building/);
   assert.equal(state.calls.length, 0);
   assert.equal(state.state().pending, false);
+});
+
+test('compiler build rejects malformed response and always restores controls', async () => {
+  const state = fixture();
+  state.responses.push({ candidate_id: 'candidate-1', revision: -1, validation: {} });
+  await assert.rejects(state.action.build(), /missing required fields/);
+  assert.equal(state.state().revision, 8);
+  assert.equal(state.state().pending, false);
+  assert.equal(state.state().confirmed, true);
 });
 
 test('compiler build discards results after project selection changes', async () => {

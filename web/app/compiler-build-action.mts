@@ -19,13 +19,33 @@ interface CompilerBuildActionDependencies {
   bindValidation(render: () => string): void;
   translate(key: string, values?: Record<string, string | number>): string;
   localizedError(render: () => string): Error;
-  api<T>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T>;
+  api(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<unknown>;
   run(operation: () => Promise<void>, isCurrent: () => boolean): unknown;
   onCompiled(result: CompilerBuildResult, isCurrent: () => boolean): void;
   report(render: () => string): void;
 }
 
 export function createCompilerBuildAction(dependencies: CompilerBuildActionDependencies) {
+  function buildResult(value: unknown): CompilerBuildResult {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new TypeError('Compiler build response must be an object.');
+    }
+    const result = value as Record<string, unknown>;
+    if (typeof result['candidate_id'] !== 'string' || result['candidate_id'].length === 0
+      || typeof result['revision'] !== 'number' || !Number.isSafeInteger(result['revision']) || result['revision'] < 0
+      || !Object.hasOwn(result, 'validation')) {
+      throw new TypeError('Compiler build response is missing required fields.');
+    }
+    const artifacts = result['artifacts'];
+    if (artifacts !== undefined && (typeof artifacts !== 'object' || artifacts === null || Array.isArray(artifacts)
+      || !Object.values(artifacts).every(item => typeof item === 'object' && item !== null
+        && typeof (item as Record<string, unknown>)['url'] === 'string'
+        && typeof (item as Record<string, unknown>)['sha256'] === 'string'))) {
+      throw new TypeError('Compiler build artifacts response is invalid.');
+    }
+    return value as CompilerBuildResult;
+  }
+
   async function build(): Promise<void> {
     if (dependencies.pending()) return;
     const projectId = dependencies.projectId();
@@ -43,11 +63,11 @@ export function createCompilerBuildAction(dependencies: CompilerBuildActionDepen
       dependencies.refreshControls();
       dependencies.bindValidation(() => dependencies.translate('compiler.building'));
       try {
-        const result = await dependencies.api<CompilerBuildResult>(`/projects/${projectId}/cad/compile`, 'POST', {
+        const result = buildResult(await dependencies.api(`/projects/${projectId}/cad/compile`, 'POST', {
           expected_revision: dependencies.revision(),
           cad_ir: cadIr,
           user_confirmed: true,
-        });
+        }));
         if (!isCurrent()) return;
         dependencies.updateRevision(result.revision);
         dependencies.setConfirmed(false);

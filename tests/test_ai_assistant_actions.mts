@@ -30,9 +30,9 @@ function fixture() {
     projectErrorMessage: error => error instanceof Error ? error.message : 'unknown error',
     report: render => reports.push(render()),
     localizedError: render => new Error(render()),
-    api: async <T,>(path: string, method?: string, body?: unknown): Promise<T> => {
+    api: async (path, method, body): Promise<unknown> => {
       calls.push([path, method, body]);
-      return responses.shift() as T;
+      return responses.shift();
     },
     projectId: () => projectId,
     assetId: () => assetId,
@@ -118,4 +118,19 @@ test('repair reports missing inputs and applies only explicit repaired parameter
   assert.equal(state.values.get('value-height'), '8');
   assert.match(state.text.get('ai-report') ?? '', /PROPOSAL/);
   assert.match(state.reports[1] ?? '', /correction.proposed/);
+});
+
+test('AI actions reject malformed responses before using their fields', async () => {
+  const state = fixture();
+  state.responses.push({ models: [{ model_id: 3, runtime: 'ollama' }], active_model: 'local-1' }, { tools_count: 0 });
+  await state.actions.checkStatus();
+  assert.match(state.text.get('ai-report') ?? '', /invalid/);
+  assert.deepEqual(state.models, []);
+
+  state.responses.push({ family: 4, confidence: 0.9 });
+  await assert.rejects(state.actions.interpret(), /invalid/);
+
+  state.responses.push({ status: 'PROPOSAL', repaired_parameters: { radius: Infinity } });
+  await assert.rejects(state.actions.repair(), /invalid/);
+  assert.equal(state.values.get('value-radius'), '4');
 });
