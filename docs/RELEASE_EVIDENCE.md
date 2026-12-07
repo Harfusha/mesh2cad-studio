@@ -1906,3 +1906,16 @@ On exact source HEAD `4f10bfdbc4cd3dc14185f017b16a91521cf98ef1`, the backend reg
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `4f10bfd`
 
 On exact source HEAD `4f10bfdbc4cd3dc14185f017b16a91521cf98ef1`, the full-package strict run found **1,881 errors across 58 of 199 source files**, down from 1,886 across 59 files at `c83ffad`.
+
+## Adaptive validation added to strict mypy — 2026-12-07 — `5c13971`
+
+On exact source HEAD `5c13971fdb935975dc653aeaa2c89664da77b4b4`, validation now types NumPy hashing through its contiguous buffer, narrows STEP round-trip values before volume access, and converts SciPy/native distance results to float64 arrays. These changes preserve hashes, validation thresholds and geometry comparisons. CI strict typing covers the full decision package, evidence map, checkpoint, pipeline, backend registry, photogrammetry backend and validation module.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py scan2cad_recovery/adaptive/backends/registry.py scan2cad_recovery/adaptive/backends/photogrammetry_backend.py scan2cad_recovery/adaptive/validation.py`: **passed**, twelve source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_validation_snapshot_hash.py tests/test_validation_surface_distance_precision.py tests/test_validation_threshold_precision.py tests/test_qef_topology_validation.py tests/test_audit_findings_regressions.py::test_f077_independent_holdout_and_lineage_invalidation`: **16 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/validation.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,866 errors across 56 of 199 source files**, down from 1,874 across 57 files at `4f10bfd`.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `5c13971`
+
+On exact source HEAD `5c13971fdb935975dc653aeaa2c89664da77b4b4`, the full-package strict run found **1,866 errors across 56 of 199 source files**, down from 1,874 across 57 files at `4f10bfd`.
