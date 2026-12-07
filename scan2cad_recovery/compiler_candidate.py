@@ -152,4 +152,7 @@ def checked_compiler_lineage_from_store(
             store.verify_checked(project_id, row["relative_path"], row["sha256"])
     if not checked_compiler_origin(candidate_id, kinds, docs):
         raise Corrupt("CANDIDATE_PROVENANCE_MISMATCH")
-    return docs["lineage.json"]
+    lineage = docs["lineage.json"]
+    if not isinstance(lineage, dict):
+        raise Corrupt("CANDIDATE_PROVENANCE_MISMATCH")
+    return lineage
