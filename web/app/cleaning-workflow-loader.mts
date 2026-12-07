@@ -1,3 +1,5 @@
+import { parseCleaningExclusions, type CleaningExclusion } from "./cleaning-exclusions.mjs";
+
 const RESTORABLE_CLEANING_KINDS = [
   "MANUAL_FIXTURE_CUT",
   "MANUAL_FIXTURE_REGION",
@@ -9,6 +11,7 @@ const RESTORABLE_CLEANING_KINDS = [
 ] as const;
 
 export type CleaningWorkflowKind = typeof RESTORABLE_CLEANING_KINDS[number];
+export type CleaningWorkflowPayload = Record<string, unknown> & { excluded_regions: CleaningExclusion[] };
 
 export interface CleaningWorkflowAsset {
   asset_id: string;
@@ -20,7 +23,7 @@ export interface CleaningWorkflowAsset {
 export interface CleaningWorkflowRestorePlan {
   projectId: string;
   stored: Record<string, unknown>;
-  payload: Record<string, unknown>;
+  payload: CleaningWorkflowPayload;
   kind: CleaningWorkflowKind;
   asset: CleaningWorkflowAsset;
 }
@@ -61,7 +64,13 @@ export function createCleaningWorkflowLoader(deps: CleaningWorkflowLoaderDepende
 
     const stored = isRecord(storedValue) ? storedValue : {};
     const payloadValue = stored["proposal"];
-    const payload = isRecord(payloadValue) ? payloadValue : {};
+    const rawPayload = isRecord(payloadValue) ? payloadValue : {};
+    const rawExclusions = rawPayload["excluded_regions"];
+    const excludedRegions = rawExclusions === undefined ? [] : parseCleaningExclusions(rawExclusions);
+    if (!excludedRegions) {
+      throw deps.localizedError(() => deps.translate("app.openCleaningWorkflow.this.proposal.can.no.longer.be.opened.for"));
+    }
+    const payload: CleaningWorkflowPayload = { ...rawPayload, excluded_regions: excludedRegions };
     const kind = payload["kind"];
     if (Boolean(payload["candidate_id"]) || !isCleaningWorkflowKind(kind)) {
       throw deps.localizedError(() => deps.translate("app.openCleaningWorkflow.this.proposal.can.no.longer.be.opened.for"));

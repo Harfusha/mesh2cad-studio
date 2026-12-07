@@ -1,4 +1,5 @@
 import type { CleaningWorkflowKind, CleaningWorkflowRestorePlan } from "./cleaning-workflow-loader.mjs";
+import type { CleaningExclusion } from "./cleaning-exclusions.mjs";
 
 export type CleaningMode = "manual" | "region" | "fixture" | "outlier" | "symmetry";
 export type SymmetryWorkflowKind = Extract<CleaningWorkflowKind, "MIRROR_PLANE" | "MIRROR_CROSS" | "ROTATIONAL_AXIS">;
@@ -23,7 +24,7 @@ export interface CleaningWorkflowRestorerDependencies {
   resume(projectId: string, workflowId: string, revision: number): Promise<unknown>;
   mergeResume(resumed: unknown, payload: Record<string, unknown>): Record<string, unknown>;
   updateRevision(revision: unknown): void;
-  setExclusions(payload: Record<string, unknown>): void;
+  setExclusions(exclusions: readonly CleaningExclusion[]): void;
   showRechecking(): void;
   clearReviewConfirmation(): void;
   appendPreviewUnavailable(): void;
@@ -74,7 +75,7 @@ export function createCleaningWorkflowRestorer(deps: CleaningWorkflowRestorerDep
       return;
     }
 
-    deps.setExclusions(payload);
+    deps.setExclusions(payload["excluded_regions"]);
     deps.showRechecking();
     const resumed = await deps.resume(projectId, workflowId, deps.revision());
     if (!deps.projectMatches(projectId)) return;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCleaningWorkflowLoader, type CleaningWorkflowAsset, type CleaningWorkflowLoaderDependencies } from "../web/app/cleaning-workflow-loader.mts";
+import { createCleaningWorkflowLoader } from "../web/dist/app/cleaning-workflow-loader.mjs";
+import type { CleaningWorkflowAsset, CleaningWorkflowLoaderDependencies } from "../web/app/cleaning-workflow-loader.mts";
 
 function harness(overrides: Partial<CleaningWorkflowLoaderDependencies> = {}) {
   const events: string[] = [];
@@ -50,4 +51,14 @@ test("rejects candidates and manual regions from derived assets", async () => {
     isOriginalRawAsset: () => false,
   });
   await assert.rejects(derived.load("workflow-a"), /regions.can.only.be.edited/i);
+});
+
+test("rejects malformed exclusion geometry before loading the source asset", async () => {
+  const subject = harness({
+    readWorkflow: async () => ({
+      proposal: { kind: "MIRROR_PLANE", asset_id: "asset-a", excluded_regions: [{ center: [1, Number.NaN, 3], radius: 2 }] },
+    }),
+  });
+  await assert.rejects(subject.load("workflow-a"), /this.proposal.can.no.longer.be.opened/i);
+  assert.deepEqual(subject.events, ["invalidate", "clear-exclusions"]);
 });

@@ -1761,7 +1761,8 @@ if ($('copilot-input')) $('copilot-input').onkeydown = (e) => {
  if (e.key === 'Enter') sendCopilotMessage();
 };
 
-/** @type {{axisOrigin:unknown;axisDirection:unknown;crossNormals:unknown;basePlanePoint:unknown;basePlaneNormal:unknown;exclusions:unknown[];axisDirty:boolean}} */
+/** @typedef {import('./dist/app/cleaning-exclusions.mjs').CleaningExclusion} CleaningExclusion */
+/** @type {{axisOrigin:unknown;axisDirection:unknown;crossNormals:unknown;basePlanePoint:unknown;basePlaneNormal:unknown;exclusions:CleaningExclusion[];axisDirty:boolean}} */
 const cleanState={axisOrigin:null,axisDirection:null,crossNormals:null,basePlanePoint:null,basePlaneNormal:null,exclusions:[],axisDirty:false};
 function resetSymmetryMap(){
  resetSymmetryMapModule($('clean-symmetry-map-confirm'),window.scan2cadViewer);
@@ -2067,7 +2068,7 @@ const restoreCleaningWorkflow=createCleaningWorkflowRestorer({
  previewUnavailableError:()=>localizedError(()=>(t("app.openCleaningWorkflow.the.source.scan.s.3d.preview.is.unavailable"))),
  resume:(projectId,workflowId,expectedRevision)=>api(`/projects/${projectId}/scan-cleaning/${workflowId}/resume`,'POST',{expected_revision:expectedRevision}),
  mergeResume:mergeCleaningResumeResult,updateRevision,
- setExclusions:payload=>{cleanState.exclusions=Array.isArray(payload['excluded_regions'])?payload['excluded_regions'].map(x=>({center:[...x.center],radius:x.radius})):[];},
+ setExclusions:regions=>{cleanState.exclusions=regions.map(({center,radius})=>({center:[...center],radius}));},
  showRechecking:()=>{renderCleaningExclusions();bindText($('clean-review'),()=>t("app.openCleaningWorkflow.checking.the.proposal.against.the.current.scan.again"));},
  clearReviewConfirmation:()=>{$('clean-confirm-wrap').hidden=true;$('clean-confirm').checked=false;$('clean-confirm-faces').checked=false;$('clean-accept').disabled=true;},
  appendPreviewUnavailable:()=>appendText($('clean-review'),()=>t("app.openCleaningWorkflow.the.3d.preview.could.not.be.loaded.so")),

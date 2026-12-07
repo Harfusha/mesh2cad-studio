@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   renderCleaningExclusions,
   selectedCleaningExclusions,
+  parseCleaningExclusions,
   type CleaningExclusion,
 } from '../web/app/cleaning-exclusions.mts';
 
@@ -33,6 +34,14 @@ test('copies exclusion centers without sharing the mutable coordinates', () => {
   const copy = selectedCleaningExclusions(source);
   copy[0]!.center[0] = 9;
   assert.deepEqual(source[0], { center: [1, 2, 3], radius: 4 });
+});
+
+test('parses only finite positive-radius exclusion geometry', () => {
+  assert.deepEqual(parseCleaningExclusions([{ center: [1, 2, 3], radius: 4 }]), [{ center: [1, 2, 3], radius: 4 }]);
+  assert.equal(parseCleaningExclusions([{ center: [1, Number.NaN, 3], radius: 4 }]), null);
+  assert.equal(parseCleaningExclusions([{ center: [1, 2, Number.POSITIVE_INFINITY], radius: 4 }]), null);
+  assert.equal(parseCleaningExclusions([{ center: [1, 2], radius: 4 }]), null);
+  assert.equal(parseCleaningExclusions([{ center: [1, 2, 3], radius: 0 }]), null);
 });
 
 test('renders accessible localized exclusions and removes the selected region', () => {

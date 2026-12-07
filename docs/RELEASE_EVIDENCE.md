@@ -796,4 +796,13 @@ Follow-up on `19c8812309c725b926d1939ea557f5d193db5bbc` (dirty shared master wor
 
 Validation used the dirty shared master worktree; other owners' files remained unstaged. The strict check is still failing, and no browser, Python, Unity, OCP stress or headset acceptance was performed in this follow-up.
 
+Follow-up on `149a4eaacb1ed16ba2c07647b860a0492e63223c` (dirty shared master worktree): validate restored cleaning exclusion geometry before selecting its asset or resuming the workflow; only three finite coordinates and a finite positive radius are accepted. The loader regression was RED before the validation and now fails closed without loading assets. The app keeps typed copies of validated regions.
+
+- `npm run typecheck`: passed.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_cleaning_exclusions.mts tests/test_cleaning_workflow_loader.mts tests/test_cleaning_workflow_restorer.mts`: **11 passed**.
+- `npm run test:typescript`: **742 passed, 0 failed, 0 skipped** (includes build).
+- Strict `checkJs` on `web/app.js` with `--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature`: **97 errors remain**, down from 98 on the preceding checkpoint.
+
+Validation used the dirty shared master worktree; other owners' files remained unstaged. Full strict `checkJs`, browser, Python, Unity, OCP stress and headset acceptance remain open.
+
 
