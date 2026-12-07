@@ -1999,6 +1999,20 @@ On exact source HEAD `fdebcbc61b3f7235b69c8bbf4b708c59e8ac6da8`, acceptance geom
 
 On exact source HEAD `fdebcbc61b3f7235b69c8bbf4b708c59e8ac6da8`, the full-package strict run found **1,749 errors across 48 of 199 source files**, down from 1,755 across 49 files at `793b97f`.
 
+## Automatic cleaning added to strict mypy — 2026-12-07 — `d5f9a68`
+
+On exact source HEAD `d5f9a683d5d57b66dc7e6d0e454f207ef99a0ef5`, automatic cleaning's native/Python boundary-loop map shares an explicit type across both implementations, and its symmetry diagnostics declare their mixed payload. SciPy's untyped imports are suppressed only for this module. The strict check is a dedicated CI step; cleaning thresholds and mesh output are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/auto_cleaning.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_auto_cleaning.py tests/test_mesh_boundary_rust.py tests/test_scan_cleaning.py`: **49 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/auto_cleaning.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,743 errors across 47 of 199 source files**, down from 1,749 across 48 files at `fdebcbc`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `d5f9a68`
+
+On exact source HEAD `d5f9a683d5d57b66dc7e6d0e454f207ef99a0ef5`, the full-package strict run found **1,743 errors across 47 of 199 source files**, down from 1,749 across 48 files at `fdebcbc`.
+
 ## Command launcher added to strict mypy — 2026-12-07 — `d6415d9`
 
 On exact source HEAD `d6415d9aece61a956e929fabd7f7dd4cffe6dc8c`, the explicit `server`, `reconstruct` and `workflow` dispatch entrypoint is covered by the general CI strict selection. Locally typed callable boundaries constrain the existing untyped server and reconstruction CLI imports; the server's `None` return continues to map to exit code 0.
