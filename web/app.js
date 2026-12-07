@@ -19,6 +19,7 @@ import { createConstraintActions } from './dist/app/constraint-actions.mjs';
 import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs';
 import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
+import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -861,19 +862,14 @@ const analysisActions=createAnalysisActions({
 });
 $('analyze').onclick=()=>run(analysisActions.analyze);
 $('load-proposal').onclick=()=>run(analysisActions.loadProposal);
-$('build').onclick=()=>run(async()=>{
- if(!state.proposal||!$('cad-confirm').checked)throw localizedError(()=>(t("app.module.confirm.the.topology.and.dimensions")));
- const params={};for(const k of (usesStoredProposalIr(state.proposal.family)?[]:parameterKeys(state.proposal.family))){params[k]=Number($('value-'+k).value);
-   if(!Number.isFinite(params[k])||params[k]<=0)throw localizedError(()=>(t("app.module.invalid.value")+k))}
- const endpoint=usesStoredProposalIr(state.proposal.family)?'cad/build/parametric-family':(state.proposal.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'cad/build/sleeve':(state.proposal.family==='ANGLE_BRACKET_L'?'cad/build/bracket':(state.proposal.family==='GENERAL_ARBITRARY'?'cad/build/general':'cad/build')));
- const doc=await api(`/projects/${state.project.id}/${endpoint}`,'POST',{
-   expected_revision:revision(),asset_id:state.asset.asset_id,proposal_id:state.proposal.proposal_id,
-   user_confirmed:true,...(usesStoredProposalIr(state.proposal.family)?{family:state.proposal.family}:params)});
- updateRevision(doc.revision);$('cad-confirm').checked=false;
- bindText($('validation'),()=>JSON.stringify(doc.validation,null,2));
- showDownloads(doc.artifacts);await refreshCandidates();
- report(()=>t("app.module.step.export.and.reimport.completed.surface.observation.evidence"));
+const cadBuildAction=createCadBuildAction({
+ projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,projectGeneration:()=>projectSelectionGeneration,
+ proposal:()=>state.proposal,confirmed:()=>$('cad-confirm').checked,value:key=>$('value-'+key).value,
+ parameterKeys,usesStoredProposalIr,revision,updateRevision,clearConfirmation:()=>{$('cad-confirm').checked=false;},api,
+ bindValidation:render=>bindText($('validation'),render),showDownloads,refreshCandidates,
+ translate:key=>t(key),report,localizedError,
 });
+$('build').onclick=()=>run(cadBuildAction.build);
 $('load-exports').onclick=()=>run(async()=>{
   const projectId=state.project?.id,candidateId=$('candidate-list').value;
   const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;

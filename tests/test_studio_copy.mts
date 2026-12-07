@@ -15,6 +15,7 @@ const { createApiClient } = await import(new URL("../web/dist/app/api-client.mjs
 
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
+const cadBuildActionSource = readFileSync(path.resolve("web/app/cad-build-action.mts"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
 const multiscanUploader = readFileSync(path.resolve("web/app/multiscan-uploader.mts"), "utf8");
 const cleaningSectorReview = readFileSync(path.resolve("web/app/cleaning-sector-review.mts"), "utf8");
@@ -157,8 +158,8 @@ test('parametric shaft flange and elbow use the stored proposal IR build route',
   for (const family of ['STEPPED_ROTARY_SHAFT', 'CIRCULAR_FLANGE_BOLT_CIRCLE', 'SWEPT_PIPE_ELBOW']) {
     assert.match(studio, new RegExp(`<option value="${family}"[^>]*>`));
   }
-  assert.match(app, /cad\/build\/parametric-family/);
-  assert.match(app, /usesStoredProposalIr\(state\.proposal\.family\)/);
+  assert.match(cadBuildActionSource, /cad\/build\/parametric-family/);
+  assert.match(cadBuildActionSource, /usesStoredProposalIr\(proposal\.family\)/);
 });
 
 test('upload and code compilation guard every awaited result with the captured selection', () => {
