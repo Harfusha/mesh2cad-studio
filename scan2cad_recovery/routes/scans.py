@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 from pathlib import Path
+from typing import Any, cast
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -49,7 +50,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         status_code=201,
         dependencies=[Depends(context.auth)],
     )
-    def register_frame(pid: str, body: ConfirmFrame):
+    def register_frame(pid: str, body: ConfirmFrame) -> dict[str, Any]:
         """Review-only human confirmation of SCAN_CALIBRATED -> PART_LOCAL.
 
         A frame is immutable per imported asset and has no side effects on RAW.
@@ -138,7 +139,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
     @router.get(
         "/api/v1/projects/{pid}/frame/{asset_id}", dependencies=[Depends(context.auth)]
     )
-    def registration_detail(pid: str, asset_id: str):
+    def registration_detail(pid: str, asset_id: str) -> dict[str, Any]:
         with store.connect() as connection:
             asset = store.row(connection, "assets", asset_id, pid)
             calibration = connection.execute(
@@ -165,7 +166,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/frame/{asset_id}/propose",
         dependencies=[Depends(context.auth)],
     )
-    def propose_frame(pid: str, asset_id: str):
+    def propose_frame(pid: str, asset_id: str) -> dict[str, Any]:
         with store.connect() as connection:
             asset = store.row(connection, "assets", asset_id, pid)
             calibration = connection.execute(
@@ -184,7 +185,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
     @router.post(
         "/api/v1/projects/{pid}/multiscan/propose", dependencies=[Depends(context.auth)]
     )
-    def multiscan_propose(pid: str, body: dict):
+    def multiscan_propose(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         try:
             return propose_multiscan(
                 store,
@@ -198,7 +199,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
     @router.get(
         "/api/v1/projects/{pid}/multiscan", dependencies=[Depends(context.auth)]
     )
-    def list_confirmed_multiscan(pid: str):
+    def list_confirmed_multiscan(pid: str) -> dict[str, Any]:
         with store.connect() as connection:
             store.project(connection, pid)
             rows = connection.execute(
@@ -231,14 +232,16 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/multiscan/{workflow_id}",
         dependencies=[Depends(context.auth)],
     )
-    def multiscan_get(pid: str, workflow_id: str):
+    def multiscan_get(pid: str, workflow_id: str) -> dict[str, Any]:
         return multiscan_status(store, pid, workflow_id)
 
     @router.get(
         "/api/v1/projects/{pid}/multiscan/{workflow_id}/preview",
         dependencies=[Depends(context.auth)],
     )
-    def multiscan_preview_get(pid: str, workflow_id: str, mode: str = Query("current")):
+    def multiscan_preview_get(
+        pid: str, workflow_id: str, mode: str = Query("current")
+    ) -> dict[str, Any]:
         try:
             return multiscan_preview(store, pid, workflow_id, mode=mode)
         except ValueError as exc:
@@ -248,13 +251,15 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/multiscan/{workflow_id}/adjust",
         dependencies=[Depends(context.auth)],
     )
-    def multiscan_adjust_post(pid: str, workflow_id: str, body: dict):
+    def multiscan_adjust_post(
+        pid: str, workflow_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         result = multiscan_adjust(
             store,
             pid,
             workflow_id,
             int(body.get("expected_revision", -1)),
-            body.get("asset_id"),
+            cast(str, body.get("asset_id")),
             body.get("rotation_delta_deg"),
             body.get("translation_delta"),
             reset_to_proposal=body.get("reset_to_proposal", False),
@@ -269,7 +274,9 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/multiscan/{workflow_id}/confirm",
         dependencies=[Depends(context.auth)],
     )
-    def multiscan_confirm(pid: str, workflow_id: str, body: dict):
+    def multiscan_confirm(
+        pid: str, workflow_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         result = confirm_multiscan(
             store,
             pid,
@@ -286,7 +293,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
     @router.post(
         "/api/v1/projects/{pid}/calibrate", dependencies=[Depends(context.auth)]
     )
-    def calibrate(pid: str, body: Calibrate):
+    def calibrate(pid: str, body: Calibrate) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CALIBRATION_CONFIRMATION_REQUIRED")
         if reference_is_estimated(body.reference_id):
@@ -342,7 +349,9 @@ def create_scan_router(context: ApiContext) -> APIRouter:
     @router.post(
         "/api/v1/projects/{pid}/calibrate/shared", dependencies=[Depends(context.auth)]
     )
-    def calibrate_shared_scale(pid: str, body: SharedScaleCalibration):
+    def calibrate_shared_scale(
+        pid: str, body: SharedScaleCalibration
+    ) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("SHARED_SCALE_CONFIRMATION_REQUIRED")
         if body.source_asset_id in body.target_asset_ids:
@@ -423,7 +432,9 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/calibrate/references",
         dependencies=[Depends(context.auth)],
     )
-    def calibrate_references(pid: str, body: MultiCalibrate):
+    def calibrate_references(
+        pid: str, body: MultiCalibrate
+    ) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CALIBRATION_CONFIRMATION_REQUIRED")
         try:
@@ -471,7 +482,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         "/api/v1/projects/{pid}/calibration/{asset_id}",
         dependencies=[Depends(context.auth)],
     )
-    def calibration_detail(pid: str, asset_id: str):
+    def calibration_detail(pid: str, asset_id: str) -> dict[str, Any]:
         with store.connect() as connection:
             store.row(connection, "assets", asset_id, pid)
             row = connection.execute(
@@ -501,7 +512,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
 
     def finish_upload(
         pid: str, expected_revision: int, filename: str, kind: str, asset_id: str, tmp_path: Path
-    ):
+    ) -> dict[str, Any]:
         try:
             validate_scan_signature(tmp_path, kind, max_bytes=MAX_BYTES)
         except UploadRejected as exc:
@@ -622,7 +633,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         request: Request,
         expected_revision: int = Query(ge=0),
         filename: str = "scan.ply",
-    ):
+    ) -> dict[str, Any]:
         if not re.fullmatch(r"[\w. -]{1,100}", filename) or filename in (".", ".."):
             raise HTTPException(422, detail={"code": "UNSAFE_FILENAME"})
         kind = filename.rsplit(".", 1)[-1].lower()
