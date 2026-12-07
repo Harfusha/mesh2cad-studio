@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
+from typing import cast
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -17,7 +19,8 @@ def main(argv: list[str] | None = None) -> int:
     if command == "server":
         from .server import main as server_main
 
-        return server_main(argv[1:]) or 0
+        server_entrypoint = cast(Callable[[list[str]], None], server_main)
+        return server_entrypoint(argv[1:]) or 0
 
     if command == "workflow":
         from .workflow_cli import main as workflow_main
@@ -26,7 +29,8 @@ def main(argv: list[str] | None = None) -> int:
 
     from .cli import main as reconstruct_main
 
-    return reconstruct_main(argv[1:])
+    reconstruct_entrypoint = cast(Callable[[list[str]], int], reconstruct_main)
+    return reconstruct_entrypoint(argv[1:])
 
 
 if __name__ == "__main__":

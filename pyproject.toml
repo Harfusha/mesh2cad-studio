@@ -119,6 +119,7 @@ module = [
     "scan2cad_recovery.adaptive.decision.local_model_client",
     "scan2cad_recovery.adaptive.decision.action_ranker",
     "scan2cad_recovery.adaptive.decision.tabular_predictor",
+    "scan2cad_recovery.launcher",
     "scan2cad_recovery.analysis_worker",
     "scan2cad_recovery.assembly_separator",
     "scan2cad_recovery.auto_family_classifier",
