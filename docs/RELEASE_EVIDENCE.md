@@ -887,7 +887,8 @@ On local `master` at `504677b8877eac0c158cc1b45619e7c00d0685e6`, migrate the aut
 - Node syntax validation for generated JavaScript and module assets: **187 passed**.
 - Focused Python package-resource/runtime-inventory/guided-GUI/HTTP-session/multiscan-reload tests: **9 passed**, one upstream Starlette/httpx warning.
 - Fresh wheel build followed by package-asset validation: **1 passed**, one upstream Starlette/httpx warning.
+- Cross-client stage-sync source checks on the following documentation checkpoint `2fd6a33682022a0745bf9a394c3f4610e75ef3ec`: TypeScript `tests/test_studio_stage_sync.mts` **6 passed**; `tests/test_pcvr_static_contracts.py tests/test_studio_locale_packaging.py tests/test_studio_stage_api.py` **76 passed**, one upstream warning.
 
-The full browser-marked Python suite was interrupted before a report; it is not a pass. No full Python suite, installer acceptance, Unity build/runtime, OCP load/cancel test, or headset/physical metrology acceptance was performed for this checkpoint. The worktree contains unrelated dirty files from other owners; they were not included in the source commit.
+These are source/API contract checks, not a live browser-to-Unity stage-sync run. The full browser-marked Python suite was interrupted before a report; it is not a pass. No full Python suite, installer acceptance, Unity build/runtime, OCP load/cancel test, or headset/physical metrology acceptance was performed for this checkpoint. The worktree contains unrelated dirty files from other owners; they were not included in the source commits.
 
 
