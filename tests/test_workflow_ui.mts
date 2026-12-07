@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderWorkflowState } from "../web/dist/app/workflow-ui.mjs";
+import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState, renderWorkflowState } from "../web/dist/app/workflow-ui.mjs";
 import { deriveWorkflow } from "../web/dist/app/workflow.mjs";
 
 type FakeElement = {
@@ -124,6 +124,46 @@ test("workflow readiness reads scale presets and custom scale visibility", () =>
   assert.equal(deriveWorkflowReadinessFromStudio(document, state).canPrepare, false);
   customScalePanel.hidden = false;
   assert.equal(deriveWorkflowReadinessFromStudio(document, state).canPrepare, true);
+});
+
+test("studio preflight shows the selected scan, confirmed scale and design mode", () => {
+  const elements = new Map<string, FakeElement>();
+  const get = (id: string): FakeElement => {
+    let found = elements.get(id);
+    if (!found) { found = element(id); elements.set(id, found); }
+    return found;
+  };
+  const document = {
+    getElementById() { return null; },
+    querySelector(selector: string) {
+      return selector === '.scale-preset-btn[aria-pressed="true"]' ? {} : null;
+    },
+  } as unknown as Document;
+  const labels = new Map<string, string>();
+  const translate = (key: string, values?: Record<string, string | number>) => `${key}:${values?.['scale'] ?? ''}`;
+
+  renderStudioWorkflowState({
+    document,
+    state: {
+      project: { id: 'project' },
+      asset: { asset_id: 'scan', source_kind: 'ORIGINAL_RAW', calibrated: true,
+        original_name: 'housing.ply', scale_mm_per_source_unit: 2.5 },
+      cadReconstructionAvailable: true,
+    },
+    currentStep: 3,
+    reconstructionJobTitles: new Map(),
+    locale: () => 'en-US',
+    element: id => get(id) as unknown as HTMLElement,
+    translate,
+    bindText(target, renderText) { if (target) labels.set((target as HTMLElement & { id: string }).id, renderText()); },
+    bindAttribute() {},
+    designIntentEnabled: () => true,
+  });
+
+  assert.equal(get('wizard-build-preflight').hidden, false);
+  assert.equal(labels.get('wizard-build-source'), 'housing.ply');
+  assert.equal(labels.get('wizard-build-scale'), 'workflow.preflightScaleValue:2.5');
+  assert.equal(labels.get('wizard-build-mode'), 'workflow.preflightStandard:');
 });
 
 test("step navigation hides other views, refreshes state and restores focus", () => {

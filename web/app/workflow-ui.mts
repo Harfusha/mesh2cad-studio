@@ -30,9 +30,50 @@ export interface WorkflowUiDependencies {
   reconstructionJob?: WorkflowUiState['reconstructionJob'];
   workflowBusy?: boolean;
   element: (id: string) => HTMLElement | null;
-  translate: (key: string) => string;
+  translate: (key: string, values?: Record<string, string | number>) => string;
   bindText: (element: Element | null | undefined, text: () => string) => void;
   bindAttribute: (element: Element | null | undefined, name: string, text: () => string) => void;
+}
+
+type StudioWorkflowState = Omit<WorkflowState, 'asset'> & {
+  asset?: (NonNullable<WorkflowState['asset']> & {
+    original_name?: string;
+    scale_mm_per_source_unit?: number;
+  }) | null;
+};
+
+export interface StudioWorkflowDependencies extends Omit<WorkflowUiDependencies, 'workflow'> {
+  document: Document;
+  state: StudioWorkflowState;
+  locale(): string;
+  designIntentEnabled(): boolean;
+}
+
+export function renderStudioWorkflowState(deps: StudioWorkflowDependencies): void {
+  const workflow = deriveWorkflowReadinessFromStudio(deps.document, deps.state);
+  const preflight = deps.element('wizard-build-preflight');
+  if (preflight) {
+    preflight.hidden = deps.currentStep !== 3 || !workflow.calibrated;
+    const scale = Number(deps.state.asset?.scale_mm_per_source_unit);
+    deps.bindText(deps.element('wizard-build-source'), () => String(deps.state.asset?.original_name || deps.translate('workflow.preflightScan')));
+    deps.bindText(deps.element('wizard-build-scale'), () => Number.isFinite(scale) && scale > 0
+      ? deps.translate('workflow.preflightScaleValue', { scale: scale.toLocaleString(deps.locale(), { maximumSignificantDigits: 6 }) })
+      : deps.translate('workflow.preflightConfirmed'));
+    deps.bindText(deps.element('wizard-build-mode'), () => deps.translate(
+      deps.designIntentEnabled() ? 'workflow.preflightStandard' : 'workflow.preflightAutomatic',
+    ));
+  }
+  renderWorkflowState({
+    workflow,
+    currentStep: deps.currentStep,
+    reconstructionJobTitles: deps.reconstructionJobTitles,
+    reconstructionJob: deps.state.reconstructionJob,
+    workflowBusy: deps.state.workflowBusy === true,
+    element: deps.element,
+    translate: key => deps.translate(key),
+    bindText: deps.bindText,
+    bindAttribute: deps.bindAttribute,
+  });
 }
 
 export interface WorkflowStepNavigatorDependencies {

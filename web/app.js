@@ -40,7 +40,7 @@ import { renderDraft as renderDraftModule } from './dist/app/draft-renderer.mjs'
 import { mergeCleaningResumeResult } from './dist/cleaning-resume.mjs';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage, syncWorkspaceProjectVisibility } from './dist/app/layout.mjs';
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
-import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
+import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
 import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES, RECONSTRUCTION_STAGE_KEYS } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
@@ -1291,16 +1291,11 @@ controls();
    INTEGROVANÝ PRŮVODCE SCAN-TO-CAD
    ======================================================== */
 function renderWorkflowState() {
- const workflow=deriveWorkflowReadinessFromStudio(document,state);
- const preflight=$('wizard-build-preflight');
- if(preflight){
-  preflight.hidden=currentWizardStep!==3||!workflow.calibrated;
-  const scale=Number(state.asset?.scale_mm_per_source_unit);
-  bindText($('wizard-build-source'),()=>String(state.asset?.original_name||t('workflow.preflightScan')));
-  bindText($('wizard-build-scale'),()=>Number.isFinite(scale)&&scale>0?t('workflow.preflightScaleValue',{scale:scale.toLocaleString(getIntlLocale(),{maximumSignificantDigits:6})}):t('workflow.preflightConfirmed'));
-  bindText($('wizard-build-mode'),()=>t($('wizard-design-intent')?.checked?'workflow.preflightStandard':'workflow.preflightAutomatic'));
- }
- renderWorkflowUi({workflow,currentStep:currentWizardStep,reconstructionJobTitles:RECONSTRUCTION_JOB_TITLES,reconstructionJob:state.reconstructionJob,workflowBusy:state.workflowBusy,element:id=>$(id),translate:key=>t(key),bindText,bindAttribute});
+ renderWorkflowUi({
+  document,state,currentStep:currentWizardStep,reconstructionJobTitles:RECONSTRUCTION_JOB_TITLES,
+  locale:getIntlLocale,element:id=>$(id),translate:(key,values)=>t(key,values),bindText,bindAttribute,
+  designIntentEnabled:()=>Boolean($('wizard-design-intent')?.checked),
+ });
 }
 function syncInspectorScrollCue(){
  const inspector=$('editor-inspector'),cue=$('editor-inspector-scroll-cue');
