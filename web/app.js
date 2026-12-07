@@ -25,6 +25,7 @@ import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
 import { createCadInspectionActions } from './dist/app/cad-inspection-actions.mjs';
+import { createWizardNewScanAction } from './dist/app/wizard-new-scan-action.mjs';
 import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
 import { createCandidateLibraryActions } from './dist/app/candidate-library-actions.mjs';
 import { createCandidateLoadAction } from './dist/app/candidate-load-action.mjs';
@@ -1651,20 +1652,14 @@ if (viewportCanvas) {
  });
 }
 
-if ($('wizard-new-scan-btn')) {
- $('wizard-new-scan-btn').onclick = () => run(async () => {
-  if ($('wizard-file-input')) $('wizard-file-input').value = '';
-  setWizardStep(1);
-  const projectId=state.project?.id,selectionGeneration=projectSelectionGeneration,savedGeneration=savedProjectGeneration;
-  if(!projectId)return;
-  const assets=await api(`/projects/${projectId}/assets`);
-  if(selectionGeneration!==projectSelectionGeneration||savedGeneration!==savedProjectGeneration||state.project?.id!==projectId)return;
-  const scans=$('wizard-scan-select');scans.replaceChildren(new Option('Vyberte sken…',''));
-  for(const asset of assets)scans.add(new Option(asset.original_name,asset.asset_id));
-  $('wizard-saved-scans').hidden=!assets.length;
-  $('wizard-open-scan').disabled=true;
- });
-}
+const wizardNewScan=createWizardNewScanAction({
+ projectId:()=>state.project?.id,selectionGeneration:()=>projectSelectionGeneration,savedGeneration:()=>savedProjectGeneration,
+ currentProjectId:()=>state.project?.id,setWizardStep,clearFile:()=>{const input=$('wizard-file-input');if(input instanceof HTMLInputElement)input.value='';},
+ readAssets:projectId=>api(`/projects/${projectId}/assets`),
+ setScans:assets=>{const scans=$('wizard-scan-select');if(!(scans instanceof HTMLSelectElement))return;scans.replaceChildren(new Option('Vyberte sken…',''));for(const asset of assets)scans.add(new Option(asset.original_name,asset.asset_id));},
+ showSavedScans:visible=>{$('wizard-saved-scans').hidden=!visible;},disableOpenScan:()=>{$('wizard-open-scan').disabled=true;},
+});
+if ($('wizard-new-scan-btn')) $('wizard-new-scan-btn').onclick=()=>run(wizardNewScan);
 if ($('wizard-inspect-cad-btn')) {
  $('wizard-inspect-cad-btn').onclick = () => {
   const canvas = $('scan-viewport');
