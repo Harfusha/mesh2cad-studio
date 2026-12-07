@@ -52,7 +52,9 @@ def _count_plane_candidate_inliers(
     return counts
 
 
-def _input_generator(points: torch.Tensor, algorithm: str, seed: Optional[int] = None):
+def _input_generator(
+    points: torch.Tensor, algorithm: str, seed: Optional[int] = None
+) -> Tuple[torch.Generator, int]:
     if seed is None:
         raw = points.detach().contiguous().cpu().numpy().tobytes()
         digest = hashlib.sha256(algorithm.encode("utf-8") + b"\0" + raw).digest()
@@ -109,7 +111,7 @@ class GPUMultiPrimitiveRANSAC:
             dist_thresh,
             normal_thresh,
         )
-        best_cand_idx = torch.argmax(inlier_counts).item()
+        best_cand_idx = int(torch.argmax(inlier_counts).item())
         best_count = inlier_counts[best_cand_idx].item()
 
         if best_count < 10:
@@ -165,7 +167,7 @@ class GPUMultiPrimitiveRANSAC:
     def fit_cylinder_batch(
         self,
         points: torch.Tensor,
-        normals: torch.Tensor,
+        normals: Optional[torch.Tensor],
         num_candidates: int = 4096,
         dist_thresh: float = 0.5,
         normal_thresh: float = 0.85,
