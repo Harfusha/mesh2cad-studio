@@ -1281,6 +1281,24 @@ On exact source HEAD `1848cddcada599503d38b4f5094cda010b5b55c7`, `uv run --locke
 
 The largest remaining groups are `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
 
+## Quest review fusion added to strict mypy — 2026-12-07 — `dc7c7fe`
+
+On exact source HEAD `dc7c7fe7ecfa410f9a282ac11c84ad0985a4c0d4`, bounded Quest review-point fusion now has strict tuple dimensions for voxel keys, stored points and heap ordering. Sampling and ranking behavior remain unchanged. The CI mypy command now checks 65 source files.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_fusion.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 65 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_fusion.py tests/test_quest_live.py tests/test_quest_in_hand.py`: **33 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_fusion.py`: **passed**.
+- Owned-file `git diff --check`: **passed**.
+
+This verifies the local software path with synthetic fixtures, not a physical headset scan.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `dc7c7fe`
+
+On exact source HEAD `dc7c7fe7ecfa410f9a282ac11c84ad0985a4c0d4`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,082 errors across 94 of 199 source files**. Selected CI typing coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
 ## Quest live WebSocket added to strict mypy — 2026-12-07 — `6545dc9`
 
 On exact source HEAD `6545dc938fe613dd7abf3a50963305cc9d90658d`, the authenticated Quest live capture WebSocket gained strict message, frame, callback and result typing. Optional capture-region keywords remain omitted when no region is supplied, preserving existing callers and test doubles. No wire schema changed.
