@@ -59,8 +59,8 @@ export interface Scan2CADAxisGizmoSpec {
   direction: readonly [number, number, number];
   gizmo: 'line' | 'cross';
   directions?: readonly [readonly [number, number, number], readonly [number, number, number]];
-  label?: string;
-  description?: string;
+  label?: string | (() => string);
+  description?: string | (() => string);
 }
 
 export type Scan2CADGhostWireframeSpec =

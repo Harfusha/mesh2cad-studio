@@ -2,8 +2,8 @@ type Point3 = [number, number, number];
 type GizmoSpec = {
   origin: Point3;
   direction: Point3;
-  gizmo: string;
-  directions?: Point3[];
+  gizmo: 'line' | 'cross';
+  directions?: readonly [Point3, Point3];
   label?: () => string;
   description?: () => string;
 };
@@ -83,14 +83,33 @@ export function createCleaningGizmoController(dependencies: GizmoDependencies): 
       }
       const origin: Point3 = axis.base.map((value, index) => value + axis.translation[index]!) as Point3;
       const direction = dependencies.rotateVector(axis.direction, axis.rotation);
-      const directions = axis.mode === 'MIRROR_CROSS'
-        ? axis.normals?.map(normal => dependencies.rotateVector(normal, axis.rotation))
-        : undefined;
-      if (axis.mode === 'MIRROR_CROSS' && !directions) return;
+      let directions: readonly [Point3, Point3] | undefined;
+      if (axis.mode === 'MIRROR_CROSS') {
+        const normals = axis.normals;
+        if (!normals || normals.length !== 2) {
+          dependencies.clearAxisGizmo();
+          return;
+        }
+        const [first, second] = normals;
+        if (!first || !second) {
+          dependencies.clearAxisGizmo();
+          return;
+        }
+        directions = [
+          dependencies.rotateVector(first, axis.rotation),
+          dependencies.rotateVector(second, axis.rotation),
+        ];
+      }
+      const gizmo = axis.mode === 'MIRROR_CROSS' ? 'cross'
+        : axis.gizmo === 'line' || axis.gizmo === 'cross' ? axis.gizmo : null;
+      if (!gizmo) {
+        dependencies.clearAxisGizmo();
+        return;
+      }
       dependencies.setAxisGizmo({
         origin,
         direction,
-        gizmo: axis.mode === 'MIRROR_CROSS' ? 'cross' : axis.gizmo,
+        gizmo,
         ...(directions ? { directions } : {}),
       }, moved => {
         if (!isFinitePoint3(moved)) return;

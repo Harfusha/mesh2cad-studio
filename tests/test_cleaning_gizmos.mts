@@ -6,7 +6,7 @@ import { createCleaningGizmoController } from '../web/app/cleaning-gizmos.mts';
 
 type Point3 = [number, number, number];
 const rounded = (point: Point3 | undefined): number[] | undefined => point?.map(value => Number(value.toFixed(12)));
-type GizmoSpec = { origin: Point3; direction: Point3; gizmo: string; directions?: Point3[]; label?: () => string; description?: () => string };
+type GizmoSpec = { origin: Point3; direction: Point3; gizmo: 'line' | 'cross'; directions?: readonly [Point3, Point3]; label?: () => string; description?: () => string };
 type AxisEdit = { base: Point3 | null; direction: Point3 | null; normals: Point3[] | null; mode: string; translation: Point3; rotation: Point3; gizmo: string };
 function fixture() {
   const manual = { active: true, fields: ['0', '0', '0', '0', '0', '2'] };
@@ -78,11 +78,29 @@ test('clears malformed manual plane and leaves incomplete cross selection unchan
   assert.equal(state.spec, before);
 });
 
+test('clears the gizmo when the rotational mode has an unsupported gizmo value', () => {
+  const { axis, state, controller } = fixture();
+  axis.mode = 'ROTATIONAL_AXIS';
+  axis.gizmo = 'unsupported';
+  controller.updateAxis();
+  assert.equal(state.spec, null);
+  assert.equal(state.clearCount, 1);
+});
+
+test('clears the cross gizmo when the proposal does not contain exactly two normals', () => {
+  const { axis, state, controller } = fixture();
+  axis.normals?.push([1, 1, 0]);
+  controller.updateAxis();
+  assert.equal(state.spec, null);
+  assert.equal(state.clearCount, 1);
+});
+
 test('loads strict gizmo controller before app and removes manual and axis calculations from JavaScript', () => {
   const html = readFileSync(path.resolve('web/index.html'), 'utf8');
   assert.equal(html.includes('dist/cleaning-gizmos.js'), false);
   const app = readFileSync(path.resolve('web/app.js'), 'utf8');
   assert.match(app, /import \{ createCleaningGizmoController \} from '\.\/dist\/app\/cleaning-gizmos\.mjs'/);
+  assert.match(app, /setAxisGizmo:\(spec,moved\)=>window\.scan2cadViewer\?\.setAxisGizmo\(spec,moved\)/);
   assert.match(app, /function updateManualCutGizmo\(\)\{\s*cleaningGizmoController\.updateManual\(\);\s*\}/);
   assert.match(app, /function updateAxisGizmoPreview\(\)\{\s*cleaningGizmoController\.updateAxis\(\);\s*\}/);
 });

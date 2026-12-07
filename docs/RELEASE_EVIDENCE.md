@@ -805,4 +805,13 @@ Follow-up on `149a4eaacb1ed16ba2c07647b860a0492e63223c` (dirty shared master wor
 
 Validation used the dirty shared master worktree; other owners' files remained unstaged. Full strict `checkJs`, browser, Python, Unity, OCP stress and headset acceptance remain open.
 
+Follow-up on `0652dcef5d347f6f176a41e2ec49381b00f57035` (dirty shared master worktree): constrain rotational gizmos to `line`/`cross`, reject cross proposals that do not contain exactly two finite directions, and resolve lazy localized accessibility labels when attributes refresh. The viewer regression was RED because a label callback itself reached the attribute; after the fix the label follows language changes.
+
+- `npm run typecheck`: passed.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_viewer_axis_gizmo.mts tests/test_cleaning_gizmos.mts`: **11 passed**.
+- `npm run test:typescript`: **745 passed, 0 failed, 0 skipped** (includes build).
+- Strict `checkJs` on `web/app.js` with `--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature`: **96 errors remain**, down from 97 on the preceding checkpoint.
+
+Validation used the dirty shared master worktree; other owners' files remained unstaged. Full strict `checkJs`, browser, Python, Unity, OCP stress and headset acceptance remain open.
+
 

@@ -39,6 +39,14 @@ function isPoint(value: unknown): value is Point3 {
 
 function copyPoint(point: Point3): Point3 { return [...point]; }
 
+function localizedText(value: unknown, fallback: () => string): () => string {
+  const render = typeof value === 'function' ? value as () => unknown : () => value;
+  return () => {
+    const text = render();
+    return typeof text === 'string' && text ? text : fallback();
+  };
+}
+
 function create(dependencies: Dependencies): Controller {
   let axisMove: ((origin: Point3) => void) | null = null;
   let pointer: { id: number; x: number; y: number } | null = null;
@@ -117,8 +125,12 @@ function create(dependencies: Dependencies): Controller {
       const onMove = typeof move === 'function' ? move as (origin: Point3) => void : null;
       axisMove = onMove;
       dependencies.setAxisGizmo(axis);
-      dependencies.bindAttribute(dependencies.axisHandle, 'aria-label', () => data['label'] || dependencies.translate('viewer.setAxisGizmo.drag.the.symmetry.axis.center'));
-      dependencies.bindAttribute(dependencies.axisOverlay, 'aria-label', () => data['description'] || dependencies.translate('viewer.setAxisGizmo.adjustable.symmetry.axis.in.the.scan.preview'));
+      dependencies.bindAttribute(dependencies.axisHandle, 'aria-label', localizedText(
+        data['label'], () => dependencies.translate('viewer.setAxisGizmo.drag.the.symmetry.axis.center'),
+      ));
+      dependencies.bindAttribute(dependencies.axisOverlay, 'aria-label', localizedText(
+        data['description'], () => dependencies.translate('viewer.setAxisGizmo.adjustable.symmetry.axis.in.the.scan.preview'),
+      ));
       dependencies.draw();
     },
     clear(): void { axisMove = null; },
