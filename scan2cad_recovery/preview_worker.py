@@ -11,6 +11,8 @@ import math
 import os
 from pathlib import Path
 import tempfile
+from collections.abc import Sequence
+from typing import Any, cast
 import numpy as np
 from .importers import load_scan, load_ply_for_preview, ScanError, MAX_BYTES
 from .frame_registration import transform_points, verify_document, RegistrationError
@@ -25,10 +27,10 @@ def preview(
     kind: str,
     scale: float,
     max_points: int,
-    registration: dict | None = None,
-    roi: dict | None = None,
+    registration: dict[str, Any] | None = None,
+    roi: dict[str, Any] | None = None,
     max_mesh_faces: int = 0,
-) -> dict:
+) -> dict[str, Any]:
     if not math.isfinite(scale) or not 0 < scale <= 1e6:
         raise ValueError("INVALID_CALIBRATION")
     if not 100 <= max_points <= 500_000:
@@ -51,14 +53,18 @@ def preview(
         # Binary STL stores three independent vertex records per triangle.
         # Welding duplicates first keeps large real-world scans below the
         # preview vertex budget while preserving their exact mesh envelope.
+        mesh: Any | None
         if preview_faces is not None:
             mesh = trimesh.Trimesh(vertices=source_points, faces=preview_faces, process=True)
         else:
-            mesh = trimesh.load(
-                path,
-                file_type=kind,
-                force="mesh" if kind in ("obj", "stl") else None,
-                process=True,
+            mesh = cast(
+                Any,
+                trimesh.load(
+                    path,
+                    file_type=kind,
+                    force="mesh" if kind in ("obj", "stl") else None,
+                    process=True,
+                ),
             )
         # PLY can contain only points; do not force an invented triangle mesh.
         if kind == "ply" and (not hasattr(mesh, "faces") or len(mesh.faces) == 0):
@@ -158,7 +164,7 @@ def preview(
     }
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", type=Path, required=True)
     ap.add_argument("--kind", choices=["ply", "obj", "stl"], required=True)
