@@ -288,7 +288,7 @@ test('single and multiple scan uploads pass a sliced file without copying it int
 
 test('stale scan uploads cannot hide a newer upload indicator', () => {
   const start = app.indexOf('function clearScanUploadProgress(generation){');
-  const end = app.indexOf('\nfunction applyProjectSnapshot', start);
+  const end = app.indexOf('\nconst applyProjectSnapshot', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const progress = { hidden: false, dataset: { uploadGeneration: '8' } };

@@ -21,6 +21,7 @@ import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createStudioState } from './dist/app/studio-state.mjs';
+import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -544,38 +545,31 @@ function clearScanUploadProgress(generation){
  if(!progress||progress.dataset.uploadGeneration!==String(generation))return;
  progress.hidden=true;delete progress.dataset.uploadGeneration;
 }
-function applyProjectSnapshot(snapshot){
- const {project,assets,candidates,photos,workflows,questions,reconstruction,job}=snapshot;
- const uploadGeneration=$('wizard-upload-progress')?.dataset.uploadGeneration;
- if(uploadGeneration!==undefined)clearScanUploadProgress(uploadGeneration);
- invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();
- projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;
- savedResumeSnapshot=null;savedItemsStatus=null;state.project=project;state.multiscan=null;
- $('compiler-downloads')?.replaceChildren();if($('compiler-validation'))bindText($('compiler-validation'),()=>'');
- state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;
- syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));clearAsset();updateRevision(project.revision);
- $('project-list').value=project.id;$('wizard-project-select').value=project.id;
- renderAssets(assets);renderCandidates(candidates);renderReferencePhotos(photos,project.id);
- setWizardStep(1);
- clearWorkflowFeedback();
- if(reconstruction&&job){
-  const jobAssetId=reconstruction.payload?.asset_id||reconstruction.asset_id;
-  const jobAsset=assets.find(asset=>asset.asset_id===jobAssetId);
-  if(jobAsset){selectAsset(jobAsset);$('asset-list').value=jobAsset.asset_id;renderCandidates(candidates);}
-  state.reconstructionJobId=reconstruction.id;
-  state.reconstructionPrompt=()=>t('app.module.reconstruction.finished.review.the.proposal.and.available.evidence');
-  renderReconstructionProgress(job);setWizardStep(3);
- }
- renderSavedItems({assets,candidates,workflows,questions,projectId:project.id});
- renderProjectsOverview(state.projects);
- if(reconstruction&&job&&ACTIVE_JOB_STATES.includes(job.status)){
-  const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
-  const sameProject=()=>state.project?.id===project.id&&projectSelectionGeneration===projectGeneration;
-  pollReconstructionJob(reconstruction.id,project.id,sameProject).then(result=>{
-   if(result&&sameProject()&&candidateSelectionGeneration===candidateGeneration)void showCandidateResult(result,state.reconstructionPrompt);
-  }).catch(error=>{if(sameProject())report(()=>projectErrorMessage(error),'error');});
- }
-}
+const applyProjectSnapshot=createProjectSnapshotApplier({
+ uploadGeneration:()=>$('wizard-upload-progress')?.dataset.uploadGeneration,
+ clearUploadProgress:clearScanUploadProgress,
+ resetCleaning:()=>{invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();},
+ advanceGenerations:()=>{projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;},
+ clearSavedState:()=>{savedResumeSnapshot=null;savedItemsStatus=null;},
+ setProject:project=>{state.project=project;},clearMultiscan:()=>{state.multiscan=null;},
+ clearCompilerState:()=>{$('compiler-downloads')?.replaceChildren();if($('compiler-validation'))bindText($('compiler-validation'),()=> '');},
+ clearPendingMultiscan:()=>{state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;},
+ syncWorkspaceVisibility:project=>syncWorkspaceProjectVisibility(document,project,bindText,key=>t(key)),
+ clearAsset,updateRevision,
+ setProjectSelectors:id=>{$('project-list').value=id;$('wizard-project-select').value=id;},
+ renderAssets,renderCandidates,renderReferencePhotos,setWizardStep,clearWorkflowFeedback,
+ selectAsset:asset=>selectAsset(asset),setSelectedAssetId:id=>{$('asset-list').value=id;},
+ setReconstructionJob:(id,prompt)=>{state.reconstructionJobId=id;state.reconstructionPrompt=prompt;},
+ renderReconstructionProgress,
+ renderSavedItems:snapshot=>renderSavedItems({assets:snapshot.assets,candidates:snapshot.candidates,workflows:snapshot.workflows,questions:snapshot.questions,projectId:snapshot.project.id}),
+ renderProjectsOverview:()=>renderProjectsOverview(state.projects),
+ currentProjectId:()=>state.project?.id,projectSelectionGeneration:()=>projectSelectionGeneration,
+ candidateSelectionGeneration:()=>candidateSelectionGeneration,activeJobStates:ACTIVE_JOB_STATES,
+ pollReconstructionJob,reconstructionPrompt:()=>state.reconstructionPrompt,
+ makeReconstructionPrompt:()=>()=>t('app.module.reconstruction.finished.review.the.proposal.and.available.evidence'),
+ showCandidateResult:(result,prompt)=>showCandidateResult(result,prompt),
+ reportError:error=>report(()=>projectErrorMessage(error),'error')
+});
 const projectOpeningState={
  get generation(){return projectOpenGeneration},set generation(value){projectOpenGeneration=value},
  get pendingId(){return pendingProjectId},set pendingId(value){pendingProjectId=value}
