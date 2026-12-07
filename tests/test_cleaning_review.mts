@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
 
@@ -267,4 +267,41 @@ test("fixture removal renders valid face points and withholds CAD readiness with
   assert.deepEqual(harness.events, [["preview", [[1, 2, 3]]], ["comparison", { display_points: [[0, 0, 0]] }]]);
   assert.deepEqual(appended, ["app.renderCleaningReview.this.proposal.cannot.create.a.cad.model.yet:{}"]);
   assert.equal(renderFixtureRemovalReview({ kind: "MANUAL_FIXTURE_CUT" }, dependencies), false);
+});
+
+test("mirror cross review preserves symmetry proposal and only compares reviewable mesh", () => {
+  const harness = createHarness();
+  const proposals: unknown[] = [];
+  const result = {
+    kind: "MIRROR_CROSS", cross: { x: 1 }, mesh_review: {
+      status: "REVIEW_REQUIRED", mask_sha256: "digest", added_face_count: 21, original_face_count: 900,
+      simplification_deviation: { max_mm: 0.125 }, after_preview: { display_points: [[0, 0, 0]] },
+    },
+  };
+  assert.equal(renderMirrorCrossReview(result, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    locale: () => "en-US", confidenceLabel: () => "high confidence",
+    renderCrossProposal: proposal => proposals.push(proposal),
+    viewer: () => ({ setFixtureComparison: preview => harness.events.push(["comparison", preview]) }),
+  }), true);
+  assert.deepEqual(proposals, [result]);
+  assert.equal(harness.get("clean-axis-controls").hidden, false);
+  assert.equal(harness.get("clean-adjust").hidden, false);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+  assert.equal(harness.get("clean-face-label").text, "app.renderCleaningReview.i.confirm.both.planes.and.the.proposed.added:{}");
+  assert.match(harness.get("clean-review").text ?? "", /21/);
+  assert.match(harness.get("clean-review").text ?? "", /0\.125/);
+  assert.deepEqual(harness.events, [["comparison", result.mesh_review.after_preview]]);
+
+  const incomplete = createHarness();
+  renderMirrorCrossReview({ kind: "MIRROR_CROSS", cross: {}, mesh_review: { status: "PREVIEW_ONLY" } }, {
+    element: id => incomplete.get(id) as unknown as HTMLElement,
+    bindText() {}, translate: key => key, locale: () => "en-US", confidenceLabel: () => "",
+    renderCrossProposal() {}, viewer: () => null,
+  });
+  assert.equal(incomplete.get("clean-comparison").hidden, true);
+  assert.equal(incomplete.get("clean-axis-controls").hidden, false);
+  assert.equal(incomplete.get("clean-adjust").hidden, false);
 });

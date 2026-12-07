@@ -60,6 +60,56 @@ export interface FixtureRemovalReviewDependencies {
   } | null | undefined;
 }
 
+export interface MirrorCrossReviewDependencies {
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string, values?: Record<string, string | number | null | undefined>): string;
+  locale(): string;
+  confidenceLabel(): string;
+  renderCrossProposal(result: Record<string, unknown>): void;
+  viewer(): { setFixtureComparison?(preview: Record<string, unknown>): void } | null | undefined;
+}
+
+export function renderMirrorCrossReview(result: unknown, dependencies: MirrorCrossReviewDependencies): boolean {
+  const data = record(result);
+  if (data?.['kind'] !== 'MIRROR_CROSS' || !data['cross']) return false;
+  const mesh = record(data['mesh_review']);
+  const afterPreview = record(mesh?.['after_preview']);
+  const ready = mesh?.['status'] === 'REVIEW_REQUIRED' && Boolean(afterPreview && mesh['mask_sha256']);
+  const deviation = record(mesh?.['simplification_deviation']);
+  const difference = deviation?.['max_mm'] ?? deviation?.['max_source_units'];
+  const simplification = (): string => {
+    if (typeof difference !== 'number' || !Number.isFinite(difference)) return '';
+    return dependencies.translate('app.renderCleaningReview.the.mesh.was.simplified.from.faces.the.maximum', {
+      p1: finiteCount(mesh?.['original_face_count']),
+      p2: difference.toLocaleString(dependencies.locale(), { maximumSignificantDigits: 4 }),
+      p3: deviation?.['max_mm'] !== undefined ? 'mm' : dependencies.translate('copy.scan.units'),
+    });
+  };
+  dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(
+    'app.renderCleaningReview.four.part.comparison.using.two.perpendicular.mirror.planes',
+    { p1: dependencies.confidenceLabel() },
+  ) + (ready
+    ? dependencies.translate('app.renderCleaningReview.before.original.scan.after.estimated.additional.faces.from', {
+      p1: finiteCount(mesh?.['added_face_count']),
+    })
+    : dependencies.translate('app.renderCleaningReview.this.result.is.approximate.the.proposal.cannot.create')) + simplification());
+  dependencies.renderCrossProposal(data);
+  const axisControls = dependencies.element('clean-axis-controls');
+  if (axisControls) axisControls.hidden = false;
+  const adjust = dependencies.element('clean-adjust');
+  if (adjust) adjust.hidden = false;
+  if (ready && afterPreview) {
+    dependencies.viewer()?.setFixtureComparison?.(afterPreview);
+    dependencies.bindText(dependencies.element('clean-face-label'), () => dependencies.translate(
+      'app.renderCleaningReview.i.confirm.both.planes.and.the.proposed.added',
+    ));
+    const comparison = dependencies.element('clean-comparison');
+    if (comparison) comparison.hidden = false;
+  }
+  return true;
+}
+
 export function renderFixtureRemovalReview(result: unknown, dependencies: FixtureRemovalReviewDependencies): boolean {
   const data = record(result);
   if (data?.['kind'] !== 'FIXTURE_REMOVAL') return false;

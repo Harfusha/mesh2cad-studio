@@ -45,7 +45,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
-import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
+import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2191,18 +2191,10 @@ function renderCleaningReview(result){
    clearMaskControls:()=>$('clean-mask-controls').replaceChildren(),viewer:()=>window.scan2cadViewer,
   });
  }else if(result.kind==='MIRROR_CROSS'&&result.cross){
-  const mesh=result.mesh_review,ready=mesh?.status==='REVIEW_REQUIRED'&&mesh.after_preview&&mesh.mask_sha256;
-  const deviation=mesh?.simplification_deviation;
-  const difference=deviation?.max_mm??deviation?.max_source_units;
-  const simplification=()=>(Number.isFinite(difference)
-   ?t("app.renderCleaningReview.the.mesh.was.simplified.from.faces.the.maximum",{p1:mesh.original_face_count,p2:difference.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4}),p3:deviation.max_mm!==undefined?'mm':t("copy.scan.units")}):'');
-  bindText($('clean-review'),()=>t("app.renderCleaningReview.four.part.comparison.using.two.perpendicular.mirror.planes",{p1:confidence()})+
-   (ready?t("app.renderCleaningReview.before.original.scan.after.estimated.additional.faces.from",{p1:mesh.added_face_count}):
-    t("app.renderCleaningReview.this.result.is.approximate.the.proposal.cannot.create"))+simplification());
-  renderCrossProposal(result);$('clean-axis-controls').hidden=false;$('clean-adjust').hidden=false;
-  if(ready){window.scan2cadViewer?.setFixtureComparison(mesh.after_preview);
-   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.i.confirm.both.planes.and.the.proposed.added"));
-   $('clean-comparison').hidden=false;}
+  renderMirrorCrossReview(result,{
+   element:id=>$(id),bindText,translate:(key,values)=>t(key,values),locale:getIntlLocale,
+   confidenceLabel:confidence,renderCrossProposal,viewer:()=>window.scan2cadViewer,
+  });
  }else if(result.plane){
   const mesh=['PREVIEW_ONLY','REVIEW_REQUIRED'].includes(result.mesh_review?.status)?result.mesh_review:null;
   const ready=mesh?.status==='REVIEW_REQUIRED'&&mesh.after_preview&&mesh.mask_sha256;
