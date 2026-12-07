@@ -1441,3 +1441,20 @@ These are local software tests, not Quest camera or headset acceptance.
 On exact source HEAD `86a2136c86d3a34a2ac5db157e04cd8fe986fa33`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,016 errors across 87 of 199 source files**. This is down from 2,019 errors across 88 files at `8fdcd0e`; selected CI coverage remains partial.
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+
+## Quest calibration added to strict mypy — 2026-12-07 — `414a572`
+
+On exact source HEAD `414a572322dc2f1e006f395ccec731874c6ea643`, Quest optical calibration, ICP auto-snap and tolerance heatmap inputs now use `ArrayLike`; ICP helpers have explicit array/result types. SciPy lacks stubs in the locked environment; only its `cKDTree` import is ignored, and its query result is locally cast to the documented distance/index tuple. Calculation and endpoint behavior remain unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_calibration.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 73 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_calibration.py tests/test_quest_live.py tests/test_quest_dense_preview.py tests/test_quest_workspace.py`: **55 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_calibration.py` and owned-file `git diff --check`: **passed**.
+
+Synthetic geometry tests do not establish optical calibration or physical Quest accuracy.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `414a572`
+
+On exact source HEAD `414a572322dc2f1e006f395ccec731874c6ea643`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,001 errors across 86 of 199 source files**. This is down from 2,016 errors across 87 files at `86a2136`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
