@@ -24,6 +24,7 @@ interface Dependencies {
   candidateId: string;
   preview: unknown;
   labels: Readonly<Record<string, string>>;
+  editableParameterKeys: ReadonlySet<string>;
   bindText(element: Element, render: () => string): void;
   translate(key: string, values?: Record<string, string>): string;
   viewer(): { selectCadFeature?(featureId: string): unknown } | null;
@@ -84,7 +85,8 @@ export function renderCadFeatureTree(dependencies: Dependencies): boolean {
   const parameters = selectedCandidate.cad_ir?.parameters;
   const bindings = new Map<string, FaceBinding>();
   for (const binding of displayBindings) {
-    if (parameters?.[binding.parameter_key] && features.has(binding.feature_id)) {
+    if (parameters?.[binding.parameter_key] && features.has(binding.feature_id)
+      && dependencies.editableParameterKeys.has(binding.parameter_key)) {
       bindings.set(binding.feature_id, binding);
     }
   }

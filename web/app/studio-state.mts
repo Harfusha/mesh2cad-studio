@@ -1,4 +1,5 @@
 import type { CandidateResultDocument } from "./candidate-result.mjs";
+import type { DesignProposalRef } from "./design-around-actions.mjs";
 import type { FrameDocument } from "./frame-registration.mjs";
 
 export interface StudioProject extends Record<string, unknown> {
@@ -22,10 +23,7 @@ export interface StudioProposal extends Record<string, unknown> {
   proposal_id: string;
 }
 
-export interface StudioDesignProposal extends Record<string, unknown> {
-  design_proposal_id: string;
-  collision_result?: string;
-}
+export type StudioDesignProposal = DesignProposalRef;
 
 export interface StudioCleaningWorkflow extends Record<string, unknown> {
   kind: string;

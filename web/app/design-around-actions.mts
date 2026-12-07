@@ -1,6 +1,8 @@
+import type { DesignProposal } from './design-proposal.mjs';
+
 interface ProjectRef { id: string }
 interface AssetRef { asset_id: string; calibrated: boolean }
-interface DesignProposalRef {
+export interface DesignProposalRef extends DesignProposal {
   design_proposal_id: string;
   revision: number;
   collision_result?: string;

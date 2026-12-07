@@ -136,11 +136,13 @@ import { createLocalizedCopilotMessageAppender } from './dist/app/localized-copi
 import { createCopilotChangePreviewRenderer } from './dist/app/copilot-change-preview.mjs';
 import { createCopilotChangeActions } from './dist/app/copilot-change-actions.mjs';
 const $=createStudioElementAccessor(document);
+/** @param {string} id */
 function requiredStudioValueControl(id){
  const control=studioValueControl($(id));
  if(!control)throw new Error(`Studio value control is invalid: ${id}`);
  return control;
 }
+/** @param {string} id */
 function requiredStudioCheckbox(id){
  const control=studioCheckboxControl($(id));
  if(!control)throw new Error(`Studio checkbox is invalid: ${id}`);
@@ -745,10 +747,10 @@ function renderCandidate(doc){
   updateProExportHub,controls
  },doc);
 }
-/** @param {import('./dist/app/candidate-preview.mjs').CandidatePreviewDocument} preview @param {string} candidateId */
+/** @param {unknown} preview @param {string} candidateId */
 function renderCadFeatureTree(preview,candidateId){
  return renderCadFeatureTreeModule({document,tree:$('cad-feature-tree'),status:$('cad-feature-select-status'),
-  candidate:state.candidate,candidateId,preview,labels,bindText,translate:(key,values)=>t(key,values),
+  candidate:state.candidate,candidateId,preview,labels,editableParameterKeys:new Set(parameterKeys(state.candidate?.cad_ir?.['family']||'')),bindText,translate:(key,values)=>t(key,values),
    viewer:()=>window.scan2cadViewer??null,parameterInput:key=>$('edit-'+key)});
 }
 const deviationHeatmap=createDeviationHeatmapLoader({
@@ -975,7 +977,7 @@ function invalidateDesign(){
 for(const id of ['da-clearance','da-wall','da-height','da-hole','da-travel','da-forbidden'])
  requiredStudioValueControl(id).addEventListener('input',invalidateDesign);
 $('da-mounts').addEventListener('input',()=>{designGeneration++;$('da-build-confirm').checked=false});
-/** @param {Parameters<typeof renderDesignProposalModule>[1]} doc */
+/** @param {import('./dist/app/design-around-actions.mjs').DesignProposalRef} doc */
 function renderDesignProposal(doc){
  state.designProposal=doc;
  renderDesignProposalModule({
@@ -999,13 +1001,12 @@ $('da-load-exports').onclick=()=>run(designAroundActions.loadExports);$('cad-vie
  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration;
  return run(async()=>{
  if(!cid)throw localizedError(()=>(t("copy.choose.a.cad.model.first")));
+ if(!projectId)throw localizedError(()=>(t('copy.choose.a.project.first')));
  const data=await loadModelPreview(projectId,cid,isCurrent);
  if(!data||!isCurrent())return;
- const editable=new Set(parameterKeys(state.candidate?.cad_ir?.['family']||''));
- const hasEditableBinding=cid===state.candidate?.candidate_id&&Array.isArray(data.display_face_bindings)&&data.display_face_bindings.some(binding=>binding&&editable.has(binding['parameter_key'])&&state.candidate.cad_ir['parameters']?.[binding['parameter_key']]);
+ const hasEditableBinding=renderCadFeatureTree(data,cid);
  $('cad-feature-select').disabled=!hasEditableBinding;
  bindText($('cad-feature-select-status'),()=>hasEditableBinding?t("app.module.you.can.select.a.face.with.a.unique"):t("app.module.this.model.has.no.loaded.unique.link.between"));
- renderCadFeatureTree(data,cid);
  report(()=>t("app.module.3d.cad.preview.for.model")+cid+t("app.module.loaded.bc0ff3"));
  },isCurrent);
 };

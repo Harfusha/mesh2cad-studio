@@ -37,6 +37,7 @@ function render(candidate: unknown = {
     candidateId: "candidate-1",
     preview,
     labels: { width: "Šířka" },
+    editableParameterKeys: new Set(["width"]),
     bindText: (element: Element, renderText: () => string): void => {
       (element as unknown as ElementMock).textContent = renderText();
     },
@@ -74,4 +75,31 @@ test("hides and clears the tree for mismatched or malformed candidate and previe
     assert.equal(subject.tree.hidden, true);
     assert.equal(subject.tree.children.length, 0);
   }
+});
+
+test("hides bindings for parameters outside the editable family policy", () => {
+  const tree = new ElementMock();
+  const rendered = renderCadFeatureTree({
+    document: { createElement: () => new ElementMock() } as unknown as Document,
+    tree: tree as unknown as HTMLElement,
+    status: null,
+    candidate: {
+      candidate_id: "candidate-1",
+      cad_ir: { features: [{ id: "feature-1", operation: "extrude" }], parameters: { width: 12 } },
+    },
+    candidateId: "candidate-1",
+    preview: { display_face_bindings: [{ feature_id: "feature-1", parameter_key: "width" }] },
+    labels: { width: "Šířka" },
+    editableParameterKeys: new Set(["length"]),
+    bindText: (element: Element, renderText: () => string): void => {
+      (element as unknown as ElementMock).textContent = renderText();
+    },
+    translate: () => "",
+    viewer: () => null,
+    parameterInput: () => null,
+  });
+
+  assert.equal(rendered, false);
+  assert.equal(tree.hidden, true);
+  assert.equal(tree.children.length, 0);
 });

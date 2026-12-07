@@ -1,4 +1,4 @@
-interface DesignProposal {
+export interface DesignProposal {
   collision_result?: string;
   constraints?: {
     clearance_mm?: number;
