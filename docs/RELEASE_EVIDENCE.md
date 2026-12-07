@@ -1235,3 +1235,19 @@ On exact source HEAD `b175bf6`, the supported point-cloud surface module now has
 - `uv run --locked --no-sync ruff check scan2cad_recovery/pointcloud_surface.py`: **passed**.
 
 The checks cover synthetic and project tests, not real-scanner acceptance.
+
+## Whole-package strict typing inventory — 2026-12-07 — `0a378c1`
+
+On exact source HEAD `0a378c1cb1fe1205e4f287e09c92396043cb9368`, a local whole-package run of `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,183 errors across 98 of 199 source files**. No output report was added to Git.
+
+Largest remaining error counts:
+
+- `scan2cad_recovery/mcp_server.py`: **342**.
+- `scan2cad_recovery/api.py`: **184**.
+- `scan2cad_recovery/scan_cleaning.py`: **165**.
+- `scan2cad_recovery/smart_cad_engine.py`: **95**.
+- `scan2cad_recovery/cad_worker.py`: **91**.
+- `scan2cad_recovery/multiscan_workflow.py`: **90**.
+- `scan2cad_recovery/general_reconstruction.py`: **80**.
+
+The focused strict CI set passed independently on the same source tree. It does not make the remaining package strict.
