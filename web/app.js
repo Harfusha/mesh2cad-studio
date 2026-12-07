@@ -146,6 +146,12 @@ function requiredStudioValueControl(id){
  return control;
 }
 /** @param {string} id */
+function requiredStudioInput(id){
+ const input=$(id);
+ if(!(input instanceof HTMLInputElement))throw new Error(`Studio input is invalid: ${id}`);
+ return input;
+}
+/** @param {string} id */
 function requiredStudioCheckbox(id){
  const control=studioCheckboxControl($(id));
  if(!control)throw new Error(`Studio checkbox is invalid: ${id}`);
@@ -1755,7 +1761,8 @@ if ($('copilot-input')) $('copilot-input').onkeydown = (e) => {
  if (e.key === 'Enter') sendCopilotMessage();
 };
 
-const cleanState={axisOrigin:null,axisDirection:null,crossNormals:null,basePlanePoint:null,basePlaneNormal:null,exclusions:[]};
+/** @type {{axisOrigin:unknown;axisDirection:unknown;crossNormals:unknown;basePlanePoint:unknown;basePlaneNormal:unknown;exclusions:unknown[];axisDirty:boolean}} */
+const cleanState={axisOrigin:null,axisDirection:null,crossNormals:null,basePlanePoint:null,basePlaneNormal:null,exclusions:[],axisDirty:false};
 function resetSymmetryMap(){
  resetSymmetryMapModule($('clean-symmetry-map-confirm'),window.scan2cadViewer);
 }
@@ -1859,7 +1866,7 @@ function applyCleaningCoordinateSpace(space){
 function renderAxisProposal(result){
  return renderAxisProposalModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
-  translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>$(id),
+   translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>requiredStudioInput(id),
   axisState:cleanState,applyCoordinateSpace:applyCleaningCoordinateSpace,
   coordinateUnitLabel:space=>cleaningUnits.coordinateUnitLabel(space),formatVector:fmtCleanVector,
   updateAxisGizmoPreview
@@ -1876,7 +1883,7 @@ function renderFourPartReview(counts,similarities){
 function renderCrossProposal(result){
  return renderCrossProposalModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
-  translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>$(id),
+   translate:(key,values)=>t(key,values),element:id=>$(id),input:id=>requiredStudioInput(id),
   axisState:cleanState,applyCoordinateSpace:applyCleaningCoordinateSpace,
   coordinateUnitLabel:space=>cleaningUnits.coordinateUnitLabel(space),formatVector:fmtCleanVector,
   updateAxisGizmoPreview,createConsensus:()=>document.createElement('p'),appendText,
@@ -1884,8 +1891,9 @@ function renderCrossProposal(result){
  },result);
 }
 function renderCleaningReview(result){
- let details=$('clean-backend-details');
- if(!details){details=document.createElement('details');details.id='clean-backend-details';$('clean-review').after(details);}
+ const currentDetails=$('clean-backend-details');
+ const details=currentDetails instanceof HTMLDetailsElement?currentDetails:document.createElement('details');
+ if(details!==currentDetails){details.id='clean-backend-details';$('clean-review')?.after(details);}
  backendDetails(result,details);
  if($('clean-consensus-review'))$('clean-consensus-review').hidden=true;
  window.scan2cadViewer?.showFixtureComparison('before');

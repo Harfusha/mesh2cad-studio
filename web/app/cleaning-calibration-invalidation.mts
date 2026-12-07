@@ -1,5 +1,5 @@
 export interface CalibrationSensitiveProposal {
-  asset_id: string;
+  asset_id?: string;
   kind: string;
 }
 

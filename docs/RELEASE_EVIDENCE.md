@@ -778,6 +778,13 @@ Follow-up candidate based on `32c5bf2`: validated upload and confirmed multiscan
 
 The checks used the shared dirty worktree snapshot; other owners' files remained unstaged. Browser, Python, Unity, OCP stress and headset acceptance were not run.
 
-Follow-up candidate based on `a499156`: ignore a copilot change preview if project selection has cleared, preventing preview state with a missing project identity. Regression first failed because the renderer exposed the review, then passed after the early guard. The compiled `web/app.js` strict `checkJs` count is **109** after rebuilding TS declarations.
+Follow-up candidate based on `a497e5c`: ignore a copilot change preview if project selection has cleared, preventing preview state with a missing project identity. Regression first failed because the renderer exposed the review, then passed after the early guard. Follow-on cleaning-controller types narrow required inputs, detail elements and state. The compiled `web/app.js` strict `checkJs` count is **102** after rebuilding TS declarations.
+
+- `npm run test:typescript`: **739 passed, 0 failed, 0 skipped**.
+- `npm run typecheck`: passed.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_copilot_change_preview.mts`: **3 passed**.
+- Strict `checkJs` on `web/app.js`: **102 errors remain**, down from 109.
+
+No browser, Python, Unity, OCP stress or headset acceptance was performed in this follow-up.
 
 

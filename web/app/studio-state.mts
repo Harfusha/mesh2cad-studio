@@ -27,6 +27,7 @@ export interface StudioProposal extends Record<string, unknown> {
 export type StudioDesignProposal = DesignProposalRef;
 
 export interface StudioCleaningWorkflow extends Record<string, unknown> {
+  asset_id?: string;
   kind: string;
   status: string;
   mesh_review: Record<string, unknown> | null;
