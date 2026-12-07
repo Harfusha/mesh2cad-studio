@@ -7,11 +7,13 @@ both end faces; it is never a visibility map or physical-metrology certificate.
 
 from __future__ import annotations
 import math
+from typing import Any
+
 import numpy as np
 from .geometry import GeometryError, _circle
 
 
-def sleeve_cad_ir(parameters: dict) -> dict:
+def sleeve_cad_ir(parameters: dict[str, Any]) -> dict[str, Any]:
     """Build an editable, dependency-ordered CAD graph for a measured sleeve."""
     if not isinstance(parameters, dict):
         raise ValueError("INVALID_SLEEVE_CAD_PARAMETERS")
@@ -73,7 +75,7 @@ def sleeve_cad_ir(parameters: dict) -> dict:
     }
 
 
-def sleeve_proposal(points_mm: np.ndarray) -> dict:
+def sleeve_proposal(points_mm: np.ndarray) -> dict[str, Any]:
     p = np.asarray(points_mm, dtype=np.float64)
     if p.ndim != 2 or p.shape[1] != 3 or not np.isfinite(p).all():
         raise GeometryError("INVALID_SLEEVE_POINTS")
