@@ -1977,6 +1977,16 @@ On exact source HEAD `0ab25b5685501e706dc9978e8911fc2d993d6e40`, URL hostname an
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,554 errors across 26 of 199 source files**, down from 1,570 across 27 files at `c777329`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Candidate parameter autotuning added to strict mypy — 2026-12-08 — `22d135a`
+
+On exact source HEAD `22d135a6f2003a66bc2dca0506f06b5852b69aa4`, CAD parameter maps and hard-constraint bounds are explicitly typed; compiled geometry is narrowed to a CadQuery `Shape` before solid validation and tessellation. Existing feature-graph matching, numeric acceptance, hard constraints and deterministic proposal scoring remain unchanged. The module now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/autotune.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_autotune_feature_graph.py tests/test_gdt_and_autotune.py`: **11 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/autotune.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,538 errors across 25 of 199 source files**, down from 1,554 across 26 files at `0ab25b5`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
 
 On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
