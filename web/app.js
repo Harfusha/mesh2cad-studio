@@ -12,6 +12,7 @@ import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
+import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
 import { clearDraft as clearDraftModule } from './dist/app/clear-draft.mjs';
 import { applyCopilotResponse } from './dist/app/copilot-message-actions.mjs';
@@ -1025,10 +1026,7 @@ if($('candidate-confirm'))$('candidate-confirm').onclick=()=>run(async()=>{
  report(()=>t("app.module.you.confirmed.the.exact.verified.cad.candidate"));
 });
 function invalidateDesign(){
- designGeneration++;state.designProposal=null;
- bindText($('da-report'),()=>t("app.invalidateDesign.settings.changed.preview.the.proposal.again"));
- $('da-mounts').value='';$('da-build-confirm').checked=false;$('da-unknown-ack').checked=false;
- bindText($('da-validation'),()=>t("app.invalidateDesign.changed.settings.require.a.new.proposal"));$('da-downloads').replaceChildren();controls();
+ invalidateDesignProposal({state,advanceGeneration:()=>{designGeneration++},element:id=>$(id),valueControl:id=>$(id),checkbox:id=>$(id),bindText,translate:key=>t(key),clearDownloads:()=>$('da-downloads').replaceChildren(),controls});
 }
 for(const id of ['da-clearance','da-wall','da-height','da-hole','da-travel','da-forbidden'])
  $(id).addEventListener('input',invalidateDesign);
