@@ -43,6 +43,7 @@ import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflo
 import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
 import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
+import { updateCleaningMode } from './dist/app/cleaning-mode.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2086,21 +2087,12 @@ function invalidateSymmetryForCalibration(assetId){
  bindText($('clean-review'),()=>t("app.invalidateSymmetryForCalibration.scale.changed.create.a.new.proposal.and.mark"));
 }
 function cleaningModeChanged(){
- const kind=$('cleaning-kind')?.value;
- $('cleaning-fixture-fields').hidden=kind!=='fixture';$('cleaning-manual-fields').hidden=kind!=='manual';
- $('cleaning-region-fields').hidden=kind!=='region'&&kind!=='outlier';
- $('cleaning-outlier-fields').hidden=kind!=='outlier';
- const outlierMode=kind==='outlier',removeRole=$('clean-region-role')?.querySelector('option[value="remove"]');
- if(removeRole)removeRole.hidden=outlierMode;
- if(outlierMode&&$('clean-region-role'))$('clean-region-role').value='keep';
- if(kind==='region'||outlierMode)applyCleaningCoordinateSpace(state.asset?.calibrated?'MM':'SOURCE_UNITS');
- const regionHelp=$('clean-region-mode-help');
- if(regionHelp)bindText(regionHelp,()=>outlierMode
-  ?t("app.cleaningModeChanged.use.the.keep.brush.to.mark.thin.features")
-  :t("app.cleaningModeChanged.click.the.preview.to.mark.faces.for.removal"));
- if(kind==='region'||outlierMode)renderCleaningRegionStrokes();
- $('cleaning-symmetry-fields').hidden=kind!=='symmetry';
- if(kind==='symmetry')cleaningSymmetryChanged();else window.scan2cadViewer?.clearAxisGizmo();
+ updateCleaningMode({
+  mode:$('cleaning-kind')?.value||'',calibrated:state.asset?.calibrated===true,element:id=>$(id),bindText,
+  translate:key=>t(key),applyCoordinateSpace:applyCleaningCoordinateSpace,
+  renderRegionStrokes:renderCleaningRegionStrokes,cleaningSymmetryChanged,
+  clearAxisGizmo:()=>window.scan2cadViewer?.clearAxisGizmo(),
+ });
 }
 function cleaningSymmetryChanged(){
  const mode=$('clean-symmetry-mode')?.value,mirror=mode==='MIRROR_PLANE',mirrorCross=mode==='MIRROR_CROSS';
