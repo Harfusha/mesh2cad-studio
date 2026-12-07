@@ -2173,3 +2173,13 @@ On exact source HEAD `55d7dd5a3781b0ad4993a04f0662f52ba4243509`, the batched pla
 - `uv run --locked --no-sync ruff check scan2cad_recovery/geometric_segmenter.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,677 errors across 37 of 199 source files**, down from 1,684 across 38 files at `b651f64`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Project store IO boundaries added to strict mypy — 2026-12-07 — `cdc853a`
+
+On exact source HEAD `cdc853a6709bbfe2b57bd71098596b733db3a712`, the SQLite connection context manager, transaction generator, artifact size policy and immutable artifact publisher have explicit types. Payload handling distinguishes in-memory bytes from filesystem paths before bounded writes; hard-link publication, fsync, size ceilings and digest checks are unchanged. The store has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/store.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_atomic_store.py tests/test_store_migrations.py tests/test_worker_db_recovery.py tests/test_database_migration_resume.py tests/test_adaptive_dedup_identity.py`: **27 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/store.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,654 errors across 34 of 199 source files**, down from 1,662 across 35 files at `1acbe2c`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
