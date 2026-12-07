@@ -102,6 +102,7 @@ def find_mesh_boundary_loops(
     tris = np.asarray(faces, dtype=np.int64)
 
     native = mesh_boundary_successors_fast(tris, len(verts))
+    boundary_directed: dict[int, int]
     if native is not None:
         successors, order = native
         boundary_directed = {int(source): int(successors[source]) for source in order}
@@ -114,7 +115,7 @@ def find_mesh_boundary_loops(
                 edge_counts[e] = edge_counts.get(e, 0) + 1
 
         # Boundary edges are those where the reverse edge does not exist
-        boundary_directed: dict[int, int] = {}
+        boundary_directed = {}
         for (u, v), count in edge_counts.items():
             if (v, u) not in edge_counts:
                 boundary_directed[u] = v
@@ -390,7 +391,7 @@ def auto_clean_hobby_scan(
         )
 
     # 4. Bilateral Symmetry Healing
-    symmetry_metrics = {
+    symmetry_metrics: dict[str, Any] = {
         "is_symmetric": False,
         "symmetry_detected": False,
         "healed_points": 0,
