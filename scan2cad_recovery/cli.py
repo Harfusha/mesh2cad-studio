@@ -16,7 +16,7 @@ from .importers import file_sha256, load_scan, ScanError, sampling_provenance, w
 from .worker_environment import sanitized_worker_environment
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     from .release_manifest import get_release_manifest
 
     manifest = get_release_manifest()
@@ -73,6 +73,7 @@ def main(argv=None):
     parser.add_argument("--confirm-scale", action="store_true")
     parser.add_argument("--confirm-cad", action="store_true")
     args = parser.parse_args(argv)
+    stage: Path | None = None
     if args.input.suffix.lower() not in (".ply", ".obj", ".stl", ".json"):
         parser.error("Only PLY, OBJ, STL, and CAD IR JSON are supported")
     if not args.input.is_file() or args.input.is_symlink():
@@ -273,10 +274,8 @@ def main(argv=None):
         print(receipt)
         return 0
     if args.family == "GENERAL_ARBITRARY":
-        from .general_reconstruction import (
-            GeneralReconstructionError,
-            reconstruct_arbitrary_scan,
-        )
+        from .general_reconstruction import reconstruct_arbitrary_scan
+        from .reconstruction.errors import GeneralReconstructionError
 
         args.output.parent.mkdir(parents=True, exist_ok=True)
         stage = Path(
@@ -335,7 +334,7 @@ def main(argv=None):
 
             proposal = pipe_elbow_proposal(pts)
         else:
-            proposal = plate_proposal(pts)
+            proposal = dict(plate_proposal(pts))
     except (
         ScanError,
         GeometryError,

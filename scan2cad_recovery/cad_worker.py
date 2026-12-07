@@ -577,7 +577,7 @@ def build_from_script(script_path: Path, directory: Path) -> dict:
     return report
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--params", type=Path, required=False)
     ap.add_argument("--ir", type=Path, required=False)
