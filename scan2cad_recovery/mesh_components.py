@@ -53,7 +53,11 @@ def connected_face_components(
     return int(count), labels
 
 
-def _component_euler_batched(triangles, component_ids, face_counts):
+def _component_euler_batched(
+    triangles: np.ndarray,
+    component_ids: np.ndarray,
+    face_counts: np.ndarray,
+) -> tuple[int, ...]:
     vertex_keys = np.empty(
         len(triangles) * 3, dtype=[("component", np.intp), ("vertex", triangles.dtype)]
     )
@@ -75,7 +79,7 @@ def _component_euler_batched(triangles, component_ids, face_counts):
     del edges
     unique_edges = np.unique(edge_keys)
     edge_counts = np.bincount(unique_edges["component"], minlength=len(face_counts))
-    return tuple(sorted(map(int, vertex_counts - edge_counts + face_counts)))
+    return tuple(int(value) for value in sorted(vertex_counts - edge_counts + face_counts))
 
 
 def component_euler_signature(
@@ -111,7 +115,7 @@ def component_euler_signature(
                         return tuple(sorted(map(int, native)))
                 return _component_euler_batched(triangles, ids, counts)
             except MemoryError:
-                ids = counts = None
+                pass
         try:
             order = np.argsort(labels, kind="stable")
             ordered_labels = labels[order]
@@ -164,7 +168,7 @@ def component_boundary_signature(
         raise ValueError("INVALID_COMPONENT_BOUNDARY_SIGNATURE")
 
     unique_labels = np.unique(labels)
-    dense_owners = None
+    dense_owners: np.ndarray | None = None
     if (4096 <= len(triangles) <= 250_000 and len(unique_labels) > 64
             and rust_geometry.rust_library_loaded()):
         try:
