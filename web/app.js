@@ -601,7 +601,9 @@ $('workspace-sources-toggle')?.addEventListener('click',()=>{
  if($('editor-workspace')?.dataset['sourcesCollapsed']==='false')run(refreshCurrentSavedItems);
 });
 function enterProjectWorkspace(){
- document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
+  /** @type {HTMLAnchorElement | null} */
+  const editorLink=document.querySelector('#studio-primary-nav a[href="#editor-panel"]');
+  editorLink?.click();
  if(currentWizardStep===1&&!$('wizard-resume')?.hidden)$('wizard-resume-title')?.focus({preventScroll:true});
 }
 /** @param {string} generation */
