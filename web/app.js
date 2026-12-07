@@ -256,6 +256,7 @@ const projectMedia=createProjectMediaLoader({
 });
 const {refreshAssets,refreshReferencePhotos}=projectMedia;
 window.state = state;
+/** @type {import('./dist/app/photo-annotation-editor.mjs').PhotoAnnotationEditorState} */
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
 let savedProjectGeneration=0;

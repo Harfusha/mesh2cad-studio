@@ -20,9 +20,9 @@ export interface ClearDraftDependencies {
   incrementDesignGeneration(): void;
   incrementExportHubGeneration(): void;
   element(id: string): HTMLElement | null;
-  valueControl(id: string): HTMLInputElement | HTMLTextAreaElement | null;
-  checkbox(id: string): HTMLInputElement | null;
-  disabledControl(id: string): { disabled: boolean } | null;
+  valueControl(id: 'da-mounts' | 'hub-code-editor'): HTMLInputElement | HTMLTextAreaElement | null;
+  checkbox(id: 'da-build-confirm' | 'da-unknown-ack' | 'unlock-edited' | 'rebuild-confirm' | 'clean-confirm-faces' | 'clean-confirm'): HTMLInputElement | null;
+  disabledControl(id: 'hub-export-step' | 'hub-export-stl' | 'hub-export-dxf' | 'hub-export-script' | 'hub-copy-script'): { disabled: boolean } | null;
   bindText(element: Element | null, render: () => string): void;
   translate(key: string): string;
   translatedOption(label: () => string, value: string): HTMLOptionElement;
@@ -46,7 +46,7 @@ export function clearDraft(dependencies: ClearDraftDependencies): void {
   bindText(element('da-report'), () => translate('app.clearDraft.no.proposal.loaded.yet'));
   const mounts = valueControl('da-mounts');
   if (mounts) mounts.value = '';
-  for (const id of ['da-build-confirm', 'da-unknown-ack', 'unlock-edited', 'rebuild-confirm']) {
+  for (const id of ['da-build-confirm', 'da-unknown-ack', 'unlock-edited', 'rebuild-confirm'] as const) {
     const control = checkbox(id);
     if (control) control.checked = false;
   }
@@ -94,7 +94,7 @@ export function clearDraft(dependencies: ClearDraftDependencies): void {
     deviationBadge.className = 'hub-code-deviation-badge';
     deviationBadge.hidden = true;
   }
-  for (const id of ['hub-export-step', 'hub-export-stl', 'hub-export-dxf', 'hub-export-script', 'hub-copy-script']) {
+  for (const id of ['hub-export-step', 'hub-export-stl', 'hub-export-dxf', 'hub-export-script', 'hub-copy-script'] as const) {
     const control = disabledControl(id);
     if (control) control.disabled = true;
   }
