@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Iterable
+from typing import Any
+
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 
 def tessellate_brep_for_viewer(
-    shape, face_bindings: list[dict]
-) -> tuple[np.ndarray, np.ndarray, list[dict | None]]:
+    shape: Any, face_bindings: list[dict[str, Any]]
+) -> tuple[np.ndarray, np.ndarray, list[dict[str, Any] | None]]:
     """Tessellate each B-Rep face separately so preview triangles retain feature ownership."""
     faces = shape.Faces()
     if (
@@ -20,7 +23,7 @@ def tessellate_brep_for_viewer(
         or len(face_bindings) > 10_000
     ):
         raise ValueError("VIEWER_BREP_LIMIT_INVALID")
-    bindings = {}
+    bindings: dict[int, dict[str, Any]] = {}
     for binding in face_bindings:
         if (
             not isinstance(binding, dict)
@@ -41,10 +44,10 @@ def tessellate_brep_for_viewer(
 
     vertices: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
-    triangle_bindings: list[dict | None] = []
-    from OCP.BRep import BRep_Tool
-    from OCP.TopAbs import TopAbs_Orientation
-    from OCP.TopLoc import TopLoc_Location
+    triangle_bindings: list[dict[str, Any] | None] = []
+    from OCP.BRep import BRep_Tool  # type: ignore[import-untyped]
+    from OCP.TopAbs import TopAbs_Orientation  # type: ignore[import-untyped]
+    from OCP.TopLoc import TopLoc_Location  # type: ignore[import-untyped]
 
     for face_index, face in enumerate(faces):
         face.mesh(0.1, 0.1)
@@ -83,12 +86,12 @@ def sample_point_cloud_feature_aware(
     points: np.ndarray,
     max_points: int = 5_000,
     *,
-    roi_box: dict | None = None,
+    roi_box: dict[str, Any] | None = None,
     feature_fraction: float = 0.35,
     seed: int = 42,
     full_fidelity_roi: bool = False,
-    _analysis_cache: dict | None = None,
-) -> dict:
+    _analysis_cache: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Feature-aware sampling preserving small holes, thin walls, boundaries and ROI (§24, §38-41, S2C-324, S2C-425)."""
     pts = np.asarray(points, dtype=np.float64)
     if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) == 0:
@@ -116,6 +119,7 @@ def sample_point_cloud_feature_aware(
 
     rng = np.random.default_rng(seed)
 
+    feature_indices: set[int] = set()
     if _analysis_cache is not None and "features" in _analysis_cache:
         extrema_idx, roi_indices, roi_applied, feature_indices = _analysis_cache["features"]
     else:
@@ -136,7 +140,6 @@ def sample_point_cloud_feature_aware(
             roi_applied = True
 
         # 3. Detect features (hole boundaries, thin edges, high local curvature)
-        feature_indices: set[int] = set()
         if n <= 50_000:
             eval_pts = pts
             eval_idx_map = np.arange(n, dtype=np.int64)
@@ -202,6 +205,7 @@ def sample_point_cloud_feature_aware(
     feat_count = 0
     if feat_candidates and len(selected_indices) < target_count:
         avail_for_feat = min(max_features, target_count - len(selected_indices))
+        sampled_feat: Iterable[int]
         if len(feat_candidates) > avail_for_feat:
             sampled_feat = rng.choice(
                 feat_candidates, size=avail_for_feat, replace=False
@@ -218,6 +222,7 @@ def sample_point_cloud_feature_aware(
         available[np.fromiter(selected_indices, dtype=np.intp)] = False
         bulk_candidates = np.flatnonzero(available)
         if len(bulk_candidates):
+            sampled_bulk: Iterable[int]
             if len(bulk_candidates) > remaining_budget:
                 step = len(bulk_candidates) / remaining_budget
                 sampled_bulk = [
@@ -266,17 +271,17 @@ def build_lod_pyramid(
     points: np.ndarray,
     levels: list[int] | None = None,
     *,
-    roi_box: dict | None = None,
+    roi_box: dict[str, Any] | None = None,
     feature_fraction: float = 0.35,
     seed: int = 42,
-) -> dict:
+) -> dict[str, Any]:
     """Build progressive LOD pyramid with guaranteed feature ID persistence (S2C-425)."""
     if levels is None:
         levels = [500, 2500, 10000]
     sorted_levels = sorted(levels)
     pyramid_levels = []
     cumulative_features: set[int] = set()
-    analysis_cache: dict = {}
+    analysis_cache: dict[str, Any] = {}
 
     for idx, max_pts in enumerate(sorted_levels):
         lod = sample_point_cloud_feature_aware(
@@ -308,9 +313,9 @@ def sample_mesh_for_viewer(
     seed: int,
     max_display_faces: int = 10_000,
     max_display_points: int = 5_000,
-    face_bindings: list[dict | None] | None = None,
+    face_bindings: list[dict[str, Any] | None] | None = None,
     _round_vertices: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Return actual source triangles and points; no surface is interpolated or filled."""
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64)
