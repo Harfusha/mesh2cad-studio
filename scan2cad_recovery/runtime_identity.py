@@ -7,9 +7,10 @@ import json
 import os
 from pathlib import Path
 import sys
+from typing import Any
 
 
-def _build_metadata() -> dict:
+def _build_metadata() -> dict[str, Any]:
     frozen_root = getattr(sys, "_MEIPASS", None)
     roots = [Path(frozen_root)] if isinstance(frozen_root, str) else []
     roots.append(Path(sys.prefix) / "share" / "scan2cad")
@@ -29,7 +30,7 @@ def _build_metadata() -> dict:
 
 def runtime_identity(
     module_source: Path, *, build_id: str | None = None
-) -> dict[str, str | None]:
+) -> dict[str, str | bool | None]:
     """Return comparable build/source identity without exposing local paths or tokens."""
     metadata = _build_metadata()
     if build_id is None:
