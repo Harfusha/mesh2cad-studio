@@ -878,4 +878,16 @@ Follow-up on `0652dcef5d347f6f176a41e2ec49381b00f57035` (dirty shared master wor
 
 Validation used the dirty shared master worktree; other owners' files remained unstaged. Full strict `checkJs`, browser, Python, Unity, OCP stress and headset acceptance remain open.
 
+## TypeScript Studio entry migration — 2026-12-07 — 504677b
+
+On local `master` at `504677b8877eac0c158cc1b45619e7c00d0685e6`, migrate the authored Studio entry from `web/app.js` to `web/app.ts` and update its build, packaging and source-contract references. Browser/WebView JavaScript remains generated output under ignored `web/dist/`; it is not authored source. No tracked JavaScript-family source files remain under `web/`.
+
+- `npm run typecheck`: passed.
+- `npm run test:typescript`: **751 passed, 0 failed, 0 skipped** (includes the strict TypeScript build).
+- Node syntax validation for generated JavaScript and module assets: **187 passed**.
+- Focused Python package-resource/runtime-inventory/guided-GUI/HTTP-session/multiscan-reload tests: **9 passed**, one upstream Starlette/httpx warning.
+- Fresh wheel build followed by package-asset validation: **1 passed**, one upstream Starlette/httpx warning.
+
+The full browser-marked Python suite was interrupted before a report; it is not a pass. No full Python suite, installer acceptance, Unity build/runtime, OCP load/cancel test, or headset/physical metrology acceptance was performed for this checkpoint. The worktree contains unrelated dirty files from other owners; they were not included in the source commit.
+
 
