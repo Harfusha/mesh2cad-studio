@@ -9,6 +9,7 @@ import { createCleaningRegionHistoryActions } from './dist/app/cleaning-region-h
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
 import { invalidateSymmetryForCalibration as invalidateSymmetryForCalibrationModule } from './dist/app/cleaning-calibration-invalidation.mjs';
+import { createCleaningReviewChangeActions } from './dist/app/cleaning-review-change-actions.mjs';
 import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
 import { confirmSymmetryHeatmap, configureSymmetryMapControls as configureSymmetryMapControlsModule, resetSymmetryMap as resetSymmetryMapModule } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
@@ -2011,11 +2012,16 @@ function markCrossPreviewStale(){
  if($('clean-consensus-review'))bindText($('clean-consensus-review'),()=>t("app.markCrossPreviewStale.recalculate.the.comparison.after.changes"));
  bindText($('clean-review'),()=>t("app.markCrossPreviewStale.recalculate.the.proposal.after.changes"));
 }
-function markAxisChanged(){
- resetSymmetryMap();
- cleanGeneration++;cleanState.axisDirty=true;$('clean-confirm').checked=false;$('clean-accept').disabled=true;
- markCrossPreviewStale();
-}
+const cleaningReviewChangeActions=createCleaningReviewChangeActions({
+ workflow:()=>state.cleanWorkflow?{kind:state.cleanWorkflow.kind}:null,
+ resetSymmetryMap,incrementGeneration:()=>{cleanGeneration++;},markAxisDirty:()=>{cleanState.axisDirty=true;},
+ clearConfirmation:()=>{$('clean-confirm').checked=false;$('clean-accept').disabled=true;},
+ markCrossPreviewStale,
+ clearManualCutPreview:()=>window.scan2cadViewer?.clearProposalPreview(()=>t("app.markCleaningChanged.the.boundary.changed.recalculate.the.proposal")),
+ hideComparison:()=>{$('clean-comparison').hidden=true;},showAdjust:()=>{$('clean-adjust').hidden=false;},
+ showReviewMessage:key=>bindText($('clean-review'),()=>t(key)),
+});
+function markAxisChanged(){cleaningReviewChangeActions.markAxisChanged()}
 function selectedCleaningExclusions(){return selectedCleaningExclusionsModule(cleanState.exclusions)}
 function renderCleaningExclusions(){
  return renderCleaningExclusionsModule({document,list:$('clean-exclusions-list'),summary:$('clean-exclusions'),
@@ -2023,18 +2029,7 @@ function renderCleaningExclusions(){
   setProtectedRegions:regions=>window.scan2cadViewer?.setProtectedRegions?.(regions),markChanged:markCleaningChanged},cleanState.exclusions);
 }
 function clearCleaningExclusions(){cleanState.exclusions=[];renderCleaningExclusions()}
-function markCleaningChanged(){
- resetSymmetryMap();
- cleanGeneration++;
- if(!state.cleanWorkflow)return;
- cleanState.axisDirty=true;$('clean-confirm').checked=false;$('clean-accept').disabled=true;
- markCrossPreviewStale();
- if(state.cleanWorkflow.kind==='MANUAL_FIXTURE_CUT'){
-  window.scan2cadViewer?.clearProposalPreview(()=>t("app.markCleaningChanged.the.boundary.changed.recalculate.the.proposal"));
-  $('clean-comparison').hidden=true;
- }
- $('clean-adjust').hidden=false;bindText($('clean-review'),()=>t("app.markCleaningChanged.the.region.changed.preview.the.proposal.again.before"));
-}
+function markCleaningChanged(){cleaningReviewChangeActions.markCleaningChanged()}
 if($('cleaning-kind'))$('cleaning-kind').onchange=()=>{invalidateCleaningReview();clearCleaningExclusions();cleaningModeChanged()};
 const refreshCleaningHistory=createCleaningHistoryRefreshAction({
  projectId:()=>state.project?.id,generation:()=>cleanGeneration,
