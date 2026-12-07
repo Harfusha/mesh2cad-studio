@@ -1299,6 +1299,24 @@ On exact source HEAD `dc7c7fe7ecfa410f9a282ac11c84ad0985a4c0d4`, `uv run --locke
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
 
+## Quest stereo preview added to strict mypy — 2026-12-07 — `a7ec29d`
+
+On exact source HEAD `a7ec29dc86f19092aee815805e57150c6db53b1f`, sparse Quest stereo projection, epipolar checks, image arrays and preview results gained strict types. NumPy conversion pins decoded and OpenCV image outputs to the JPEG-backed `uint8` representation; triangulation and acceptance thresholds remain unchanged. The OpenCV `ORB_create` typing gap has a narrow `attr-defined` ignore.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_stereo_preview.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 70 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_geometry.py tests/test_quest_live.py tests/test_quest_in_hand.py`: **42 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_stereo_preview.py`: **passed**.
+- Owned-file `git diff --check`: **passed**.
+
+Geometry fixtures do not establish physical camera calibration or headset acceptance.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `a7ec29d`
+
+On exact source HEAD `a7ec29dc86f19092aee815805e57150c6db53b1f`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,029 errors across 89 of 199 source files**. Selected strict CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
 ## Quest object tracking added to strict mypy — 2026-12-07 — `02bc8b1`
 
 On exact source HEAD `02bc8b1a97145128c2dd1d1070d92c10ee58f47d`, markerless Quest object tracking gained strict feature, pose, descriptor and temporal-state types. SciPy lacks typing metadata; its import has a narrow ignore. OpenCV matcher results remain dynamically typed at the external library boundary. An impossible state with stored anchors but no accepted pose now fails closed as a missed observation.
