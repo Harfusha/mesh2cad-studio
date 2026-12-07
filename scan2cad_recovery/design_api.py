@@ -6,13 +6,14 @@ mountability. All resulting checks remain UNKNOWN_DUE_TO_INCOMPLETE_SCAN.
 
 from __future__ import annotations
 import hashlib, json, math, os, subprocess, sys, tempfile
+import sqlite3
 from pathlib import Path
-from typing import Any, Literal
-from fastapi import Depends, HTTPException
+from typing import Any, Callable, Literal
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import Field, field_validator, model_validator
 from .contracts import Strict
 from .design_around import DesignError, validate_mounting_points
-from .store import Conflict, Corrupt, ident, sha, utc
+from .store import Conflict, Corrupt, Store, ident, sha, utc
 from .frame_registration import registered_document
 from .worker_environment import sanitized_worker_environment
 
@@ -25,7 +26,7 @@ class ForbiddenVolume(Strict):
     max_xyz_mm: list[float] = Field(min_length=3, max_length=3)
 
     @model_validator(mode="after")
-    def check(self):
+    def check(self) -> ForbiddenVolume:
         if any(
             not math.isfinite(v) or abs(v) > 100_000
             for v in self.min_xyz_mm + self.max_xyz_mm
@@ -39,7 +40,7 @@ class MountingPoint(Strict):
     y_mm: float
 
     @model_validator(mode="after")
-    def finite(self):
+    def finite(self) -> MountingPoint:
         if not all(
             math.isfinite(v) and abs(v) < 100_000 for v in (self.x_mm, self.y_mm)
         ):
@@ -78,7 +79,7 @@ class DesignProposalRequest(Strict):
         "margin_mm",
     )
     @classmethod
-    def finite(cls, v):
+    def finite(cls: type[DesignProposalRequest], v: float) -> float:
         if not math.isfinite(v):
             raise ValueError("NONFINITE_DESIGN_PARAMETER")
         return v
@@ -93,10 +94,14 @@ class DesignBuildRequest(Strict):
     acknowledge_incomplete_scan: bool
 
 
-def install_routes(app, store, auth):
+def install_routes(
+    app: FastAPI, store: Store, auth: Callable[..., Any]
+) -> None:
     """Register routes on an existing token-protected, loopback-only app."""
 
-    def read_design_proposal(c, pid, proposal_id, asset_id):
+    def read_design_proposal(
+        c: sqlite3.Connection, pid: str, proposal_id: str, asset_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         row = store.row(c, "design_proposals", proposal_id, pid)
         if row["asset_id"] != asset_id:
             raise Conflict("DESIGN_PROPOSAL_ASSET_MISMATCH")
@@ -119,7 +124,7 @@ def install_routes(app, store, auth):
         status_code=201,
         dependencies=[Depends(auth)],
     )
-    def design_propose(pid: str, body: DesignProposalRequest):
+    def design_propose(pid: str, body: DesignProposalRequest) -> dict[str, Any]:
         if not body.reference_frame_confirmed:
             raise Conflict("REFERENCE_FRAME_CONFIRMATION_REQUIRED")
         with store.connect() as c:
@@ -309,7 +314,9 @@ def install_routes(app, store, auth):
     @app.get(
         "/api/v1/projects/{pid}/design-around/proposals", dependencies=[Depends(auth)]
     )
-    def list_design_proposals(pid: str, asset_id: str):
+    def list_design_proposals(
+        pid: str, asset_id: str
+    ) -> list[dict[str, Any]]:
         with store.connect() as c:
             store.row(c, "assets", asset_id, pid)
             rows = c.execute(
@@ -327,7 +334,7 @@ def install_routes(app, store, auth):
         status_code=201,
         dependencies=[Depends(auth)],
     )
-    def design_build(pid: str, body: DesignBuildRequest):
+    def design_build(pid: str, body: DesignBuildRequest) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("DESIGN_CONFIRMATION_REQUIRED")
         if not body.acknowledge_incomplete_scan:
@@ -531,7 +538,7 @@ def install_routes(app, store, auth):
     @app.get(
         "/api/v1/projects/{pid}/design-around/candidates", dependencies=[Depends(auth)]
     )
-    def list_design_candidates(pid: str):
+    def list_design_candidates(pid: str) -> list[dict[str, Any]]:
         with store.connect() as c:
             store.project(c, pid)
             rows = c.execute(
