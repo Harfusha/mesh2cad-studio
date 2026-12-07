@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Callable, cast
 
 import numpy as np
 
@@ -51,7 +52,9 @@ def point_triangle_distances(points: np.ndarray, triangles: np.ndarray) -> np.nd
         raise ValueError("POINT_TRIANGLE_NONFINITE")
     a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
     ab, ac, ap = b - a, c - a, pts - a
-    dot = lambda x, y: np.einsum("ij,ij->i", x, y)
+    def dot(left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        return cast(np.ndarray, np.einsum("ij,ij->i", left, right))
+
     normal = np.cross(ab, ac)
     normal_sq = dot(normal, normal)
     valid = np.isfinite(normal_sq) & (normal_sq > np.finfo(np.float64).tiny)
@@ -133,13 +136,20 @@ def _bounded_candidate_faces(
     """Check candidate count before asking a spatial tree to allocate the list."""
     radius = float(nearest_centroid_distance) + float(maximum_triangle_radius)
     radius += np.finfo(np.float64).eps * max(radius, 1.0) * 16.0
-    query_ball_point = getattr(tree, "query_ball_point")
+    query_ball_point_length = cast(
+        Callable[..., int], getattr(tree, "query_ball_point")
+    )
     candidate_count = int(
-        query_ball_point(point, radius, workers=1, return_length=True)
+        query_ball_point_length(point, radius, workers=1, return_length=True)
     )
     if candidate_count > candidate_limit:
         raise ValueError("DEVIATION_CANDIDATE_RESOURCE_LIMIT")
-    candidate_faces = query_ball_point(point, radius, workers=1, return_sorted=False)
+    query_ball_point_faces = cast(
+        Callable[..., list[int]], getattr(tree, "query_ball_point")
+    )
+    candidate_faces = query_ball_point_faces(
+        point, radius, workers=1, return_sorted=False
+    )
     if not candidate_faces:
         raise ValueError("DEVIATION_SPATIAL_INDEX_INVARIANT_FAILED")
     return candidate_faces
