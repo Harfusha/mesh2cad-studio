@@ -105,7 +105,7 @@ function section(start: string, end: string): string {
 
 const production = [
   section("let candidatePreviewGeneration=0;", "const errorCopy=createErrorCopy"),
-  section("const projectMedia=createProjectMediaLoader", "window.state = state;"),
+  section("const projectMedia=createProjectMediaLoader", "studioWindow.state = state;"),
   section("if($('wizard-model-select'))", "if($('wizard-scan-select'))"),
   section("const openSavedModel=createWizardSavedModelOpenAction", "const loadCandidatePreviews="),
 ].join("\n");
