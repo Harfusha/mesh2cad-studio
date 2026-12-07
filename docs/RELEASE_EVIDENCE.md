@@ -1957,6 +1957,16 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
+
+On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/opencode_bridge.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_data_paths.py tests/test_mcp_server.py::test_agent_registrations_antigravity_codex_opencode tests/test_mcp_server.py::test_mcp_registration_preserves_invalid_and_conflicting_configs tests/test_mcp_server.py::test_opencode_registration_preserves_unrelated_and_global_config tests/test_mcp_server.py::test_codex_setup_does_not_write_unsupported_config tests/test_mcp_server.py::test_agent_verification_does_not_create_or_modify_config tests/test_mcp_server.py::test_agent_verify_cli_is_read_only`: **13 passed**, including a real MCP stdio child; one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/opencode_bridge.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,662 errors across 35 of 199 source files**, down from 1,670 across 36 files at `084a7c8`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## Geometry proposal types carried through callers — 2026-12-07 — `084a7c8`
 
 On exact source HEAD `084a7c85d67b0d4953aa509b5c3077dca3975233`, the four-hole plate proposal has precise typed output schemas through its acceptance, analysis-worker and CAD-backend callers. Dynamic measurement-key lookup is kept at a local string-to-float mapping; the worker copies the JSON proposal before adding sampling provenance. Runtime JSON keys and values are unchanged.
