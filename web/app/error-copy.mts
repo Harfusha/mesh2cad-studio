@@ -3,6 +3,7 @@ export interface ErrorCopyLocalization {
   getIntlLocale(): string;
 }
 type Data = Record<string, unknown>;
+export type SavedCandidateValidation = Data & { status: "VALID" | "OPEN_SURFACE" };
 type Outcome = { valid: boolean; readonly message: string };
 type CandidateCopy = { state: "candidate" | "open_surface"; readonly title: string; readonly description: string };
 interface ErrorCopyApi {
@@ -14,7 +15,7 @@ interface ErrorCopyApi {
   candidateResultCopy(candidate: unknown): CandidateCopy;
   candidateSourceAssetId(candidate: unknown, projectAssets?: unknown): string;
   isCompilerCandidate(candidate: unknown): boolean;
-  savedCandidateValidation(candidate: unknown): Data | null;
+  savedCandidateValidation(candidate: unknown): SavedCandidateValidation | null;
   mergeCandidateValidation(storedValidation: unknown, verifiedValidation: unknown): Data;
   candidateCannotConfirmReason(candidate: unknown): string;
   scaleContextHelp(): string;
@@ -206,12 +207,12 @@ function candidateSourceAssetId(candidateValue: unknown, projectAssetsValue: unk
   return typeof onlyAssetId === "string" ? onlyAssetId : "";
 }
 
-function savedCandidateValidation(candidateValue: unknown): Data | null {
+function savedCandidateValidation(candidateValue: unknown): SavedCandidateValidation | null {
   const validation = record(record(candidateValue)["validation"]);
   if (validation["step_roundtrip_valid"] !== true && validation["brep_valid"] !== true) return null;
-  if (validation["status"] === "VALID") return validation;
+  if (validation["status"] === "VALID") return validation as SavedCandidateValidation;
   const solidCount = isInteger(validation["solid_count"]) ? validation["solid_count"] : validation["solids_count"];
-  return validation["status"] === "OPEN_SURFACE" && solidCount === 0 ? validation : null;
+  return validation["status"] === "OPEN_SURFACE" && solidCount === 0 ? validation as SavedCandidateValidation : null;
 }
 
 function mergeCandidateValidation(storedValidation: unknown, verifiedValidation: unknown): Data {
