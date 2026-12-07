@@ -1100,3 +1100,14 @@ On source HEAD `d8d3ad900630788201d64798208b58c15fd3b867`, the upload signature 
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_upload_guard.py`: **41 passed**, one upstream Starlette/httpx warning, 0.76 s.
 
 This extends static checks over the pre-parser upload boundary; it does not claim whole-package strict typing.
+
+## Workspace API lock added to strict mypy — 2026-12-07 — `b98fddf`
+
+On source HEAD `b98fddf1515c874c0a6c761669a2230fd6219c62`, the crash-released cross-process workspace API lock is included in CI strict mypy; the selection checks **55 source files**. POSIX-only `fcntl` symbols use narrow `attr-defined` ignores because Windows stdlib stubs omit those symbols.
+
+- The exact CI strict-mypy command completed with **no issues found in 55 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/workspace_api_lock.py`: **no issues found**.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/workspace_api_lock.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_lifecycle.py::test_workspace_recovery_is_exclusive_and_restarts_after_clean_stop tests/test_api_lifecycle.py::test_api_lifespans_allow_distinct_workspaces tests/test_api_lifecycle.py::test_workspace_lock_is_shared_across_different_temp_roots tests/test_api_lifecycle.py::test_workspace_lock_is_released_when_owner_process_dies`: **4 passed**, one upstream Starlette/httpx warning, 1.01 s.
+
+These checks cover process ownership and release on owner exit. They do not prove all operating systems or full-package typing.
