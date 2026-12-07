@@ -145,6 +145,7 @@ module = [
     "scan2cad_recovery.quest_capture_region",
     "scan2cad_recovery.quest_capture_api",
     "scan2cad_recovery.quest_capture",
+    "scan2cad_recovery.quest_observations",
     "scan2cad_recovery.quest_marker_tracking",
     "scan2cad_recovery.quest_object_tracking",
     "scan2cad_recovery.quest_dense_preview",
