@@ -39,6 +39,7 @@ import { createManualCutSuggestAction } from './dist/app/manual-cut-suggest-acti
 import { createManualCutPointPicker } from './dist/app/manual-cut-point-picker.mjs';
 import { createFixtureScanUpload } from './dist/app/fixture-scan-upload.mjs';
 import { buildCleaningProposalRequest } from './dist/app/cleaning-proposal-request.mjs';
+import { buildCleaningResumeRequest } from './dist/app/cleaning-resume-request.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2243,32 +2244,26 @@ if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
 if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
  const current=state.cleanWorkflow;if(!state.project||!current?.workflow_id)throw localizedError(()=>(t("app.module.preview.the.proposal.first")));
  const generation=cleanGeneration,projectId=state.project.id;
- const body={expected_revision:revision(),excluded_regions:selectedCleaningExclusions()};
- if(current.kind==='FIXTURE_REMOVAL'){
-  // Only the protected areas change; registration is re-evaluated by the server.
- }else if(current.kind==='MANUAL_FIXTURE_CUT'){
-  const fields=['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim());
-  if(fields.some(value=>value===''))throw localizedError(()=>(t("app.module.select.the.boundary.point.and.direction")));
-  const values=fields.map(Number);if(!values.every(Number.isFinite))throw localizedError(()=>(t("app.module.check.the.boundary.point.and.direction")));
-  body.plane_point=values.slice(0,3);body.plane_normal=values.slice(3);
- }else if(current.kind==='MANUAL_FIXTURE_REGION'){
-  body.remove_strokes=cleanRegionState.remove;body.keep_strokes=cleanRegionState.keep;
-  if(!body.remove_strokes.length)throw localizedError(()=>(t("app.module.mark.at.least.one.location.for.removal")));
- }else if(current.kind==='MIRROR_PLANE'){
-  body.plane_point=['px','py','pz'].map(k=>Number($('clean-plane-'+k).value));
-  body.plane_normal=['nx','ny','nz'].map(k=>Number($('clean-plane-'+k).value));
-  if(![...body.plane_point,...body.plane_normal].every(Number.isFinite))throw localizedError(()=>(t("app.module.enter.a.plane.point.and.normal")));
- }else if(current.kind==='MIRROR_CROSS'){
-  const base=cleanState.axisOrigin,normals=cleanState.crossNormals;if(!base||!normals)throw localizedError(()=>(t("app.module.the.cross.proposal.is.unavailable")));
-  const rotation=['x','y','z'].map(k=>Number($('clean-axis-r'+k).value)||0);
-  body.cross_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
-  body.normal_u=rotateVector(normals[0],rotation);body.normal_v=rotateVector(normals[1],rotation);
- }else{
-  const base=cleanState.axisOrigin,direction=cleanState.axisDirection;if(!base||!direction)throw localizedError(()=>(t("app.module.the.axis.proposal.is.unavailable")));
-  body.axis_origin=base.map((v,i)=>v+Number($('clean-axis-t'+['x','y','z'][i]).value||0));
-  body.axis_direction=rotateVector(direction,['x','y','z'].map(k=>Number($('clean-axis-r'+k).value)||0));
- }
- const result=await api(`/projects/${state.project.id}/scan-cleaning/${current.workflow_id}/resume`,'POST',body);
+ const common={projectId,workflowId:current.workflow_id,expectedRevision:revision(),excludedRegions:selectedCleaningExclusions()};
+ const fields=['px','py','pz','nx','ny','nz'].map(key=>$('clean-cut-'+key).value.trim());
+ const planeFields=['px','py','pz','nx','ny','nz'].map(key=>String(Number($('clean-plane-'+key).value)));
+ const rotation=['x','y','z'].map(key=>Number($('clean-axis-r'+key).value)||0);
+ const translation=['x','y','z'].map(key=>Number($('clean-axis-t'+key).value||0));
+ const input=current.kind==='FIXTURE_REMOVAL'?{...common,kind:'FIXTURE_REMOVAL'}:
+  current.kind==='MANUAL_FIXTURE_CUT'?{...common,kind:'MANUAL_FIXTURE_CUT',fields}:
+  current.kind==='MANUAL_FIXTURE_REGION'?{...common,kind:'MANUAL_FIXTURE_REGION',removeStrokes:cleanRegionState.remove,keepStrokes:cleanRegionState.keep}:
+  current.kind==='MIRROR_PLANE'?{...common,kind:'MIRROR_PLANE',fields:planeFields}:
+  current.kind==='MIRROR_CROSS'?{...common,kind:'MIRROR_CROSS',axisOrigin:cleanState.axisOrigin,normals:cleanState.crossNormals,translation,rotation}:
+  {...common,kind:'ROTATIONAL_AXIS',axisOrigin:cleanState.axisOrigin,axisDirection:cleanState.axisDirection,translation,rotation};
+ const request=buildCleaningResumeRequest(input,key=>localizedError(()=>t(({ 
+  'select-boundary':"app.module.select.the.boundary.point.and.direction",
+  'cut-plane':"app.module.check.the.boundary.point.and.direction",
+  'removal-location':"app.module.mark.at.least.one.location.for.removal",
+  'plane-point-normal':"app.module.enter.a.plane.point.and.normal",
+  'cross-unavailable':"app.module.the.cross.proposal.is.unavailable",
+  'axis-unavailable':"app.module.the.axis.proposal.is.unavailable",
+ })[key])),rotateVector);
+ const result=await api(request.path,'POST',request.payload);
  if(state.project?.id!==projectId)return;
  if(result.revision!==undefined)updateRevision(result.revision);
  if(generation!==cleanGeneration)return;

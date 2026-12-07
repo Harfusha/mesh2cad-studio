@@ -24,5 +24,8 @@ test('imports cleaning transforms as a strict TypeScript module', () => {
   assert.equal(html.includes('dist/cleaning-transform.js'), false);
   const app = readFileSync(path.resolve('web/app.js'), 'utf8');
   assert.match(app, /import \{ rotateVector \} from '\.\/dist\/app\/cleaning-transform\.mjs'/);
-  assert.equal((app.match(/\brotateVector\(/g) ?? []).length, 3);
+  assert.match(app, /import \{ buildCleaningResumeRequest \} from '\.\/dist\/app\/cleaning-resume-request\.mjs'/);
+  assert.match(app, /buildCleaningResumeRequest\(input,[\s\S]*?rotateVector\);/);
+  const resume = readFileSync(path.resolve('web/app/cleaning-resume-request.mts'), 'utf8');
+  assert.equal((resume.match(/\brotateVector\(/g) ?? []).length, 3);
 });
