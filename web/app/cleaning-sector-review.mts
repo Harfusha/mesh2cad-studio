@@ -10,6 +10,15 @@ interface AxisValue {
   direction: unknown;
 }
 
+type Point3 = [number, number, number];
+
+function parsePoint3(value: unknown): Point3 | null {
+  if (!Array.isArray(value) || value.length !== 3 || !value.every(item => typeof item === 'number' && Number.isFinite(item))) {
+    return null;
+  }
+  return [value[0] as number, value[1] as number, value[2] as number];
+}
+
 export interface AxisProposalResult {
   initial_axis?: AxisValue | null;
   gizmo_center?: AxisValue | null;
@@ -27,7 +36,7 @@ export interface AxisProposalResult {
 export interface AxisProposalDependencies extends FourPartReviewDependencies {
   element(id: string): HTMLElement | null;
   input(id: string): HTMLInputElement;
-  axisState: { axisOrigin: unknown; axisDirection: unknown; crossNormals: unknown };
+  axisState: { axisOrigin: Point3 | null; axisDirection: Point3 | null; crossNormals: [Point3, Point3] | null };
   applyCoordinateSpace(space: string): void;
   coordinateUnitLabel(space: string): string;
   formatVector(vector: unknown): string;
@@ -94,9 +103,12 @@ export function renderFourPartReview(
 export function renderAxisProposal(deps: AxisProposalDependencies, result: AxisProposalResult): boolean {
   const initial = result.initial_axis || result.gizmo_center || result.axis;
   if (!initial) return false;
+  const origin = parsePoint3(initial.origin);
+  const direction = parsePoint3(initial.direction);
+  if (!origin || !direction) return false;
 
-  deps.axisState.axisOrigin = initial.origin;
-  deps.axisState.axisDirection = initial.direction;
+  deps.axisState.axisOrigin = origin;
+  deps.axisState.axisDirection = direction;
   deps.axisState.crossNormals = null;
   const coordinateSpace = result.coordinate_space || 'SOURCE_UNITS';
   deps.applyCoordinateSpace(coordinateSpace);
@@ -125,19 +137,25 @@ export function renderAxisProposal(deps: AxisProposalDependencies, result: AxisP
 export function renderCrossProposal(deps: CrossProposalDependencies, result: CrossProposalResult): boolean {
   const cross = result.cross;
   if (!cross) return false;
+  if (!Array.isArray(cross.normals) || cross.normals.length !== 2) return false;
+  const origin = parsePoint3(cross.origin);
+  const axis = parsePoint3(cross.axis);
+  const normalU = parsePoint3(cross.normals[0]);
+  const normalV = parsePoint3(cross.normals[1]);
+  if (!origin || !axis || !normalU || !normalV) return false;
 
-  deps.axisState.axisOrigin = cross.origin;
-  deps.axisState.axisDirection = cross.axis;
-  deps.axisState.crossNormals = cross.normals;
+  deps.axisState.axisOrigin = origin;
+  deps.axisState.axisDirection = axis;
+  deps.axisState.crossNormals = [normalU, normalV];
   const coordinateSpace = result.coordinate_space || 'SOURCE_UNITS';
   deps.applyCoordinateSpace(coordinateSpace);
   const unit = deps.coordinateUnitLabel(coordinateSpace);
   deps.bindText(deps.element('clean-axis-center'), () => deps.translate(
     'app.renderCrossProposal.cross.center.perpendicular.directions.and', {
       p1: unit,
-      p2: deps.formatVector(cross.origin),
-      p3: deps.formatVector(cross.normals[0]),
-      p4: deps.formatVector(cross.normals[1]),
+      p2: deps.formatVector(origin),
+      p3: deps.formatVector(normalU),
+      p4: deps.formatVector(normalV),
     }));
   ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'].forEach((key) => {
     deps.input(`clean-axis-${key}`).value = '0';

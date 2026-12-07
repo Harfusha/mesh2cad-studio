@@ -829,6 +829,14 @@ Follow-up on `e589dfb` plus the current uncommitted TS slice: keep the selected 
 - Strict `checkJs` with the exact command and declaration files above: **78 errors remain**, down from 83.
 - Browser, Python product suite, Unity, OCP stress, and headset acceptance were not run.
 
+Follow-up on `2d3b7aa` plus the current uncommitted frontend slice: require finite three-component vectors for axis proposals and origin/axis/two normals for cross proposals before mutating symmetry state. Axis state now carries tuple types through strict JavaScript checking.
+
+- `npm run typecheck`: passed.
+- `npm run test:typescript`: **749 passed, 0 failed, 0 skipped** (includes TS build).
+- `uv run --locked --no-sync pytest -q tests/test_release_evidence_truth.py tests/test_docs_and_product_polish.py`: **16 passed, 1 upstream Starlette/httpx warning**.
+- Strict `checkJs` with command and global declarations above: **25 errors remain**, down from 31.
+- Browser, Python product suite, Unity, OCP stress, and headset acceptance were not run.
+
 Follow-up on `bb62d82` plus the current uncommitted frontend slice: require restored fixture assets to pass the project asset parser; validate restored cleaning region geometry; use typed control accessors and explicit viewer selection return values; validate fixture upload receipts before revision/selection mutation. Invalid stored strokes now fail closed rather than rendering malformed coordinates.
 
 - `npm run typecheck`: passed.

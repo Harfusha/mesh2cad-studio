@@ -13,6 +13,7 @@ interface Card {
   textContent: string;
   render: (() => string) | undefined;
 }
+type Point3 = [number, number, number];
 
 function makeCard(): Card {
   return { id: '', className: '', hidden: false, textContent: '', render: undefined };
@@ -49,7 +50,7 @@ test('axis proposal updates registered controls and rejects missing axes before 
   const cards: Card[] = [];
   const elements = new Map<string, Card>();
   const inputs = new Map<string, { value: string }>();
-  const axisState = { axisOrigin: null as unknown, axisDirection: null as unknown, crossNormals: [[1, 0, 0]] as unknown };
+  const axisState = { axisOrigin: null as Point3 | null, axisDirection: null as Point3 | null, crossNormals: [[1, 0, 0], [0, 1, 0]] as [Point3, Point3] | null };
   const appliedSpaces: string[] = [];
   let previewUpdates = 0;
   const container = {
@@ -87,8 +88,9 @@ test('axis proposal updates registered controls and rejects missing axes before 
   };
 
   assert.equal(renderAxisProposal(deps, {}), false);
+  assert.equal(renderAxisProposal(deps, { initial_axis: { origin: [1, Number.NaN, 3], direction: [0, 0, 1] } }), false);
   assert.deepEqual(appliedSpaces, []);
-  assert.deepEqual(axisState.crossNormals, [[1, 0, 0]]);
+  assert.deepEqual(axisState.crossNormals, [[1, 0, 0], [0, 1, 0]]);
 
   assert.equal(renderAxisProposal(deps, {
     initial_axis: { origin: [1, 2, 3], direction: [0, 0, 1] },
@@ -114,7 +116,7 @@ test('cross proposal renders consensus and estimated geometry without claiming s
   const cards: Card[] = [];
   const elements = new Map<string, Card>();
   const inputs = new Map<string, { value: string }>();
-  const axisState = { axisOrigin: null as unknown, axisDirection: null as unknown, crossNormals: null as unknown };
+  const axisState = { axisOrigin: null as Point3 | null, axisDirection: null as Point3 | null, crossNormals: null as [Point3, Point3] | null };
   const preview: { points: unknown; label: (() => string) | undefined } = { points: null, label: undefined };
   const container = {
     replaceChildren: () => { cards.length = 0; },
@@ -159,6 +161,7 @@ test('cross proposal renders consensus and estimated geometry without claiming s
   };
 
   assert.equal(renderCrossProposal(deps, {}), false);
+  assert.equal(renderCrossProposal(deps, { cross: { origin: [1, 2, 3], axis: [0, 0, 1], normals: [[1, 0, 0]] } }), false);
   assert.equal(axisState.axisOrigin, null);
   assert.equal(renderCrossProposal(deps, {
     cross: { origin: [1, 2, 3], axis: [0, 0, 1], normals: [[1, 0, 0], [0, 1, 0]] },

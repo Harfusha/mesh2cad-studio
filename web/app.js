@@ -1763,7 +1763,7 @@ if ($('copilot-input')) $('copilot-input').onkeydown = (e) => {
 };
 
 /** @typedef {import('./dist/app/cleaning-exclusions.mjs').CleaningExclusion} CleaningExclusion */
-/** @type {{axisOrigin:unknown;axisDirection:unknown;crossNormals:unknown;basePlanePoint:unknown;basePlaneNormal:unknown;exclusions:CleaningExclusion[];axisDirty:boolean}} */
+/** @type {{axisOrigin:import('./types').Scan2CADPoint3|null;axisDirection:import('./types').Scan2CADPoint3|null;crossNormals:[import('./types').Scan2CADPoint3,import('./types').Scan2CADPoint3]|null;basePlanePoint:unknown;basePlaneNormal:unknown;exclusions:CleaningExclusion[];axisDirty:boolean}} */
 const cleanState={axisOrigin:null,axisDirection:null,crossNormals:null,basePlanePoint:null,basePlaneNormal:null,exclusions:[],axisDirty:false};
 function resetSymmetryMap(){
  resetSymmetryMapModule($('clean-symmetry-map-confirm'),window.scan2cadViewer);
@@ -1991,8 +1991,11 @@ const cleaningGizmoController=createCleaningGizmoController({
  markManualChanged:()=>markCleaningChanged(),updateManual:()=>updateManualCutGizmo(),
  getAxisEdit:()=>({
   base:cleanState.axisOrigin||null,direction:cleanState.axisDirection||null,normals:cleanState.crossNormals||null,
-  mode:$('clean-symmetry-mode')?.value||'',translation:['tx','ty','tz'].map(key=>Number(requiredStudioValueControl('clean-axis-'+key).value||0)),
-  rotation:['x','y','z'].map(key=>Number(requiredStudioInput('clean-axis-r'+key).value||0)),gizmo:$('clean-axis-gizmo').value,
+  mode:$('clean-symmetry-mode')?.value||'',translation:[
+   Number(requiredStudioValueControl('clean-axis-tx').value||0),Number(requiredStudioValueControl('clean-axis-ty').value||0),Number(requiredStudioValueControl('clean-axis-tz').value||0),
+  ],rotation:[
+   Number(requiredStudioInput('clean-axis-rx').value||0),Number(requiredStudioInput('clean-axis-ry').value||0),Number(requiredStudioInput('clean-axis-rz').value||0),
+  ],gizmo:$('clean-axis-gizmo').value,
  }),
  rotateVector,
  setAxisTranslation:values=>['tx','ty','tz'].forEach((key,index)=>{requiredStudioValueControl('clean-axis-'+key).value=String(values[index]??0);}),
@@ -2112,7 +2115,11 @@ const pickManualCutPoint=createManualCutPointPicker({
  projectId:()=>state.project?.id,assetId:()=>$('asset-list').value,generation:()=>cleanGeneration,
  loadPreview:(assetId,options)=>loadAssetPreview(assetId,options),
  startPointSelection:callback=>window.scan2cadViewer?.startPointSelection(point=>{callback(point);return true;})||false,
- setPoint:point=>{['px','py','pz'].forEach((key,index)=>{requiredStudioInput('clean-cut-'+key).value=point[index].toFixed(3);});},
+ setPoint:point=>{
+  requiredStudioInput('clean-cut-px').value=point[0].toFixed(3);
+  requiredStudioInput('clean-cut-py').value=point[1].toFixed(3);
+  requiredStudioInput('clean-cut-pz').value=point[2].toFixed(3);
+ },
  markChanged:markCleaningChanged,updateGizmo:updateManualCutGizmo,
  scrollToViewport:()=> $('scan-viewport').scrollIntoView({behavior:'smooth',block:'center'}),
  missingAssetError:()=>localizedError(()=>(t("app.module.choose.the.part.scan.first"))),
