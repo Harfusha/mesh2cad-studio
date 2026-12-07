@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
-from scipy.spatial import cKDTree
+import numpy.typing as npt
+from scipy.sparse import coo_matrix  # type: ignore[import-untyped]
+from scipy.sparse.csgraph import connected_components  # type: ignore[import-untyped]
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+from typing import Any
 
 
 _INDEPENDENT_VIEW = np.cos(np.deg2rad(14))
@@ -17,7 +19,9 @@ _DIRECTIONS = np.column_stack((np.sin(_YAW) * np.cos(_PITCH), np.sin(_PITCH), np
 class AdaptiveSupplement:
     """Keep observed additions only when separate angles support the same region."""
 
-    def __init__(self, source_mm: np.ndarray, *, open_edges_mm=()):
+    def __init__(
+        self, source_mm: npt.ArrayLike, *, open_edges_mm: npt.ArrayLike = ()
+    ) -> None:
         source = np.asarray(source_mm, dtype=float)
         if source.ndim != 2 or source.shape[1] != 3 or len(source) < 12 or not np.isfinite(source).all():
             raise ValueError("QUEST_SUPPLEMENT_SOURCE_REQUIRED")
@@ -33,21 +37,21 @@ class AdaptiveSupplement:
         self.useful_views = 0
         self.skipped_views = 0
         self._confirmed: list[float] | None = None
-        self._coverage: dict | None = None
+        self._coverage: dict[str, Any] | None = None
         self._coverage_version = 0
 
-    def _direction(self, frame: dict) -> np.ndarray:
-        obj = np.asarray(frame["object_to_stage"])
-        camera = np.asarray(frame["camera_to_stage"])
+    def _direction(self, frame: dict[str, Any]) -> np.ndarray:
+        obj = np.asarray(frame["object_to_stage"], dtype=np.float64)
+        camera = np.asarray(frame["camera_to_stage"], dtype=np.float64)
         relative = (camera[:3, 3] - obj[:3, 3]) @ obj[:3, :3] * 1000 - self.center
         length = np.linalg.norm(relative)
-        return relative / max(length, 1e-6)
+        return np.asarray(relative / max(length, 1e-6), dtype=np.float64)
 
-    def new_angle(self, frame: dict) -> bool:
+    def new_angle(self, frame: dict[str, Any]) -> bool:
         direction = self._direction(frame)
         return all(direction @ previous < _INDEPENDENT_VIEW for previous in self.directions)
 
-    def observe(self, frame: dict, flat: list[float]) -> str:
+    def observe(self, frame: dict[str, Any], flat: list[float]) -> str:
         points = np.asarray(flat, dtype=float).reshape(-1, 3)
         low, high = self.bounds
         points = points[((points >= low) & (points <= high) & (np.abs(points) <= 400)).all(axis=1)]
@@ -68,7 +72,7 @@ class AdaptiveSupplement:
             nearby = [[] for _ in unique]
         for index, neighbors in zip(unique, nearby, strict=True):
             point = points[index]
-            key = tuple(keys[index])
+            key = (int(keys[index, 0]), int(keys[index, 1]), int(keys[index, 2]))
             neighbor_keys = [history_keys[i] for i in neighbors if i < len(history_keys)]
             if any(self.voxels[neighbor][2] for neighbor in neighbor_keys):
                 continue
@@ -114,7 +118,7 @@ class AdaptiveSupplement:
         self._confirmed = new_points.round(3).ravel().tolist()
         return self._confirmed
 
-    def summary(self) -> dict:
+    def summary(self) -> dict[str, int]:
         return {
             "useful_views": self.useful_views,
             "skipped_views": self.skipped_views,
@@ -122,7 +126,7 @@ class AdaptiveSupplement:
             "supported_points": len(self.confirmed_points()) // 3,
         }
 
-    def coverage_overlay(self) -> dict:
+    def coverage_overlay(self) -> dict[str, Any]:
         if self._coverage is not None:
             return self._coverage
         confirmed = np.asarray([point for point, _, multiple in self.voxels.values() if multiple])
@@ -149,7 +153,7 @@ class AdaptiveSupplement:
         }
         return self._coverage
 
-    def next_view(self) -> dict:
+    def next_view(self) -> dict[str, Any]:
         if not self.directions:
             return {"status": "ADAPTIVE_VIEW_PENDING", "coverage_verified": False}
         # Favor adjacent new angles that can still see unresolved observations.
