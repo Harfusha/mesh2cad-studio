@@ -2103,3 +2103,13 @@ On exact source HEAD `a4245a386d3c34da6919e9ba202aa5f12b347635`, the point-to-me
 - `uv run --locked --no-sync ruff check scan2cad_recovery/metrology_benchmark.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,712 errors across 42 of 199 source files**, down from 1,718 across 43 files at `ebd85a3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Metrology report normalization added to strict mypy — 2026-12-07 — `f0a10db`
+
+On exact source HEAD `f0a10db21f1435521f7335e343fab29bf71885cb`, seven unit-vector normalizations explicitly pass a Python float scalar to NumPy float64 in-place division, satisfying strict ndarray types without changing the clamp or tolerance policy. The report module has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/metrology_report.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_metrology_report.py tests/test_metrology_and_dxf.py tests/test_metrology_csp.py tests/test_new_features_api.py::test_metrology_report_requires_an_exact_candidate`: **20 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/metrology_report.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,705 errors across 41 of 199 source files**, down from 1,712 across 42 files at `a4245a3`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
