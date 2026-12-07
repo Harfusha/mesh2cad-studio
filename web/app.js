@@ -8,6 +8,7 @@ import { createCleaningRegionState } from './dist/app/cleaning-history.mjs';
 import { createCleaningRegionHistoryActions } from './dist/app/cleaning-region-history-actions.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
+import { invalidateSymmetryForCalibration as invalidateSymmetryForCalibrationModule } from './dist/app/cleaning-calibration-invalidation.mjs';
 import { renderAxisProposal as renderAxisProposalModule, renderCrossProposal as renderCrossProposalModule, renderFourPartReview as renderFourPartReviewModule } from './dist/app/cleaning-sector-review.mjs';
 import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
@@ -1845,10 +1846,10 @@ function invalidateCleaningReview({keepPicker=false}={}){
  },{keepPicker});
 }
 function invalidateSymmetryForCalibration(assetId){
- const proposal=state.cleanWorkflow;
- if(!proposal||proposal.asset_id!==assetId||!['MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS','MANUAL_FIXTURE_CUT','MANUAL_FIXTURE_REGION'].includes(proposal.kind))return;
- invalidateCleaningReview();clearCleaningExclusions();
- bindText($('clean-review'),()=>t("app.invalidateSymmetryForCalibration.scale.changed.create.a.new.proposal.and.mark"));
+ invalidateSymmetryForCalibrationModule({
+  state,invalidateCleaningReview,clearCleaningExclusions,
+  showScaleChanged:()=>bindText($('clean-review'),()=>t("app.invalidateSymmetryForCalibration.scale.changed.create.a.new.proposal.and.mark")),
+ },assetId);
 }
 function cleaningModeChanged(){
  updateCleaningMode({
