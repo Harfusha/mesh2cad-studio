@@ -194,10 +194,12 @@ class FreeCadScriptBridge:
                         "    solids[0] = solids[0].cut(cutter)",
                     ])
                 elif op == "TRANSFORM":
+                    if transform_compiler is None:
+                        raise ValueError("CAD_FREECAD_TRANSFORM_COMPILER_UNAVAILABLE")
                     matrix = transform_compiler._transform_matrix(
                         p.get("matrix"), fid
                     )
-                    from scipy.spatial.transform import Rotation
+                    from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
                     rotvec = Rotation.from_matrix(matrix[:3, :3]).as_rotvec()
                     angle_radians = math.sqrt(

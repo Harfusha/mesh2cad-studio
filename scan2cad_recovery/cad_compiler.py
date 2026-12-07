@@ -51,7 +51,7 @@ class CadCompiler:
         self.features: list[dict[str, Any]] = []
         self.result_feature_id: str = ""
 
-    def validate_schema(self):
+    def validate_schema(self) -> None:
         """Step 1 & 2: Schema and Semantic Validation (§24)."""
         if not isinstance(self.cad_ir, dict):
             raise CompilerError("CAD_IR_NOT_A_DICTIONARY")
