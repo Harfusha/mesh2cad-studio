@@ -2183,3 +2183,13 @@ On exact source HEAD `cdc853a6709bbfe2b57bd71098596b733db3a712`, the SQLite conn
 - `uv run --locked --no-sync ruff check scan2cad_recovery/store.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,654 errors across 34 of 199 source files**, down from 1,662 across 35 files at `1acbe2c`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Release evidence gate added to strict mypy — 2026-12-07 — `d054c37`
+
+On exact source HEAD `d054c37ff906adde9fdbe4472be8c4663d69e86e`, release receipts, runtime probes, assessment reports and CLI inputs have explicit types. The independent physical acceptance gate now requires `accepted_count` to be an actual integer before crediting 15 scans; a correctly hash-linked and signed report using `15.0` is rejected. Signature, path, provenance and release-state checks remain fail-closed. A dedicated strict CI gate covers the module.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/release_gate.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_release_gate.py tests/test_release_gate_helpers.py tests/test_release_installer_verification.py tests/test_release_evidence_truth.py tests/test_ci_contract.py::test_audit6_ci_release_gate_failure_not_ignored tests/test_ci_contract.py::test_audit13_windows_local_ci_fallback_keeps_release_gates`: **51 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/release_gate.py tests/test_release_gate.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,645 errors across 33 of 199 source files**, down from 1,654 across 34 files at `cdc853a`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
