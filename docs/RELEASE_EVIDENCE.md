@@ -1442,6 +1442,23 @@ On exact source HEAD `86a2136c86d3a34a2ac5db157e04cd8fe986fa33`, `uv run --locke
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
 
+## Quest capture processing added to strict mypy — 2026-12-07 — `3366052`
+
+On exact source HEAD `3366052930af5c49407896f86f1538626235b3db`, Quest capture manifest, archive, guidance and persistence boundaries now carry explicit JSON/store/result types. The angular-diversity search asserts its fixed candidate list is nonempty before selecting the best suggestion; archive and provenance checks are unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_capture.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 76 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_capture.py tests/test_quest_observations.py tests/test_quest_live.py tests/test_quest_fusion.py`: **44 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_capture.py` and owned-file `git diff --check`: **passed**.
+
+These are local software tests, not Unity player or physical Quest acceptance.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `3366052`
+
+On exact source HEAD `3366052930af5c49407896f86f1538626235b3db`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,974 errors across 83 of 199 source files**. This is down from 1,988 errors across 84 files at `7906071`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+
 ## Quest capture routes added to strict mypy — 2026-12-07 — `7906071`
 
 On exact source HEAD `79060717a66dce0e1735769760cfc0639a24631e`, Quest capture route dependencies and response mappings now have explicit types. HTTP paths, payloads, limits and failure mappings are unchanged.
