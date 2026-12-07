@@ -20,6 +20,7 @@ import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs'
 import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
+import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -798,14 +799,14 @@ $('projects-overview-name')?.addEventListener('input',()=>{
 $('projects-overview-refresh')?.addEventListener('click',()=>void refreshProjectLibrary());
 $('refresh-projects').onclick=()=>refreshProjectLibrary();
 $('project-list').onchange=()=>openProject($('project-list').value);
-$('upload').onclick=()=>run(async()=>{
- const file=$('file').files[0];if(!file)throw localizedError(()=>(t('copy.choose.a.scan')));
- const output=await api(`/projects/${state.project.id}/upload?expected_revision=${revision()}&filename=${encodeURIComponent(file.name)}`,
-  'POST',await file.arrayBuffer(),true);
- updateRevision(output.revision);await refreshAssets();$('asset-list').value=output.asset_id;
- selectAsset({asset_id:output.asset_id,sha256:output.sha256,original_name:file.name,calibrated:false});
- report(()=>t("app.module.original.scan.saved.without.modification.sample.count")+output.point_count);
+const projectScanUpload=createProjectScanUpload({
+ projectId:()=>state.project?.id,projectGeneration:()=>projectSelectionGeneration,
+ file:()=>$('file').files[0]||null,revision,updateRevision,api,refreshAssets,
+ setSelectedAssetId:id=>{$('asset-list').value=id;},selectAsset,
+ translate:(key,values)=>t(key,values),report,localizedError,
+ invalidResponse:()=>new Error('INVALID_SCAN_UPLOAD_RESPONSE'),
 });
+$('upload').onclick=()=>run(projectScanUpload.upload);
 const openSavedScan=createSavedScanOpener({
  currentProjectId:()=>state.project?.id,
  projectSelectionGeneration:()=>projectSelectionGeneration,
