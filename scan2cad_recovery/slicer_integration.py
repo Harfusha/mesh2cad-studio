@@ -151,9 +151,9 @@ def open_in_slicer(
                 start_new_session=True if sys.platform != "win32" else False,
             )
         elif protocol_uri is not None and sys.platform == "win32":
-            os.startfile(protocol_uri)  # type: ignore[attr-defined]
+            os.startfile(protocol_uri)
         elif sys.platform == "win32":
-            os.startfile(str(p))  # type: ignore[attr-defined]
+            os.startfile(str(p))
 
     return {
         "status": "DISPATCHED" if not dry_run else "DRY_RUN",
