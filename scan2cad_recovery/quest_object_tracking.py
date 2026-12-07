@@ -154,7 +154,7 @@ class QuestObjectTracker:
                 self.previous = (gray, pixels[near], local[near])
         return pose
 
-    def miss(self):
+    def miss(self) -> None:
         self.previous = None
         self.measurement_verified = False
         self.misses += 1
