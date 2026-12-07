@@ -13,7 +13,7 @@ interface PreviewViewer {
 
 export interface CandidatePreviewUiDependencies {
   element(id: string): HTMLElement | null;
-  button(id: string): HTMLButtonElement | null;
+  button(id: 'viewer-preview-retry'): HTMLButtonElement;
   bindText(element: Element | null, render: () => string): unknown;
   translate(key: string): string;
   incrementGeneration(): number;

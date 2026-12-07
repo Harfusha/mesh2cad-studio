@@ -88,6 +88,7 @@ export const studioElementIdsByTag = {
     'terminal-connect-btn',
     'terminal-send-btn',
     'upload',
+    'viewer-preview-retry',
     'wizard-dropzone',
     'wizard-change-file-btn',
     'wizard-inspect-cad-btn',

@@ -21,7 +21,7 @@ function fixture() {
   let generation = 0;
   const dependencies: CandidatePreviewUiDependencies = {
     element: id => elements.get(id) as unknown as HTMLElement | null,
-    button: id => elements.get(id) as unknown as HTMLButtonElement | null,
+    button: id => elements.get(id) as unknown as HTMLButtonElement,
     bindText: (element, render) => { if (element) (element as unknown as ElementMock).text = render(); },
     translate: key => key,
     incrementGeneration: () => ++generation,
