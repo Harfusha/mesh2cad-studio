@@ -1038,4 +1038,14 @@ On source HEAD `40641370e6bd977f003db1562d8c9cd70d98904b`, polygon/correspondenc
 
 This verifies annotation validation, persistence and API behavior. The broader reference-photo router, pose review and projection modules are not included in strict CI yet.
 
+## Shared route context added to strict mypy — 2026-12-07 — `0e232ea`
+
+On source HEAD `0e232ea09c6dea63eedc08ecf8c67596067bea6d`, the shared `ApiContext` dependency boundary is explicitly checked by mypy; CI strict selection now covers **48 source files**.
+
+- The exact CI command completed with **no issues found in 48 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/routes/context.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_api_route_contract.py`: **1 passed**, one upstream Starlette/httpx warning, 0.46 s.
+
+The API route test checks registration and ownership boundaries; this is source-level validation, not a desktop or live runtime run.
+
 
