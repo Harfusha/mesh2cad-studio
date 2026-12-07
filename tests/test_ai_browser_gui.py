@@ -216,6 +216,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                     "**/cad/candidates/cad-review-confirmed",
                     lambda route: route.fulfill(json={
                         "candidate_id": "cad-review-confirmed",
+                        "revision": 4,
                         "source_asset_name": "bracket-scan.stl",
                         "cad_ir": {"family": "PLATE_FOUR_HOLES", "parameters": {
                             key: {"value": value} for key, value in {
@@ -224,7 +225,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                             }.items()
                         }},
                         "validation": {"status": "VALID"},
-                        "artifacts": {"model.step": "/candidate.step"},
+                        "artifacts": {"model.step": {"id": "candidate-step", "sha256": "step-hash"}},
                     }),
                 )
                 page.route(
@@ -290,7 +291,12 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                         ],
                         "active_model": "deterministic-rule-engine",
                         "ollama_probe": {"online": False},
-                        "vram_budget": None,
+                        "vram_budget": {
+                            "device_name": "Test GPU",
+                            "total_vram_mb": 0,
+                            "gui_reserve_mb": 0,
+                            "usable_budget_mb": 0,
+                        },
                     }),
                 )
                 page.route(
