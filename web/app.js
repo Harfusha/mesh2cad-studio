@@ -44,7 +44,7 @@ import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
 import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
 import { createCandidateReviewController } from './dist/app/candidate-review.mjs';
 import { createCandidateConfirmation } from './dist/app/candidate-confirmation.mjs';
-import { createAssetPreviewLoader } from './dist/app/asset-preview-loader.mjs';
+import { createAssetPreviewLoader, createScanViewLoadAction } from './dist/app/asset-preview-loader.mjs';
 import { createWorkspaceBackupExporter } from './dist/app/workspace-backup-export.mjs';
 import { createProjectMediaLoader } from './dist/app/project-media-loader.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
@@ -777,11 +777,12 @@ const exportWorkspaceBackup=createWorkspaceBackupExporter({
  translate:key=>t(key),report
 });
 $('backup-export').onclick=()=>run(exportWorkspaceBackup);
-$('scan-view-load').onclick=()=>run(async()=>{
- if(!state.project||!state.asset)throw localizedError(()=>(t("copy.choose.a.scan.first")));
- if(!await loadAssetPreview(state.asset.asset_id))return;
- report(()=>t("app.module.scan.preview")+window.scan2cadViewer.displayedCount+t("app.module.points.dimensions.are.approximate"));
+const loadScanView=createScanViewLoadAction({
+ hasSelection:()=>Boolean(state.project&&state.asset),assetId:()=>state.asset?.asset_id,loadAssetPreview,
+ displayedCount:()=>window.scan2cadViewer.displayedCount,
+ missingSelectionError:()=>localizedError(()=>(t("copy.choose.a.scan.first"))),translate:key=>t(key),report
 });
+$('scan-view-load').onclick=()=>run(loadScanView);
 const createProject=createProjectCreator({
  opening:projectOpeningState,creating:{get pending(){return projectCreatePending;},set pending(value){projectCreatePending=value;}},
  projects:()=>state.projects,createProjectRequest:name=>api('/projects','POST',{name},false,20_000),

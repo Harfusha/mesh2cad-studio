@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAssetPreviewLoader, type AssetPreviewDependencies } from '../web/app/asset-preview-loader.mts';
+import { createAssetPreviewLoader, createScanViewLoadAction, type AssetPreviewDependencies, type ScanViewLoadDependencies } from '../web/app/asset-preview-loader.mts';
 
 interface Deferred<T> { promise: Promise<T>; resolve(value: T): void }
 function deferred<T>(): Deferred<T> {
@@ -82,4 +82,40 @@ test('rejects missing project or scan selection', async () => {
   await assert.rejects(subject.load('asset-a'), /Select a project/);
   subject.setProject('project-a');
   await assert.rejects(subject.load(undefined), /Select a project/);
+});
+
+function scanViewActionFixture(overrides: Partial<ScanViewLoadDependencies> = {}) {
+  const calls: unknown[][] = [];
+  const deps: ScanViewLoadDependencies = {
+    hasSelection: () => true,
+    assetId: () => 'asset-a',
+    loadAssetPreview: async assetId => { calls.push(['load', assetId]); return { points: [1] }; },
+    displayedCount: () => 42,
+    missingSelectionError: () => new Error('Select a project and scan first.'),
+    translate: key => key,
+    report: render => calls.push(['report', render()]),
+    ...overrides,
+  };
+  return { calls, load: createScanViewLoadAction(deps) };
+}
+
+test('loads selected scan and reports displayed point count', async () => {
+  const subject = scanViewActionFixture();
+  await subject.load();
+  assert.deepEqual(subject.calls, [
+    ['load', 'asset-a'],
+    ['report', 'app.module.scan.preview42app.module.points.dimensions.are.approximate'],
+  ]);
+});
+
+test('does not report when preview becomes stale', async () => {
+  const subject = scanViewActionFixture({ loadAssetPreview: async () => null });
+  await subject.load();
+  assert.deepEqual(subject.calls, []);
+});
+
+test('rejects scan preview without a project or selected scan', async () => {
+  const subject = scanViewActionFixture({ hasSelection: () => false });
+  await assert.rejects(subject.load(), /Select a project/);
+  assert.deepEqual(subject.calls, []);
 });
