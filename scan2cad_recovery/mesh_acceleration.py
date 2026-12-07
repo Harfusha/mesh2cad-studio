@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import math
+from typing import Any
+
 import numpy as np
 from .gpu_runtime import cuda_is_usable
 from .rust_geometry import voxel_cluster_labels_rust
@@ -160,7 +162,7 @@ def deduplicate_mesh(
         and len(points) <= np.iinfo(np.int32).max
     ):
         try:
-            import pymeshlab
+            import pymeshlab  # type: ignore[import-untyped]
 
             mesh_set = pymeshlab.MeshSet()
             mesh_set.add_mesh(
@@ -286,7 +288,7 @@ def voxel_cluster_mesh_candidate(
     prefer_gpu: bool = True,
     max_attempts: int = 4,
     boundary_guard_layers: int = 2,
-) -> dict:
+) -> dict[str, Any]:
     """Build a bounded vertex-cluster candidate; callers must validate it.
 
     Open-boundary vertices stay fixed and unique. The candidate is only an
@@ -384,7 +386,7 @@ def voxel_cluster_mesh_candidate(
             protected_vertices, np.arange(len(points), dtype=np.int64) + 1, 0
         )
         keys = np.column_stack((grid, boundary_tag))
-        if use_cuda:
+        if torch is not None:
             device_points = torch.as_tensor(points, dtype=torch.float64, device="cuda")
             device_keys = torch.as_tensor(keys, dtype=torch.int64, device="cuda")
             _, inverse = torch.unique(
