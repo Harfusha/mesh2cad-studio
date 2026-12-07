@@ -1299,6 +1299,24 @@ On exact source HEAD `dc7c7fe7ecfa410f9a282ac11c84ad0985a4c0d4`, `uv run --locke
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
 
+## Quest marker tracking added to strict mypy — 2026-12-07 — `84af98d`
+
+On exact source HEAD `84af98d5d907880482fcef3a105e1ae0afef6052`, Quest marker parsing and stereo tracking now have strict JSON-boundary and result annotations. Validation behavior and wire fields remain unchanged. The stale static source assertion was updated to recognize the annotated replay-timestamp state.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_marker_tracking.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 66 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_live.py tests/test_quest_in_hand.py tests/test_pcvr_static_contracts.py`: **96 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_marker_tracking.py tests/test_pcvr_static_contracts.py`: **passed**.
+- Owned-file `git diff --check`: **passed**.
+
+Local software fixtures do not establish Unity build or physical headset acceptance.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `84af98d`
+
+On exact source HEAD `84af98d5d907880482fcef3a105e1ae0afef6052`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,076 errors across 93 of 199 source files**. The stricter selected CI set passes; package-wide typing remains incomplete.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
 ## Quest live WebSocket added to strict mypy — 2026-12-07 — `6545dc9`
 
 On exact source HEAD `6545dc938fe613dd7abf3a50963305cc9d90658d`, the authenticated Quest live capture WebSocket gained strict message, frame, callback and result typing. Optional capture-region keywords remain omitted when no region is supplied, preserving existing callers and test doubles. No wire schema changed.
