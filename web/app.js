@@ -142,7 +142,7 @@ const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText
 const {backendDetails,photoAnnotationTypeLabel,renderPhotoCameraPoseResult,renderPhotoRegionProjectionResult}=photoResults;
 setupEditorWorkspace(document);
 setupStudioNavigation(document,window);
-setupDiagnosticsDrawer(document,window);
+setupDiagnosticsDrawer(document);
 setupPcvrControls(document,window);
 const state=createStudioState();
 const renderWizardDownloads=createWizardDownloadRenderer({
