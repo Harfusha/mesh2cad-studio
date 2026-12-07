@@ -1847,3 +1847,15 @@ On exact source HEAD `0b6cf9087b9e90883d0b5bad9ad6b428154a9054`, the CI strict m
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `0b6cf90`
 
 On exact source HEAD `0b6cf9087b9e90883d0b5bad9ad6b428154a9054`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from `be41066`.
+
+## Adaptive decision package added to strict mypy — 2026-12-07 — `dfd2d66`
+
+On exact source HEAD `dfd2d66c677dbd2f73f4e228cd16246d2e360bf2`, CI now checks the entire `scan2cad_recovery/adaptive/decision` package with strict mypy, including its package initializer and all five modules.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision`: **passed**, six source files.
+- The six focused decision/model, ranker and predictor regression cases passed on the same source content in the prior code and configuration checkpoints; no runtime source changed in this checkpoint.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,900 errors across 61 of 199 source files** at this exact HEAD; whole-package strict typing remains incomplete.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `dfd2d66`
+
+On exact source HEAD `dfd2d66c677dbd2f73f4e228cd16246d2e360bf2`, the full-package strict run found **1,900 errors across 61 of 199 source files**, unchanged from `0b6cf90`.
