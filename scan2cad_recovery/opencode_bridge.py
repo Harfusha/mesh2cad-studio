@@ -7,7 +7,13 @@ and validates executable presence, permissions, and tool contracts.
 from __future__ import annotations
 import argparse, json, os, platform, shutil, subprocess, sys, tempfile
 from pathlib import Path
+from typing import TypeAlias
 from .data_paths import default_data_dir
+
+JsonValue: TypeAlias = (
+    str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
+)
+JsonObject: TypeAlias = dict[str, JsonValue]
 
 
 def find_opencode() -> str | None:
@@ -31,7 +37,7 @@ def get_opencode_config_path() -> Path:
     return config_dir / "opencode.json"
 
 
-def _write_config_entry(path: Path, section: tuple[str, ...], entry: dict) -> None:
+def _write_config_entry(path: Path, section: tuple[str, ...], entry: JsonObject) -> None:
     """Fail closed on invalid files and existing, different server settings."""
     if path.is_symlink():
         raise ValueError("CONFIG_SYMLINK_NOT_SUPPORTED")
@@ -70,12 +76,12 @@ def _write_config_entry(path: Path, section: tuple[str, ...], entry: dict) -> No
 
 def ensure_opencode_mcp_registered(
     workspace_root: Path, data_dir: Path | None = None
-) -> dict:
+) -> JsonObject:
     """Write a project-local proposal; do not change global configuration."""
     data_path = (data_dir or default_data_dir()).resolve()
     python_exe = sys.executable
 
-    mcp_config = {
+    mcp_config: JsonObject = {
         "type": "local",
         "command": [
             python_exe,
@@ -105,7 +111,7 @@ def ensure_opencode_mcp_registered(
     }
 
 
-def verify_opencode_integration(workspace_root: Path) -> dict:
+def verify_opencode_integration(workspace_root: Path) -> JsonObject:
     """Report executable presence without modifying or claiming client setup."""
     exe = find_opencode()
     return {
@@ -119,12 +125,12 @@ def verify_opencode_integration(workspace_root: Path) -> dict:
 
 def ensure_antigravity_mcp_registered(
     workspace_root: Path, data_dir: Path | None = None
-) -> dict:
+) -> JsonObject:
     """Register scan2cad MCP server for Google Antigravity / Gemini."""
     data_path = (data_dir or default_data_dir()).resolve()
     python_exe = sys.executable
 
-    mcp_entry = {
+    mcp_entry: JsonObject = {
         "command": python_exe,
         "args": [
             "-m",
@@ -153,7 +159,7 @@ def ensure_antigravity_mcp_registered(
 
 def ensure_codex_mcp_registered(
     workspace_root: Path, data_dir: Path | None = None
-) -> dict:
+) -> JsonObject:
     """Return connection parameters without writing an unsupported config file."""
     data_path = (data_dir or (workspace_root / ".local-workspace")).resolve()
     return {
@@ -169,7 +175,7 @@ def ensure_codex_mcp_registered(
     }
 
 
-def verify_agent_integration(workspace_root: Path) -> dict:
+def verify_agent_integration(workspace_root: Path) -> JsonObject:
     """Read-only report; installed client configuration is not runtime proof."""
     opencode_status = verify_opencode_integration(workspace_root)
     return {
@@ -181,7 +187,7 @@ def verify_agent_integration(workspace_root: Path) -> dict:
     }
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser(description="Scan2CAD OpenCode Bridge")
     p.add_argument(
         "--verify",
