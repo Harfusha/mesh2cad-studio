@@ -10,14 +10,18 @@ from io import BytesIO
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 from PIL import Image
 
 from .quest_capture_region import CaptureRegion
 
 
 def _camera_projection(
-    frame: dict, object_to_stage: np.ndarray, scale_x: float, scale_y: float
-) -> np.ndarray:
+    frame: dict[str, Any],
+    object_to_stage: npt.NDArray[np.float64],
+    scale_x: float,
+    scale_y: float,
+) -> npt.NDArray[np.float64]:
     """Unity left-handed camera/local -> OpenCV image (y down). Units: metres."""
     pose = np.asarray(frame["camera_to_stage"], dtype=np.float64)
     k = frame["intrinsics"]
@@ -33,19 +37,19 @@ def _camera_projection(
     cv_axes = np.diag([1.0, -1.0, 1.0])
     R = cv_axes @ world_to_camera @ object_to_stage[:3, :3]
     t = cv_axes @ world_to_camera @ (object_to_stage[:3, 3] - pose[:3, 3])
-    return K @ np.column_stack((R, t))
+    return np.asarray(K @ np.column_stack((R, t)), dtype=np.float64)
 
 
 def _epipolar_consistency(
-    left: dict,
-    right: dict,
-    P1: np.ndarray,
-    P2: np.ndarray,
-    u1: np.ndarray,
-    u2: np.ndarray,
+    left: dict[str, Any],
+    right: dict[str, Any],
+    P1: npt.NDArray[np.float64],
+    P2: npt.NDArray[np.float64],
+    u1: npt.NDArray[np.float64],
+    u2: npt.NDArray[np.float64],
     scale_x: float,
     scale_y: float,
-) -> np.ndarray:
+) -> npt.NDArray[np.bool_]:
     """Symmetric pixel distance to the *known* two-camera epipolar geometry.
 
     A generic feature match or a successful triangulation alone is not proof
@@ -53,7 +57,7 @@ def _epipolar_consistency(
     both per-eye intrinsic matrices (not a fronto-parallel assumption).
     """
 
-    def intrinsic(frame: dict) -> np.ndarray:
+    def intrinsic(frame: dict[str, Any]) -> npt.NDArray[np.float64]:
         k = frame["intrinsics"]
         return np.array(
             [
@@ -87,11 +91,11 @@ def _epipolar_consistency(
         np.sum(lines1[:, :2] ** 2, axis=1) + np.sum(lines2[:, :2] ** 2, axis=1)
     )
     distance = numerator / np.maximum(denominator, 1e-12)
-    return np.isfinite(distance) & (distance <= 1.8)
+    return np.asarray(np.isfinite(distance) & (distance <= 1.8), dtype=np.bool_)
 
 
 def _mutual_orb_matches(
-    cv2: Any, first: np.ndarray, second: np.ndarray
+    cv2: Any, first: npt.NDArray[np.uint8], second: npt.NDArray[np.uint8]
 ) -> list[Any]:
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
     lr = matcher.knnMatch(first, second, k=2)
@@ -109,10 +113,14 @@ def _mutual_orb_matches(
 
 
 def provisional_stereo_points(
-    left: dict, right: dict, left_jpeg: bytes, right_jpeg: bytes, *,
+    left: dict[str, Any],
+    right: dict[str, Any],
+    left_jpeg: bytes,
+    right_jpeg: bytes,
+    *,
     stage_features: bool = False, region: CaptureRegion | None = None,
-) -> dict:
-    base = {
+) -> dict[str, Any]:
+    base: dict[str, Any] = {
         "status": "PREVIEW_UNAVAILABLE",
         "geometry_changed": False,
         "certified": False,
@@ -149,9 +157,11 @@ def provisional_stereo_points(
         ):
             return {**base, "reason": "STEREO_RESOLUTION_TOO_SMALL"}
 
-        def decode(data):
+        def decode(data: bytes) -> npt.NDArray[np.uint8]:
             with Image.open(BytesIO(data)) as im:
-                return np.asarray(im.convert("RGB" if stage_features else "L"))
+                return np.asarray(
+                    im.convert("RGB" if stage_features else "L"), dtype=np.uint8
+                )
 
         left_im, right_im = decode(left_jpeg), decode(right_jpeg)
         if left_im.shape != right_im.shape:
@@ -168,16 +178,24 @@ def provisional_stereo_points(
             max(120, round(left_im.shape[0] * scale)),
         )
         if scale < 1:
-            left_im = cv2.resize(left_im, out_size, interpolation=cv2.INTER_AREA)
-            right_im = cv2.resize(right_im, out_size, interpolation=cv2.INTER_AREA)
+            left_im = np.asarray(
+                cv2.resize(left_im, out_size, interpolation=cv2.INTER_AREA),
+                dtype=np.uint8,
+            )
+            right_im = np.asarray(
+                cv2.resize(right_im, out_size, interpolation=cv2.INTER_AREA),
+                dtype=np.uint8,
+            )
         sx = out_size[0] / left["intrinsics"]["width"]
         sy = out_size[1] / left["intrinsics"]["height"]
         P1 = _camera_projection(left, obj1, sx, sy)
         P2 = _camera_projection(right, obj1, sx, sy)
-        orb = cv2.ORB_create(nfeatures=1600, fastThreshold=10)
-        observations = []
+        orb = cv2.ORB_create(nfeatures=1600, fastThreshold=10)  # type: ignore[attr-defined]
+        observations: list[
+            tuple[Any, npt.NDArray[np.uint8] | None, npt.NDArray[np.float64]]
+        ] = []
         for image, frame in ((left_im, left), (right_im, right)):
-            mask = None
+            mask: npt.NDArray[np.uint8] | None = None
             offset = np.zeros(2)
             if region is not None:
                 height, width = image.shape[:2]
@@ -195,8 +213,13 @@ def provisional_stereo_points(
                 from .hand_segmentation import create_skin_mask
 
                 skin = cv2.bitwise_not(create_skin_mask(cv2.cvtColor(image, cv2.COLOR_RGB2BGR)))
-                mask = skin if mask is None else cv2.bitwise_and(mask, skin)
-                image = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+                mask = np.asarray(
+                    skin if mask is None else cv2.bitwise_and(mask, skin),
+                    dtype=np.uint8,
+                )
+                image = np.asarray(
+                    cv2.cvtColor(image, cv2.COLOR_RGB2GRAY), dtype=np.uint8
+                )
             keypoints, descriptors = orb.detectAndCompute(image, mask)
             observations.append((keypoints, descriptors, offset))
         (kp1, des1, offset1), (kp2, des2, offset2) = observations
