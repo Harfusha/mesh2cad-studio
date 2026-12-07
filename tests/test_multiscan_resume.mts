@@ -20,6 +20,7 @@ const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanView = readFileSync(path.resolve("web/app/multiscan-review-view.mts"), "utf8");
 const multiscanActions = readFileSync(path.resolve("web/app/multiscan-review-actions.mts"), "utf8");
+const multiscanOpenAction = readFileSync(path.resolve("web/app/saved-multiscan-open-action.mts"), "utf8");
 const scansRouteSource = readFileSync(path.resolve("scan2cad_recovery/routes/scans.py"), "utf8");
 const mcpSource = readFileSync(path.resolve("scan2cad_recovery/mcp_server.py"), "utf8");
 
@@ -117,11 +118,15 @@ test("saved multiscan reviews have UI resume, preview and revision-bound confirm
   assert.match(studio, /id="wizard-saved-multiscan"/);
   assert.match(studio, /id="wizard-open-multiscan"/);
   assert.doesNotMatch(studio, /multiscan-review\.js/);
+  assert.match(app, /from '.\/dist\/app\/saved-multiscan-open-action\.mjs'/);
+  assert.match(app, /createSavedMultiscanOpenAction/);
   assert.match(app, /from '.\/dist\/app\/multiscan-review\.mjs'/);
   assert.match(app, /createMultiscanReviewRenderer/);
   assert.match(app, /createMultiscanReviewActions/);
   assert.match(multiscanView, /export function createMultiscanReviewRenderer/);
-  assert.match(app, /\/multiscan\/\$\{[^}]+\}\/preview/);
+  assert.match(multiscanOpenAction, /\/projects\/\$\{projectId\}\/multiscan\/\$\{workflowId\}\/preview/);
+  assert.match(multiscanOpenAction, /safeRevision\(status\?\.\['revision'\]\)/);
+  assert.match(multiscanOpenAction, /if \(!isCurrent\(\)\) return/);
   assert.match(app, /expected_revision:current\.revision/);
   assert.match(app, /listPendingMultiscanReviews\(workflows\)/);
   assert.match(app, /resolveAsset:resolveConfirmedMultiscanAsset/);

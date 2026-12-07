@@ -38,6 +38,7 @@ import { createCleaningAreaSelection } from './dist/app/cleaning-area-selection.
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
+import { createSavedMultiscanOpenAction } from './dist/app/saved-multiscan-open-action.mjs';
 import { createStudioState } from './dist/app/studio-state.mjs';
 import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
 import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
@@ -651,24 +652,17 @@ const openSavedCleaning=createWizardCleaningOpenAction({
 });
 if($('wizard-open-cleaning'))$('wizard-open-cleaning').onclick=()=>run(openSavedCleaning);
 if($('wizard-open-scan'))$('wizard-open-scan').onclick=()=>openSavedScan($('wizard-scan-select').value);
-if($('wizard-open-multiscan'))$('wizard-open-multiscan').onclick=()=>run(async()=>{
- const workflowId=$('wizard-multiscan-select').value,projectId=state.project?.id;
- if(!projectId||!workflowId)throw localizedError(()=>(t("app.module.choose.an.unfinished.scan.alignment")));
- const generation=++savedProjectGeneration,button=$('wizard-open-multiscan');button.disabled=true;
- try{
-  const status=await api(`/projects/${projectId}/multiscan/${workflowId}`);
-  if(generation!==savedProjectGeneration||state.project?.id!==projectId)return;
-  if(status.status!=='REVIEW_REQUIRED')throw localizedError(()=>(t("app.module.this.proposal.is.no.longer.awaiting.review.reload")));
-  const savedPreview=await api(`/projects/${projectId}/multiscan/${workflowId}/preview`);
-  if(generation!==savedProjectGeneration||state.project?.id!==projectId)return;
-  if(savedPreview.status!=='REVIEW_REQUIRED'||savedPreview.revision!==status.revision)
-   throw localizedError(()=>(t("app.module.the.project.changed.while.restoring.the.proposal.reload")));
-  updateRevision(status.revision);
-  renderMultiscanReview({...status,...savedPreview,workflow_id:workflowId});
-  setWizardStep(1);
-  bindText($('wizard-saved-status'),()=>t("app.module.the.restored.alignment.proposal.is.waiting.for.your"));
- }catch(error){button.disabled=false;throw error;}
+const openSavedMultiscan=createSavedMultiscanOpenAction({
+ workflowId:()=>$('wizard-multiscan-select').value,projectId:()=>state.project?.id,
+ generation:()=>savedProjectGeneration,nextGeneration:()=>++savedProjectGeneration,
+ request:path=>api(path),setButtonDisabled:disabled=>{$('wizard-open-multiscan').disabled=disabled;},
+ updateRevision,renderReview:review=>renderMultiscanReview(review),setWizardStep,
+ setSavedStatus:render=>bindText($('wizard-saved-status'),render),
+ missingSelectionError:()=>localizedError(()=>(t("app.module.choose.an.unfinished.scan.alignment"))),
+ notAwaitingReviewError:()=>localizedError(()=>(t("app.module.this.proposal.is.no.longer.awaiting.review.reload"))),
+ changedDuringRestoreError:()=>localizedError(()=>(t("app.module.the.project.changed.while.restoring.the.proposal.reload")))
 });
+if($('wizard-open-multiscan'))$('wizard-open-multiscan').onclick=()=>run(openSavedMultiscan);
 if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(async()=>{
  const projectId=state.project?.id,id=$('wizard-model-select').value,generation=++savedProjectGeneration;
  candidateSelectionGeneration++;
