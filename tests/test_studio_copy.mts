@@ -19,6 +19,7 @@ const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capabil
 const multiscanUploader = readFileSync(path.resolve("web/app/multiscan-uploader.mts"), "utf8");
 const cleaningSectorReview = readFileSync(path.resolve("web/app/cleaning-sector-review.mts"), "utf8");
 const proExportHub = readFileSync(path.resolve("web/app/pro-export-hub.mts"), "utf8");
+const candidateReviewSource = readFileSync(path.resolve("web/app/candidate-review.mts"), "utf8");
 const wizardDownloadOptions = readFileSync(path.resolve("web/app/wizard-download-options.mts"), "utf8");
 const candidateResultRenderer = readFileSync(path.resolve("web/app/candidate-result.mts"), "utf8");
 const studioApplication = `${app}\n${multiscanCapability}\n${cleaningSectorReview}\n${wizardDownloadOptions}\n${proExportHub}`;
@@ -248,8 +249,8 @@ test('saved model keeps stored quality review after STEP integrity verification'
   const end = app.indexOf('function renderCandidate(doc)', start);
   const handler = app.slice(start, end);
   assert.match(handler, /savedCandidateValidation\(doc\)/);
-  assert.match(handler, /mergeCandidateValidation\(storedValidation,verifiedValidation\)/);
-  assert.match(handler, /cad\/candidates\/\$\{id\}\/validate/);
+  assert.match(candidateReviewSource, /deps\.mergeValidation\(storedValidation, verifiedValidation\)/);
+  assert.match(candidateReviewSource, /\$\{path\}\/validate/);
   assert.match(handler, /void loadCandidatePreviews\(doc,projectId,id,\(\)=>generation===savedProjectGeneration/);
 });
 

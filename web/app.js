@@ -25,6 +25,7 @@ import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applie
 import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
 import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
 import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
+import { createCandidateReviewController } from './dist/app/candidate-review.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -662,30 +663,15 @@ if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(async()=>{
   if(generation===savedProjectGeneration)$('wizard-open-model').disabled=!$('wizard-model-select').value;
  }
 });
-async function readCandidateForReview(projectId,id){
- const doc=await api(`/projects/${projectId}/cad/candidates/${id}`,'GET',null,false,15_000);
- const storedValidation=doc.validation||{};
- const verifiedValidation=await api(`/projects/${projectId}/cad/candidates/${id}/validate`,'GET',null,false,30_000);
- doc.validation=errorCopy.mergeCandidateValidation(storedValidation,verifiedValidation)
-  ||{...storedValidation,...verifiedValidation};
- doc.result_assessment=doc.validation?.result_assessment??null;
- return doc;
-}
-function renderReviewedCandidate(doc,checked){
- doc.validation={...doc.validation,...checked,volume_mm3:checked.status==='OPEN_SURFACE'?null:doc.validation?.volume_mm3};
- const metrology=doc.lineage?.metrology||{},rms=typeof metrology.rms_deviation_mm==='number'?metrology.rms_deviation_mm:NaN;
- const grade=$('m-stat-grade'),trusted=metrology.calibrated===true&&metrology.certified===true;
- if(grade){
-  bindText(grade,()=>errorCopy.metrologyStatusLabel(metrology)||t('app.module.not.verified'));
-  grade.classList.toggle('is-trusted',trusted);grade.classList.toggle('is-estimated',!trusted&&Number.isFinite(rms));
-  grade.classList.toggle('is-unknown',!trusted&&!Number.isFinite(rms));
- }
- if($('m-stat-rms'))bindText($('m-stat-rms'),()=>Number.isFinite(rms)?`${rms.toFixed(3)} mm`:t('app.module.not.measured'));
- if($('m-stat-volume'))bindText($('m-stat-volume'),()=>doc.validation.volume_mm3!=null?`${Math.round(doc.validation.volume_mm3).toLocaleString()} mm³`:'—');
- if($('m-stat-prims'))bindText($('m-stat-prims'),()=>Number.isFinite(doc.lineage?.primitives_detected_count)?t('app.module.features',{p1:doc.lineage.primitives_detected_count}):t('app.module.unknown'));
- if($('hub-code-deviation-badge')){bindText($('hub-code-deviation-badge'),()=>'');$('hub-code-deviation-badge').className='hub-code-deviation-badge';$('hub-code-deviation-badge').hidden=true;}
- $('candidate-list').value=doc.candidate_id;renderCandidate(doc);setWizardResultCopy(doc);renderWizardDownloads(doc);setWizardStep(4);
-}
+const candidateReview=createCandidateReviewController({
+ request:(path,timeout)=>api(path,'GET',null,false,timeout),
+ mergeValidation:(stored,verified)=>errorCopy.mergeCandidateValidation(stored,verified),
+ element:id=>$(id),bindText,translate:(key,values)=>t(key,values),locale:getIntlLocale,
+ metrologyStatusLabel:metrology=>errorCopy.metrologyStatusLabel(metrology),
+ selectCandidate:id=>{ $('candidate-list').value=id; },renderCandidate,
+ setResultCopy:setWizardResultCopy,renderDownloads:renderWizardDownloads,setWizardStep
+});
+const {read:readCandidateForReview,render:renderReviewedCandidate}=candidateReview;
 const loadCandidatePreviews=createCandidatePreviewLoader({
  generation:()=>candidatePreviewGeneration,beginPreview:beginCandidatePreview,
  sourceAssetId:(candidate,assets)=>errorCopy.candidateSourceAssetId(candidate,assets),

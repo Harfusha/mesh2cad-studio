@@ -9,7 +9,8 @@ import {
   createCandidatePreviewLoader,
   type CandidatePreviewViewer,
 } from "../web/dist/app/candidate-preview.mjs";
-import { createCandidatePreviewUi } from "../web/dist/app/candidate-preview-ui.mjs";
+import { createCandidatePreviewUi } from "../web/app/candidate-preview-ui.mts";
+import { createCandidateReviewController } from "../web/app/candidate-review.mts";
 
 interface Candidate {
   candidate_id: string;
@@ -43,6 +44,7 @@ interface CandidateErrorCopy {
 }
 interface GuidedContext {
   createCandidatePreviewUi: typeof createCandidatePreviewUi;
+  createCandidateReviewController: typeof createCandidateReviewController;
   $(id: string): MockNode;
   api(path: string): Promise<unknown>;
   state: { project: Project; candidate: Candidate | { candidate_id: string } | null };
@@ -132,7 +134,7 @@ function fixture(api: Api): Fixture {
     metrologyStatusLabel: () => "Unverified",
   };
   const context = {
-    $, api, errorCopy, createCandidatePreviewUi,
+    $, api, errorCopy, createCandidatePreviewUi, createCandidateReviewController,
     state: { project: { id: "project-a", revision: 3, assets: [] }, candidate: null as GuidedContext["state"]["candidate"] },
     projectSelectionGeneration: 1,
     candidateSelectionGeneration: 1,
@@ -141,6 +143,7 @@ function fixture(api: Api): Fixture {
     console: { warn() {} },
     waitForViewer: async (target: GuidedContext['window']) => target.scan2cadViewer,
     t: (key: string): string => key,
+    getIntlLocale: (): string => 'en-US',
     bindText: (node: MockNode, render: () => string): void => { node.textContent = render(); },
     run: (action: () => void): void => action(),
     updateRevision: (value: number): void => { context.state.project.revision = value; record("revision", value); },
