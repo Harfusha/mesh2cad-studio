@@ -1589,4 +1589,30 @@ On exact source HEAD `dcc0da7f45f4fb93678c0bfe8b43bcedfc875795`, the adaptive me
 
 On exact source HEAD `dcc0da7f45f4fb93678c0bfe8b43bcedfc875795`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,940 errors across 78 of 199 source files**. This is down from 1,941 errors across 79 files at `01b5fc6`; selected CI coverage remains partial.
 
-Largest remaining groups: `mcp_server.py` (342), `api.py` (183), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+## Adaptive telemetry logger added to strict mypy — 2026-12-07 — `ae326d4`
+
+On exact source HEAD `ae326d49c061c286553a6074f974d04dd0558ac6`, the reconstruction telemetry logger now explicitly declares its optional JSONL path type, shared by configured and in-memory-only construction.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/adaptive/decision/learning.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 83 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_reconstruction_e2e.py::test_candidate_rank_prefers_current_validated_geometry tests/test_adaptive_reconstruction_e2e.py::test_tabular_loss_predictor_layer2_parity`: **2 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/decision/learning.py` and owned-file `git diff --check`: **passed**.
+
+The two tests cover candidate ranking and predictor parity, not JSONL persistence; runtime behavior was not changed.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `ae326d4`
+
+On exact source HEAD `ae326d49c061c286553a6074f974d04dd0558ac6`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,939 errors across 77 of 199 source files**. This is down from 1,940 errors across 78 files at `dcc0da7`; selected CI coverage remains partial.
+
+## L-bracket proposal added to strict mypy — 2026-12-07 — `b97c35f`
+
+On exact source HEAD `b97c35feff8e9ed02fda00df47fc5e07465d663f`, the bracket proposal now declares a typed mapping return value and joins the enforced CI mypy selection. Runtime output is unchanged.
+
+- CI strict mypy command: **passed**, reporting 84 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_bracket_reconstruction.py::test_bracket_points_and_proposal`: **1 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/bracket_geometry.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,938 errors across 76 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `b97c35f`
+
+On exact source HEAD `b97c35feff8e9ed02fda00df47fc5e07465d663f`, the full-package strict run found **1,938 errors across 76 of 199 source files**, down from 1,939 across 77 files at `ae326d4`. The CI selection passes but does not represent whole-package strictness.
