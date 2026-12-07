@@ -1985,6 +1985,20 @@ On exact source HEAD `793b97f29a594c678e0f7af4d245a7dbe3023bf9`, the design guar
 
 On exact source HEAD `793b97f29a594c678e0f7af4d245a7dbe3023bf9`, the full-package strict run found **1,755 errors across 49 of 199 source files**, down from 1,777 across 51 files at `5ca6a0f`.
 
+## Acceptance validator added to strict mypy — 2026-12-07 — `fdebcbc`
+
+On exact source HEAD `fdebcbc61b3f7235b69c8bbf4b708c59e8ac6da8`, acceptance geometry residuals now return explicit float64 arrays and scenario metrics declare the actual numeric/boolean/string/optional-value payload. No acceptance threshold, evidence class or physical-verification claim changed. The validator is included in a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/acceptance_validator.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_acceptance_validator_gates.py tests/test_geometry_acceptance_breakdown.py tests/test_independent_holdout_reporting.py tests/test_validation_methodology.py tests/test_physical_dataset.py tests/test_spline_fitting_and_acceptance.py tests/test_acceptance_scans.py::test_all_15_legacy_synthetic_scan_regressions_and_cad_compilation`: **47 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/acceptance_validator.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,749 errors across 48 of 199 source files**, down from 1,755 across 49 files at `793b97f`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `fdebcbc`
+
+On exact source HEAD `fdebcbc61b3f7235b69c8bbf4b708c59e8ac6da8`, the full-package strict run found **1,749 errors across 48 of 199 source files**, down from 1,755 across 49 files at `793b97f`.
+
 ## Command launcher added to strict mypy — 2026-12-07 — `d6415d9`
 
 On exact source HEAD `d6415d9aece61a956e929fabd7f7dd4cffe6dc8c`, the explicit `server`, `reconstruct` and `workflow` dispatch entrypoint is covered by the general CI strict selection. Locally typed callable boundaries constrain the existing untyped server and reconstruction CLI imports; the server's `None` return continues to map to exit code 0.
