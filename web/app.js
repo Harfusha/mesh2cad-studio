@@ -724,7 +724,7 @@ const loadCandidatePreviews=createCandidatePreviewLoader({
 /** @param {import('./dist/app/candidate-result.mjs').CandidateResultDocument} doc */
 function renderCandidate(doc){
  state.candidate=doc;
- renderCandidateView({document,element:id=>$(id),input:id=>$(id),button:id=>$(id),bindText,
+ renderCandidateView({document,element:id=>$(id),input:id=>{const el=$(id);return el instanceof HTMLInputElement?el:null;},button:id=>{const el=$(id);return el instanceof HTMLButtonElement?el:null;},bindText,
   translate:(key,values)=>t(key,values),intlLocale:getIntlLocale,
   isCompilerCandidate:candidate=>errorCopy.isCompilerCandidate(candidate)===true,
   isOpenSurfaceCandidate,candidateCannotConfirmReason:candidate=>errorCopy.candidateCannotConfirmReason?.(candidate)||'',
