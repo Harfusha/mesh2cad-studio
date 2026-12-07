@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createCandidateResultController,
+  readCandidateBuildReference,
   renderCandidateView,
   type CandidateResultDependencies,
 } from '../web/dist/app/candidate-result.mjs';
@@ -116,6 +117,16 @@ test('candidate result rejects malformed identity, revision and metrology geomet
     await assert.rejects(harness.controller(invalid, () => ''), TypeError);
   }
   assert.equal(harness.calls.length, 0);
+});
+
+test('candidate build reference requires a non-empty ID and safe project revision', () => {
+  assert.deepEqual(readCandidateBuildReference({ candidate_id: 'candidate-1', revision: 6 }), {
+    candidate_id: 'candidate-1', revision: 6,
+  });
+  for (const invalid of [null, {}, { candidate_id: '', revision: 1 },
+    { candidate_id: 'candidate-1', revision: -1 }, { candidate_id: 'candidate-1', revision: 1.5 }]) {
+    assert.throws(() => readCandidateBuildReference(invalid), TypeError);
+  }
 });
 
 class RenderElement {

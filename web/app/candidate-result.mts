@@ -26,6 +26,11 @@ export interface CandidateResultDocument extends Record<string, unknown> {
   result_assessment?: CandidateResultAssessment | null;
 }
 
+export interface CandidateBuildReference {
+  candidate_id: string;
+  revision: number;
+}
+
 type CandidateRenderDocument = Omit<CandidateResultDocument, 'revision'> & { revision?: number };
 
 export interface CandidateResultState {
@@ -64,6 +69,14 @@ export interface CandidateResultDependencies {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function readCandidateBuildReference(value: unknown): CandidateBuildReference {
+  if (!isRecord(value) || typeof value['candidate_id'] !== 'string' || value['candidate_id'].length === 0
+    || typeof value['revision'] !== 'number' || !Number.isSafeInteger(value['revision']) || value['revision'] < 0) {
+    throw new TypeError('Invalid candidate build reference');
+  }
+  return { candidate_id: value['candidate_id'], revision: value['revision'] };
 }
 
 function optionalRecord(value: unknown, label: string): Record<string, unknown> | null | undefined {

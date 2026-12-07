@@ -81,7 +81,7 @@ import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimited
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller, parseReconstructionJob } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
-import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
+import { createCandidateResultController, readCandidateBuildReference, renderCandidateView } from './dist/app/candidate-result.mjs';
 import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
 import { ArtifactByteLimitError, createDeviationHeatmapLoader } from './dist/app/deviation-heatmap-loader.mjs';
 import { createMultiscanReviewRenderer } from './dist/app/multiscan-review-view.mjs';
@@ -1530,6 +1530,7 @@ if ($('hub-compile-script')) {
    projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration&&
    (state.candidate?.candidate_id||null)===candidateId;
   const reviewSavedResult=async()=>{
+    if(!savedId)throw localizedError(()=>t('app.module.the.model.could.not.be.loaded.or.verified'));
    const doc=await readCandidateForReview(projectId,savedId);
    if(!stillSelected())return;
    const checked=errorCopy.savedCandidateValidation(doc);
@@ -1560,11 +1561,11 @@ if ($('hub-compile-script')) {
   };
   return run(async () => {
    try {
-    const res = await api(`/projects/${projectId}/cad/compile-script`, 'POST', {
+     const res = readCandidateBuildReference(await api(`/projects/${projectId}/cad/compile-script`, 'POST', {
      script_code: scriptCode,
      expected_revision: expectedRevision,
      user_confirmed: true,
-    });
+     }));
     if(!stillSelected())return;
     updateRevision(res.revision);
     savedId=res.candidate_id;
@@ -1572,7 +1573,7 @@ if ($('hub-compile-script')) {
    } catch (err) {
     if(!stillSelected())return;
     if(savedId){offerSavedReview();return;}
-    if(status)bindText(status,()=>errorCopy.friendlyErrorMessage(err)||t('copy.compilation.failed',{p1:err.message}));
+     if(status)bindText(status,()=>errorCopy.friendlyErrorMessage(err)||t('copy.compilation.failed',{p1:err instanceof Error?err.message:String(err)}));
     throw err;
    }finally{
     scriptBuildPending=false;$('hub-compile-script').setAttribute('aria-busy','false');controls();
@@ -1672,7 +1673,7 @@ let pendingCopilotChange = null;
  });
 const showCopilotChangePreview = createCopilotChangePreviewRenderer({
  document, element: id => $(id), bindText, translate: (key,values) => t(key,values),
- formatValue: copilotDisplayValue, currentProjectId: () => state.project.id,
+  formatValue: copilotDisplayValue, currentProjectId: () => state.project?.id ?? null,
  setPending: proposal => { pendingCopilotChange = proposal; },
 });
 const candidateAutotuneAction=createCandidateAutotuneAction({
