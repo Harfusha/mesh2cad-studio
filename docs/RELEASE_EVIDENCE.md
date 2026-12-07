@@ -1224,3 +1224,14 @@ On exact source HEAD `e17d315`, the read-only photo projection module gained str
 - `uv run --locked --no-sync ruff check scan2cad_recovery/photo_projection.py`: **passed**.
 
 Tests use project fixtures and synthetic geometry; no real-camera or physical-scan acceptance is claimed.
+
+## Point-cloud surface added to strict mypy — 2026-12-07 — `b175bf6`
+
+On exact source HEAD `b175bf6`, the supported point-cloud surface module now has strict internal typing. SciPy and PyMeshLab lack shipped typing metadata in the locked environment; ignores are limited to those two imports. The CI mypy target now checks 63 source files.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/pointcloud_surface.py`: **passed**.
+- Updated CI mypy step: **63 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pointcloud_surface.py tests/test_pointcloud_surface_density.py tests/test_pointcloud_surface_radius.py tests/regression/test_local_density_surface.py tests/regression/test_pointcloud_density_profile.py`: **43 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/pointcloud_surface.py`: **passed**.
+
+The checks cover synthetic and project tests, not real-scanner acceptance.
