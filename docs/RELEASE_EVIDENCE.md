@@ -805,6 +805,14 @@ Follow-up on `149a4eaacb1ed16ba2c07647b860a0492e63223c` (dirty shared master wor
 
 Validation used the dirty shared master worktree; other owners' files remained unstaged. Full strict `checkJs`, browser, Python, Unity, OCP stress and headset acceptance remain open.
 
+Follow-up on master `bdfcf83c8d541f5f5e6e02b4447e2447c9b294a6`: align the global download-integrity declaration with its implementation by narrowing the injected crypto dependency to `Pick<SubtleCrypto, 'digest'>`. This removes the declaration mismatch for both artifact verification callers. The worktree also contains unrelated owner changes, including `web/types.d.ts`; those were preserved and not included in this slice.
+
+- `npm run typecheck`: passed.
+- `npm run test:typescript`: **745 passed, 0 failed, 0 skipped** (includes TypeScript build).
+- Strict `checkJs` command `node_modules/.bin/tsc --allowJs --checkJs --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature --skipLibCheck web/app.js web/types.d.ts`: **103 errors remain** on the post-build dirty worktree snapshot. This count is not comparable to the prior 96 count: the TypeScript build refreshed ignored `web/dist` imports, and this worktree includes unrelated declaration edits.
+
+No browser, Python, Unity, OCP stress, or headset acceptance was performed in this follow-up.
+
 Follow-up on `0652dcef5d347f6f176a41e2ec49381b00f57035` (dirty shared master worktree): constrain rotational gizmos to `line`/`cross`, reject cross proposals that do not contain exactly two finite directions, and resolve lazy localized accessibility labels when attributes refresh. The viewer regression was RED because a label callback itself reached the attribute; after the fix the label follows language changes.
 
 - `npm run typecheck`: passed.

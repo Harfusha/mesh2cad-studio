@@ -427,7 +427,7 @@ declare global {
     };
     Scan2CADCameraProjection?: CameraProjectionApi;
     Scan2CADDownloadIntegrity?: {
-      verifyArtifactDigest(bytes: BufferSource, expectedSha256: unknown, subtleCrypto?: SubtleCrypto | null): Promise<string>;
+      verifyArtifactDigest(bytes: BufferSource, expectedSha256: unknown, subtleCrypto?: Pick<SubtleCrypto, 'digest'> | null): Promise<string>;
     };
     Scan2CADErrorCopy?: {
       friendlyErrorMessage(error: unknown): string;
