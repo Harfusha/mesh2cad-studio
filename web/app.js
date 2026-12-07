@@ -23,6 +23,7 @@ import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
 import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
 import { createCandidateLibraryActions } from './dist/app/candidate-library-actions.mjs';
 import { createCandidateLoadAction } from './dist/app/candidate-load-action.mjs';
+import { createCandidateRebuildAction } from './dist/app/candidate-rebuild-action.mjs';
 import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
@@ -918,35 +919,17 @@ const candidateLoadAction=createCandidateLoadAction({
  translate:key=>t(key),report,
 });
 $('load-candidate').onclick=candidateLoadAction;
-$('rebuild').onclick=()=>run(async()=>{
- if(!state.candidate||!$('rebuild-confirm').checked||!$('unlock-edited').checked)
-   throw localizedError(()=>(t("app.module.explicitly.unlock.the.edited.parameters.and.confirm.the")));
- const changes={};for(const key of parameterKeys(state.candidate.cad_ir.family)){
-  const value=Number($('edit-'+key).value),previous=Number(state.candidate.cad_ir.parameters[key].value);
-  if(!Number.isFinite(value)||value<=0)throw localizedError(()=>(t("app.module.invalid.dimension")+key));
-  if(Math.abs(value-previous)>1e-8)changes[key]=value;
- }
- if(!Object.keys(changes).length)throw localizedError(()=>(t("app.module.no.parameters.have.changed")));
- const projectId=state.project.id,parent=state.candidate.candidate_id;
- const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
- const sameProject=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration;
- const sameSelection=()=>sameProject()&&candidateSelectionGeneration===candidateGeneration;
- const result=await api(`/projects/${projectId}/cad/candidates/${parent}/rebuild`,'POST',{
-   expected_revision:revision(),changes,unlock_parameters:Object.keys(changes),user_confirmed:true});
- if(!sameProject())return;
- if(result.revision>revision())updateRevision(result.revision);
- if(!sameSelection()||state.candidate?.candidate_id!==parent){await refreshCandidates();return;}
- $('rebuild-confirm').checked=false;$('unlock-edited').checked=false;
- bindText($('validation'),()=>JSON.stringify(result.validation,null,2));
- showDownloads(result.artifacts);await refreshCandidates();
- if(!sameSelection()||state.candidate?.candidate_id!==parent)return;
- const updated=await readCandidateForReview(projectId,result.candidate_id);
- if(!sameSelection()||state.candidate?.candidate_id!==parent)return;
- renderReviewedCandidate(updated,updated.validation);
- void loadCandidatePreviews(updated,projectId,result.candidate_id,
-  ()=>sameSelection()&&state.candidate?.candidate_id===result.candidate_id);
- report(()=>t("app.module.new.cad.model")+result.candidate_id+t("app.module.created.original")+parent+t("app.module.preserved"));
+const candidateRebuildAction=createCandidateRebuildAction({
+ currentProjectId:()=>state.project?.id??null,currentCandidate:()=>state.candidate,
+ projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
+ confirmed:()=>$('rebuild-confirm').checked,unlocked:()=>$('unlock-edited').checked,
+ parameterKeys,value:key=>$('edit-'+key).value,revision,updateRevision,api,
+ clearConfirmation:()=>{$('rebuild-confirm').checked=false;$('unlock-edited').checked=false;},
+ bindValidation:render=>bindText($('validation'),render),showDownloads,refreshCandidates,
+ readCandidateForReview,renderReviewedCandidate,loadCandidatePreviews,
+ translate:key=>t(key),localizedError,report,
 });
+$('rebuild').onclick=()=>run(candidateRebuildAction);
 const confirmCandidate=createCandidateConfirmation({
  candidate:()=>state.candidate,project:()=>state.project,projectGeneration:()=>projectSelectionGeneration,
  candidateGeneration:()=>candidateSelectionGeneration,revision,api,updateRevision,renderCandidate,
