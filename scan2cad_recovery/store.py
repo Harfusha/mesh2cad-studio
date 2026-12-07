@@ -168,7 +168,7 @@ class Store:
             raise Corrupt("REFERENCED_FILE_HASH_MISMATCH")
         return raw
 
-    def verify_checked(self, project_id, relative, digest):
+    def verify_checked(self, project_id: str, relative: str, digest: str) -> int:
         """Verify a stored artifact without loading its full payload into memory."""
         path = self.path(project_id, relative)
         ceiling = _artifact_size_ceiling(relative)

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import math
 import json
+from typing import Any
 
 import numpy as np
+
+from .store import Store
 
 
 _MIN_CORRESPONDENCES = 6
@@ -17,7 +20,7 @@ _MAX_RMS_ERROR_PX = 3.0
 _MAX_POINT_ERROR_PX = 10.0
 
 
-def _failure(status: str, reason: str) -> dict:
+def _failure(status: str, reason: str) -> dict[str, Any]:
     return {
         "status": status,
         "confidence": 0.0,
@@ -80,7 +83,9 @@ def _rq(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return upper, rotation
 
 
-def _fit_projection(image_points: np.ndarray, scan_points: np.ndarray):
+def _fit_projection(
+    image_points: np.ndarray, scan_points: np.ndarray
+) -> tuple[np.ndarray, float, float]:
     normalized_image, image_transform = _normalize_points_2d(image_points)
     normalized_scan, scan_transform = _normalize_points_3d(scan_points)
     scan_h = np.column_stack((normalized_scan, np.ones(len(normalized_scan))))
@@ -136,13 +141,13 @@ def undistort_points_2d(
 
 
 def estimate_camera_pose(
-    correspondences,
+    correspondences: object,
     *,
     image_width: int,
     image_height: int,
-    lens_calibration: dict | None = None,
+    lens_calibration: dict[str, Any] | None = None,
     ransac_iterations: int = 50,
-) -> dict:
+) -> dict[str, Any]:
     """Estimate a review-only pinhole or calibrated PnP pose from 2D and 3D ties (S2C-426)."""
     if (
         isinstance(image_width, bool)
@@ -165,8 +170,8 @@ def estimate_camera_pose(
             "TOO_MANY_CORRESPONDENCES", "Proveďte odhad nejvýše z 256 vybraných bodů."
         )
 
-    image_points = []
-    scan_points = []
+    image_point_values: list[np.ndarray] = []
+    scan_point_values: list[np.ndarray] = []
     for item in correspondences:
         if not isinstance(item, dict) or set(item) != {"image_point", "scan_point_mm"}:
             raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
@@ -179,22 +184,25 @@ def estimate_camera_pose(
             or len(scan) != 3
         ):
             raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
-        values = (*image, *scan)
+        raw_values = (*image, *scan)
         if any(
             isinstance(value, bool) or not isinstance(value, (int, float))
-            for value in values
+            for value in raw_values
         ):
             raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
-        values = np.asarray(values, dtype=np.float64)
-        if not np.isfinite(values).all():
+        numeric_values = np.asarray(raw_values, dtype=np.float64)
+        if not np.isfinite(numeric_values).all():
             raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
-        if not (0.0 <= values[0] <= 1.0 and 0.0 <= values[1] <= 1.0):
+        if not (
+            0.0 <= numeric_values[0] <= 1.0
+            and 0.0 <= numeric_values[1] <= 1.0
+        ):
             raise ValueError("PHOTO_CORRESPONDENCE_COORDINATE_OUT_OF_RANGE")
-        image_points.append(values[:2])
-        scan_points.append(values[2:])
+        image_point_values.append(numeric_values[:2])
+        scan_point_values.append(numeric_values[2:])
 
-    image_points = np.asarray(image_points, dtype=np.float64)
-    scan_points = np.asarray(scan_points, dtype=np.float64)
+    image_points = np.asarray(image_point_values, dtype=np.float64)
+    scan_points = np.asarray(scan_point_values, dtype=np.float64)
 
     # Brown-Conrady coefficients operate on normalized *camera rays*, not
     # image coordinates in [0,1]. Convert pixels through K first, and convert
@@ -404,7 +412,7 @@ def estimate_camera_pose(
     }
 
 
-def _validated_rigid_transform(value):
+def _validated_rigid_transform(value: object) -> np.ndarray | None:
     try:
         matrix = np.asarray(value, dtype=np.float64)
     except (TypeError, ValueError):
@@ -422,14 +430,14 @@ def _validated_rigid_transform(value):
 
 
 def estimate_project_photo_pose(
-    store,
-    project_id,
-    photo_id,
+    store: Store,
+    project_id: str,
+    photo_id: str,
     *,
     expected_revision: int,
-    asset_id=None,
-    registration_workflow_id=None,
-) -> dict:
+    asset_id: str | None = None,
+    registration_workflow_id: str | None = None,
+) -> dict[str, Any]:
     """Estimate a review-only camera pose from immutable, project-bound photo ties."""
     from .photo_annotations import list_photo_annotations
     from .store import Conflict
