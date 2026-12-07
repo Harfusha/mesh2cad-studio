@@ -4,7 +4,7 @@ import { createDesignAroundActions } from '../web/dist/app/design-around-actions
 
 type Proposal = {
   design_proposal_id: string;
-  revision: number;
+  revision?: number;
   collision_result?: string;
   suggested_mounting_points: readonly { x_mm: number; y_mm: number }[];
 };
@@ -83,6 +83,17 @@ test('propose validates input, sends current project revision, and renders only 
   assert.match(state.reports[0] ?? '', /proposal.is.ready.for.review/);
 });
 
+test('saved design proposals load without a transient response revision', async () => {
+  const state = fixture();
+  const proposal = { design_proposal_id: 'saved-proposal', suggested_mounting_points: [] };
+  state.setResponse([proposal]);
+  await state.actions.loadProposal();
+
+  assert.deepEqual(state.calls[0], ['/projects/project-1/design-around/proposals?asset_id=scan-1', undefined, undefined]);
+  assert.equal(state.proposal, proposal);
+  assert.match(state.reports[0] ?? '', /saved.protective.frame.proposal.loaded/);
+});
+
 test('propose rejects invalid forbidden JSON, non-positive dimensions, and unconfirmed frame', async () => {
   const state = fixture();
   state.values.set('da-forbidden', '{');
@@ -137,7 +148,7 @@ test('build sends explicitly confirmed points and reports verification without o
 test('design-around rejects malformed API results before updating project state', async () => {
   const state = fixture();
   state.setResponse({ design_proposal_id: 'proposal-1', revision: -1, suggested_mounting_points: [] });
-  await assert.rejects(state.actions.propose(), /missing required fields/);
+  await assert.rejects(state.actions.propose(), /missing its revision/);
   assert.equal(state.revision, 4);
   assert.equal(state.proposal, null);
 

@@ -4,7 +4,7 @@ interface ProjectRef { id: string }
 interface AssetRef { asset_id: string; calibrated: boolean }
 export interface DesignProposalRef extends DesignProposal {
   design_proposal_id: string;
-  revision: number;
+  revision?: number;
   collision_result?: string;
   suggested_mounting_points: readonly { x_mm: number; y_mm: number }[];
   [key: string]: unknown;
@@ -51,7 +51,6 @@ export function createDesignAroundActions(dependencies: DesignAroundActionsDepen
     const proposal = value as Record<string, unknown>;
     const points = proposal['suggested_mounting_points'];
     if (typeof proposal['design_proposal_id'] !== 'string' || proposal['design_proposal_id'].length === 0
-      || typeof proposal['revision'] !== 'number' || !Number.isSafeInteger(proposal['revision']) || proposal['revision'] < 0
       || !Array.isArray(points) || !points.every(point => typeof point === 'object' && point !== null
         && !Array.isArray(point) && typeof (point as Record<string, unknown>)['x_mm'] === 'number'
         && Number.isFinite((point as Record<string, unknown>)['x_mm'])
@@ -60,6 +59,14 @@ export function createDesignAroundActions(dependencies: DesignAroundActionsDepen
       throw new TypeError('Design proposal response is missing required fields.');
     }
     return value as DesignProposalRef;
+  }
+
+  function parseProposalResponse(value: unknown): DesignProposalRef & { revision: number } {
+    const proposal = parseProposal(value);
+    if (typeof proposal.revision !== 'number' || !Number.isSafeInteger(proposal.revision) || proposal.revision < 0) {
+      throw new TypeError('Design proposal response is missing its revision.');
+    }
+    return proposal as DesignProposalRef & { revision: number };
   }
 
   function parseProposals(value: unknown): DesignProposalRef[] {
@@ -122,7 +129,7 @@ export function createDesignAroundActions(dependencies: DesignAroundActionsDepen
     const projectId = dependencies.project()?.id;
     if (!projectId) throw localizedError(() => translate('app.revision.create.or.open.a.project'));
     const assetId = asset.asset_id;
-    const proposal = parseProposal(await dependencies.api(`/projects/${projectId}/design-around/propose`, 'POST', {
+    const proposal = parseProposalResponse(await dependencies.api(`/projects/${projectId}/design-around/propose`, 'POST', {
       expected_revision: dependencies.revision(), asset_id: assetId, reference_frame_confirmed: true,
       clearance_mm: clearance, wall_mm: wall, guard_height_mm: height, hole_diameter_mm: hole,
       assembly_travel_mm: travel, assembly_direction: 'APPROACH_NEG_Z', forbidden_volumes: forbidden,

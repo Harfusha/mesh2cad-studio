@@ -75,20 +75,21 @@ test('sleeve analysis requires frame registration and arbitrary analysis starts 
 
 test('saved proposal loading reports an empty list and renders a saved proposal', async () => {
   const state = fixture();
-  state.responses.push([], [{ family: 'PLATE_FOUR_HOLES', revision: 7 }]);
+  const proposal = { family: 'PLATE_FOUR_HOLES', parameters: { width: 80 } };
+  state.responses.push([], [proposal]);
   await assert.rejects(state.actions.loadProposal(), /no.proposal.is.saved/);
   await state.actions.loadProposal();
   assert.deepEqual(state.calls, [
     ['/projects/project-1/proposals?asset_id=scan-1', undefined, undefined],
     ['/projects/project-1/proposals?asset_id=scan-1', undefined, undefined],
   ]);
-  assert.deepEqual(state.drafts, [{ family: 'PLATE_FOUR_HOLES', revision: 7 }]);
+  assert.deepEqual(state.drafts, [proposal]);
 });
 
 test('analysis discards a response after the selected project or scan changes', async () => {
   const state = fixture();
   state.setProjectId('switch-on-response');
-  state.responses.push({ revision: 8, family: 'PLATE_FOUR_HOLES' });
+  state.responses.push({ revision: 8, family: 'PLATE_FOUR_HOLES', parameters: {} });
   await state.actions.analyze();
   assert.equal(state.state().revision, 7);
   assert.deepEqual(state.drafts, []);
@@ -97,12 +98,12 @@ test('analysis discards a response after the selected project or scan changes', 
 
 test('analysis rejects malformed proposals from the API', async () => {
   const state = fixture();
-  state.responses.push({ revision: -1 });
+  state.responses.push({ revision: -1, family: 'PLATE_FOUR_HOLES', parameters: {} });
   await assert.rejects(state.actions.analyze(), /missing its revision/);
   assert.equal(state.state().revision, 7);
   assert.deepEqual(state.drafts, []);
 
   state.responses.push([{}]);
-  await assert.rejects(state.actions.loadProposal(), /missing its revision/);
+  await assert.rejects(state.actions.loadProposal(), /missing required fields/);
   assert.deepEqual(state.drafts, []);
 });

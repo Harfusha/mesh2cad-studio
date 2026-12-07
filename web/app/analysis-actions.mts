@@ -1,4 +1,9 @@
 interface AnalysisProposal extends Record<string, unknown> {
+  family: string;
+  parameters: Record<string, unknown>;
+}
+
+interface RevisionedAnalysisProposal extends AnalysisProposal {
   revision: number;
 }
 
@@ -33,10 +38,21 @@ export function createAnalysisActions(dependencies: AnalysisActionsDependencies)
       throw new TypeError('Analysis proposal response must be an object.');
     }
     const proposal = value as Record<string, unknown>;
-    if (typeof proposal['revision'] !== 'number' || !Number.isSafeInteger(proposal['revision']) || proposal['revision'] < 0) {
-      throw new TypeError('Analysis proposal response is missing its revision.');
+    const parameters = proposal['parameters'];
+    if (typeof proposal['family'] !== 'string' || typeof parameters !== 'object'
+      || parameters === null || Array.isArray(parameters)) {
+      throw new TypeError('Analysis proposal response is missing required fields.');
     }
     return value as AnalysisProposal;
+  }
+
+  function parseAnalysisResponse(value: unknown): RevisionedAnalysisProposal {
+    parseProposal(value);
+    const revision = (value as Record<string, unknown>)['revision'];
+    if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+      throw new TypeError('Analysis proposal response is missing its revision.');
+    }
+    return value as RevisionedAnalysisProposal;
   }
 
   function parseProposals(value: unknown): AnalysisProposal[] {
@@ -68,7 +84,7 @@ export function createAnalysisActions(dependencies: AnalysisActionsDependencies)
       }, () => translate('app.module.the.first.proposal.from.the.scan.surface.is'));
       return;
     }
-    const proposal = parseProposal(await api(`/projects/${selectedProjectId}/analyze`, 'POST', {
+    const proposal = parseAnalysisResponse(await api(`/projects/${selectedProjectId}/analyze`, 'POST', {
       expected_revision,
       asset_id: selectedAssetId,
       family,

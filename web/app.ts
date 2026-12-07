@@ -2199,7 +2199,7 @@ if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
  }:cleaningKind==='manual'?{
   projectId,expectedRevision:revision(),kind:'manual',assetId:$('asset-list').value,
   fields:['px','py','pz','nx','ny','nz'].map(key=>requiredStudioInput('clean-cut-'+key).value.trim()),margin:Number(requiredStudioInput('clean-cut-margin').value),
-  removedSide:Number(requiredStudioInput('clean-cut-side').value),excludedRegions:selectedCleaningExclusions(),
+  removedSide:Number(readStudioControlValue($('clean-cut-side'))),excludedRegions:selectedCleaningExclusions(),
  }:cleaningKind==='region'?{
   projectId,expectedRevision:revision(),kind:'region',assetId:$('asset-list').value,sourceAssetId:state.asset?.asset_id,
   originalRaw:isOriginalRawCleaningAsset(state.asset),sourceSha256:state.asset?.sha256||'',
