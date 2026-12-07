@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Iterator
 from pathlib import Path
 import os
 import stat
@@ -299,10 +300,14 @@ def open_confined(
     created = False
     if os.name == "nt":
         fd, created = _windows_open_confined(approved_target, root, flags, mode)
-    elif os.open in getattr(os, "supports_dir_fd", ()) and getattr(os, "O_NOFOLLOW", 0):
+    elif os.open in getattr(os, "supports_dir_fd", ()) and getattr(
+        os, "O_NOFOLLOW", False
+    ):
         relative = approved_target.relative_to(root)
         directory_flags = (
-            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", False)
         )
         descriptors = _open_posix_directory_chain(root)
         try:
@@ -318,7 +323,7 @@ def open_confined(
             _verify_posix_directory_fd(current_fd, current_path, root)
             fd = os.open(
                 relative.parts[-1],
-                flags | getattr(os, "O_NOFOLLOW", 0),
+                flags | getattr(os, "O_NOFOLLOW", False),
                 mode,
                 dir_fd=current_fd,
             )
@@ -396,9 +401,11 @@ def _verify_posix_directory_fd(
 
 def _open_posix_directory_chain(path: Path) -> list[int]:
     """Walk an absolute directory path from `/` without following components."""
-    if not path.is_absolute() or not getattr(os, "O_NOFOLLOW", 0):
+    if not path.is_absolute() or not getattr(os, "O_NOFOLLOW", False):
         raise OSError("CONFINED_DIRECTORY_CREATE_UNSUPPORTED")
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(
+        os, "O_NOFOLLOW", False
+    )
     descriptors: list[int] = []
     try:
         current_fd = os.open(path.anchor, flags)
@@ -424,7 +431,7 @@ def _open_posix_directory_chain(path: Path) -> list[int]:
 @contextlib.contextmanager
 def create_directory_confined(
     path: str | Path, allowed_roots: list[str | Path]
-):
+) -> Iterator[Path]:
     """Create missing directories beneath an approved root and hold verified handles.
 
     Windows keeps every parent handle open without FILE_SHARE_DELETE. POSIX creates
@@ -475,9 +482,9 @@ def create_directory_confined(
     directory_flags = (
         os.O_RDONLY
         | getattr(os, "O_DIRECTORY", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NOFOLLOW", False)
     )
-    if not getattr(os, "O_NOFOLLOW", 0):
+    if not getattr(os, "O_NOFOLLOW", False):
         raise OSError("CONFINED_DIRECTORY_CREATE_UNSUPPORTED")
     descriptors = []
     try:

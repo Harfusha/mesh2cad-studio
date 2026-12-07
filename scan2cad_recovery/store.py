@@ -3,8 +3,10 @@
 from __future__ import annotations
 from contextlib import contextmanager
 from pathlib import Path
+import sqlite3
 import hashlib, json, secrets, os, tempfile, re
 from datetime import datetime, timezone
+from typing import Any, Iterator
 from .artifact_registry import (
     ALLOWED_RELATIVE_PATH,
     artifact_type_for_path,
@@ -33,7 +35,7 @@ def _artifact_size_ceiling(relative):
     return max_bytes_for_path(relative)
 
 
-def utc():
+def utc() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -41,7 +43,7 @@ def sha(data: bytes):
     return hashlib.sha256(data).hexdigest()
 
 
-def ident(prefix: str):
+def ident(prefix: str) -> str:
     return prefix + "-" + secrets.token_hex(12)
 
 
@@ -60,30 +62,32 @@ class Store:
         self.db = self.root / "project.sqlite"
         initialize_database(self.db)
 
-    def connect(self):
+    def connect(self) -> sqlite3.Connection:
         return connect_database(self.db)
 
     @contextmanager
-    def transaction(self):
+    def transaction(self) -> Iterator[sqlite3.Connection]:
         # Reserve the SQLite write lock BEFORE checking expected_revision.
         # Concurrent updates must fail via revision CAS, not SQLITE_BUSY.
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             yield c
 
-    def project(self, c, id):
+    def project(self, c: sqlite3.Connection, id: str) -> dict[str, Any]:
         r = c.execute("SELECT * FROM projects WHERE id=?", (id,)).fetchone()
         if r is None:
             raise KeyError("PROJECT_NOT_FOUND")
         return dict(r)
 
-    def check(self, c, id, expected):
+    def check(
+        self, c: sqlite3.Connection, id: str, expected: int
+    ) -> dict[str, Any]:
         project = self.project(c, id)
         if project["revision"] != expected:
             raise Conflict("PROJECT_REVISION_CONFLICT")
         return project
 
-    def bump(self, c, id, rev):
+    def bump(self, c: sqlite3.Connection, id: str, rev: int) -> int:
         result = c.execute(
             "UPDATE projects SET revision=revision+1 WHERE id=? AND revision=?",
             (id, rev),
@@ -92,13 +96,21 @@ class Store:
             raise Conflict("PROJECT_REVISION_CONFLICT")
         return rev + 1
 
-    def event(self, c, project_id, kind, detail):
+    def event(
+        self,
+        c: sqlite3.Connection,
+        project_id: str,
+        kind: str,
+        detail: dict[str, Any],
+    ) -> None:
         c.execute(
             "INSERT INTO events(project_id,type,payload,created_at) VALUES(?,?,?,?)",
             (project_id, kind, json.dumps(detail, sort_keys=True), utc()),
         )
 
-    def row(self, c, table, id, project_id):
+    def row(
+        self, c: sqlite3.Connection, table: str, id: str, project_id: str
+    ) -> dict[str, Any]:
         if table not in (
             "assets",
             "proposals",
@@ -117,7 +129,7 @@ class Store:
             raise KeyError("NOT_FOUND")
         return dict(item)
 
-    def path(self, project_id, relative):
+    def path(self, project_id: str, relative: str) -> Path:
         # Asset names and path components are *generated IDs*, not user-supplied paths.
         if not ALLOWED_RELATIVE_PATH.fullmatch(relative):
             raise Corrupt("UNSAFE_STORED_PATH")
@@ -134,7 +146,7 @@ class Store:
             raise Corrupt("UNSAFE_WORKSPACE_ESCAPE")
         return target
 
-    def read_checked(self, project_id, relative, digest):
+    def read_checked(self, project_id: str, relative: str, digest: str) -> bytes:
         path = self.path(project_id, relative)
         # An externally modified project file must not trigger an unbounded
         # read into the API's address space before SHA verification.
