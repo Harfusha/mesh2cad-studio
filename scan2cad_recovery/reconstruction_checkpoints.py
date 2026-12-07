@@ -45,7 +45,13 @@ def _canonical_json(value: object) -> bytes:
 class ReconstructionCheckpointStore:
     """Persist numeric arrays and JSON state without pickle or partial writes."""
 
-    def __init__(self, directory: Path, *, source_sha256: str, parameters: dict):
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        source_sha256: str,
+        parameters: dict[str, object],
+    ) -> None:
         if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
             raise ValueError("CHECKPOINT_SOURCE_HASH_INVALID")
         self.directory = Path(directory)
@@ -67,7 +73,12 @@ class ReconstructionCheckpointStore:
             raise ValueError("CHECKPOINT_STAGE_INVALID")
         return self.directory / f"{stage}.s2ccp"
 
-    def save(self, stage: str, arrays: Mapping[str, np.ndarray], state: dict) -> None:
+    def save(
+        self,
+        stage: str,
+        arrays: Mapping[str, np.ndarray],
+        state: dict[str, object],
+    ) -> None:
         path = self._path(stage)
         if path.is_symlink():
             raise ValueError("CHECKPOINT_FILE_UNSAFE")
@@ -135,7 +146,9 @@ class ReconstructionCheckpointStore:
                 pass
             raise
 
-    def load(self, stage: str) -> tuple[dict[str, np.ndarray], dict] | None:
+    def load(
+        self, stage: str
+    ) -> tuple[dict[str, np.ndarray], dict[str, object]] | None:
         path = self._path(stage)
         if not path.exists():
             return None
@@ -172,7 +185,7 @@ class ReconstructionCheckpointStore:
         except Exception as exc:
             raise ValueError("CHECKPOINT_INVALID") from exc
 
-    def load_latest(self) -> tuple[str, dict[str, np.ndarray], dict] | None:
+    def load_latest(self) -> tuple[str, dict[str, np.ndarray], dict[str, object]] | None:
         adaptive_steps = [
             int(match.group(1))
             for path in self.directory.glob("adaptive_step_*.s2ccp")
@@ -187,7 +200,9 @@ class ReconstructionCheckpointStore:
                 return stage, arrays, state
         return None
 
-    def load_chain(self) -> dict[str, tuple[dict[str, np.ndarray], dict]]:
+    def load_chain(
+        self,
+    ) -> dict[str, tuple[dict[str, np.ndarray], dict[str, object]]]:
         latest = self.load_latest()
         if latest is None:
             return {}
@@ -218,7 +233,9 @@ class ReconstructionCheckpointStore:
             chain[stage] = loaded
         return chain
 
-    def _load_adaptive_step(self, step: int) -> tuple[str, dict[str, np.ndarray], dict]:
+    def _load_adaptive_step(
+        self, step: int
+    ) -> tuple[str, dict[str, np.ndarray], dict[str, object]]:
         stage = f"adaptive_step_{step:06d}"
         loaded = self.load(stage)
         if loaded is None:
