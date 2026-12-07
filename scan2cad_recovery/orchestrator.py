@@ -49,8 +49,8 @@ class WorkflowContext:
     has_hard_constraint_conflicts: bool = False
     has_unresolved_critical_geometry: bool = False
     has_useful_untried_analysis: bool = False
-    hypotheses: list[dict] = field(default_factory=list)
-    cad_candidates: list[dict] = field(default_factory=list)
+    hypotheses: list[dict[str, Any]] = field(default_factory=list)
+    cad_candidates: list[dict[str, Any]] = field(default_factory=list)
     has_unoptimized_candidates: bool = False
     has_unvalidated_candidates: bool = False
     has_recoverable_failures: bool = False
@@ -102,7 +102,7 @@ class WorkflowInstance:
         self.state: WorkflowState = initial_state
         self.history: list[tuple[WorkflowState, float]] = []
 
-    def transition_to(self, new_state: WorkflowState):
+    def transition_to(self, new_state: WorkflowState) -> None:
         import time
 
         allowed = ALLOWED_TRANSITIONS.get(self.state, set())
