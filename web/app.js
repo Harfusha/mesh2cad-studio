@@ -24,6 +24,7 @@ import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-act
 import { createCandidateLibraryActions } from './dist/app/candidate-library-actions.mjs';
 import { createCandidateLoadAction } from './dist/app/candidate-load-action.mjs';
 import { createCandidateRebuildAction } from './dist/app/candidate-rebuild-action.mjs';
+import { createCandidateSelectionChangeHandler } from './dist/app/candidate-selection-change.mjs';
 import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
@@ -884,19 +885,20 @@ const candidateLibraryActions=createCandidateLibraryActions({
  $('load-exports').onclick=()=>run(candidateLibraryActions.loadExports);
 $('refresh-candidates').onclick=()=>run(candidateLibraryActions.refreshCandidates);
 $('cad-autotune').onclick=()=>run(candidateAutotuneAction);
-$('candidate-list').onchange=()=>{
- candidateSelectionGeneration++;
- window.scan2cadViewer?.clearNbvOverlay?.();
- $('cad-autotune').hidden=true;
- state.candidate=null;updateModelIdentity();$('rebuild-params').replaceChildren();
- if(pendingCopilotChange?.stale&&pendingCopilotChange.rebaseReady){
-  pendingCopilotChange.rebaseCandidateId=$('candidate-list').value;
-  $('copilot-change-rebase').disabled=!pendingCopilotChange.rebaseCandidateId;
- }
- window.scan2cadViewer?.cancelCadFeatureSelection?.();$('cad-feature-select').disabled=true;
- $('cad-feature-tree').replaceChildren();$('cad-feature-tree').hidden=true;
- bindText($('cad-feature-select-status'),()=>t("app.module.load.the.model.and.its.cad.surface.preview"));controls();
-};
+const candidateSelectionChange=createCandidateSelectionChangeHandler({
+ incrementGeneration:()=>{candidateSelectionGeneration++;},
+ clearViewerNbvOverlay:()=>window.scan2cadViewer?.clearNbvOverlay?.(),
+ hideAutotune:()=>{$('cad-autotune').hidden=true;},
+ clearCandidate:()=>{state.candidate=null;},updateModelIdentity,
+ clearRebuildParameters:()=>{$('rebuild-params').replaceChildren();},
+ pendingChange:()=>pendingCopilotChange,selectedCandidateId:()=>$('candidate-list').value,
+ setRebaseDisabled:disabled=>{$('copilot-change-rebase').disabled=disabled;},
+ cancelFeatureSelection:()=>window.scan2cadViewer?.cancelCadFeatureSelection?.(),
+ disableFeatureSelection:()=>{$('cad-feature-select').disabled=true;},
+ clearFeatureTree:()=>{$('cad-feature-tree').replaceChildren();$('cad-feature-tree').hidden=true;},
+ setFeatureStatus:render=>bindText($('cad-feature-select-status'),render),controls,translate:key=>t(key),
+});
+$('candidate-list').onchange=candidateSelectionChange;
 $('cad-feature-select').onclick=()=>{
  const started=window.scan2cadViewer?.startCadFeatureSelection?.(binding=>{
   const input=$('edit-'+binding.parameter_key);
