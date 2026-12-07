@@ -1082,7 +1082,7 @@ This verifies the review-only mesh and CAD document path classifications and siz
 
 ## Cleaning proposal payload made strict — 2026-12-07 — `80bdb42`
 
-On source HEAD `80bdb42393e6c3846b2cc1b086b385033b779edc`, cleaning proposal hashing now accepts a read-only `Mapping[str, object]`, and confirmation results expose `dict[str, object]` rather than unparameterized dictionaries. The configured CI strict-mypy selection contains **53 source files**.
+On source HEAD `80bdb42393e6c3846b2cc1b086b385033b779edc`, cleaning proposal hashing now accepts a read-only `Mapping[str, object]`, and confirmation results expose `dict[str, object]` rather than unparameterized dictionaries. The CI type-check command lists **53 source files** at this revision; this module passed a dedicated strict-mypy invocation. The three newly selected modules were added to the `strict = true` override at `98c11dc`.
 
 - The exact CI strict-mypy command completed with **no issues found in 53 source files** on Windows/Python 3.11.
 - `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/cleaning_proposal.py`: **no issues found**.
@@ -1093,7 +1093,7 @@ These checks preserve the existing proposal digest and fail-closed confirmation 
 
 ## Upload guard added to strict mypy — 2026-12-07 — `d8d3ad9`
 
-On source HEAD `d8d3ad900630788201d64798208b58c15fd3b867`, the upload signature and bounded preflight module is included in CI strict mypy; the selection checks **54 source files**.
+On source HEAD `d8d3ad900630788201d64798208b58c15fd3b867`, the upload signature and bounded preflight module is included in the CI mypy command; it passed a dedicated strict-mypy invocation. It entered the `strict = true` override at `98c11dc`.
 
 - The exact CI strict-mypy command completed with **no issues found in 54 source files** on Windows/Python 3.11.
 - `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/upload_guard.py`: **no issues found**.
@@ -1103,7 +1103,7 @@ This extends static checks over the pre-parser upload boundary; it does not clai
 
 ## Workspace API lock added to strict mypy — 2026-12-07 — `b98fddf`
 
-On source HEAD `b98fddf1515c874c0a6c761669a2230fd6219c62`, the crash-released cross-process workspace API lock is included in CI strict mypy; the selection checks **55 source files**. POSIX-only `fcntl` symbols use narrow `attr-defined` ignores because Windows stdlib stubs omit those symbols.
+On source HEAD `b98fddf1515c874c0a6c761669a2230fd6219c62`, the crash-released cross-process workspace API lock is included in the CI mypy command and passed a dedicated strict-mypy invocation. It entered the `strict = true` override at `98c11dc`. POSIX-only `fcntl` symbols use narrow `attr-defined` ignores because Windows stdlib stubs omit those symbols.
 
 - The exact CI strict-mypy command completed with **no issues found in 55 source files** on Windows/Python 3.11.
 - `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/workspace_api_lock.py`: **no issues found**.
@@ -1111,3 +1111,13 @@ On source HEAD `b98fddf1515c874c0a6c761669a2230fd6219c62`, the crash-released cr
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_api_lifecycle.py::test_workspace_recovery_is_exclusive_and_restarts_after_clean_stop tests/test_api_lifecycle.py::test_api_lifespans_allow_distinct_workspaces tests/test_api_lifecycle.py::test_workspace_lock_is_shared_across_different_temp_roots tests/test_api_lifecycle.py::test_workspace_lock_is_released_when_owner_process_dies`: **4 passed**, one upstream Starlette/httpx warning, 1.01 s.
 
 These checks cover process ownership and release on owner exit. They do not prove all operating systems or full-package typing.
+
+## Strict mypy enforced for utility and upload boundary modules — 2026-12-07 — `98c11dc`
+
+On source HEAD `98c11dc6d4277759eaaf428653e678b474af6cc8`, `pyproject.toml` applies `strict = true` to cleaning proposal hashing, upload preflight and the crash-released workspace API lock. The CI mypy command checks **55 Python source files**.
+
+- The exact CI mypy command completed with **no issues found in 55 source files** on Windows/Python 3.11, with the strict per-module overrides active.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_cleaning_proposal_hash.py tests/test_upload_guard.py tests/test_api_lifecycle.py::test_workspace_recovery_is_exclusive_and_restarts_after_clean_stop tests/test_api_lifecycle.py::test_api_lifespans_allow_distinct_workspaces tests/test_api_lifecycle.py::test_workspace_lock_is_shared_across_different_temp_roots tests/test_api_lifecycle.py::test_workspace_lock_is_released_when_owner_process_dies`: **48 passed**, one upstream Starlette/httpx warning, 2.26 s.
+- `git diff --check -- pyproject.toml`: passed before the source commit.
+
+This extends strict coverage at three boundaries; whole-package typing and the remaining browser, Unity player and physical acceptance gates remain open.
