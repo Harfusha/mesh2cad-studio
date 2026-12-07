@@ -5,6 +5,7 @@ import { createFriendlyErrorMessage, createRunErrorReporting } from './dist/app/
 import { copilotDisplayValue } from './dist/app/copilot-display-value.mjs';
 import { formatCleanVector } from './dist/app/clean-vector-format.mjs';
 import { createCleaningRegionState } from './dist/app/cleaning-history.mjs';
+import { createStudioElementAccessor } from './dist/app/studio-element-accessor.mjs';
 import { createCleaningRegionHistoryActions } from './dist/app/cleaning-region-history-actions.mjs';
 import { isOriginalRawAsset as isOriginalRawCleaningAsset } from './dist/app/cleaning-source.mjs';
 import { createCleaningUnits } from './dist/app/cleaning-units.mjs';
@@ -133,7 +134,7 @@ import { createPhotoAnnotationEditor } from './dist/app/photo-annotation-editor.
 import { createLocalizedCopilotMessageAppender } from './dist/app/localized-copilot-message.mjs';
 import { createCopilotChangePreviewRenderer } from './dist/app/copilot-change-preview.mjs';
 import { createCopilotChangeActions } from './dist/app/copilot-change-actions.mjs';
-const $=id=>document.getElementById(id);
+const $=createStudioElementAccessor(document);
 setupLocalization(document,window);
 const photoResults=createPhotoResultsRenderer({document,panel:id=>$(id),bindText,appendText,
  translate:(key,values)=>t(key,values),photoPoseTitle,photoProjectionTitle,photoReviewHints});
