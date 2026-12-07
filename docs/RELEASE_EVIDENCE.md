@@ -946,4 +946,14 @@ On that same source HEAD and worktree, `uv run --locked --no-sync pytest -q --no
 
 The full browser-marked selection on source HEAD `4ab0e67d3ff23870904b6d738f0f0df498c8a2a7` in the same dirty shared worktree completed with `uv run --locked --no-sync pytest -q -rs --no-testmon -m browser --basetemp D:\CodexScratch\scan2cad-browser-full-4ab0e67`: **130 passed, 3675 deselected, 0 failed**, one upstream Starlette/httpx warning, 879.20 s (Windows/Python 3.11). This is broader than the focused 33-test run above, but remains a dirty-worktree browser result, not a clean-checkout run or desktop/Unity runtime proof. Its retained temporary output is `D:\CodexScratch\scan2cad-browser-full-4ab0e67` (1,256 files, 130,202,011 bytes).
 
+## Strict Python service boundary — 2026-12-07 — `bb658c1`
+
+On source commit `bb658c105ac9e745c5ea63c0a7c77cfc77048287`, the CI strict-mypy selection now includes `scan2cad_recovery/services/candidate_source_service.py`. The `Store` SQLite/path methods that this service uses now have explicit connection, transaction, row, digest, path and event signatures. The stricter call boundary exposed three existing Windows type errors in `path_policy.py`; the POSIX `O_NOFOLLOW` feature detection now uses a false fallback where the platform constant is absent, and the confined-directory context manager returns `Iterator[Path]` explicitly.
+
+- The exact 35-file strict-mypy command is in the [CI workflow](../.github/workflows/ci.yml); `uv run --locked mypy --follow-imports=silent ...` completed **35 source files, no issues** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check . --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_candidate_derivation.py tests/test_path_policy.py tests/test_path_policy_confined_directory.py tests/test_path_policy_windows_cleanup.py`: **32 passed, 3 skipped**, one Starlette/httpx warning. Skips are POSIX-only dir-fd race/root-walk cases on Windows.
+
+This expands strict checking by one service and annotates the shared Store calls used there; it is not whole-project strict Python typing.
+
 
