@@ -139,6 +139,7 @@ module = [
     "scan2cad_recovery.services.candidate_source_service",
     "scan2cad_recovery.services.project_service",
     "scan2cad_recovery.unified_pipeline",
+    "scan2cad_recovery.upload_staging",
     "scan2cad_recovery.visual_marking_inspector",
     "scan2cad_recovery.workflow_cli",
 ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 import logging
 from pathlib import Path
@@ -65,7 +66,9 @@ def _recover_stage(store: Store, stage: Path, project_id: str, asset_id: str, ki
 
 
 @contextmanager
-def stage_scan_upload(store: Store, project_id: str, asset_id: str, kind: str):
+def stage_scan_upload(
+    store: Store, project_id: str, asset_id: str, kind: str
+) -> Iterator[Path]:
     store.path(project_id, f"raw/{asset_id}.{kind}")
     root = _staging_root(store)
     root.mkdir(exist_ok=True)
