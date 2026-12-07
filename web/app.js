@@ -76,7 +76,7 @@ import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/c
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
 import { renderCleaningFailureSummary, renderFixtureRemovalReview, renderLimitedCutPreview, renderManualMeshReview, renderMirrorCrossReview, renderMirrorPlaneReview, renderRotationalAxisReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
-import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
+import { createReconstructionJobPoller, parseReconstructionJob } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
 import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
 import { createCandidateModelPreviewLoader, createCandidatePreviewLoader } from './dist/app/candidate-preview.mjs';
@@ -492,7 +492,7 @@ for(const action of ['pause','resume','cancel']){
    try{
     await api(`/workflows/${id}/${action}`,'POST');
     if(!sameProject())return;
-    const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${id}`);
+     const job=parseReconstructionJob(await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${id}`));
     if(!sameProject())return;
     renderReconstructionProgress(job);
    }finally{

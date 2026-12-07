@@ -19,7 +19,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readJob(value: unknown): PolledReconstructionJob {
+export function parseReconstructionJob(value: unknown): PolledReconstructionJob {
   if (!isRecord(value) || typeof value['status'] !== 'string') {
     throw new TypeError('Invalid reconstruction job response');
   }
@@ -55,7 +55,7 @@ export function createReconstructionJobPoller(deps: ReconstructionJobPollerDepen
     while (isCurrent() && pollGeneration === generation) {
       const response = await deps.fetchJob(projectId, jobId);
       if (!isCurrent() || pollGeneration !== generation) return null;
-      const job = readJob(response);
+      const job = parseReconstructionJob(response);
       deps.renderProgress(job);
       if (job.status === 'COMPLETED') return job.result;
       if (job.status === 'PAUSED' || job.status === 'INTERRUPTED' || job.status === 'CANCELLED') return null;
