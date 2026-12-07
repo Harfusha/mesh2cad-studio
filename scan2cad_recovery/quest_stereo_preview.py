@@ -7,6 +7,8 @@ unverified until a real camera/device calibration is performed.
 from __future__ import annotations
 
 from io import BytesIO
+from typing import Any
+
 import numpy as np
 from PIL import Image
 
@@ -88,7 +90,9 @@ def _epipolar_consistency(
     return np.isfinite(distance) & (distance <= 1.8)
 
 
-def _mutual_orb_matches(cv2, first, second):
+def _mutual_orb_matches(
+    cv2: Any, first: np.ndarray, second: np.ndarray
+) -> list[Any]:
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
     lr = matcher.knnMatch(first, second, k=2)
     rl = matcher.knnMatch(second, first, k=2)

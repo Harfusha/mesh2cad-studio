@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.spatial import cKDTree
+import numpy.typing as npt
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+from typing import Any
 
 from .metrology_jig_calibration import solve_rigid_kabsch_umeyama
 from .quest_stereo_preview import _mutual_orb_matches
@@ -11,7 +13,7 @@ from .quest_stereo_preview import _mutual_orb_matches
 MIN_FEATURES = 12
 
 
-def _spread(points: np.ndarray) -> bool:
+def _spread(points: npt.NDArray[np.float64]) -> bool:
     if len(points) < MIN_FEATURES:
         return False
     centered = points - points.mean(axis=0)
@@ -19,12 +21,16 @@ def _spread(points: np.ndarray) -> bool:
     return bool(span[1] >= 0.003)
 
 
-def _fit_rigid(source: np.ndarray, target: np.ndarray, tolerance: float):
+def _fit_rigid(
+    source: npt.NDArray[np.float64],
+    target: npt.NDArray[np.float64],
+    tolerance: float,
+) -> npt.NDArray[np.float64] | None:
     """Fit surveyed feature correspondences, with outlier and spread gates."""
     if not _spread(source) or not _spread(target):
         return None
     rng = np.random.default_rng(42)
-    best = None
+    best: npt.NDArray[np.bool_] | None = None
     most_inliers = 0
     for _ in range(96):
         indices = rng.choice(len(source), 3, replace=False)
@@ -36,7 +42,7 @@ def _fit_rigid(source: np.ndarray, target: np.ndarray, tolerance: float):
         )
         error = np.linalg.norm(source @ rot.T + offset - target, axis=1)
         inliers = error <= tolerance
-        count = np.count_nonzero(inliers)
+        count = int(np.count_nonzero(inliers))
         if count > most_inliers:
             best, most_inliers = inliers, count
             if (
@@ -44,9 +50,7 @@ def _fit_rigid(source: np.ndarray, target: np.ndarray, tolerance: float):
                 and np.median(error[inliers]) <= 0.35 * tolerance
             ):
                 break
-    if most_inliers < max(MIN_FEATURES, 0.65 * len(source)) or not _spread(
-        source[best]
-    ):
+    if best is None or most_inliers < max(MIN_FEATURES, 0.65 * len(source)) or not _spread(source[best]):
         return None
     rot, offset, _, rmse = solve_rigid_kabsch_umeyama(
         source[best], target[best], with_scale=False
@@ -55,10 +59,12 @@ def _fit_rigid(source: np.ndarray, target: np.ndarray, tolerance: float):
         return None
     result = np.eye(4)
     result[:3, :3], result[:3, 3] = rot, offset
-    return result
+    return np.asarray(result, dtype=np.float64)
 
 
-def _angle(first: np.ndarray, second: np.ndarray) -> float:
+def _angle(
+    first: npt.NDArray[np.float64], second: npt.NDArray[np.float64]
+) -> float:
     relative = first[:3, :3].T @ second[:3, :3]
     return float(np.degrees(np.arccos(np.clip((np.trace(relative) - 1) / 2, -1, 1))))
 
@@ -66,7 +72,7 @@ def _angle(first: np.ndarray, second: np.ndarray) -> float:
 class QuestObjectTracker:
     """Session-local feature anchors close to the already calibrated source."""
 
-    def __init__(self, reference: np.ndarray):
+    def __init__(self, reference: npt.NDArray[np.float64]) -> None:
         if len(reference) < MIN_FEATURES or not np.isfinite(reference).all():
             raise ValueError("QUEST_MARKERLESS_REFERENCE_REQUIRED")
         self.surface = cKDTree(reference)
@@ -75,13 +81,22 @@ class QuestObjectTracker:
         self.tolerance = float(np.clip(extent * 0.04, 0.004, 0.009))
         margin = float(np.clip(extent * 0.35, 0.03, 0.12))
         self.bounds = (reference.min(axis=0) - margin, reference.max(axis=0) + margin)
-        self.banks: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
-        self.pose: np.ndarray | None = None
+        self.banks: list[
+            tuple[npt.NDArray[np.float64], npt.NDArray[np.uint8], npt.NDArray[np.float64]]
+        ] = []
+        self.pose: npt.NDArray[np.float64] | None = None
         self.measurement_verified = False
-        self.previous: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+        self.previous: tuple[
+            npt.NDArray[np.uint8], npt.NDArray[np.float32], npt.NDArray[np.float64]
+        ] | None = None
         self.misses = 0
 
-    def _anchor(self, stage: np.ndarray, descriptors: np.ndarray, pose: np.ndarray):
+    def _anchor(
+        self,
+        stage: npt.NDArray[np.float64],
+        descriptors: npt.NDArray[np.uint8],
+        pose: npt.NDArray[np.float64],
+    ) -> bool:
         local = (stage - pose[:3, 3]) @ pose[:3, :3]
         distance, _ = self.surface.query(local, distance_upper_bound=self.tolerance)
         near = np.isfinite(distance)
@@ -92,12 +107,19 @@ class QuestObjectTracker:
             self.banks.pop(1)
         return True
 
-    def review_points(self, stage: np.ndarray, pose: np.ndarray) -> np.ndarray:
+    def review_points(
+        self, stage: npt.NDArray[np.float64], pose: npt.NDArray[np.float64]
+    ) -> npt.NDArray[np.float64]:
         local = (stage - pose[:3, 3]) @ pose[:3, :3]
         lower, upper = self.bounds
-        return local[((local >= lower) & (local <= upper)).all(axis=1)]
+        return np.asarray(
+            local[((local >= lower) & (local <= upper)).all(axis=1)],
+            dtype=np.float64,
+        )
 
-    def _center_displacement(self, first: np.ndarray, second: np.ndarray) -> float:
+    def _center_displacement(
+        self, first: npt.NDArray[np.float64], second: npt.NDArray[np.float64]
+    ) -> float:
         delta = (
             (first[:3, :3] - second[:3, :3]) @ self.center
             + first[:3, 3]
@@ -105,7 +127,13 @@ class QuestObjectTracker:
         )
         return float(np.linalg.norm(delta))
 
-    def _temporal_pose(self, cv2, stage, pixels, gray):
+    def _temporal_pose(
+        self,
+        cv2: Any,
+        stage: npt.NDArray[np.float64],
+        pixels: npt.NDArray[np.float32] | None,
+        gray: npt.NDArray[np.uint8] | None,
+    ) -> npt.NDArray[np.float64] | None:
         if self.previous is None or pixels is None or gray is None:
             return None
         previous_gray, previous_pixels, local = self.previous
@@ -141,7 +169,13 @@ class QuestObjectTracker:
             self.tolerance,
         )
 
-    def _confirm(self, stage, pixels, gray, pose):
+    def _confirm(
+        self,
+        stage: npt.NDArray[np.float64],
+        pixels: npt.NDArray[np.float32] | None,
+        gray: npt.NDArray[np.uint8] | None,
+        pose: npt.NDArray[np.float64],
+    ) -> npt.NDArray[np.float64]:
         self.pose = pose
         self.measurement_verified = True
         self.misses = 0
@@ -161,13 +195,13 @@ class QuestObjectTracker:
 
     def observe(
         self,
-        stage: np.ndarray,
-        descriptors: np.ndarray,
-        initial: np.ndarray,
+        stage: npt.NDArray[np.float64],
+        descriptors: npt.NDArray[np.uint8],
+        initial: npt.NDArray[np.float64],
         *,
-        pixels=None,
-        gray=None,
-    ):
+        pixels: npt.NDArray[np.float32] | None = None,
+        gray: npt.NDArray[np.uint8] | None = None,
+    ) -> npt.NDArray[np.float64] | None:
         self.measurement_verified = False
         if not _spread(stage):
             self.miss()
@@ -175,6 +209,9 @@ class QuestObjectTracker:
         if not self.banks:
             if self._anchor(stage, descriptors, initial):
                 return self._confirm(stage, pixels, gray, initial)
+            return None
+        if self.pose is None:
+            self.miss()
             return None
 
         import cv2
