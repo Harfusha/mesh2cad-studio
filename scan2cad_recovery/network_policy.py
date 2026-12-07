@@ -10,6 +10,8 @@ endpoints (e.g. Meta Quest 3 on local Wi-Fi) require explicit opt-in via
 from __future__ import annotations
 
 import contextlib
+from http.client import HTTPMessage
+from types import TracebackType
 import ipaddress
 import logging
 import os
@@ -17,7 +19,7 @@ import socket
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Iterator
+from typing import IO, Any, Iterator, cast
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +82,7 @@ def _validate_resolved_ips(
 
     resolved: list[str] = []
     for info in addr_infos:
-        raw_ip = info[4][0]
+        raw_ip = cast(str, info[4][0])
         # Strip IPv6 zone ID if present (e.g. ::1%lo)
         ip_str = raw_ip.split("%", 1)[0]
         ip_obj = ipaddress.ip_address(ip_str)
@@ -102,7 +104,7 @@ def assert_local_url(url: str, *, allow_lan: bool = False) -> urllib.parse.Parse
     if parsed.scheme not in ("http", "https"):
         raise NetworkPolicyViolation(f"UNSUPPORTED_URL_SCHEME: {parsed.scheme!r}")
     hostname = parsed.hostname
-    if not hostname:
+    if not isinstance(hostname, str) or not hostname:
         raise NetworkPolicyViolation(f"MISSING_URL_HOSTNAME: {url!r}")
     if _host_is_prohibited_cloud(hostname):
         raise NetworkPolicyViolation(f"PROHIBITED_CLOUD_HOST: {hostname!r}")
@@ -139,15 +141,23 @@ class _LocalPolicyRedirectHandler(urllib.request.HTTPRedirectHandler):
     def __init__(self, allow_lan: bool = False) -> None:
         self.allow_lan = allow_lan
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         assert_local_url(str(newurl), allow_lan=self.allow_lan)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-class LocalResponse(tuple):
+class LocalResponse(tuple[int, bytes]):
     """Tuple of (status: int, data: bytes) supporting HTTPResponse context manager interface."""
 
-    def __new__(cls, status: int, data: bytes):
+    def __new__(cls, status: int, data: bytes) -> LocalResponse:
         return super().__new__(cls, (status, data))
 
     @property
@@ -169,7 +179,12 @@ class LocalResponse(tuple):
     def __enter__(self) -> "LocalResponse":
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         return None
 
 
@@ -205,24 +220,22 @@ def strict_egress_guard(*, allow_lan: bool = False) -> Iterator[None]:
     orig_create_conn = socket.create_connection
 
     def guarded_create_connection(
-        address,
-        timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
-        source_address=None,
-        *args,
-        **kwargs,
-    ):
+        address: tuple[str, int],
+        timeout: Any = cast(Any, socket)._GLOBAL_DEFAULT_TIMEOUT,
+        source_address: tuple[str, int] | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> socket.socket:
         host, port = address[0], address[1]
         if _host_is_prohibited_cloud(str(host)):
             raise NetworkPolicyViolation(f"EGRESS_BLOCKED_CLOUD_HOST: {host!r}")
         _validate_resolved_ips(
             str(host), int(port) if port else None, allow_lan=allow_lan
         )
-        return orig_create_conn(
-            address, timeout=timeout, source_address=source_address, *args, **kwargs
-        )
+        return orig_create_conn(address, timeout, source_address, *args, **kwargs)
 
-    socket.create_connection = guarded_create_connection  # type: ignore[assignment]
+    setattr(socket, "create_connection", guarded_create_connection)
     try:
         yield
     finally:
-        socket.create_connection = orig_create_conn
+        setattr(socket, "create_connection", orig_create_conn)
