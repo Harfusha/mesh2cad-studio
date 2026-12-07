@@ -2046,3 +2046,12 @@ On exact source HEAD `0261ca2b7efa6ff3bebcdcda0746f8d8348b2d19`, mesh connected-
 - `uv run --locked --no-sync ruff check scan2cad_recovery/mesh_components.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,737 errors across 46 of 199 source files**, down from 1,743 across 47 files at `d5f9a68`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Physical reference calibration guarded by strict CI — 2026-12-07 — `19572db`
+
+On exact source HEAD `19572db06c8b81461bd2b608f3c015b616724b6a`, the already strictly typed physical-reference calibration module has its own `mypy --strict` CI step. No calibration behavior or evidence semantics changed.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/calibration.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_multi_reference_calibration.py`: **6 passed**, one existing Starlette/httpx warning.
+- `git diff --check -- .github/workflows/ci.yml`: **passed**.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
