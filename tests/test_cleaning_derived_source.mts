@@ -3,13 +3,12 @@ import test from 'node:test';
 import { createCleaningDerivedSourceAction } from '../web/dist/app/cleaning-derived-source.mjs';
 
 interface Asset { asset_id: string; original_name: string }
-interface DerivedResponse { status: string; revision: number; asset_id: string }
 
 function fixture() {
   let projectId: string | null = 'project-1';
   let currentAssetId: string | undefined = 'scan-original';
   let generation = 7;
-  let response: DerivedResponse = { status: 'CREATED', revision: 5, asset_id: 'derived-1' };
+  let response: unknown = { status: 'CREATED', revision: 5, asset_id: 'derived-1' };
   let assets: readonly Asset[] = [{ asset_id: 'derived-1', original_name: 'Derived model' }];
   let previewError = false;
   let apiHook: (() => void) | null = null;
@@ -22,10 +21,10 @@ function fixture() {
     assetId: () => currentAssetId,
     generation: () => generation,
     revision: () => 4,
-    api: async <T,>(path: string, method: 'POST', body: unknown): Promise<T> => {
+    api: async (path: string, method: 'POST', body: unknown): Promise<unknown> => {
       calls.push([path, method, body]);
       apiHook?.();
-      return response as T;
+      return response;
     },
     updateRevision: value => effects.push(['revision', value]),
     localizedError: render => new Error(render()),
@@ -51,7 +50,7 @@ function fixture() {
     setProject(value: string | null) { projectId = value; },
     setAsset(value: string | undefined) { currentAssetId = value; },
     setGeneration(value: number) { generation = value; },
-    setResponse(value: DerivedResponse) { response = value; },
+    setResponse(value: unknown) { response = value; },
     setAssets(value: readonly Asset[]) { assets = value; },
     setPreviewError(value: boolean) { previewError = value; },
     setApiHook(value: () => void) { apiHook = value; },
@@ -73,6 +72,13 @@ test('derived source action preserves project, revision, selection and preview s
     ['preview', 'derived-1', 8],
   ]);
   assert.match(state.reports[0] ?? '', /ready.for.further.manual.editing/);
+});
+
+test('malformed derived-source receipt fails before project state changes', async () => {
+  const state = fixture();
+  state.setResponse({ status: 'CREATED', revision: Number.NaN, asset_id: 'derived-1' });
+  await assert.rejects(state.action('candidate-1'), /app.useCandidateForCleaning.the.model.could.not.be.prepared.for.further/);
+  assert.deepEqual(state.effects, []);
 });
 
 test('derived source action stops after project changes while request is pending', async () => {

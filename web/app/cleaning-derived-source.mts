@@ -9,12 +9,22 @@ interface DerivedSourceResponse {
   asset_id: string;
 }
 
+function derivedSourceResponse(value: unknown): DerivedSourceResponse | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const response = value as Record<string, unknown>;
+  return typeof response['status'] === 'string'
+    && typeof response['revision'] === 'number' && Number.isSafeInteger(response['revision']) && response['revision'] >= 0
+    && typeof response['asset_id'] === 'string' && response['asset_id'].length > 0
+    ? { status: response['status'], revision: response['revision'], asset_id: response['asset_id'] }
+    : null;
+}
+
 export interface CleaningDerivedSourceDependencies {
   projectId(): string | null | undefined;
   assetId(): string | undefined;
   generation(): number;
   revision(): number;
-  api<T>(path: string, method: 'POST', body: unknown): Promise<T>;
+  api(path: string, method: 'POST', body: unknown): Promise<unknown>;
   updateRevision(revision: number): void;
   localizedError(render: () => string): Error;
   translate(key: string): string;
@@ -36,12 +46,18 @@ export function createCleaningDerivedSourceAction(dependencies: CleaningDerivedS
     const projectId = dependencies.projectId();
     if (!projectId) throw dependencies.localizedError(() => dependencies.translate('app.revision.create.or.open.a.project'));
     const sourceAssetId = dependencies.assetId();
-    const derived = await dependencies.api<DerivedSourceResponse>(
+    const response = await dependencies.api(
       `/projects/${projectId}/cad/candidates/${candidateId}/derived-source`,
       'POST',
       { expected_revision: dependencies.revision() },
     );
     if (dependencies.projectId() !== projectId) return;
+    const derived = derivedSourceResponse(response);
+    if (!derived) {
+      throw dependencies.localizedError(() => dependencies.translate(
+        'app.useCandidateForCleaning.the.model.could.not.be.prepared.for.further',
+      ));
+    }
     if (derived.status !== 'CREATED' && derived.status !== 'ALREADY_EXISTS') {
       throw dependencies.localizedError(() => dependencies.translate(
         'app.useCandidateForCleaning.the.model.could.not.be.prepared.for.further',

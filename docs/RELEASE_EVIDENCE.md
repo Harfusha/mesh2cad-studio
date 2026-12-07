@@ -787,4 +787,13 @@ Follow-up candidate based on `a497e5c`: ignore a copilot change preview if proje
 
 No browser, Python, Unity, OCP stress or headset acceptance was performed in this follow-up.
 
+Follow-up on `19c8812309c725b926d1939ea557f5d193db5bbc` (dirty shared master worktree): validate the derived-source API receipt as `unknown` before updating revision or selection; malformed revision/asset identifiers now fail closed. Regression was first observed RED (malformed receipt was accepted), then the full TypeScript suite passed.
+
+- `npm run typecheck`: passed.
+- `npm run test:typescript`: **740 passed, 0 failed, 0 skipped** (includes build).
+- `uv run --locked --no-sync pytest -q tests/test_release_evidence_truth.py tests/test_docs_and_product_polish.py`: **16 passed** after correcting a stale test path to the current `web/app/error-copy.mts` source.
+- Strict `checkJs` on `web/app.js` with `--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature`: **98 errors remain**, down from 102 on the preceding checkpoint.
+
+Validation used the dirty shared master worktree; other owners' files remained unstaged. The strict check is still failing, and no browser, Python, Unity, OCP stress or headset acceptance was performed in this follow-up.
+
 

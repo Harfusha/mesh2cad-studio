@@ -2190,6 +2190,7 @@ if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
  invalidateCleaningReview();
  const generation=cleanGeneration,projectId=state.project.id;
  if(cleaningKind==='outlier')resetCleaningRegionsForAsset();
+  /** @type {Parameters<typeof buildCleaningProposalRequest>[0]} */
  const input=cleaningKind==='outlier'?{
   projectId,expectedRevision:revision(),kind:'outlier',assetId:$('asset-list').value,
   neighbors:Number($('clean-outlier-neighbors').value),stdRatio:Number($('clean-outlier-ratio').value),protectedRegions:cleanRegionState.keep,
@@ -2263,7 +2264,8 @@ if($('clean-confirm'))$('clean-confirm').onchange=()=>{
 };
 const useCandidateForCleaning=createCleaningDerivedSourceAction({
  projectId:()=>state.project?.id,assetId:()=>state.asset?.asset_id,generation:()=>cleanGeneration,
- revision,api,updateRevision,localizedError,translate:key=>t(key),report,invalidateCleaningReview,refreshAssets,
+  revision,api,updateRevision,localizedError,translate:key=>t(key),report,invalidateCleaningReview,
+  refreshAssets:async()=>parseProjectAssets(await refreshAssets()),
  setAssetSelection:assetId=>{$('asset-list').value=assetId;},selectAsset,resetCleaningRegions:resetCleaningRegionsForAsset,
  showDerivedAsset:originalName=>{
   bindText($('wizard-stat-name'),()=>t('copy.model')+originalName);
@@ -2274,7 +2276,8 @@ const useCandidateForCleaning=createCleaningDerivedSourceAction({
   setWizardStep(2);$('scan-cleaning-panel').open=true;
   $('scan-cleaning-panel').scrollIntoView({behavior:'smooth',block:'start'});
  },
- setReviewMessage:render=>bindText($('clean-review'),render),loadAssetPreview,
+  setReviewMessage:render=>bindText($('clean-review'),render),
+  loadAssetPreview:async(assetId,expectedGeneration)=>{await loadAssetPreview(assetId,{cleaning:true,generation:expectedGeneration});},
 });if($('clean-accept'))$('clean-accept').onclick=()=>run(async()=>{
  const current=state.cleanWorkflow;
  const request=buildCleaningConfirmationRequest({

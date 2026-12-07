@@ -165,7 +165,7 @@ def test_data_privacy_audit_detects_known_token_formats_without_disclosing_value
 
 def test_localized_czech_error_copy_codes():
     """S2C-429: Localized error copy contains user-friendly Czech messages for key scenarios."""
-    error_copy_path = ROOT / "web" / "error-copy.ts"
+    error_copy_path = ROOT / "web" / "app" / "error-copy.mts"
     assert error_copy_path.is_file()
     content = error_copy_path.read_text(encoding="utf-8")
 
