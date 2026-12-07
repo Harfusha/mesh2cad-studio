@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+
+type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
+
+function createHarness() {
+  const elements = new Map<string, FakeElement>();
+  const get = (id: string): FakeElement => {
+    let element = elements.get(id);
+    if (!element) { element = { hidden: true, disabled: false }; elements.set(id, element); }
+    return element;
+  };
+  const events: unknown[][] = [];
+  const viewer = {
+    setProposalPreview(points: unknown[], caption?: () => string) { events.push(["preview", points, caption?.()]); },
+    setFixtureComparison(value: { display_points: readonly unknown[]; new_boundary_preview: readonly unknown[] }) { events.push(["comparison", value]); },
+    showFixtureComparison(mode: "after") { events.push(["show", mode]); },
+  };
+  const render = (result: unknown) => renderStatisticalOutlierReview(result, {
+    element: id => get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    viewer: () => viewer,
+  });
+  return { elements, events, get, render };
+}
+
+test("reviewable outlier result filters invalid preview points and requires confirmation", () => {
+  const harness = createHarness();
+  const handled = harness.render({
+    kind: "STATISTICAL_OUTLIER_REMOVAL",
+    status: "REVIEW_REQUIRED",
+    removed_preview: [{ point: [1, 2, 3] }, { point: [1, Number.NaN, 3] }, { point: [4, 5, 6] }],
+    display_points: [[0, 0, 0]], removed_count: 7, protected_point_count: 2,
+    workflow_id: "workflow", proposal_sha256: "digest",
+  });
+
+  assert.equal(handled, true);
+  assert.deepEqual(harness.events[0], [
+    "preview", [[1, 2, 3], [4, 5, 6]], "app.renderCleaningReview.orange.statistical.outliers.marked.for.review.only:{}",
+  ]);
+  assert.deepEqual(harness.events[1], ["comparison", { display_points: [[0, 0, 0]], new_boundary_preview: [] }]);
+  assert.deepEqual(harness.events[2], ["show", "after"]);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+  assert.equal(harness.get("clean-confirm-wrap").hidden, false);
+  assert.equal(harness.get("clean-accept").disabled, true);
+  assert.equal(harness.get("clean-adjust").hidden, true);
+  assert.match(harness.get("clean-review").text ?? "", /"p1":7,"p2":2,"p3":2/);
+  assert.equal(harness.get("clean-face-label").text, "app.renderCleaningReview.i.confirm.the.orange.points.are.noise.not:{}");
+  assert.equal(harness.get("clean-accept").text, "app.renderCleaningReview.save.a.new.cleaned.scan:{}");
+});
+
+test("non-reviewable outlier result hides comparison and confirmation controls", () => {
+  const harness = createHarness();
+  const handled = harness.render({
+    kind: "STATISTICAL_OUTLIER_REMOVAL", status: "REJECTED", removed_preview: [],
+    reason: "NO_OUTLIERS_DETECTED",
+  });
+
+  assert.equal(handled, true);
+  assert.equal(harness.events.length, 1);
+  assert.equal(harness.events[0]?.[0], "preview");
+  assert.equal(harness.get("clean-comparison").hidden, true);
+  assert.equal(harness.get("clean-confirm-wrap").hidden, true);
+  assert.equal(harness.get("clean-accept").disabled, true);
+  assert.equal(harness.get("clean-adjust").hidden, true);
+  assert.match(harness.get("clean-review").text ?? "", /^app\.renderCleaningReview\.no\.outliers\.found/);
+});
+
+test("other cleaning result kinds are left for the main review renderer", () => {
+  assert.equal(createHarness().render({ kind: "MANUAL_FIXTURE_CUT" }), false);
+});

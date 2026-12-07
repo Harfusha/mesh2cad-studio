@@ -45,6 +45,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
+import { renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2137,26 +2138,9 @@ function renderCleaningReview(result){
  $('clean-confirm').checked=false;$('clean-download').replaceChildren();
  bindText($('clean-face-label'),()=>t("app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal"));
  bindText($('clean-accept'),()=>t("app.renderCleaningReview.create.a.new.cad.candidate.and.verify.step"));
- if(result.kind==='STATISTICAL_OUTLIER_REMOVAL'){
-  const removed=(result.removed_preview||[]).map(item=>item.point).filter(point=>Array.isArray(point)&&point.length===3&&point.every(Number.isFinite));
-  window.scan2cadViewer?.setProposalPreview(removed,()=>t("app.renderCleaningReview.orange.statistical.outliers.marked.for.review.only"));
-  if(result.status==='REVIEW_REQUIRED'&&Array.isArray(result.display_points)&&result.display_points.length){
-   window.scan2cadViewer?.setFixtureComparison({display_points:result.display_points,new_boundary_preview:[]});
-   window.scan2cadViewer?.showFixtureComparison('after');$('clean-comparison').hidden=false;
-   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.after.sampled.preview.without.the.orange.points.the"));
-   bindText($('clean-review'),()=>t("app.renderCleaningReview.before.original.scan.after.preview.without.statistical.outliers",{p1:result.removed_count,p2:removed.length,p3:result.protected_point_count||0}));
-   const hasWorkflow=!!result.workflow_id&&!!result.proposal_sha256;
-   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.i.confirm.the.orange.points.are.noise.not"));
-   bindText($('clean-accept'),()=>t("app.renderCleaningReview.save.a.new.cleaned.scan"));
-   $('clean-confirm-wrap').hidden=!hasWorkflow;$('clean-accept').disabled=true;
-  }else{
-   $('clean-comparison').hidden=true;
-   bindText($('clean-review'),()=>result.reason==='NO_OUTLIERS_DETECTED'?t("app.renderCleaningReview.no.outliers.found.the.original.scan.is.preserved"):t("app.renderCleaningReview.the.proposal.marked.too.many.points.tighten.the"));
-   $('clean-confirm-wrap').hidden=true;$('clean-accept').disabled=true;
-  }
-  $('clean-adjust').hidden=true;
-  return;
- }
+ if(renderStatisticalOutlierReview(result,{
+  element:id=>$(id),bindText,translate:(key,values)=>t(key,values),viewer:()=>window.scan2cadViewer,
+ }))return;
  bindText($('clean-face-label'),()=>t("app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal"));
  bindText($('clean-accept'),()=>t("app.renderCleaningReview.create.a.new.cad.candidate.and.verify.step"));
  if(result.status!=='REVIEW_REQUIRED'){
