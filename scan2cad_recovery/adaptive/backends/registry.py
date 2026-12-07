@@ -54,7 +54,8 @@ def _measure_process_rss_mb() -> float:
     else:
         try:
             pages = int(Path("/proc/self/statm").read_text().split()[1])
-            return pages * os.sysconf("SC_PAGE_SIZE") / (1024.0 * 1024.0)
+            page_size = int(os.sysconf("SC_PAGE_SIZE"))  # type: ignore[attr-defined]
+            return pages * page_size / (1024.0 * 1024.0)
         except (OSError, ValueError, IndexError, AttributeError):
             pass
     return 0.0
@@ -79,7 +80,7 @@ def _available_ram_mb() -> float | None:
             kernel.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(MEMORYSTATUSEX)]
             kernel.GlobalMemoryStatusEx.restype = ctypes.c_int
             if kernel.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return status.ullAvailPhys / (1024.0 * 1024.0)
+                return float(status.ullAvailPhys) / (1024.0 * 1024.0)
         except Exception:
             pass
     else:
@@ -125,11 +126,11 @@ class _RssSampler:
         while not self.stop_event.wait(0.05):
             self.peak = max(self.peak, _measure_process_rss_mb())
 
-    def __enter__(self):
+    def __enter__(self) -> _RssSampler:
         self.thread.start()
         return self
 
-    def __exit__(self, *_args):
+    def __exit__(self, *_args: object) -> None:
         self.stop_event.set()
         self.thread.join(timeout=0.25)
         self.after = _measure_process_rss_mb()

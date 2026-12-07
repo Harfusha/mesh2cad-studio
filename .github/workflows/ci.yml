@@ -64,9 +64,9 @@ jobs:
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
-      - name: Check strict types in adaptive decision and state
+      - name: Check strict types in adaptive reconstruction core
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py
+        run: uv run --locked mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py scan2cad_recovery/adaptive/backends/registry.py
       - name: Build Python package smoke
         if: matrix.suite == 'non-browser'
         run: uv build --out-dir "$env:RUNNER_TEMP/scan2cad-build"
