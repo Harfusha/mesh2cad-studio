@@ -938,4 +938,6 @@ On Windows/Python 3.11 in the shared `master` worktree at source HEAD `a3fe89227
 
 The wheel is retained outside Git at the path above. This checks package contents and a source-DLL hash match; it does not verify a clean Windows install, desktop installer, startup/shutdown, or release provenance. No installer build or deployment was performed.
 
+After the owner-dirty `web/viewer.ts` and `web/types.d.ts` changes were available, `npm run typecheck` passed and `npm run test:typescript` completed **752 passed, 0 failed, 0 skipped** (the latter includes `npm run build`, generating ignored `web/dist/`). A second wheel was built from that same shared worktree state with `uv build --wheel --out-dir C:\Users\Adam\AppData\Local\Temp\scan2cad-wheel-63ddefb-validation-20261207`: 1,613,001 bytes, SHA-256 `B62043EAA61400FC3D23869930AC348709F52ADA9690A2C168BE44B048A3572A`. Its explicit-path `test_wheel_contains_studio_assets_and_native_geometry` passed **1/1**, one upstream warning. The wheel's packaged `web/dist/viewer.js` (75,186 bytes, SHA-256 `9FD84F53FFBB6B1783CB7398B2CFFA7C3B76441D1C32FC8525D787732D3DC2A8`) matches the just-built `web/dist/viewer.js` byte-for-byte. This package was also built from a dirty shared worktree and is not clean-checkout installation acceptance.
+
 
