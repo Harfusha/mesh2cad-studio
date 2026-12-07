@@ -16,7 +16,8 @@ import tempfile
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import numpy as np
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 
 from .store import Store
 from .quest_observations import parse_provisional_ply
@@ -27,7 +28,9 @@ MAX_VR_POINTS = 500000
 VR_PROJECT_BATCH_SIZE = 128
 
 
-def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
+def pack_vr_preview(
+    source: dict[str, Any], *, model_type: str, model_id: str
+) -> dict[str, Any]:
     """Flatten native Scan2CAD viewer samples for Unity JsonUtility.
 
     Triangles are the actual observed / tessellated source triangles, never a
@@ -51,10 +54,12 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
     ):
         raise ValueError("VR_PREVIEW_BUDGET_EXCEEDED")
 
-    def finite_triplets(data: Any, *, integers: bool = False) -> list:
+    def finite_triplets(
+        data: Any, *, integers: bool = False
+    ) -> list[int | float]:
         if not isinstance(data, list):
             raise ValueError("VR_PREVIEW_GEOMETRY_INVALID")
-        packed = []
+        packed: list[int | float] = []
         for entry in data:
             if not isinstance(entry, list) or len(entry) != 3:
                 raise ValueError("VR_PREVIEW_GEOMETRY_INVALID")
@@ -167,16 +172,18 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
 
 
 def register_quest_workspace_routes(
-    app,
+    app: FastAPI,
     store: Store,
-    auth: Callable,
-    scan_preview: Callable,
-    candidate_preview: Callable,
+    auth: Callable[..., Any],
+    scan_preview: Callable[..., dict[str, Any]],
+    candidate_preview: Callable[..., dict[str, Any]],
 ) -> None:
     navigator = APIRouter(prefix="/api/v1/quest", dependencies=[Depends(auth)])
 
     @navigator.get("/projects")
-    def vr_projects(cursor: str | None = Query(default=None, max_length=128)) -> dict:
+    def vr_projects(
+        cursor: str | None = Query(default=None, max_length=128),
+    ) -> dict[str, Any]:
         # A bounded project chooser. VR does not need to deserialize every
         # event, workflow payload, original asset or absolute path at startup.
         where = ""
@@ -224,7 +231,7 @@ def register_quest_workspace_routes(
     )
 
     @router.get("/catalog")
-    def workspace_catalog(pid: str) -> dict:
+    def workspace_catalog(pid: str) -> dict[str, Any]:
         """Get project, source assets, CAD candidates and recent workflow state.
 
         Avoid the full workflows endpoint: it may contain many megabytes of
@@ -358,7 +365,7 @@ def register_quest_workspace_routes(
         pid: str,
         asset_id: str,
         max_points: int = Query(default=50000, ge=100, le=MAX_VR_POINTS),
-    ) -> dict:
+    ) -> dict[str, Any]:
         if not re.fullmatch(r"asset-[0-9a-f]{24}", asset_id):
             raise HTTPException(422, detail={"code": "INVALID_SCAN_ASSET_ID"})
         try:
@@ -378,7 +385,7 @@ def register_quest_workspace_routes(
         pid: str,
         candidate_id: str,
         max_points: int = Query(default=50000, ge=100, le=MAX_VR_POINTS),
-    ) -> dict:
+    ) -> dict[str, Any]:
         if not re.fullmatch(r"cad-[0-9a-f]{24}", candidate_id):
             raise HTTPException(422, detail={"code": "INVALID_CAD_CANDIDATE_ID"})
         try:
@@ -390,7 +397,12 @@ def register_quest_workspace_routes(
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
     @router.post("/models/{model_kind}/{model_id}/symmetry")
-    def workspace_symmetry(pid: str, model_kind: str, model_id: str, body: dict | None = None):
+    def workspace_symmetry(
+        pid: str,
+        model_kind: str,
+        model_id: str,
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         from .quest_symmetry import symmetry_candidates
 
         body = body or {}
@@ -412,7 +424,7 @@ def register_quest_workspace_routes(
             if len(points) < 12 or len(points) > 12000:
                 raise ValueError("QUEST_SYMMETRY_GEOMETRY_REQUIRED")
             model_frame = [source.get(key) for key in ("source_sha256", "registration_sha256", "scale_mm_per_source_unit", "units", "frame_id")]
-            axes = symmetry_candidates(points, edited)
+            axes = symmetry_candidates(np.asarray(points, dtype=np.float64), edited)
             if edited is not None:
                 axes[0]["id"] = axis_id
                 if body.get("save") is True:
@@ -447,7 +459,7 @@ def register_quest_workspace_routes(
         pid: str,
         workflow_id: str,
         max_points: int = Query(default=50000, ge=100, le=MAX_VR_POINTS),
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Render a separate, provenance-checked unverified point observation.
 
         No automatic fusion, promotion, real-world size certification or CAD
@@ -527,15 +539,13 @@ def register_quest_workspace_routes(
         return result
 
     @router.post("/auto-snap")
-    def workspace_auto_snap(pid: str, body: dict) -> dict:
+    def workspace_auto_snap(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         """Align reference model to observed physical stereo points via ICP Auto-Snap."""
         if not isinstance(body, dict):
             raise HTTPException(422, detail={"code": "INVALID_REQUEST_BODY"})
         raw_pts = body.get("observed_points_mm")
         if not isinstance(raw_pts, list) or len(raw_pts) < 12:
             raise HTTPException(422, detail={"code": "INSUFFICIENT_OBSERVED_POINTS"})
-
-        import numpy as np
 
         if isinstance(raw_pts[0], (int, float)):
             if len(raw_pts) % 3 != 0:
@@ -549,7 +559,7 @@ def register_quest_workspace_routes(
         candidate_id = body.get("candidate_id")
         asset_id = body.get("asset_id")
 
-        ref_points = []
+        ref_points: list[float] | list[list[float]] | np.ndarray = []
         if candidate_id:
             if not re.fullmatch(r"cad-[0-9a-f]{24}", candidate_id):
                 raise HTTPException(422, detail={"code": "INVALID_CAD_CANDIDATE_ID"})
@@ -595,7 +605,7 @@ def register_quest_workspace_routes(
         }
 
     @router.get("/calibration/optical")
-    def workspace_get_optical_calibration(pid: str) -> dict:
+    def workspace_get_optical_calibration(pid: str) -> dict[str, Any]:
         from .quest_calibration import OpticalCalibration
 
         cfg_path = store.root / "project_files" / pid / "config" / "quest_optical.json"
@@ -608,7 +618,9 @@ def register_quest_workspace_routes(
         return OpticalCalibration().to_dict()
 
     @router.post("/calibration/optical")
-    def workspace_set_optical_calibration(pid: str, body: dict) -> dict:
+    def workspace_set_optical_calibration(
+        pid: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .quest_calibration import OpticalCalibration
 
         if not isinstance(body, dict):
@@ -622,7 +634,7 @@ def register_quest_workspace_routes(
         return calib.to_dict()
 
     @router.get("/calibration/environment")
-    def workspace_get_environment_filter(pid: str) -> dict:
+    def workspace_get_environment_filter(pid: str) -> dict[str, Any]:
         from .quest_calibration import EnvironmentFilter
 
         cfg_path = (
@@ -637,7 +649,9 @@ def register_quest_workspace_routes(
         return EnvironmentFilter().to_dict()
 
     @router.post("/calibration/environment")
-    def workspace_set_environment_filter(pid: str, body: dict) -> dict:
+    def workspace_set_environment_filter(
+        pid: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .quest_calibration import EnvironmentFilter
 
         if not isinstance(body, dict):
@@ -650,7 +664,9 @@ def register_quest_workspace_routes(
         return env.to_dict()
 
     @router.post("/calibration/jig")
-    def workspace_solve_jig_calibration(pid: str, body: dict) -> dict:
+    def workspace_solve_jig_calibration(
+        pid: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .metrology_jig_calibration import (
             calibrate_from_jig_touchpoints,
             JigCalibrationError,

@@ -139,6 +139,7 @@ module = [
     "scan2cad_recovery.pointcloud_octree",
     "scan2cad_recovery.pointcloud_surface",
     "scan2cad_recovery.question_contracts",
+    "scan2cad_recovery.quest_workspace_api",
     "scan2cad_recovery.result_quality",
     "scan2cad_recovery.release_manifest",
     "scan2cad_recovery.routes.events",
