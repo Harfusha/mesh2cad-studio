@@ -10,7 +10,7 @@ import {
   type CandidatePreviewViewer,
 } from "../web/dist/app/candidate-preview.mjs";
 import { createCandidatePreviewUi } from "../web/app/candidate-preview-ui.mts";
-import { createCandidateReviewController } from "../web/app/candidate-review.mts";
+import { createCandidateReviewController, createWizardSavedModelOpenAction } from "../web/app/candidate-review.mts";
 import { createAssetPreviewLoader } from "../web/app/asset-preview-loader.mts";
 import { createProjectMediaLoader } from "../web/app/project-media-loader.mts";
 
@@ -47,6 +47,7 @@ interface CandidateErrorCopy {
 interface GuidedContext {
   createCandidatePreviewUi: typeof createCandidatePreviewUi;
   createCandidateReviewController: typeof createCandidateReviewController;
+  createWizardSavedModelOpenAction: typeof createWizardSavedModelOpenAction;
   createAssetPreviewLoader: typeof createAssetPreviewLoader;
   createProjectMediaLoader: typeof createProjectMediaLoader;
   $(id: string): MockNode;
@@ -106,7 +107,7 @@ const production = [
   section("let candidatePreviewGeneration=0;", "const errorCopy=createErrorCopy"),
   section("const projectMedia=createProjectMediaLoader", "window.state = state;"),
   section("if($('wizard-model-select'))", "if($('wizard-scan-select'))"),
-  section("if($('wizard-open-model'))", "const loadCandidatePreviews="),
+  section("const openSavedModel=createWizardSavedModelOpenAction", "const loadCandidatePreviews="),
 ].join("\n");
 
 function deferred<T = unknown>(): Deferred<T> {
@@ -146,7 +147,7 @@ function fixture(api: Api): Fixture {
     metrologyStatusLabel: () => "Unverified",
   };
   const context = {
-    $, api, errorCopy, createCandidatePreviewUi, createCandidateReviewController, createAssetPreviewLoader,
+    $, api, errorCopy, createCandidatePreviewUi, createCandidateReviewController, createWizardSavedModelOpenAction, createAssetPreviewLoader,
     createProjectMediaLoader,
     state: { project: { id: "project-a", revision: 3, assets: [] }, candidate: null as GuidedContext["state"]["candidate"] },
     projectSelectionGeneration: 1,

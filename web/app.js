@@ -44,7 +44,7 @@ import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applie
 import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
 import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
 import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
-import { createCandidateReviewController } from './dist/app/candidate-review.mjs';
+import { createCandidateReviewController, createWizardSavedModelOpenAction } from './dist/app/candidate-review.mjs';
 import { createCandidateConfirmation } from './dist/app/candidate-confirmation.mjs';
 import { createAssetPreviewLoader, createScanViewLoadAction } from './dist/app/asset-preview-loader.mjs';
 import { createWorkspaceBackupExporter } from './dist/app/workspace-backup-export.mjs';
@@ -663,36 +663,20 @@ const openSavedMultiscan=createSavedMultiscanOpenAction({
  changedDuringRestoreError:()=>localizedError(()=>(t("app.module.the.project.changed.while.restoring.the.proposal.reload")))
 });
 if($('wizard-open-multiscan'))$('wizard-open-multiscan').onclick=()=>run(openSavedMultiscan);
-if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(async()=>{
- const projectId=state.project?.id,id=$('wizard-model-select').value,generation=++savedProjectGeneration;
- candidateSelectionGeneration++;
- if(!projectId||!id)throw localizedError(()=>(t("app.module.choose.a.saved.model")));
- $('wizard-open-model').disabled=true;bindText($('wizard-saved-status'),()=>t("app.module.loading.saved.model"));
- try{
-  const doc=await readCandidateForReview(projectId,id);
-  if(generation!==savedProjectGeneration||state.project?.id!==projectId||$('wizard-model-select').value!==id)return;
-  const storedCheck=errorCopy.savedCandidateValidation(doc);
-  if(!storedCheck){
-    bindText($('wizard-saved-status'),()=>t("app.module.the.model.could.not.be.loaded.or.verified"));return;
-  }
-  const checked=storedCheck;
-  if(!['VALID','OPEN_SURFACE'].includes(checked.status)){
-   bindText($('wizard-saved-status'),()=>t("app.module.the.model.could.not.be.verified.try.another"));return;
-  }
-  renderReviewedCandidate(doc,checked);
-  bindText($('wizard-saved-status'),()=>checked.status==='OPEN_SURFACE'
-   ?t("app.module.open.surface.loaded.for.review.it.is.not")
-   :t("app.module.candidate.loaded.for.review"));
-  void loadCandidatePreviews(doc,projectId,id,()=>generation===savedProjectGeneration&&state.project?.id===projectId&&$('wizard-model-select').value===id);
- }catch(error){
-  if(generation===savedProjectGeneration&&state.project?.id===projectId)bindText($('wizard-saved-status'),()=>error.name==='TimeoutError'
-   ?t("app.module.the.server.did.not.respond.in.time.try")
-   :t("app.module.the.model.could.not.be.loaded.or.verified"));
-  throw error;
- }finally{
-  if(generation===savedProjectGeneration)$('wizard-open-model').disabled=!$('wizard-model-select').value;
- }
+const openSavedModel=createWizardSavedModelOpenAction({
+ projectId:()=>state.project?.id,candidateId:()=>$('wizard-model-select').value,
+ generation:()=>savedProjectGeneration,nextGeneration:()=>++savedProjectGeneration,
+ incrementCandidateGeneration:()=>{candidateSelectionGeneration++;},
+ readCandidate:(projectId,candidateId)=>readCandidateForReview(projectId,candidateId),
+ savedValidation:candidate=>errorCopy.savedCandidateValidation(candidate),
+ renderCandidate:(candidate,validation)=>renderReviewedCandidate(candidate,validation),
+ loadPreviews:(candidate,projectId,candidateId,isCurrent)=>{void loadCandidatePreviews(candidate,projectId,candidateId,isCurrent);},
+ setButtonDisabled:disabled=>{$('wizard-open-model').disabled=disabled;},
+ setSavedStatus:render=>bindText($('wizard-saved-status'),render),
+ missingSelectionError:()=>localizedError(()=>(t("app.module.choose.a.saved.model"))),
+ translate:key=>t(key),isTimeoutError:error=>typeof error==='object'&&error!==null&&'name'in error&&error.name==='TimeoutError'
 });
+if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(openSavedModel);
 const candidateReview=createCandidateReviewController({
  request:(path,timeout)=>api(path,'GET',null,false,timeout),
  mergeValidation:(stored,verified)=>errorCopy.mergeCandidateValidation(stored,verified),

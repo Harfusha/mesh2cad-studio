@@ -91,3 +91,64 @@ export function createCandidateReviewController(deps: CandidateReviewDependencie
 
   return { read, render };
 }
+
+export interface WizardSavedModelOpenDependencies {
+  projectId(): string | undefined;
+  candidateId(): string;
+  generation(): number;
+  nextGeneration(): number;
+  incrementCandidateGeneration(): void;
+  readCandidate(projectId: string, candidateId: string): Promise<unknown>;
+  savedValidation(candidate: unknown): { status: unknown } | null;
+  renderCandidate(candidate: unknown, validation: { status: unknown }): void;
+  loadPreviews(candidate: unknown, projectId: string, candidateId: string, isCurrent: () => boolean): void;
+  setButtonDisabled(disabled: boolean): void;
+  setSavedStatus(render: () => string): void;
+  missingSelectionError(): Error;
+  translate(key: string): string;
+  isTimeoutError(error: unknown): boolean;
+}
+
+export function createWizardSavedModelOpenAction(deps: WizardSavedModelOpenDependencies): () => Promise<void> {
+  return async () => {
+    const projectId = deps.projectId();
+    const candidateId = deps.candidateId();
+    const generation = deps.nextGeneration();
+    deps.incrementCandidateGeneration();
+    if (!projectId || !candidateId) throw deps.missingSelectionError();
+
+    const isCurrent = (): boolean => generation === deps.generation()
+      && projectId === deps.projectId()
+      && candidateId === deps.candidateId();
+    deps.setButtonDisabled(true);
+    deps.setSavedStatus(() => deps.translate('app.module.loading.saved.model'));
+    try {
+      const candidate = await deps.readCandidate(projectId, candidateId);
+      if (!isCurrent()) return;
+      const validation = deps.savedValidation(candidate);
+      if (!validation) {
+        deps.setSavedStatus(() => deps.translate('app.module.the.model.could.not.be.loaded.or.verified'));
+        return;
+      }
+      const status = validation['status'];
+      if (status !== 'VALID' && status !== 'OPEN_SURFACE') {
+        deps.setSavedStatus(() => deps.translate('app.module.the.model.could.not.be.verified.try.another'));
+        return;
+      }
+      deps.renderCandidate(candidate, validation);
+      deps.setSavedStatus(() => status === 'OPEN_SURFACE'
+        ? deps.translate('app.module.open.surface.loaded.for.review.it.is.not')
+        : deps.translate('app.module.candidate.loaded.for.review'));
+      deps.loadPreviews(candidate, projectId, candidateId, isCurrent);
+    } catch (error) {
+      if (generation === deps.generation() && projectId === deps.projectId()) {
+        deps.setSavedStatus(() => deps.translate(deps.isTimeoutError(error)
+          ? 'app.module.the.server.did.not.respond.in.time.try'
+          : 'app.module.the.model.could.not.be.loaded.or.verified'));
+      }
+      throw error;
+    } finally {
+      if (generation === deps.generation()) deps.setButtonDisabled(!deps.candidateId());
+    }
+  };
+}

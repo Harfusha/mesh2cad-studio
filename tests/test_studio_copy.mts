@@ -249,13 +249,12 @@ test('candidate review shows planar fit deviation separately from mesh simplific
 });
 
 test('saved model keeps stored quality review after STEP integrity verification', () => {
-  const start = app.indexOf("if($('wizard-open-model'))");
-  const end = app.indexOf('function renderCandidate(doc)', start);
-  const handler = app.slice(start, end);
-  assert.match(handler, /savedCandidateValidation\(doc\)/);
+  assert.match(app, /createWizardSavedModelOpenAction/);
+  assert.match(candidateReviewSource, /deps\.savedValidation\(candidate\)/);
+  assert.match(candidateReviewSource, /deps\.readCandidate\(projectId, candidateId\)/);
   assert.match(candidateReviewSource, /deps\.mergeValidation\(storedValidation, verifiedValidation\)/);
   assert.match(candidateReviewSource, /\$\{path\}\/validate/);
-  assert.match(handler, /void loadCandidatePreviews\(doc,projectId,id,\(\)=>generation===savedProjectGeneration/);
+  assert.match(candidateReviewSource, /deps\.loadPreviews\(candidate, projectId, candidateId, isCurrent\)/);
 });
 
 test('advanced Studio controls use plain localized labels', () => {
