@@ -1121,3 +1121,14 @@ On source HEAD `98c11dc6d4277759eaaf428653e678b474af6cc8`, `pyproject.toml` appl
 - `git diff --check -- pyproject.toml`: passed before the source commit.
 
 This extends strict coverage at three boundaries; whole-package typing and the remaining browser, Unity player and physical acceptance gates remain open.
+
+## Release manifest added to strict mypy — 2026-12-07 — `3c04cc6`
+
+On source HEAD `3c04cc6ba491bbbb7f97fd9e2ff3a6731154f103`, the release manifest uses typed working-tree identity and bounded public dictionary types, and is included in the CI `strict = true` module override. The CI mypy command checks **56 Python source files**.
+
+- The exact CI mypy command completed with **no issues found in 56 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery/release_manifest.py`: **no issues found**.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/release_manifest.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_desktop_e2e_and_manifest.py::test_unified_release_manifest_contract tests/test_desktop_e2e_and_manifest.py::test_release_channel_policy_enforcement tests/test_desktop_e2e_and_manifest.py::test_format_about_summary tests/test_release_gate_helpers.py`: **12 passed**, one upstream Starlette/httpx warning, 0.78 s.
+
+The manifest schema and fail-closed channel policy behavior remain covered. This is not a full package-typing or installer acceptance result.
