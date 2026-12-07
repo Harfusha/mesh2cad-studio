@@ -1299,6 +1299,24 @@ On exact source HEAD `dc7c7fe7ecfa410f9a282ac11c84ad0985a4c0d4`, `uv run --locke
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
 
+## Quest object tracking added to strict mypy — 2026-12-07 — `02bc8b1`
+
+On exact source HEAD `02bc8b1a97145128c2dd1d1070d92c10ee58f47d`, markerless Quest object tracking gained strict feature, pose, descriptor and temporal-state types. SciPy lacks typing metadata; its import has a narrow ignore. OpenCV matcher results remain dynamically typed at the external library boundary. An impossible state with stored anchors but no accepted pose now fails closed as a missed observation.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_object_tracking.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 69 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_object_tracking.py tests/test_quest_live.py tests/test_quest_in_hand.py`: **28 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_object_tracking.py scan2cad_recovery/quest_stereo_preview.py`: **passed**.
+- Owned-file `git diff --check`: **passed**.
+
+Tests use synthetic geometry and fixtures, not a physical headset.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `02bc8b1`
+
+On exact source HEAD `02bc8b1a97145128c2dd1d1070d92c10ee58f47d`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,042 errors across 90 of 199 source files**. Selected strict CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
 ## Quest capture-region geometry added to strict mypy — 2026-12-07 — `7b45df3`
 
 On exact source HEAD `7b45df386311adae9ce0ec8efb2bd5e6ea42954e`, capture-region arrays and OpenCV boundary arguments gained strict types. The boolean containment result is explicitly normalized to a NumPy boolean array; geometry calculations and accepted inputs remain covered by region and live-capture tests. CI mypy now checks 68 source files.
