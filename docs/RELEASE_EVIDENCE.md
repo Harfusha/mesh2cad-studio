@@ -1562,3 +1562,17 @@ On exact source HEAD `f9101bf379cf08c072d23ca4c755b5c06237a49f`, the worker mani
 On exact source HEAD `f9101bf379cf08c072d23ca4c755b5c06237a49f`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,942 errors across 80 of 199 source files**. This is down from 1,968 errors across 81 files at `7164041`; selected CI coverage remains partial.
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (183), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+## Geometry analysis worker added to strict mypy — 2026-12-07 — `01b5fc6`
+
+On exact source HEAD `01b5fc648c98f5c508b9f185c7aab8ce519c641d`, the analysis subprocess CLI now explicitly types its optional argv sequence; its workspace and output boundary behavior is unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/analysis_worker.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 81 source files.
+- Focused analysis-worker, required-family and upload-guard cases: **11 passed, 37 deselected**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/analysis_worker.py` and owned-file `git diff --check`: **passed**.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `01b5fc6`
+
+On exact source HEAD `01b5fc648c98f5c508b9f185c7aab8ce519c641d`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **1,941 errors across 79 of 199 source files**. This is down from 1,942 errors across 80 files at `f9101bf`; selected CI coverage remains partial.
+
+Largest remaining groups: `mcp_server.py` (342), `api.py` (183), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
