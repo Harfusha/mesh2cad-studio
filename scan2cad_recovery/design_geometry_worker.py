@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import argparse, json, math
+from collections.abc import Sequence
 import numpy as np
 from pathlib import Path
 from .design_around import design_plan, adapter_plan, DesignError
@@ -9,7 +10,7 @@ from .importers import load_scan, ScanError, sampling_provenance
 from .frame_registration import transform_points, RegistrationError
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--kind", choices=["ply", "obj", "stl"], required=True)
@@ -36,7 +37,10 @@ def main(argv=None):
             mesh = trimesh.load(
                 args.source, file_type=args.kind, force="mesh", process=False
             )
-            vertices = np.asarray(mesh.vertices, dtype=np.float64)
+            raw_vertices = getattr(mesh, "vertices", None)
+            if raw_vertices is None:
+                raise DesignError("INVALID_MESH_REFERENCE_ENVELOPE")
+            vertices = np.asarray(raw_vertices, dtype=np.float64)
             if (
                 vertices.ndim != 2
                 or vertices.shape[1] != 3

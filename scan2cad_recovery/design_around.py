@@ -9,15 +9,19 @@ collision is *not* VERIFIED_CLEARANCE without complete reference coverage.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import math
+from typing import Any
+
 import numpy as np
+from numpy.typing import NDArray
 
 
 class DesignError(ValueError):
     pass
 
 
-def _finite(value):
+def _finite(value: object) -> bool:
     return (
         isinstance(value, (float, int))
         and not isinstance(value, bool)
@@ -25,7 +29,9 @@ def _finite(value):
     )
 
 
-def _bounds(points):
+def _bounds(
+    points: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     p = np.asarray(points, dtype=np.float64)
     if (
         p.ndim != 2
@@ -41,7 +47,10 @@ def _bounds(points):
     return low, high
 
 
-def _distance(a, b):
+def _distance(
+    a: tuple[Sequence[float], Sequence[float]],
+    b: tuple[Sequence[float], Sequence[float]],
+) -> float:
     """Exact Euclidean minimum of two axis-aligned boxes, zero if touching."""
     alo, ahi = np.asarray(a[0]), np.asarray(a[1])
     blo, bhi = np.asarray(b[0]), np.asarray(b[1])
@@ -50,17 +59,17 @@ def _distance(a, b):
 
 
 def design_plan(
-    points_mm,
+    points_mm: NDArray[np.float64],
     *,
-    clearance_mm,
-    wall_mm,
-    height_mm,
-    hole_diameter_mm,
-    assembly_travel_mm,
-    forbidden_volumes,
-    assembly_vector=(0.0, 0.0, -1.0),
-    contact_regions=None,
-):
+    clearance_mm: float,
+    wall_mm: float,
+    height_mm: float,
+    hole_diameter_mm: float,
+    assembly_travel_mm: float,
+    forbidden_volumes: Sequence[Mapping[str, Any]],
+    assembly_vector: Sequence[float] = (0.0, 0.0, -1.0),
+    contact_regions: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     low, high = _bounds(points_mm)
     dims = high - low
     values = (clearance_mm, wall_mm, height_mm, hole_diameter_mm, assembly_travel_mm)
@@ -258,7 +267,9 @@ def design_plan(
     }
 
 
-def validate_mounting_points(plan, points):
+def validate_mounting_points(
+    plan: Mapping[str, Any], points: Sequence[Mapping[str, float]]
+) -> list[dict[str, float]]:
     if len(points) != 4:
         raise DesignError("FOUR_MOUNTING_POINTS_REQUIRED")
     g = plan["geometry"]
@@ -304,14 +315,14 @@ def validate_mounting_points(plan, points):
 
 
 def adapter_plan(
-    points_mm,
+    points_mm: NDArray[np.float64],
     *,
-    standoff_height_mm=10.0,
-    plate_thickness_mm=5.0,
-    hole_diameter_mm=3.0,
-    margin_mm=5.0,
-    forbidden_volumes=None,
-):
+    standoff_height_mm: float = 10.0,
+    plate_thickness_mm: float = 5.0,
+    hole_diameter_mm: float = 3.0,
+    margin_mm: float = 5.0,
+    forbidden_volumes: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     """[D] DA-002 Standoff mounting adapter plate around a calibrated reference scan."""
     low, high = _bounds(points_mm)
     dims = high - low

@@ -183,3 +183,24 @@ def test_obj_worker_refuses_invalid_reference_mesh_bounds(
         "reason": "INVALID_MESH_REFERENCE_ENVELOPE",
     }
     assert not output.exists()
+
+
+def test_obj_worker_refuses_non_mesh_loader_result(tmp_path, monkeypatch, capsys):
+    argv, output = _args(
+        tmp_path, kind="obj", config={"template": "MOUNTING_ADAPTER_PLATE_V1"}
+    )
+    monkeypatch.setattr(worker, "load_scan", lambda *_: np.zeros((3, 3)))
+    monkeypatch.setattr(
+        worker, "transform_points", lambda points, _registration: points
+    )
+    monkeypatch.setattr(worker, "sampling_provenance", lambda *_: {"point_count": 3})
+    monkeypatch.setattr(
+        "trimesh.load", lambda *_args, **_kwargs: SimpleNamespace(geometry={})
+    )
+
+    assert worker.main(argv) == 2
+    assert json.loads(capsys.readouterr().out) == {
+        "status": "REFUSED",
+        "reason": "INVALID_MESH_REFERENCE_ENVELOPE",
+    }
+    assert not output.exists()
