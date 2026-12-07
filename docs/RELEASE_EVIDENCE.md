@@ -1785,3 +1785,16 @@ On exact source HEAD `9da7d43b8542e053d55b9ad5cc48cfa199822067`, a transform ope
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `9da7d43`
 
 On exact source HEAD `9da7d43b8542e053d55b9ad5cc48cfa199822067`, the full-package strict run found **1,908 errors across 63 of 199 source files**, down from 1,911 across 64 files at `df5d1e7`. The CI selection passes but does not represent whole-package strictness.
+
+## FPFH/GICP cleaning backend added to strict mypy — 2026-12-07 — `947b273`
+
+On exact source HEAD `947b2737ac7ac90276b2adf545a5d092c559837e`, the neighbor lists now have an explicit integer-array shape, the second-pass neighbor variable no longer changes type, and normalized descriptors are returned as float64 arrays. SciPy's unavailable stubs are isolated at the import; no algorithm changes are intended.
+
+- CI strict mypy command: **passed**, reporting 98 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_w2_reconstruction_algorithms.py::test_b06_fpfh_global_plus_gicp_aligns_large_45deg_rotation`: **1 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/backends/cleaning_backends.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,904 errors across 62 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `947b273`
+
+On exact source HEAD `947b2737ac7ac90276b2adf545a5d092c559837e`, the full-package strict run found **1,904 errors across 62 of 199 source files**, down from 1,908 across 63 files at `9da7d43`. The CI selection passes but does not represent whole-package strictness.
