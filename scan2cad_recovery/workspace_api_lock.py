@@ -78,7 +78,10 @@ class WorkspaceApiLock:
             else:
                 import fcntl
 
-                fcntl.flock(self._handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # Windows' stdlib stubs omit POSIX-only flock attributes.
+                fcntl.flock(  # type: ignore[attr-defined]
+                    self._handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB  # type: ignore[attr-defined]
+                )
             self._locked = True
         except OSError as exc:
             self._handle.close()
@@ -101,7 +104,9 @@ class WorkspaceApiLock:
                 else:
                     import fcntl
 
-                    fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+                    fcntl.flock(  # type: ignore[attr-defined]
+                        self._handle.fileno(), fcntl.LOCK_UN  # type: ignore[attr-defined]
+                    )
         except OSError:
             pass
         finally:
