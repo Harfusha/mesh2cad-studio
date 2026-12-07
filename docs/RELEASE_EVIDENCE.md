@@ -805,6 +805,13 @@ Follow-up on `149a4eaacb1ed16ba2c07647b860a0492e63223c` (dirty shared master wor
 
 Validation used the dirty shared master worktree; other owners' files remained unstaged. Full strict `checkJs`, browser, Python, Unity, OCP stress and headset acceptance remain open.
 
+Follow-up on `8eeb770` in the existing dirty `master` worktree: validate cleaning preview/resume responses before rendering, explicitly type the cleaning review payload and three-axis controls, and reject malformed workflow responses. This closes the remaining diagnostics in the declared `app.js` strict-check scope; it does not convert `app.js` to TypeScript.
+
+- `npm run typecheck`: passed.
+- `npm run test:typescript`: **751 passed, 0 failed, 0 skipped** (includes TypeScript build).
+- Strict `checkJs` command and globals above: **0 errors**.
+- Browser GUI, Python product suite, Unity/PCVR runtime, OCP load/cancel and physical headset acceptance were not run for this slice.
+
 Follow-up on master `bdfcf83c8d541f5f5e6e02b4447e2447c9b294a6`: align the global download-integrity declaration with its implementation by narrowing the injected crypto dependency to `Pick<SubtleCrypto, 'digest'>`. This removes the declaration mismatch for both artifact verification callers. The worktree also contains unrelated owner changes, including `web/types.d.ts`; those were preserved and not included in this slice.
 
 - `npm run typecheck`: passed.
