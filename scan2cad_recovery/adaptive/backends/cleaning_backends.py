@@ -6,7 +6,7 @@ import logging
 import math
 from typing import Any
 import numpy as np
-import scipy.spatial
+import scipy.spatial  # type: ignore[import-untyped]
 
 from ..contracts import (
     BackendResult,
@@ -36,7 +36,7 @@ def _compute_fpfh_descriptors(
     n_pts = len(pts)
     tree = scipy.spatial.cKDTree(pts)
     spfh = np.zeros((n_pts, 3 * bins), dtype=np.float64)
-    neighbors_list = tree.query_ball_point(pts, r=radius_mm)
+    neighbors_list: list[list[int]] = tree.query_ball_point(pts, r=radius_mm)
 
     for i, nbrs in enumerate(neighbors_list):
         if len(nbrs) < 2:
@@ -80,13 +80,13 @@ def _compute_fpfh_descriptors(
 
     fpfh = spfh.copy()
     for i, nbrs in enumerate(neighbors_list):
-        nbr_arr = [j for j in nbrs if j != i]
-        if not nbr_arr:
+        neighbor_indices = [j for j in nbrs if j != i]
+        if not neighbor_indices:
             continue
-        d_inv = 1.0 / np.maximum(np.linalg.norm(pts[nbr_arr] - pts[i], axis=1), 1e-3)
-        fpfh[i] += np.sum(spfh[nbr_arr] * d_inv[:, None], axis=0) / float(np.sum(d_inv))
+        d_inv = 1.0 / np.maximum(np.linalg.norm(pts[neighbor_indices] - pts[i], axis=1), 1e-3)
+        fpfh[i] += np.sum(spfh[neighbor_indices] * d_inv[:, None], axis=0) / float(np.sum(d_inv))
     norms = np.linalg.norm(fpfh, axis=1, keepdims=True)
-    return fpfh / np.maximum(norms, 1e-9)
+    return np.asarray(fpfh / np.maximum(norms, 1e-9), dtype=np.float64)
 
 
 def global_fpfh_plus_gicp_align(
