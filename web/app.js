@@ -1779,7 +1779,8 @@ function resetSymmetryMap(){
 }
 function configureSymmetryMapControls(kind){
  configureSymmetryMapControlsModule(kind,$('clean-symmetry-map-controls'),$('clean-symmetry-map-confirm'),window.scan2cadViewer);
-}function confirmSymmetryMap(){
+}
+function confirmSymmetryMap(){
  const control=$('clean-symmetry-map-confirm');
  if(!control.checked){resetSymmetryMap();return;}
  const workflow=state.cleanWorkflow,viewer=window.scan2cadViewer;
