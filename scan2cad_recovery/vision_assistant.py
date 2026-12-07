@@ -106,11 +106,11 @@ def snap_angles_and_alignment(
             angle_deg = np.degrees(np.arccos(np.clip(np.dot(n, target), -1.0, 1.0)))
             if angle_deg <= tol_deg:
                 return target.tolist()
-    return n.round(4).tolist()
+    return [float(value) for value in n.round(4)]
 
 
 class VisionDesignAssistant:
-    def __init__(self):
+    def __init__(self) -> None:
         pass
 
     def render_orthographic_depth_maps(
