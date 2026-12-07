@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any
+from typing import Any, cast
 import numpy as np
-import scipy.optimize
-import scipy.spatial
+import numpy.typing as npt
+import scipy.optimize  # type: ignore[import-untyped]
+import scipy.spatial  # type: ignore[import-untyped]
 
 from ..contracts import (
     BackendResult,
@@ -185,15 +186,17 @@ def parametric_cylinder_cad_ir(
 
 
 def _box_surface_residuals(
-    pts: np.ndarray, center: np.ndarray, half: np.ndarray
-) -> np.ndarray:
+    pts: npt.NDArray[np.float64],
+    center: npt.NDArray[np.float64],
+    half: npt.NDArray[np.float64],
+) -> npt.NDArray[np.float64]:
     """True unsigned point-to-AABB-surface residual vector per point (fixes F-016 shrinkage bug)."""
     d = np.abs(pts - center) - half
     outside_dist = np.linalg.norm(np.maximum(d, 0.0), axis=1)
     # Inside box: distance to nearest face is max component (which is <= 0)
     inside_mask = np.all(d < 0.0, axis=1)
     inside_dist = np.where(inside_mask, -np.max(d, axis=1), 0.0)
-    return outside_dist + inside_dist
+    return np.asarray(outside_dist + inside_dist, dtype=np.float64)
 
 
 def _detect_interior_hole_evidence(
@@ -299,7 +302,7 @@ def _cad_point_frame(points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nda
 
 def _place_cad_shape(shape: Any, axes: np.ndarray, origin: np.ndarray) -> Any:
     """Map a part-local OCC shape back into the measured coordinate frame."""
-    from scipy.spatial.transform import Rotation
+    from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
     rotation = Rotation.from_matrix(axes)
     rotvec = rotation.as_rotvec()
@@ -662,10 +665,14 @@ class MultiHypothesisCadBackend:
                         and ucad.get("solid_count", 0) >= 1
                     ):
                         u_solid = cq.importers.importStep(str(step_p)).val()
+                        is_valid = getattr(u_solid, "isValid", None)
+                        volume = getattr(u_solid, "Volume", None)
                         if (
                             u_solid is not None
-                            and u_solid.isValid()
-                            and float(u_solid.Volume()) > 0.0
+                            and callable(is_valid)
+                            and callable(volume)
+                            and is_valid()
+                            and float(volume()) > 0.0
                         ):
                             u_solid = _place_cad_shape(u_solid, cad_axes, cad_origin)
                             u_rms, u_p95, u_conf = _score_cad_shape_fit(u_solid, fit_pts)
@@ -981,14 +988,12 @@ class InverseRenderingOptimizerBackend:
             for obs in request.observations
             if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")
         ]
-        has_valid_photo = any(
-            (
-                _decode_image_bgr(p.metadata) is not None
-                and _extract_camera(p.metadata, _decode_image_bgr(p.metadata).shape)
-                is not None
-            )
-            for p in photos
-        )
+        has_valid_photo = False
+        for photo in photos:
+            image = _decode_image_bgr(photo.metadata)
+            if image is not None and _extract_camera(photo.metadata, image.shape) is not None:
+                has_valid_photo = True
+                break
         has_pts = any(len(obs.samples) > 0 for obs in request.observations)
         return has_valid_photo and has_pts
 
@@ -1110,7 +1115,7 @@ class InverseRenderingOptimizerBackend:
         optimized_dim = res.x
         final_cost = float(res.cost)
         final_iou = _silhouette_iou(optimized_dim)
-        optimized_solid = (
+        optimized_solid = cast(cq.Shape, (
             cq.Workplane("XY")
             .box(
                 float(optimized_dim[0]),
@@ -1119,7 +1124,7 @@ class InverseRenderingOptimizerBackend:
             )
             .translate((float(center[0]), float(center[1]), float(center[2])))
             .val()
-        )
+        ))
         rms_mm, p95_mm, conf = _score_cad_shape_fit(optimized_solid, pts)
         # Blend pixel IoU into calibration-free score
         conf = float(np.clip(0.5 * conf + 0.5 * final_iou, 0.05, 0.96))
