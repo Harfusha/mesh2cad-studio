@@ -928,4 +928,14 @@ The frontend commits above were followed by a full general Python selection and 
 
 The prior browser result remains **130 passed** on source commit `6d670e5955905a93906a7166c1dccc4d98cd313b` and the full TypeScript suite remains **752 passed** on that same frontend source snapshot; the later commits changed only Python static test locations and the large cancellation test's host-memory gate. Hosted CI was not run. The entire Python suite was not rerun after the gate-only test edit; the edited cancellation module passed separately at the current commit.
 
+## Fresh wheel package-content check — 2026-12-07 — `a3fe892`
+
+On Windows/Python 3.11 in the shared `master` worktree at source HEAD `a3fe8922782fb9176c331a5fe55793b36a473472`, `uv build --wheel --out-dir C:\Users\Adam\AppData\Local\Temp\scan2cad-wheel-a3fe892-validation-20261207` produced `scan2cad_recovery_module-0.6.0-py3-none-win_amd64.whl` (1,613,002 bytes, SHA-256 `102F78362331F45BC904E4A9F5E184116A606F0BDBE1ED750489168455DC9B4E`; 397 archive entries). The worktree had unrelated dirty owner changes; this receipt is therefore for that shared working-tree snapshot, not a clean reproducible checkout.
+
+- `$env:SCAN2CAD_WHEEL_PATH='C:\Users\Adam\AppData\Local\Temp\scan2cad-wheel-a3fe892-validation-20261207\scan2cad_recovery_module-0.6.0-py3-none-win_amd64.whl'; uv run --locked --no-sync pytest -q --no-testmon tests/test_release_evidence_truth.py tests/test_standalone_distribution.py::test_wheel_contains_studio_assets_and_native_geometry`: **10 passed**, one upstream Starlette/httpx deprecation warning, 0.51 s.
+- An initial docs-test invocation omitted `SCAN2CAD_WHEEL_PATH`, selected the older `dist/windows` wheel, and failed because that artifact lacks `web/dist/app.js`; the exact explicit-wheel command above passed. This is a stale-artifact-selection failure, not a failure of the fresh wheel.
+- The wheel's bundled `scan2cad_geometry_core.dll` is 449,024 bytes with SHA-256 `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`, matching the tracked source DLL in this worktree.
+
+The wheel is retained outside Git at the path above. This checks package contents and a source-DLL hash match; it does not verify a clean Windows install, desktop installer, startup/shutdown, or release provenance. No installer build or deployment was performed.
+
 
