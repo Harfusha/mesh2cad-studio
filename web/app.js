@@ -12,6 +12,7 @@ import { confirmSymmetryHeatmap } from './dist/app/cleaning-symmetry-map.mjs';
 import { renderCleaningExclusions as renderCleaningExclusionsModule, selectedCleaningExclusions as selectedCleaningExclusionsModule } from './dist/app/cleaning-exclusions.mjs';
 import { renderCleaningRegionStrokes as renderCleaningRegionStrokesModule } from './dist/app/cleaning-region-strokes.mjs';
 import { renderDesignProposal as renderDesignProposalModule } from './dist/app/design-proposal.mjs';
+import { createDesignAroundActions } from './dist/app/design-around-actions.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
 import { getControlAvailability } from './dist/app/control-availability.mjs';
@@ -1031,66 +1032,17 @@ function renderDesignProposal(doc){
   translate:(key,values)=>t(key,values),controls,
  },doc);
 }
-$('da-propose').onclick=()=>run(async()=>{
- if(!state.asset||!state.asset.calibrated)throw localizedError(()=>(t("app.module.a.calibrated.scan.is.required")));
- if(!$('da-frame-confirm').checked)throw localizedError(()=>(t("app.module.confirm.the.part.local.orientation.first")));
- let forbidden;try{forbidden=JSON.parse($('da-forbidden').value)}catch{throw localizedError(()=>(t("app.module.excluded.regions.are.not.valid.json")));}
- if(!Array.isArray(forbidden))throw localizedError(()=>(t("app.module.excluded.regions.must.be.a.json.array")));
- const p={expected_revision:revision(),asset_id:state.asset.asset_id,reference_frame_confirmed:true,
-  clearance_mm:Number($('da-clearance').value),wall_mm:Number($('da-wall').value),
-  guard_height_mm:Number($('da-height').value),hole_diameter_mm:Number($('da-hole').value),
-  assembly_travel_mm:Number($('da-travel').value),assembly_direction:'APPROACH_NEG_Z',forbidden_volumes:forbidden};
- if([p.clearance_mm,p.wall_mm,p.guard_height_mm,p.hole_diameter_mm,p.assembly_travel_mm].some(x=>!Number.isFinite(x)||x<=0))
-  throw localizedError(()=>(t("app.module.dimensions.must.be.valid.positive.numbers")));
- invalidateDesign();const generation=designGeneration,projectId=state.project.id,assetId=state.asset.asset_id;
- const doc=await api(`/projects/${projectId}/design-around/propose`,'POST',p);
- if(state.project?.id!==projectId)return;
- updateRevision(doc.revision);
- if(generation!==designGeneration||state.asset?.asset_id!==assetId){report(()=>t("app.module.settings.changed.during.processing.preview.the.proposal.again"));return}
- renderDesignProposal(doc);$('da-frame-confirm').checked=false;
- report(()=>doc.collision_result==='POSSIBLE_COLLISION'?t("app.module.the.proposal.warns.of.a.possible.collision.no"):t("app.module.the.proposal.is.ready.for.review.no.frame"));
+const designAroundActions=createDesignAroundActions({
+ project:()=>state.project,asset:()=>state.asset,proposal:()=>state.designProposal,
+ revision,generation:()=>designGeneration,invalidate:invalidateDesign,
+ value:id=>$(id).value,checked:id=>$(id).checked,setChecked:(id,value)=>{$(id).checked=value;},
+ setValidation:render=>bindText($('da-validation'),render),translate:(key,values)=>t(key,values),
+ localizedError,api,updateRevision,renderProposal:renderDesignProposal,report,showDownloads,
 });
-$('da-load-proposal').onclick=()=>run(async()=>{
- invalidateDesign();
- const projectId=state.project.id,assetId=state.asset.asset_id,generation=designGeneration;
- const list=await api(`/projects/${projectId}/design-around/proposals?asset_id=${assetId}`);
- if(state.project?.id!==projectId||state.asset?.asset_id!==assetId||generation!==designGeneration)return;
- if(!list.length)throw localizedError(()=>(t("app.module.no.frame.proposal.is.saved.for.this.scan")));
- renderDesignProposal(list[0]);report(()=>t("app.module.saved.protective.frame.proposal.loaded"));
-});
-$('da-build').onclick=()=>run(async()=>{
- if(!state.designProposal||!$('da-build-confirm').checked||!$('da-unknown-ack').checked)
-  throw localizedError(()=>(t("app.module.confirm.both.the.mounting.points.and.unknown.regions")));
- if(state.designProposal.collision_result==='POSSIBLE_COLLISION')throw localizedError(()=>(t("app.module.an.assembly.path.collision.prevents.cad.creation")));
- const lines=$('da-mounts').value.trim().split(/\r?\n/).filter(x=>x.trim());
- if(lines.length!==4)throw localizedError(()=>(t("app.module.four.explicitly.confirmed.mounting.points.are.required")));
- const points=lines.map((line,i)=>{
-  const xy=line.split(',').map(Number);
-  if(xy.length!==2||xy.some(x=>!Number.isFinite(x)))throw localizedError(()=>(t("app.module.invalid.mounting.point.on.row")+(i+1)));
-  return {x_mm:xy[0],y_mm:xy[1]};
- });
- const generation=designGeneration,projectId=state.project.id,assetId=state.asset.asset_id;
- const result=await api(`/projects/${projectId}/design-around/build`,'POST',{
-  expected_revision:revision(),asset_id:state.asset.asset_id,
-  design_proposal_id:state.designProposal.design_proposal_id,
-  mounting_points:points,user_confirmed:true,acknowledge_incomplete_scan:true});
- if(state.project?.id!==projectId)return;
- updateRevision(result.revision);
- if(generation!==designGeneration||state.asset?.asset_id!==assetId){report(()=>t("app.module.the.frame.was.created.from.the.previous.settings"));return}
- $('da-build-confirm').checked=false;$('da-unknown-ack').checked=false;
- bindText($('da-validation'),()=>result.validation?.step_reimport&&result.validation?.solid_count===1
-  ?t("app.module.the.step.file.was.reimported.and.contains.one")
-  :t("app.module.the.result.could.not.be.fully.verified.check"));
- showDownloads(result.artifacts,'da-downloads');
- report(()=>t("app.module.frame.created.actual.clearance.and.assembly.must.be"));
-});
-$('da-load-exports').onclick=()=>run(async()=>{
- const list=await api(`/projects/${state.project.id}/design-around/candidates`);
- if(!list.length)throw localizedError(()=>(t("app.module.no.cad.frame.is.saved")));
- showDownloads(list[list.length-1].artifacts,'da-downloads');
- report(()=>t("app.module.loaded")+list.length+t("app.module.immutable.design.around.exports"));
-});
-$('cad-view-load').onclick=()=>{
+$('da-propose').onclick=()=>run(designAroundActions.propose);
+$('da-load-proposal').onclick=()=>run(designAroundActions.loadProposal);
+$('da-build').onclick=()=>run(designAroundActions.build);
+$('da-load-exports').onclick=()=>run(designAroundActions.loadExports);$('cad-view-load').onclick=()=>{
  const cid=state.candidate?.candidate_id||$('candidate-list').value;
  const projectId=state.project?.id,projectGeneration=projectSelectionGeneration,candidateGeneration=++candidateSelectionGeneration;
  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration;
