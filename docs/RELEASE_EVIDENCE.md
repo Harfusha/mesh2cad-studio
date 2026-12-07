@@ -1509,3 +1509,14 @@ Synthetic geometry tests do not establish optical calibration or physical Quest 
 On exact source HEAD `414a572322dc2f1e006f395ccec731874c6ea643`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,001 errors across 86 of 199 source files**. This is down from 2,016 errors across 87 files at `86a2136`; selected CI coverage remains partial.
 
 Largest remaining groups: `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), `general_reconstruction.py` (80) and `constraint_engine.py` (68). No generated report was added to Git.
+
+## Quest observations included in strict CI — 2026-12-07 — `716bb31`
+
+On exact source HEAD `716bb31d4af9375fd4569d18e0db0bb0f92b5e5c`, the already strict-clean Quest observation validator is now included in the CI mypy selection.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_observations.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 77 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_observations.py`: **7 passed**, one existing Starlette/httpx deprecation warning.
+- No Python source changed in this checkpoint; latest whole-package result remains **1,974 errors across 83 of 199 files** at `3366052`.
+
+Observation/archive tests do not establish Unity or physical Quest acceptance.
