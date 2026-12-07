@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Sized
+from typing import Any, Literal
 
 import numpy as np
+
+from .store import Store
 
 from scan2cad_recovery.rust_geometry import (
     classify_photo_depth_ties_rust,
@@ -36,7 +40,9 @@ _MAX_DEPTH_RASTER_TESTS = 50_000_000
 _CAMERA_NEAR_MM = 1e-6
 
 
-def compute_multi_asset_face_ranges(assets: list[dict]) -> tuple[int, int, list[dict]]:
+def compute_multi_asset_face_ranges(
+    assets: list[dict[str, Any]],
+) -> tuple[int, int, list[dict[str, Any]]]:
     """Compute contiguous global vertex and face offsets across multi-asset scans (§S2C-406)."""
     vertex_offset = 0
     global_face_offset = 0
@@ -63,7 +69,7 @@ def compute_multi_asset_face_ranges(assets: list[dict]) -> tuple[int, int, list[
 
 
 def resolve_global_face_to_source(
-    global_face_idx: int, ranges: list[dict]
+    global_face_idx: int, ranges: list[dict[str, Any]]
 ) -> tuple[str, int]:
     """Invert global face index back to (source_asset_id, local_face_idx) (§S2C-406)."""
     for r in ranges:
@@ -72,7 +78,7 @@ def resolve_global_face_to_source(
     raise KeyError(f"Face index {global_face_idx} not covered by any asset range")
 
 
-def evaluate_pose_confirmation_gate(pose: dict | None) -> tuple[str, bool]:
+def evaluate_pose_confirmation_gate(pose: object | None) -> tuple[str, bool]:
     """Fail-closed gate checking explicit hash-bound user confirmation of photo pose (§S2C-409)."""
     if not isinstance(pose, dict):
         return "PREVIEW_ONLY", False
@@ -81,7 +87,13 @@ def evaluate_pose_confirmation_gate(pose: dict | None) -> tuple[str, bool]:
     return "PROJECTION_CONFIRMED", True
 
 
-def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
+def _valid_projection_inputs(
+    vertices: object,
+    faces: object,
+    pose: object,
+    image_width: int,
+    image_height: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     # Validate size before np.asarray: Python lists, iterables and object
     # arrays can otherwise trigger huge allocations merely to be rejected
     # after conversion. Normal shape/type validation still happens below.
@@ -89,6 +101,8 @@ def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
         (vertices, _MAX_VERTICES, "PHOTO_PROJECTION_VERTEX_LIMIT_EXCEEDED"),
         (faces, _MAX_FACES, "INVALID_PHOTO_PROJECTION_FACES"),
     ):
+        if not isinstance(payload, Sized):
+            continue
         try:
             raw_count = len(payload)
         except TypeError:
@@ -161,7 +175,13 @@ def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
     )
 
 
-def _project_face_centroids(vertices, faces, projection, rotation, translation):
+def _project_face_centroids(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    projection: np.ndarray,
+    rotation: np.ndarray,
+    translation: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     count = len(faces)
     uv = np.full((count, 2), np.nan, dtype=np.float64)
     depth = np.full(count, np.nan, dtype=np.float64)
@@ -186,7 +206,7 @@ def _project_face_centroids(vertices, faces, projection, rotation, translation):
     return uv, depth, valid
 
 
-def _inside_polygon(points, polygon):
+def _inside_polygon(points: np.ndarray, polygon: np.ndarray) -> np.ndarray:
     x, y = points[:, 0], points[:, 1]
     inside = np.zeros(len(points), dtype=bool)
     previous = polygon[-1]
@@ -200,18 +220,20 @@ def _inside_polygon(points, polygon):
     return inside
 
 
-def _segments_intersect_2d(p1, p2, p3, p4) -> bool:
+def _segments_intersect_2d(
+    p1: np.ndarray, p2: np.ndarray, p3: np.ndarray, p4: np.ndarray
+) -> bool:
     """Closed segment intersection, including endpoint touch and collinearity."""
     a, b, c, d = [np.asarray(p, dtype=np.float64) for p in (p1, p2, p3, p4)]
     scale = max(1.0, float(np.max(np.abs(np.vstack((a, b, c, d))))))
     tol = 1e-12 * scale * scale
 
-    def cross(u, v, w):
+    def cross(u: np.ndarray, v: np.ndarray, w: np.ndarray) -> float:
         x, y = v - u, w - u
         return float(x[0] * y[1] - x[1] * y[0])
 
-    def on_segment(u, v, w):
-        return (
+    def on_segment(u: np.ndarray, v: np.ndarray, w: np.ndarray) -> bool:
+        return bool(
             min(u[0], v[0]) - 1e-12 <= w[0] <= max(u[0], v[0]) + 1e-12
             and min(u[1], v[1]) - 1e-12 <= w[1] <= max(u[1], v[1]) + 1e-12
         )
@@ -252,7 +274,7 @@ def _polygon_is_convex(polygon: np.ndarray) -> bool:
     )
 
 
-def _point_in_triangle_2d(pt, tri) -> bool:
+def _point_in_triangle_2d(pt: np.ndarray, tri: np.ndarray) -> bool:
     p0, p1, p2 = tri[0], tri[1], tri[2]
     v0 = p2 - p0
     v1 = p1 - p0
@@ -299,11 +321,13 @@ def triangle_polygon_overlap_2d(triangle_pts: np.ndarray, polygon: np.ndarray) -
     return False
 
 
-def _neighbor_grid(grid, *, operation):
+def _neighbor_grid(
+    grid: np.ndarray, *, operation: Literal["minimum", "sum"]
+) -> np.ndarray:
     height, width = grid.shape
     if operation == "minimum":
         result = np.full_like(grid, np.inf)
-        reducer = np.minimum
+        reducer: np.ufunc = np.minimum
     else:
         result = np.zeros_like(grid)
         reducer = np.add
@@ -346,7 +370,12 @@ def _compute_rle(indices: np.ndarray) -> tuple[list[list[int]], int]:
     return runs, total_runs
 
 
-def _project_vertices(points, projection, rotation, translation):
+def _project_vertices(
+    points: np.ndarray,
+    projection: np.ndarray,
+    rotation: np.ndarray,
+    translation: np.ndarray,
+) -> np.ndarray:
     """Project vertices with bounded temporary arrays and conservative clipping.
 
     One scan can contain millions of vertices even with comparatively few
@@ -374,7 +403,9 @@ def _project_vertices(points, projection, rotation, translation):
     return uv
 
 
-def _clip_camera_triangles(camera_triangles):
+def _clip_camera_triangles(
+    camera_triangles: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
     """Clip camera-space triangles against the bounded positive near plane."""
     triangles = np.asarray(camera_triangles, dtype=np.float64)
     if triangles.ndim != 3 or triangles.shape[1:] != (3, 3):
@@ -425,7 +456,7 @@ def _clip_camera_triangles(camera_triangles):
     )
 
 
-def _clip_triangle_to_near_plane(camera_triangle):
+def _clip_triangle_to_near_plane(camera_triangle: np.ndarray) -> np.ndarray:
     triangle = np.asarray(camera_triangle, dtype=np.float64)
     if triangle.shape != (3, 3):
         raise ValueError("INVALID_PHOTO_CAMERA_TRIANGLES")
@@ -433,7 +464,13 @@ def _clip_triangle_to_near_plane(camera_triangle):
     return polygons[0, : counts[0]].copy()
 
 
-def _project_camera_polygons(polygons, counts, projection, rotation, translation):
+def _project_camera_polygons(
+    polygons: np.ndarray,
+    counts: np.ndarray,
+    projection: np.ndarray,
+    rotation: np.ndarray,
+    translation: np.ndarray,
+) -> np.ndarray:
     camera = np.asarray(polygons, dtype=np.float64)
     valid = np.arange(camera.shape[1])[None, :] < np.asarray(counts)[:, None]
     world = (camera.reshape(-1, 3) - translation) @ rotation
@@ -449,7 +486,9 @@ def _project_camera_polygons(polygons, counts, projection, rotation, translation
     return uv
 
 
-def _clip_polygon_to_image(uv, depth):
+def _clip_polygon_to_image(
+    uv: np.ndarray, depth: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     """Clip a projected polygon to image bounds with perspective-correct depth."""
     polygon = [
         (point.copy(), 1.0 / float(z)) for point, z in zip(uv, depth, strict=True)
@@ -498,8 +537,12 @@ def _clip_polygon_to_image(uv, depth):
 
 
 def _rasterize_triangle_samples(
-    triangle_uv, triangle_depth, image_width, image_height, sample_step
-):
+    triangle_uv: np.ndarray,
+    triangle_depth: np.ndarray,
+    image_width: int,
+    image_height: int,
+    sample_step: int,
+) -> tuple[np.ndarray, np.ndarray, int]:
     uv = np.asarray(triangle_uv, dtype=np.float64)
     depth = np.asarray(triangle_depth, dtype=np.float64)
     empty = np.empty(0, dtype=np.int64)
@@ -551,8 +594,14 @@ def _rasterize_triangle_samples(
 
 
 def _build_triangle_depth_buffer(
-    points, triangles, projection, rotation, translation, image_width, image_height
-):
+    points: np.ndarray,
+    triangles: np.ndarray,
+    projection: np.ndarray,
+    rotation: np.ndarray,
+    translation: np.ndarray,
+    image_width: int,
+    image_height: int,
+) -> tuple[np.ndarray | None, int, int]:
     sample_step = max(
         1,
         math.ceil(
@@ -619,22 +668,22 @@ def _build_triangle_depth_buffer(
                     batch_depths.append(clipped_depth[[0, fan_index, fan_index + 1]])
         else:
             clipped_uvs, clipped_depths, clipped_counts = clipped_batch
-            for face_index in range(len(face_indices)):
-                polygon_count = int(clipped_counts[face_index])
+            for face_offset in range(len(face_indices)):
+                polygon_count = int(clipped_counts[face_offset])
                 for fan_index in range(1, polygon_count - 1):
                     batch_uv.append(
-                        clipped_uvs[face_index, [0, fan_index, fan_index + 1]]
+                        clipped_uvs[face_offset, [0, fan_index, fan_index + 1]]
                     )
                     batch_depths.append(
-                        clipped_depths[face_index, [0, fan_index, fan_index + 1]]
+                        clipped_depths[face_offset, [0, fan_index, fan_index + 1]]
                     )
         if not batch_uv:
             continue
-        batch_uv = np.asarray(batch_uv, dtype=np.float64)
-        batch_depths = np.asarray(batch_depths, dtype=np.float64)
+        uv_batch = np.asarray(batch_uv, dtype=np.float64)
+        depth_batch = np.asarray(batch_depths, dtype=np.float64)
         checks = rasterize_triangles_depth_into_rust(
-            batch_uv,
-            batch_depths,
+            uv_batch,
+            depth_batch,
             image_width,
             image_height,
             sample_step,
@@ -642,7 +691,7 @@ def _build_triangle_depth_buffer(
             _MAX_DEPTH_RASTER_TESTS - raster_tests,
         )
         if checks is None:
-            for triangle_uv, triangle_depth in zip(batch_uv, batch_depths, strict=True):
+            for triangle_uv, triangle_depth in zip(uv_batch, depth_batch, strict=True):
                 checks = rasterize_triangle_depth_into_rust(
                     triangle_uv,
                     triangle_depth,
@@ -672,15 +721,15 @@ def _build_triangle_depth_buffer(
 
 
 def _find_depth_ties(
-    candidate_indices,
-    visible,
-    depth,
-    triangles,
-    face_uv,
-    tolerance,
-    vis_cells=None,
-    points=None,
-):
+    candidate_indices: np.ndarray,
+    visible: np.ndarray,
+    depth: np.ndarray,
+    triangles: np.ndarray,
+    face_uv: np.ndarray,
+    tolerance: float | np.ndarray,
+    vis_cells: np.ndarray | None = None,
+    points: np.ndarray | None = None,
+) -> np.ndarray:
     vis_idx = candidate_indices[visible]
     if len(vis_idx) <= 1:
         return np.zeros(len(vis_idx), dtype=bool)
@@ -768,7 +817,7 @@ def _find_depth_ties(
     return tied_mask
 
 
-def _annotation_polygon(annotation):
+def _annotation_polygon(annotation: object) -> tuple[str, np.ndarray]:
     from .photo_annotations import validate_photo_annotation
 
     if not isinstance(annotation, dict):
@@ -794,14 +843,14 @@ def _annotation_polygon(annotation):
 
 
 def propose_photo_region_projection(
-    vertices,
-    faces,
-    annotations,
-    pose,
+    vertices: object,
+    faces: object,
+    annotations: object,
+    pose: dict[str, Any],
     *,
     image_width: int,
     image_height: int,
-) -> dict:
+) -> dict[str, Any]:
     """Return review-only face IDs visible inside annotated photo regions.
 
     A bounded triangle depth buffer deliberately errs toward uncertainty. It
@@ -925,7 +974,7 @@ def propose_photo_region_projection(
         }
     total_raster_tests = raster_tests
     grid_width = (image_width + sample_step - 1) // sample_step
-    cell = np.full(len(faces), -1, dtype=np.int64)
+    cell = np.full(len(triangles), -1, dtype=np.int64)
     if np.any(in_image):
         pixel_x = np.minimum(
             (face_uv[in_image, 0] * image_width).astype(np.int64), image_width - 1
@@ -1211,7 +1260,7 @@ def propose_photo_region_projection(
                 > _MAX_OUTPUT_FACES_PER_REGION,
                 "mask_rle": rle,
                 "mask_sha256": mask_digest,
-                "total_mesh_faces": len(faces),
+                "total_mesh_faces": len(triangles),
                 "ambiguous_face_indices": uncertain_indices[
                     :_MAX_OUTPUT_FACES_PER_REGION
                 ].tolist(),
@@ -1271,7 +1320,7 @@ def propose_photo_region_projection(
 
 
 def propose_project_photo_regions(
-    store,
+    store: Store,
     project_id: str,
     photo_id: str,
     *,
@@ -1279,7 +1328,7 @@ def propose_project_photo_regions(
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
     confirmed_pose_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Project saved photo regions onto verified project meshes without mutation."""
     import io
     import trimesh
