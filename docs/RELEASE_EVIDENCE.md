@@ -767,4 +767,6 @@ Hardened workflow assessment handling to accept untrusted lineage data and confi
 
 Validation ran on the dirty shared worktree snapshot; other user-owned files remained modified and unstaged. `git diff --check` reports whitespace in unrelated Unity scene/settings and evidence JSON changes. No browser, Unity, full Python, OCP stress, or headset run was part of this checkpoint.
 
+Follow-up on `0d77d8170815579d932a40d723250c75e6e0fbc9`: narrowed the editor navigation element before calling its anchor-only `click()` method. `npm run typecheck` passed; the same strict `checkJs` command reports **131 errors** (one fewer). Full TypeScript runtime tests were not repeated for this DOM type narrowing; the prior 738/738 result covers the preceding workflow checkpoint.
+
 

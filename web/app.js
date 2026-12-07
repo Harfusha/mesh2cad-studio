@@ -1237,7 +1237,7 @@ const uploadScanFile=createSingleScanUploadHandler({
    invalidResponse:()=>localizedError(()=>t("app.uploadScanFile.the.server.returned.invalid.project.or.upload.receipt")),
   }),
  onProjectCreated:created=>{
-  state.project=created;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
+  state.project=created;syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));const editorLink=document.querySelector('#studio-primary-nav a[href="#editor-panel"]');if(editorLink instanceof HTMLAnchorElement)editorLink.click();
   projectSelectionGeneration++;updateRevision(created.revision);
   bindText($('project'),()=>t("copy.revision.c782b8",{p1:created.name,p2:created.revision}));
  },
