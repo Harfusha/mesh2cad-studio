@@ -51,7 +51,7 @@ export interface CandidateResultDependencies {
   setUnknownRegions: (regions: unknown[]) => void;
   setObservedOpenBoundaries: (boundaries: unknown[]) => void;
   setGeometryEvidence: (evidence: unknown) => void;
-  bindText: (element: Element | null | undefined, render: () => string) => void;
+  bindText: (element: Element | null, render: () => string) => void;
   translate: (key: string, values?: Record<string, string | number | null | undefined>) => string;
   intlLocale: () => string;
   metrologyStatusLabel: (metrology: Record<string, unknown>) => string | undefined;
