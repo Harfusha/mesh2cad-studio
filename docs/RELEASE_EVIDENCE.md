@@ -809,7 +809,7 @@ Follow-up on master `bdfcf83c8d541f5f5e6e02b4447e2447c9b294a6`: align the global
 
 - `npm run typecheck`: passed.
 - `npm run test:typescript`: **745 passed, 0 failed, 0 skipped** (includes TypeScript build).
-- Strict `checkJs` command `node_modules/.bin/tsc --allowJs --checkJs --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature --skipLibCheck web/app.js web/types.d.ts`: **103 errors remain** on the post-build dirty worktree snapshot. This count is not comparable to the prior 96 count: the TypeScript build refreshed ignored `web/dist` imports, and this worktree includes unrelated declaration edits.
+- Strict `checkJs` command `node_modules/.bin/tsc --allowJs --checkJs --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature --skipLibCheck web/app.js web/types.d.ts web/app-events.d.ts web/audio-inspection-global.d.ts`: **94 errors remain**, down from the preceding 96. The initial abbreviated command omitted the two additional global declaration files and reported 103; this corrected count includes all three declaration files.
 
 No browser, Python, Unity, OCP stress, or headset acceptance was performed in this follow-up.
 
