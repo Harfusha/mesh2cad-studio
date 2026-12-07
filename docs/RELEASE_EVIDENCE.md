@@ -1681,3 +1681,16 @@ On exact source HEAD `5bc3bb7dea4bb6f964f1a10ef8d3649811d6cb05`, sleeve CAD IR i
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `5bc3bb7`
 
 On exact source HEAD `5bc3bb7dea4bb6f964f1a10ef8d3649811d6cb05`, the full-package strict run found **1,931 errors across 71 of 199 source files**, down from 1,933 across 72 files at `972a788`. The CI selection passes but does not represent whole-package strictness.
+
+## Slicer integration added to strict mypy — 2026-12-07 — `b8c567b`
+
+On exact source HEAD `b8c567beb38d998f17d5edf24cec7a7eb4d0cf44`, Windows `os.startfile` type ignores that were unused on the locked Windows/Python target were removed; runtime behavior is unchanged.
+
+- CI strict mypy command: **passed**, reporting 90 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_slicer_and_3mf.py`: **14 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/slicer_integration.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,929 errors across 70 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `b8c567b`
+
+On exact source HEAD `b8c567beb38d998f17d5edf24cec7a7eb4d0cf44`, the full-package strict run found **1,929 errors across 70 of 199 source files**, down from 1,931 across 71 files at `5bc3bb7`. The CI selection passes but does not represent whole-package strictness.
