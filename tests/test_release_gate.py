@@ -453,6 +453,27 @@ def test_physical_acceptance_requires_trusted_manifest_signature_and_hashes(tmp_
     signed = evaluate(tmp_path)
     assert signed["real_scan_acceptance_count"] == 15
 
+    report_file = tmp_path / report_path
+    float_report = json.loads(report_content)
+    float_report["accepted_count"] = 15.0
+    float_report_bytes = json.dumps(float_report).encode()
+    report_file.write_bytes(float_report_bytes)
+    manifest["acceptance_report_sha256"] = hashlib.sha256(float_report_bytes).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    manifest_bytes = manifest_path.read_bytes()
+    manifest_path.with_name(manifest_path.name + ".sig").write_bytes(
+        base64.b64encode(private_key.sign(manifest_bytes))
+    )
+    assert evaluate(tmp_path)["real_scan_acceptance_count"] == 0
+
+    report_file.write_bytes(report_content)
+    manifest["acceptance_report_sha256"] = report_hash
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    manifest_bytes = manifest_path.read_bytes()
+    manifest_path.with_name(manifest_path.name + ".sig").write_bytes(
+        base64.b64encode(private_key.sign(manifest_bytes))
+    )
+
     manifest_path.write_bytes(manifest_bytes + b" ")
     tampered_manifest = evaluate(tmp_path)
     assert tampered_manifest["real_scan_acceptance_count"] == 0

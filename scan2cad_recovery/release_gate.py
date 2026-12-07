@@ -7,6 +7,7 @@ successful Windows installer, AI/OpenCode integration or physical acceptance.
 from __future__ import annotations
 import argparse, base64, binascii, hashlib, importlib.util, json, os, platform, shutil, subprocess, time, urllib.request
 from pathlib import Path
+from typing import Any
 from .network_policy import safe_local_urlopen
 
 
@@ -158,7 +159,7 @@ def _trusted_physical_manifest_signature(manifest_path: Path) -> bool:
         return False
 
 
-def _is_offline_cad_verified(receipt: dict | None) -> bool:
+def _is_offline_cad_verified(receipt: dict[str, Any] | None) -> bool:
     if not isinstance(receipt, dict):
         return False
     return bool(
@@ -175,7 +176,9 @@ def _is_offline_cad_verified(receipt: dict | None) -> bool:
     )
 
 
-def _is_clean_install_verified(receipt: dict | None, is_clean_vm: bool) -> bool:
+def _is_clean_install_verified(
+    receipt: dict[str, Any] | None, is_clean_vm: bool
+) -> bool:
     if not isinstance(receipt, dict):
         return False
     return bool(
@@ -199,7 +202,7 @@ def _verified_release_receipt(
     *,
     require_signature: bool = False,
     trusted_key_hex: str | None = None,
-) -> dict | None:
+) -> dict[str, Any] | None:
     receipt_file = _contained_file(root, receipt_path)
     if receipt_file is None or installer is None or not installer.is_file():
         return None
@@ -248,7 +251,7 @@ def _verified_release_receipt(
     return receipt
 
 
-def _probe_ollama_gpu_runtime() -> dict:
+def _probe_ollama_gpu_runtime() -> dict[str, Any]:
     result = {
         "status": "UNVERIFIED",
         "runtime": "ollama",
@@ -355,7 +358,7 @@ def _probe_ollama_gpu_runtime() -> dict:
     }
 
 
-def _probe_llama_server_gpu_runtime() -> dict:
+def _probe_llama_server_gpu_runtime() -> dict[str, Any]:
     result = {
         "status": "UNVERIFIED",
         "runtime": "llama.cpp",
@@ -552,6 +555,7 @@ def _verified_independent_acceptance_count(root: Path, report_path: Path) -> int
     accepted_count = report.get("accepted_count")
     if (
         report.get("all_accepted") is not True
+        or type(accepted_count) is not int
         or accepted_count != 15
         or report.get("total_required") != 15
     ):
@@ -559,7 +563,7 @@ def _verified_independent_acceptance_count(root: Path, report_path: Path) -> int
     return accepted_count
 
 
-def evaluate(root: Path) -> dict:
+def evaluate(root: Path) -> dict[str, Any]:
     probes = {
         x: importlib.util.find_spec(x) is not None
         for x in (
@@ -794,7 +798,7 @@ def evaluate(root: Path) -> dict:
     }
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=Path, required=True)
     p.add_argument(
