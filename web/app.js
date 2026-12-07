@@ -41,6 +41,7 @@ import { createFixtureScanUpload } from './dist/app/fixture-scan-upload.mjs';
 import { buildCleaningProposalRequest } from './dist/app/cleaning-proposal-request.mjs';
 import { buildCleaningResumeRequest } from './dist/app/cleaning-resume-request.mjs';
 import { canConfirmCleaning, buildCleaningConfirmationRequest } from './dist/app/cleaning-confirmation-gate.mjs';
+import { createAddCleaningExclusion, createPickCleaningExclusion } from './dist/app/cleaning-exclusion-actions.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
@@ -2119,27 +2120,23 @@ if($('clean-cut-pick'))$('clean-cut-pick').onclick=()=>run(pickManualCutPoint);
  .forEach(id=>$(id)?.addEventListener('input',()=>{
   markAxisChanged();updateAxisGizmoPreview();
  }));
-if($('clean-add-exclusion'))$('clean-add-exclusion').onclick=()=>run(async()=>{
- const fields=['x','y','z','radius'].map(k=>$('clean-ex-'+k).value.trim());
- if(fields.some(value=>value===''))throw localizedError(()=>(t("app.module.enter.the.region.center.and.radius")));
- const center=fields.slice(0,3).map(Number),radius=Number(fields[3]);
- if(!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<=0)throw localizedError(()=>(t("app.module.enter.the.center.and.a.positive.radius.in")));
- if(cleanState.exclusions.length>=32)throw localizedError(()=>(t("app.module.you.can.add.up.to.32.regions")));
- cleanState.exclusions.push({center,radius});renderCleaningExclusions();markCleaningChanged();
+const addCleaningExclusion=createAddCleaningExclusion({
+ fields:()=>['x','y','z','radius'].map(key=>$('clean-ex-'+key).value.trim()),count:()=>cleanState.exclusions.length,
+ add:exclusion=>cleanState.exclusions.push(exclusion),render:renderCleaningExclusions,markChanged:markCleaningChanged,
+ invalidInputError:reason=>localizedError(()=>t(({empty:"app.module.enter.the.region.center.and.radius",invalid:"app.module.enter.the.center.and.a.positive.radius.in",limit:"app.module.you.can.add.up.to.32.regions"})[reason]))
 });
-if($('clean-pick-exclusion'))$('clean-pick-exclusion').onclick=()=>run(async()=>{
- const current=state.cleanWorkflow,generation=cleanGeneration;
- if(!current?.workflow_id)throw localizedError(()=>(t("app.module.preview.the.proposal.over.the.scan.first")));
- window.scan2cadViewer?.showFixtureComparison('before');
- const started=window.scan2cadViewer?.startPointSelection(point=>{
-  if(state.cleanWorkflow!==current||cleanGeneration!==generation)return;
-  ['x','y','z'].forEach((key,i)=>$('clean-ex-'+key).value=Number(point[i].toFixed(6)));
-  bindText($('clean-exclusions'),()=>t("app.module.center.selected.in.the.scan.check.it.enter"));
-  $('clean-ex-radius').focus();
- });
- if(!started)throw localizedError(()=>(t("app.module.load.the.scan.preview.first")));
- report(()=>t("app.module.click.a.scan.point.in.the.preview.to"));
+if($('clean-add-exclusion'))$('clean-add-exclusion').onclick=()=>run(addCleaningExclusion);
+const pickCleaningExclusion=createPickCleaningExclusion({
+ workflow:()=>state.cleanWorkflow,generation:()=>cleanGeneration,
+ showBefore:()=>window.scan2cadViewer?.showFixtureComparison('before'),
+ startPointSelection:callback=>window.scan2cadViewer?.startPointSelection(callback)||false,
+ setCoordinate:(axis,value)=>{$('clean-ex-'+axis).value=value;},
+ showInstruction:()=>bindText($('clean-exclusions'),()=>t("app.module.center.selected.in.the.scan.check.it.enter")),
+ focusRadius:()=> $('clean-ex-radius').focus(),reportStarted:()=>report(()=>t("app.module.click.a.scan.point.in.the.preview.to")),
+ unavailableWorkflowError:()=>localizedError(()=>(t("app.module.preview.the.proposal.over.the.scan.first"))),
+ unavailablePreviewError:()=>localizedError(()=>(t("app.module.load.the.scan.preview.first")))
 });
+if($('clean-pick-exclusion'))$('clean-pick-exclusion').onclick=()=>run(pickCleaningExclusion);
 if($('clean-region-pick'))$('clean-region-pick').onclick=()=>run(async()=>{
  const assetId=$('asset-list').value,projectId=state.project?.id;
  const radius=Number($('clean-region-radius').value);
