@@ -956,4 +956,14 @@ On source commit `bb658c105ac9e745c5ea63c0a7c77cfc77048287`, the CI strict-mypy 
 
 This expands strict checking by one service and annotates the shared Store calls used there; it is not whole-project strict Python typing.
 
+## Project lifecycle service added to strict typing — 2026-12-07 — `20eb2a6`
+
+On source commit `20eb2a6fc641185329b00b333200f75cf6241b7a`, `ProjectEventModel.payload`, the `ProjectService` store boundary and all service return values now have explicit generic types; `project_service.py` is added to the same CI strict-mypy selection.
+
+- The exact CI strict-mypy command (36 source files) is in the [workflow](../.github/workflows/ci.yml): **no issues found** on Windows/Python 3.11.
+- Ruff on `store.py`, `path_policy.py`, `candidate_source_service.py` and `project_service.py`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_architecture_services_and_frame.py tests/test_release_installer_verification.py -k "project_service or project_persistence"`: **4 passed, 21 deselected**, one upstream warning.
+
+This checks two focused service boundaries; strict mypy still does not cover the whole Python project.
+
 
