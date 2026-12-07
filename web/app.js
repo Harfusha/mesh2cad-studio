@@ -28,6 +28,7 @@ import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
 import { createCandidateReviewController } from './dist/app/candidate-review.mjs';
 import { createAssetPreviewLoader } from './dist/app/asset-preview-loader.mjs';
 import { createWorkspaceBackupExporter } from './dist/app/workspace-backup-export.mjs';
+import { createProjectMediaLoader } from './dist/app/project-media-loader.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -201,6 +202,14 @@ const setWizardStep=createWorkflowStepNavigator({
 syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
+const projectMedia=createProjectMediaLoader({
+ currentProjectId:()=>state.project.id,currentProject:()=>state.project,
+ selectionGeneration:()=>projectSelectionGeneration,
+ readAssets:id=>api(`/projects/${id}/assets`),renderAssets,
+ hasReferencePhotoGallery:()=>Boolean($('wizard-reference-photos')),
+ readReferencePhotos:id=>api(`/projects/${id}/reference-photos`),renderReferencePhotos
+});
+const {refreshAssets,refreshReferencePhotos}=projectMedia;
 window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
@@ -476,7 +485,6 @@ $('projects-overview-search')?.addEventListener('input',()=>renderProjectsOvervi
 $('projects-overview-clear')?.addEventListener('click',()=>{
  $('projects-overview-search').value='';renderProjectsOverview(state.projects);$('projects-overview-search').focus();
 });
-async function refreshAssets(){const projectId=state.project.id,selectionGeneration=projectSelectionGeneration;const list=await api(`/projects/${projectId}/assets`);if(state.project?.id!==projectId||projectSelectionGeneration!==selectionGeneration)return [];renderAssets(list);return list}
 function renderAssets(list){
  const assetList=$('asset-list'),part=$('clean-part'),fixture=$('clean-fixture');
  const fixtureUpload=$('clean-fixture-upload'),propose=$('clean-propose');
@@ -485,13 +493,6 @@ function renderAssets(list){
   ||!(propose instanceof HTMLButtonElement))return;
  renderAssetSelectors({assetList,part,fixture,fixtureUpload,propose,assets:list,
   hasProject:Boolean(state.project),translatedOption,translate:key=>t(key)});
-}
-async function refreshReferencePhotos(){
- if(!state.project||!$('wizard-reference-photos'))return [];
- const projectId=state.project.id,projectGeneration=projectSelectionGeneration;
- const result=await api(`/projects/${projectId}/reference-photos`);
- if(state.project?.id!==projectId||projectSelectionGeneration!==projectGeneration)return [];
- return renderReferencePhotos(result,projectId);
 }
 function renderReferencePhotos(result,projectId){
  return renderReferencePhotoGallery({document,projectId,result,gallery:$('wizard-reference-photos'),

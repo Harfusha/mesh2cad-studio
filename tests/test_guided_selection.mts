@@ -12,6 +12,7 @@ import {
 import { createCandidatePreviewUi } from "../web/app/candidate-preview-ui.mts";
 import { createCandidateReviewController } from "../web/app/candidate-review.mts";
 import { createAssetPreviewLoader } from "../web/app/asset-preview-loader.mts";
+import { createProjectMediaLoader } from "../web/app/project-media-loader.mts";
 
 interface Candidate {
   candidate_id: string;
@@ -47,6 +48,7 @@ interface GuidedContext {
   createCandidatePreviewUi: typeof createCandidatePreviewUi;
   createCandidateReviewController: typeof createCandidateReviewController;
   createAssetPreviewLoader: typeof createAssetPreviewLoader;
+  createProjectMediaLoader: typeof createProjectMediaLoader;
   $(id: string): MockNode;
   api(path: string): Promise<unknown>;
   state: { project: Project; candidate: Candidate | { candidate_id: string } | null };
@@ -73,6 +75,8 @@ interface GuidedContext {
   bindText(node: MockNode, render: () => string): void;
   updateRevision(revision: number): void;
   renderCandidate(doc: Candidate): void;
+  renderAssets(assets: unknown[]): void;
+  renderReferencePhotos(result: unknown, projectId: string): unknown[];
   renderWizardDownloads(doc: Candidate): void;
   refreshCandidates(): Promise<unknown>;
   showDownloads(artifacts: unknown): void;
@@ -100,6 +104,7 @@ function section(start: string, end: string): string {
 
 const production = [
   section("let candidatePreviewGeneration=0;", "const errorCopy=createErrorCopy"),
+  section("const projectMedia=createProjectMediaLoader", "window.state = state;"),
   section("if($('wizard-model-select'))", "if($('wizard-scan-select'))"),
   section("if($('wizard-open-model'))", "const loadCandidatePreviews="),
 ].join("\n");
@@ -142,6 +147,7 @@ function fixture(api: Api): Fixture {
   };
   const context = {
     $, api, errorCopy, createCandidatePreviewUi, createCandidateReviewController, createAssetPreviewLoader,
+    createProjectMediaLoader,
     state: { project: { id: "project-a", revision: 3, assets: [] }, candidate: null as GuidedContext["state"]["candidate"] },
     projectSelectionGeneration: 1,
     candidateSelectionGeneration: 1,
@@ -160,6 +166,8 @@ function fixture(api: Api): Fixture {
     run: (action: () => void): void => action(),
     updateRevision: (value: number): void => { context.state.project.revision = value; record("revision", value); },
     renderCandidate: (doc: Candidate): void => { context.state.candidate = doc; record("candidate", doc.candidate_id); },
+    renderAssets: (assets: unknown[]): void => record("assets", assets),
+    renderReferencePhotos: (result: unknown, projectId: string): unknown[] => { record("referencePhotos", projectId, result); return []; },
     showDownloads: (artifacts: unknown): void => record("downloads", artifacts),
     renderWizardDownloads: (doc: Candidate): void => record("wizardDownloads", doc.candidate_id),
     refreshCandidates: async (): Promise<unknown[]> => { record("refreshCandidates"); return []; },
