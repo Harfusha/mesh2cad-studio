@@ -1804,6 +1804,7 @@ const cleanRegionHistory=createCleaningRegionHistoryActions({
  cancelAreaSelection:()=>window.scan2cadViewer?.cancelAreaSelection(),
  cancelPointSelection:()=>window.scan2cadViewer?.cancelPointSelection(),
  invalidateReview:invalidateManualRegionReview,renderStrokes:renderCleaningRegionStrokes,
+ clearHistorySelection:()=> $('clean-history')?.replaceChildren(translatedOption(()=>t("app.clearCleaningHistory.choose.a.proposal"),'')),
  reportFinished:()=>report(()=>t("app.module.marking.finished")),
 });
 function resetCleaningRegionsForAsset(){
@@ -1834,10 +1835,7 @@ function invalidateManualRegionReview({keepPicker=false}={}){
  },{keepPicker});
 }
 function clearCleaningHistory(){
- cleanGeneration++;window.scan2cadViewer?.cancelAreaSelection();window.scan2cadViewer?.cancelPointSelection();
- cleanRegionController.clear();
- $('clean-history')?.replaceChildren(translatedOption(()=>t("app.clearCleaningHistory.choose.a.proposal"),''));
- renderCleaningRegionStrokes();
+ cleanRegionHistory.clearAll();
 }
 function invalidateCleaningReview({keepPicker=false}={}){
  invalidateCleaningReviewModule({

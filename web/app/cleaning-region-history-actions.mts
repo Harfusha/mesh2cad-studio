@@ -2,6 +2,7 @@ export interface CleaningRegionHistoryController {
   switchAsset(assetId: string): boolean;
   remember(assetId: string): void;
   undo(assetId: string): boolean;
+  clear(): void;
 }
 
 export interface CleaningRegionHistoryDependencies {
@@ -11,6 +12,7 @@ export interface CleaningRegionHistoryDependencies {
   cancelPointSelection(): void;
   invalidateReview(): void;
   renderStrokes(): void;
+  clearHistorySelection(): void;
   reportFinished(): void;
 }
 
@@ -42,6 +44,14 @@ export function createCleaningRegionHistoryActions(deps: CleaningRegionHistoryDe
       if (hasRegions()) deps.controller.remember(assetId);
       clearRegions();
       deps.invalidateReview();
+      deps.renderStrokes();
+    },
+    clearAll(): void {
+      deps.incrementGeneration();
+      deps.cancelAreaSelection();
+      deps.cancelPointSelection();
+      deps.controller.clear();
+      deps.clearHistorySelection();
       deps.renderStrokes();
     },
     stop(): void {

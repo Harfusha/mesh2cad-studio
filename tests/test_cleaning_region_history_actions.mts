@@ -11,12 +11,14 @@ function fixture(overrides: Partial<CleaningRegionHistoryDependencies> = {}) {
       switchAsset: assetId => { calls.push(['switch', assetId]); return switched; },
       remember: assetId => calls.push(['remember', assetId]),
       undo: assetId => { calls.push(['undo', assetId]); return undone; },
+      clear: () => calls.push(['clear-history']),
     },
     incrementGeneration: () => calls.push(['generation']),
     cancelAreaSelection: () => calls.push(['cancel-area']),
     cancelPointSelection: () => calls.push(['cancel-point']),
     invalidateReview: () => calls.push(['invalidate']),
     renderStrokes: () => calls.push(['render']),
+    clearHistorySelection: () => calls.push(['clear-selection']),
     reportFinished: () => calls.push(['report-finished']),
     ...overrides,
   });
@@ -76,6 +78,14 @@ test('does not save empty state as undo before clear', () => {
   subject.actions.clear('asset-a', () => false, () => subject.calls.push(['clear-state']));
   assert.equal(subject.calls.some(call => call[0] === 'remember'), false);
   assert.equal(subject.calls.some(call => call[0] === 'clear-state'), true);
+});
+
+test('clears all region history, active pickers and history selection', () => {
+  const subject = fixture();
+  subject.actions.clearAll();
+  assert.deepEqual(subject.calls, [
+    ['generation'], ['cancel-area'], ['cancel-point'], ['clear-history'], ['clear-selection'], ['render'],
+  ]);
 });
 
 test('stops point and area selection before reporting completion', () => {
