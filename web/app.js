@@ -1803,6 +1803,7 @@ const cleanRegionHistory=createCleaningRegionHistoryActions({
  cancelAreaSelection:()=>window.scan2cadViewer?.cancelAreaSelection(),
  cancelPointSelection:()=>window.scan2cadViewer?.cancelPointSelection(),
  invalidateReview:invalidateManualRegionReview,renderStrokes:renderCleaningRegionStrokes,
+ reportFinished:()=>report(()=>t("app.module.marking.finished")),
 });
 function resetCleaningRegionsForAsset(){
  cleanRegionHistory.reset($('asset-list')?.value||'');
@@ -2173,13 +2174,12 @@ const startCleaningAreaSelection=createCleaningAreaSelection({
 });
 if($('clean-region-rectangle'))$('clean-region-rectangle').onclick=()=>run(()=>startCleaningAreaSelection('rectangle'));
 if($('clean-region-lasso'))$('clean-region-lasso').onclick=()=>run(()=>startCleaningAreaSelection('lasso'));
-if($('clean-region-stop'))$('clean-region-stop').onclick=()=>{window.scan2cadViewer?.cancelPointSelection();window.scan2cadViewer?.cancelAreaSelection();report(()=>t("app.module.marking.finished"));};
+if($('clean-region-stop'))$('clean-region-stop').onclick=()=>cleanRegionHistory.stop();
 if($('clean-region-undo'))$('clean-region-undo').onclick=undoCleaningRegionStep;
-if($('clean-region-clear'))$('clean-region-clear').onclick=()=>{
- resetCleaningRegionsForAsset();
- if(cleanRegionState.remove.length||cleanRegionState.keep.length)rememberCleaningRegionStep();
- cleanRegionState.remove=[];cleanRegionState.keep=[];invalidateManualRegionReview();renderCleaningRegionStrokes();
-};
+if($('clean-region-clear'))$('clean-region-clear').onclick=()=>cleanRegionHistory.clear(
+ $('asset-list')?.value||'',()=>cleanRegionState.remove.length>0||cleanRegionState.keep.length>0,
+ ()=>{cleanRegionState.remove=[];cleanRegionState.keep=[];}
+);
 if($('clean-clear-exclusions'))$('clean-clear-exclusions').onclick=()=>{clearCleaningExclusions();markCleaningChanged()};
 if($('clean-show-before'))$('clean-show-before').onclick=()=>window.scan2cadViewer?.showFixtureComparison('before');
 if($('clean-show-after'))$('clean-show-after').onclick=()=>window.scan2cadViewer?.showFixtureComparison('after');

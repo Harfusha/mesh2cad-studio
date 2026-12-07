@@ -17,6 +17,7 @@ function fixture(overrides: Partial<CleaningRegionHistoryDependencies> = {}) {
     cancelPointSelection: () => calls.push(['cancel-point']),
     invalidateReview: () => calls.push(['invalidate']),
     renderStrokes: () => calls.push(['render']),
+    reportFinished: () => calls.push(['report-finished']),
     ...overrides,
   });
   return {
@@ -59,4 +60,26 @@ test('renders unchanged state without invalidating when no undo snapshot exists'
   assert.deepEqual(subject.calls, [
     ['switch', 'asset-a'], ['generation'], ['cancel-area'], ['cancel-point'], ['render'], ['undo', 'asset-a'], ['render'],
   ]);
+});
+
+test('clears active asset regions after preserving undo state', () => {
+  const subject = fixture();
+  subject.actions.clear('asset-a', () => true, () => subject.calls.push(['clear-state']));
+  assert.deepEqual(subject.calls, [
+    ['switch', 'asset-a'], ['generation'], ['cancel-area'], ['cancel-point'], ['render'],
+    ['remember', 'asset-a'], ['clear-state'], ['invalidate'], ['render'],
+  ]);
+});
+
+test('does not save empty state as undo before clear', () => {
+  const subject = fixture();
+  subject.actions.clear('asset-a', () => false, () => subject.calls.push(['clear-state']));
+  assert.equal(subject.calls.some(call => call[0] === 'remember'), false);
+  assert.equal(subject.calls.some(call => call[0] === 'clear-state'), true);
+});
+
+test('stops point and area selection before reporting completion', () => {
+  const subject = fixture();
+  subject.actions.stop();
+  assert.deepEqual(subject.calls, [['cancel-point'], ['cancel-area'], ['report-finished']]);
 });
