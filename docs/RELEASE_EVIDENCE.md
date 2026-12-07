@@ -2093,3 +2093,13 @@ On exact source HEAD `ebd85a38051d772ed24b4e736db908d1479f7190`, the read-only w
 - `uv run --locked --no-sync ruff check scan2cad_recovery/audit.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,718 errors across 43 of 199 source files**, down from 1,724 across 44 files at `3ac7438`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Metrology surface-distance boundary added to strict mypy — 2026-12-07 — `a4245a3`
+
+On exact source HEAD `a4245a386d3c34da6919e9ba202aa5f12b347635`, the point-to-mesh distance boundary returns float64 arrays and types the un-stubbed trimesh query result explicitly. SciPy's missing stubs are suppressed only for this module. The indexed/batched query behavior and metrics are unchanged. The module has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/metrology_benchmark.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_metrology_benchmark.py tests/test_heatmap_generator.py`: **31 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/metrology_benchmark.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,712 errors across 42 of 199 source files**, down from 1,718 across 43 files at `ebd85a3`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
