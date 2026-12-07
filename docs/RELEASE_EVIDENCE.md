@@ -2223,3 +2223,13 @@ On exact source HEAD `0d0c3830205d4fab12444f7db4bf862966ddf49c`, shaft and symme
 - `uv run --locked --no-sync ruff check scan2cad_recovery/shaft_geometry.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,611 errors across 30 of 199 source files**, down from 1,623 across 31 files at `961f456`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Tessellated STEP reports added to strict mypy — 2026-12-08 — `2aab780`
+
+On exact source HEAD `2aab7809c9ae1c6fddf1dfc23e1d8a1243890781`, AP242 validation/export reports have a `TypedDict` contract, streamed row writing has a text-stream type, and unavailable OCP/SciPy stubs are ignored only at their imports. Export algorithms, exact mesh round-trip checks and atomic publication are unchanged. The tessellator has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/tessellated_step.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_tessellated_step.py tests/test_tessellated_candidate_validation.py tests/test_dense_open_scan_preservation.py tests/test_open_surface_draft.py`: **63 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/tessellated_step.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,596 errors across 29 of 199 source files**, down from 1,611 across 30 files at `0d0c383`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
