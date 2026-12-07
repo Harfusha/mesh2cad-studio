@@ -2143,3 +2143,13 @@ On exact source HEAD `b651f64c88f26fa36180826e46dd3477de1cf00e`, preview JSON ma
 - `uv run --locked --no-sync ruff check scan2cad_recovery/preview_worker.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,684 errors across 38 of 199 source files**, down from 1,691 across 39 files at `2ab99c4`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Geometric segmenter added to strict mypy — 2026-12-07 — `55d7dd5`
+
+On exact source HEAD `55d7dd5a3781b0ad4993a04f0662f52ba4243509`, the batched plane and cylinder RANSAC helpers have explicit NumPy input/result types, and plane array materialization no longer reuses a list variable. Geometry scoring, sampling, thresholds and fallbacks are unchanged. The module has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/geometric_segmenter.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_geometric_segmenter.py tests/test_plane_ransac_dispatch.py tests/test_cylinder_batch_dispatch.py tests/test_auto_cleaning.py`: **44 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/geometric_segmenter.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,677 errors across 37 of 199 source files**, down from 1,684 across 38 files at `b651f64`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
