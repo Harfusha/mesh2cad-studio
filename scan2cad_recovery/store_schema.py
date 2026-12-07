@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import tempfile
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -60,7 +61,7 @@ CREATE INDEX IF NOT EXISTS idx_photo_annotations_photo ON photo_annotations(proj
 
 
 @contextmanager
-def connect_database(db: Path):
+def connect_database(db: Path) -> Iterator[sqlite3.Connection]:
     with closing(
         sqlite3.connect(db, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
     ) as connection:
@@ -71,7 +72,10 @@ def connect_database(db: Path):
 
 
 def _schema_version(connection: sqlite3.Connection) -> int:
-    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    row = connection.execute("PRAGMA user_version").fetchone()
+    if row is None or not isinstance(row[0], int) or isinstance(row[0], bool):
+        raise RuntimeError("DATABASE_SCHEMA_VERSION_INVALID")
+    version = row[0]
     if version > SCHEMA_VERSION:
         raise RuntimeError("DATABASE_SCHEMA_TOO_NEW")
     return version

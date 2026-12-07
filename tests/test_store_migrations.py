@@ -6,8 +6,28 @@ import sqlite3
 import pytest
 
 from scan2cad_recovery.store import Store
-from scan2cad_recovery.store_schema import SCHEMA_VERSION, migrate_project_store
+from scan2cad_recovery.store_schema import (
+    SCHEMA_VERSION,
+    _schema_version,
+    migrate_project_store,
+)
 pytestmark = pytest.mark.unit
+
+
+def test_schema_version_rejects_invalid_sqlite_value():
+    class Cursor:
+        @staticmethod
+        def fetchone():
+            return ("invalid",)
+
+    class Connection:
+        @staticmethod
+        def execute(query):
+            assert query == "PRAGMA user_version"
+            return Cursor()
+
+    with pytest.raises(RuntimeError, match="DATABASE_SCHEMA_VERSION_INVALID"):
+        _schema_version(Connection())
 
 
 def test_legacy_schema_migration_is_idempotent_and_preserves_rows(tmp_path):
