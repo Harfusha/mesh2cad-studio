@@ -27,11 +27,16 @@ test('viewer wait returns an already registered viewer', async () => {
   assert.equal(await waitForViewer(host), viewer);
 });
 
-test('asset preview waits for viewer registration before calling its API', () => {
+test('asset preview waits for viewer registration before applying its response', () => {
   const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const preview = readFileSync(new URL('../web/app/asset-preview-loader.mts', import.meta.url), 'utf8');
   const viewer = readFileSync(new URL('../web/viewer.ts', import.meta.url), 'utf8');
 
-  assert.match(app, /const viewer=await waitForViewer\(window\);\s*viewer\.setPreview\(doc\);/);
+  assert.match(app, /createAssetPreviewLoader/);
+  assert.match(app, /waitForViewer:\(\)=>waitForViewer\(window\)/);
+  assert.match(preview, /viewer\s*=\s*await deps\.waitForViewer\(\)/);
+  assert.match(preview, /viewer\.setPreview\(document\)/);
+  assert.match(preview, /if \(!isCurrent\(\)\) return null;/);
   assert.match(viewer, /window\.dispatchEvent\(new Event\('scan2cad:viewer-ready'\)\)/);
 });
 

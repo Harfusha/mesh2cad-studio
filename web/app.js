@@ -26,6 +26,7 @@ import { createFrameRegistrationController } from './dist/app/frame-registration
 import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
 import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
 import { createCandidateReviewController } from './dist/app/candidate-review.mjs';
+import { createAssetPreviewLoader } from './dist/app/asset-preview-loader.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -105,6 +106,7 @@ setupDiagnosticsDrawer(document,window);
 setupPcvrControls(document,window);
 const state=createStudioState();
 let candidatePreviewGeneration=0;
+let assetPreviewGeneration=0;
 const candidatePreviewUi=createCandidatePreviewUi({
  element:id=>$(id),button:id=>$(id),bindText,translate:key=>t(key),
  incrementGeneration:()=>++candidatePreviewGeneration,viewer:()=>window.scan2cadViewer,
@@ -112,6 +114,15 @@ const candidatePreviewUi=createCandidatePreviewUi({
  candidateObservedOpenBoundaries:doc=>window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(doc)
 });
 const {setFeedback:setCandidatePreviewFeedback,reset:resetCandidatePreview,begin:beginCandidatePreview,restoreEvidence:restoreCandidatePreviewEvidence}=candidatePreviewUi;
+const loadAssetPreview=createAssetPreviewLoader({
+ projectId:()=>state.project?.id,projectGeneration:()=>projectSelectionGeneration,
+ candidateGeneration:()=>candidateSelectionGeneration,nextPreviewGeneration:()=>++assetPreviewGeneration,
+ previewGeneration:()=>assetPreviewGeneration,cleaningGeneration:()=>cleanGeneration,
+ selectedAssetId:()=>$('asset-list')?.value,invalidateCleaningReview,resetCleaningRegions:resetCleaningRegionsForAsset,
+ requestPreview:path=>api(path),waitForViewer:()=>waitForViewer(window),
+ renderCleaningRegions:renderCleaningRegionStrokes,
+ missingSelectionError:()=>localizedError(()=>(t("copy.choose.a.scan.first")))
+});
 const errorCopy=createErrorCopy({t,getIntlLocale});
 const cleaningUnits=createCleaningUnits({t,localizedError});
 // shortcut: viewer still consumes this global; remove when viewer becomes an ES module.
@@ -189,7 +200,6 @@ const setWizardStep=createWorkflowStepNavigator({
 syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
-let assetPreviewGeneration=0;
 window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
@@ -757,21 +767,6 @@ $('scan-view-load').onclick=()=>run(async()=>{
  if(!await loadAssetPreview(state.asset.asset_id))return;
  report(()=>t("app.module.scan.preview")+window.scan2cadViewer.displayedCount+t("app.module.points.dimensions.are.approximate"));
 });
-async function loadAssetPreview(assetId, options={}){
- if(!state.project||!assetId)throw localizedError(()=>(t("copy.choose.a.scan.first")));
- const projectId=state.project.id,projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
- const previewGeneration=++assetPreviewGeneration;
- if(!options.cleaning)invalidateCleaningReview();
- if(assetId===$('asset-list')?.value)resetCleaningRegionsForAsset();
- const doc=await api(`/projects/${projectId}/assets/${assetId}/preview?max_points=3000${options.cleaning?'&scan_frame=true':''}`);
- if(previewGeneration!==assetPreviewGeneration||state.project?.id!==projectId||
-  projectSelectionGeneration!==projectGeneration||candidateSelectionGeneration!==candidateGeneration)return null;
- if(options.generation!==undefined&&options.generation!==cleanGeneration)return null;
-  const viewer=await waitForViewer(window);
-  viewer.setPreview(doc);
- if(assetId===$('asset-list')?.value)renderCleaningRegionStrokes();
- return doc;
-}
 const createProject=createProjectCreator({
  opening:projectOpeningState,creating:{get pending(){return projectCreatePending;},set pending(value){projectCreatePending=value;}},
  projects:()=>state.projects,createProjectRequest:name=>api('/projects','POST',{name},false,20_000),

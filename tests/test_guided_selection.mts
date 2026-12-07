@@ -11,6 +11,7 @@ import {
 } from "../web/dist/app/candidate-preview.mjs";
 import { createCandidatePreviewUi } from "../web/app/candidate-preview-ui.mts";
 import { createCandidateReviewController } from "../web/app/candidate-review.mts";
+import { createAssetPreviewLoader } from "../web/app/asset-preview-loader.mts";
 
 interface Candidate {
   candidate_id: string;
@@ -45,6 +46,7 @@ interface CandidateErrorCopy {
 interface GuidedContext {
   createCandidatePreviewUi: typeof createCandidatePreviewUi;
   createCandidateReviewController: typeof createCandidateReviewController;
+  createAssetPreviewLoader: typeof createAssetPreviewLoader;
   $(id: string): MockNode;
   api(path: string): Promise<unknown>;
   state: { project: Project; candidate: Candidate | { candidate_id: string } | null };
@@ -52,6 +54,11 @@ interface GuidedContext {
   candidateSelectionGeneration: number;
   savedProjectGeneration: number;
   candidatePreviewGeneration: number;
+  cleaningGeneration: number;
+  invalidateCleaningReview(): void;
+  resetCleaningRegionsForAsset(): void;
+  renderCleaningRegionStrokes(): void;
+  localizedError(render: () => string): Error;
   errorCopy: CandidateErrorCopy;
   window: {
     scan2cadViewer: Record<string, (value?: unknown) => void> & CandidatePreviewViewer;
@@ -134,12 +141,17 @@ function fixture(api: Api): Fixture {
     metrologyStatusLabel: () => "Unverified",
   };
   const context = {
-    $, api, errorCopy, createCandidatePreviewUi, createCandidateReviewController,
+    $, api, errorCopy, createCandidatePreviewUi, createCandidateReviewController, createAssetPreviewLoader,
     state: { project: { id: "project-a", revision: 3, assets: [] }, candidate: null as GuidedContext["state"]["candidate"] },
     projectSelectionGeneration: 1,
     candidateSelectionGeneration: 1,
     savedProjectGeneration: 1,
     candidatePreviewGeneration: 0,
+    cleaningGeneration: 1,
+    invalidateCleaningReview: (): void => record("invalidateCleaningReview"),
+    resetCleaningRegionsForAsset: (): void => record("resetCleaningRegionsForAsset"),
+    renderCleaningRegionStrokes: (): void => record("renderCleaningRegionStrokes"),
+    localizedError: (render: () => string) => new Error(render()),
     console: { warn() {} },
     waitForViewer: async (target: GuidedContext['window']) => target.scan2cadViewer,
     t: (key: string): string => key,
