@@ -14,6 +14,7 @@ def test_studio_exposes_hash_bound_copilot_review_actions():
     root = Path(__file__).resolve().parents[1]
     html = (root / "web" / "index.html").read_text(encoding="utf-8")
     script = (root / "web" / "app.ts").read_text(encoding="utf-8")
+    message_actions = (root / "web" / "app" / "copilot-message-actions.mts").read_text(encoding="utf-8")
     preview_source = (root / "web" / "app" / "copilot-change-preview.mts").read_text(encoding="utf-8")
     actions_source = (root / "web" / "app" / "copilot-change-actions.mts").read_text(encoding="utf-8")
 
@@ -21,7 +22,8 @@ def test_studio_exposes_hash_bound_copilot_review_actions():
     assert 'id="copilot-change-diff"' in html
     assert 'id="copilot-change-confirm"' in html
     assert 'id="copilot-change-reject"' in html
-    assert "res.action === 'PROPOSAL'" in script
+    assert "./app/copilot-message-actions.mjs" in script
+    assert 'response.action === "PROPOSAL"' in message_actions
     assert "proposal_sha256: pending.proposalSha256" in actions_source
     assert "confirmed: true" in actions_source
     assert "copilot-change-preview.mjs" in script

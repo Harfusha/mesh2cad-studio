@@ -223,7 +223,7 @@ class ReconstructionResultQualityTests(unittest.TestCase):
         self.assertIn("expected_revision: deps.revision()", confirmation)
         self.assertIn("$('candidate-confirm')", source)
         self.assertIn("`${path}/validate`", review)
-        self.assertIn("document['result_assessment'] = validation['result_assessment'] ?? null", review)
+        self.assertIn("document['result_assessment'] = record(validation['result_assessment'])", review)
         self.assertIn("candidate.result_assessment = resultAssessment", confirmation)
         self.assertIn("deps.renderCandidate(candidate);", confirmation)
 
@@ -237,15 +237,15 @@ class ReconstructionResultQualityTests(unittest.TestCase):
         ui_path = Path(__file__).resolve().parents[1] / "web" / "app" / "candidate-review.mts"
         source = ui_path.read_text(encoding="utf-8")
 
-        self.assertIn("document['result_assessment'] = validation['result_assessment'] ?? null", source)
+        self.assertIn("document['result_assessment'] = record(validation['result_assessment'])", source)
 
     def test_candidate_ui_keeps_geometry_validation_and_approval_states_distinct(self):
-        ui_path = Path(__file__).resolve().parents[1] / "web" / "app.ts"
+        ui_path = Path(__file__).resolve().parents[1] / "web" / "app" / "candidate-result.mts"
         source = ui_path.read_text(encoding="utf-8")
 
-        geometry_start = source.index("const geometryLabel=")
-        validation_start = source.index("const validationLabel=", geometry_start)
-        approval_start = source.index("const approvalLabel=", validation_start)
+        geometry_start = source.index("const geometryLabel")
+        validation_start = source.index("const validationLabel", geometry_start)
+        approval_start = source.index("const approvalLabel", validation_start)
         for status in (
             "VALID_BREP", "OPEN_SURFACE", "INSUFFICIENT_DATA", "AMBIGUOUS",
             "FAILED", "REVIEW_REQUIRED",
@@ -257,7 +257,7 @@ class ReconstructionResultQualityTests(unittest.TestCase):
                 self.assertIn(status, source[validation_start:approval_start])
 
         self.assertIn(
-            "assessment?.geometry_status==='VALID_BREP'&&assessment.validation_status==='VALID'&&assessment.transport_status==='STEP_ROUNDTRIP_VALID'",
+            "assessment?.['geometry_status'] === 'VALID_BREP'\n    && assessment['validation_status'] === 'VALID'\n    && assessment['transport_status'] === 'STEP_ROUNDTRIP_VALID'",
             source,
         )
         self.assertIn("app.renderCandidate.cannot.be.approved.as.a.brep.solid", source)
