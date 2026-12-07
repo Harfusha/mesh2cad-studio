@@ -1,11 +1,13 @@
 """Deterministic L-bracket geometry proposal (§RE-002)."""
 
 from __future__ import annotations
+from typing import Any
+
 import numpy as np
 from .geometry import GeometryError
 
 
-def bracket_proposal(points_mm: np.ndarray) -> dict:
+def bracket_proposal(points_mm: np.ndarray) -> dict[str, Any]:
     p = np.asarray(points_mm, dtype=np.float64)
     if p.ndim != 2 or p.shape[1] != 3 or not np.isfinite(p).all():
         raise GeometryError("INVALID_BRACKET_POINTS")
