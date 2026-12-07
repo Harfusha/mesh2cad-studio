@@ -2113,3 +2113,13 @@ On exact source HEAD `f0a10db21f1435521f7335e343fab29bf71885cb`, seven unit-vect
 - `uv run --locked --no-sync ruff check scan2cad_recovery/metrology_report.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,705 errors across 41 of 199 source files**, down from 1,712 across 42 files at `a4245a3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Triangle distance helpers added to strict mypy — 2026-12-07 — `251d77d`
+
+On exact source HEAD `251d77d513aab7bb26ee52744fbb112f2db9feae`, the batched NumPy dot helper has an explicit signature, and the bounded spatial-index query result is typed at the dynamic SciPy boundary. Candidate-count preflight and Rust/Python fallback behavior are unchanged. The module has a dedicated strict CI gate.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/triangle_distance.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/regression/test_point_triangle_deviation.py tests/test_closest_surface_precision.py tests/test_triangle_distance_rust_sensitivity.py tests/test_point_triangle_rust.py`: **47 passed, 1 skipped**; the skip requires a candidate Rust DLL that was not supplied. One existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/triangle_distance.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,698 errors across 40 of 199 source files**, down from 1,705 across 41 files at `f0a10db`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
