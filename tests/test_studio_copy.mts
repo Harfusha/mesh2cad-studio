@@ -18,9 +18,10 @@ const app = readFileSync(path.resolve("web/app.js"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
 const multiscanUploader = readFileSync(path.resolve("web/app/multiscan-uploader.mts"), "utf8");
 const cleaningSectorReview = readFileSync(path.resolve("web/app/cleaning-sector-review.mts"), "utf8");
+const proExportHub = readFileSync(path.resolve("web/app/pro-export-hub.mts"), "utf8");
 const wizardDownloadOptions = readFileSync(path.resolve("web/app/wizard-download-options.mts"), "utf8");
 const candidateResultRenderer = readFileSync(path.resolve("web/app/candidate-result.mts"), "utf8");
-const studioApplication = `${app}\n${multiscanCapability}\n${cleaningSectorReview}\n${wizardDownloadOptions}`;
+const studioApplication = `${app}\n${multiscanCapability}\n${cleaningSectorReview}\n${wizardDownloadOptions}\n${proExportHub}`;
 const singleScanUploader = readFileSync(path.resolve("web/app/scan-file-uploader.mts"), "utf8");
 const singleScanWorkflow = readFileSync(path.resolve("web/app/scan-upload-workflow.mts"), "utf8");
 const messages = require("../web/dist/app/locales/messages.js") as {
@@ -75,8 +76,8 @@ test('unsupported mass and manufacturing metrics stay out of the export panel', 
   assert.doesNotMatch(studio, /hub-export-gcode|CNC & 3D G-kód/);
   assert.doesNotMatch(app, /hub-export-gcode|model\.gcode/);
   assert.doesNotMatch(app, /metric-dfm-badge|metric-overhangs|metric-mass/);
-  assert.match(app, /validation\?\.status==='VALID'/);
-  assert.match(app, /validation\?\.volume_mm3/);
+  assert.match(proExportHub, /validation\?\.\['status'\] === 'VALID'/);
+  assert.match(proExportHub, /validation\?\.\['volume_mm3'\]/);
   assert.doesNotMatch(app, /dx\*dy\*dz\*0\.45/);
 });
 
@@ -89,8 +90,8 @@ test('export hub offers candidate-bound Auto-Tune only through explicit review',
   assert.match(studio, /id="cad-autotune"/);
   assert.match(app, /cad\/autotune`,'POST',\{candidate_id:candidateId,expected_revision:expectedRevision\}/);
   assert.match(app, /showCopilotChangePreview\(preview,t\("app.module.auto.tune.estimated.rms.mm.points.this.is"/);
-  assert.match(app, /meshLoader=Boolean\(arts\['model\.mesh\.py'\]\)/);
-  assert.match(app, /compileButton\.disabled=scriptBuildPending\|\|!pyArt\|\|meshLoader/);
+  assert.match(proExportHub, /const meshScript = asArtifact\(artifacts\['model\.mesh\.py'\]\)/);
+  assert.match(proExportHub, /compileButton\.disabled = deps\.scriptBuildPending\(\) \|\| !pythonScript \|\| Boolean\(meshScript\)/);
   assert.match(localizedCopy('app.updateProExportHub.this.file.loads.a.triangle.mesh.it.is'), /nejde o parametrický CAD model/);
   assert.doesNotMatch(app, /FreeCAD \/ CadQuery Python skript byl zkopírován|Parametrický kód byl zkopírován/);
 });
@@ -166,7 +167,7 @@ test('upload and code compilation guard every awaited result with the captured s
   assert.match(singleScanUploader, /`\/projects\/\$\{projectSnapshot\.id\}\/upload\?expected_revision=\$\{expectedRevision\}/);
   assert.match(singleScanUploader, /if \(!input\.isCurrent\(\)\) return null;/);
   assert.match(app, /candidateSelectionGeneration===candidateGeneration/);
-  assert.match(app, /state\.candidate\?\.candidate_id===recDoc\.candidate_id/);
+  assert.match(proExportHub, /deps\.candidateId\(\) === candidateId/);
 });
 
 test('scale step explains the scan based draft without promising automatic measurements', () => {

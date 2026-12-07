@@ -23,6 +23,7 @@ import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-res
 import { createStudioState } from './dist/app/studio-state.mjs';
 import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
 import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
+import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -1833,95 +1834,15 @@ function renderWizardDownloads(recDoc) {
  updateProExportHub(recDoc);
 }
 
-function updateProExportHub(recDoc){
- const hub=$('pro-export-hub');
- if(!hub||!recDoc)return;
- const generation=++exportHubGeneration;
- hub.hidden=false;
- const pid=state.project?.id;
- const arts=recDoc.artifacts||{};
- let ext='—',volStr='—';
- const bounds=recDoc.validation?.bounds||recDoc.cad_ir?.bounds;
- if(bounds&&Array.isArray(bounds.min)&&Array.isArray(bounds.max)){
-  const dx=Math.abs(bounds.max[0]-bounds.min[0]);
-  const dy=Math.abs(bounds.max[1]-bounds.min[1]);
-  const dz=Math.abs(bounds.max[2]-bounds.min[2]);
-  ext=`${dx.toFixed(1)} × ${dy.toFixed(1)} × ${dz.toFixed(1)} mm`;
- }
- const measuredVolumeMm3=Number(recDoc.validation?.volume_mm3);
- if(recDoc.validation?.status==='VALID'&&Number.isFinite(measuredVolumeMm3)&&measuredVolumeMm3>0){
-  volStr=`${(measuredVolumeMm3/1000).toFixed(2)} cm³`;
- }
- if($('metric-extents'))bindText($('metric-extents'),()=>ext);
- if($('metric-volume'))bindText($('metric-volume'),()=>volStr);
- if($('hub-export-step')){
-  const stepArt=arts['model.step'];
-  $('hub-export-step').disabled=!stepArt;
-  $('hub-export-step').onclick=()=>{
-   if(stepArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${stepArt.id}`,'model.step',stepArt.sha256,true);
-  };
- }
- if($('hub-export-stl')){
-  const stlArt=arts['model.stl'];
-  $('hub-export-stl').disabled=!stlArt;
-  $('hub-export-stl').onclick=()=>{
-   if(stlArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${stlArt.id}`,'model.stl',stlArt.sha256,true);
-  };
- }
- if($('hub-export-dxf')){
-  $('hub-export-dxf').disabled=isOpenSurfaceCandidate(recDoc);
-  $('hub-export-dxf').onclick=()=>{
-   if(pid&&recDoc.candidate_id)downloadFileFromUrl(`/api/v1/projects/${pid}/cad/candidates/${recDoc.candidate_id}/dxf`,'model.dxf');
-  };
- }
- if($('hub-export-script')){
-  const pyArt=arts['model.mesh.py']||arts['model.py'];
-  const scriptFilename=arts['model.mesh.py']?'model.mesh.py':'model.py';
-   const meshLoader=Boolean(arts['model.mesh.py']);
-   const compileButton=$('hub-compile-script');
-   if(compileButton){
-    compileButton.disabled=scriptBuildPending||!pyArt||meshLoader;
-    bindAttribute(compileButton,"title",()=>meshLoader
-     ?t("app.updateProExportHub.this.file.only.loads.a.mesh.it.cannot")
-     :t("app.updateProExportHub.run.a.supported.cad.script.and.create.a"));
-   }
-   const editor=$('hub-code-editor');
-   if(editor)bindAttribute(editor,"placeholder",()=>meshLoader
-    ?t("app.updateProExportHub.this.file.loads.a.triangle.mesh.it.is")
-    :t("app.updateProExportHub.the.candidate.s.python.file.will.load.here"));
-  $('hub-export-script').disabled=!pyArt;
-  $('hub-export-script').onclick=()=>{
-   if(pyArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,scriptFilename,pyArt.sha256,true);
-  };
- }
- if($('hub-copy-script')){
-  const pyArt=arts['model.mesh.py']||arts['model.py'];
-  $('hub-copy-script').disabled=!pyArt;
-  if(!pyArt&&$('hub-code-editor')){
-   $('hub-code-editor').value='';$('hub-code-editor').dataset.candidateId=recDoc.candidate_id||'';
-  }
-  if($('hub-code-editor')&&pyArt&&pid){
-   $('hub-code-editor').value='';$('hub-code-editor').dataset.candidateId=recDoc.candidate_id||'';
-   fetch(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,{credentials:'same-origin'})
-    .then(r=>r.ok?r.text():'')
-    .then(text=>{if(text&&generation===exportHubGeneration&&state.project?.id===pid&&state.candidate?.candidate_id===recDoc.candidate_id&&$('hub-code-editor')&&!$('hub-code-editor').value)$('hub-code-editor').value=text})
-    .catch(()=>{});
-  }
-  $('hub-copy-script').onclick=async()=>{
-   if(!pyArt||!pid)return;
-   try{
-    const res=await fetch(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,{credentials:'same-origin'});
-    if(!res.ok)throw Error(`HTTP ${res.status}`);
-    const text=await res.text();
-    await navigator.clipboard.writeText(text);
-    const btn=$('hub-copy-script').querySelector('[data-i18n]')||$('hub-copy-script');
-    bindText(btn,()=>t("app.updateProExportHub.copied"));
-    setTimeout(()=>{bindText(btn,()=>t("ui.hub-copy-script.copy.python"))},2000);
-    report(()=>t("app.updateProExportHub.the.candidate.s.python.file.was.copied.to"));
-   }catch(err){report(()=>t("app.updateProExportHub.copy.failed",{p1:err.message}))}
-  };
- }
-}
+const updateProExportHub=createProExportHubUpdater({
+ element:id=>$(id),button:id=>$(id),editor:()=>$('hub-code-editor'),
+ projectId:()=>state.project?.id,candidateId:()=>state.candidate?.candidate_id,
+ nextGeneration:()=>++exportHubGeneration,generation:()=>exportHubGeneration,
+ scriptBuildPending:()=>scriptBuildPending,isOpenSurfaceCandidate,
+ download:downloadFileFromUrl,fetch:(url,init)=>fetch(url,init),
+ writeClipboard:text=>navigator.clipboard.writeText(text),setTimeout:(callback,delay)=>window.setTimeout(callback,delay),
+ bindText,bindAttribute,translate:(key,values)=>t(key,values),report
+});
 
 if ($('hub-compile-script')) {
  $('hub-compile-script').onclick = () => {
