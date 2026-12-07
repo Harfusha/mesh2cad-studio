@@ -882,11 +882,6 @@ const candidateLibraryActions=createCandidateLibraryActions({
 });
  $('load-exports').onclick=()=>run(candidateLibraryActions.loadExports);
 $('refresh-candidates').onclick=()=>run(candidateLibraryActions.refreshCandidates);
-const candidateAutotuneAction=createCandidateAutotuneAction({
- currentProjectId:()=>state.project?.id??null,selectedCandidateId:()=>$('candidate-list')?.value??null,
- currentCandidate:()=>state.candidate,projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
- revision,updateRevision,api,showChangePreview:showCopilotChangePreview,report,translate:(key,values)=>t(key,values),localizedError,
-});
 $('cad-autotune').onclick=()=>run(candidateAutotuneAction);
 $('candidate-list').onchange=()=>{
  candidateSelectionGeneration++;
@@ -1732,6 +1727,11 @@ const showCopilotChangePreview = createCopilotChangePreviewRenderer({
  document, element: id => $(id), bindText, translate: (key,values) => t(key,values),
  formatValue: copilotDisplayValue, currentProjectId: () => state.project.id,
  setPending: proposal => { pendingCopilotChange = proposal; },
+});
+const candidateAutotuneAction=createCandidateAutotuneAction({
+ currentProjectId:()=>state.project?.id??null,selectedCandidateId:()=>$('candidate-list')?.value??null,
+ currentCandidate:()=>state.candidate,projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
+ revision,updateRevision,api,showChangePreview:showCopilotChangePreview,report,translate:(key,values)=>t(key,values),localizedError,
 });
 const copilotChangeActions = createCopilotChangeActions({
  getPending: () => pendingCopilotChange,

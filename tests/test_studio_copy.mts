@@ -92,6 +92,7 @@ test('export hub offers candidate-bound Auto-Tune only through explicit review',
   assert.doesNotMatch(app, /hub-autotune-script/);
   assert.match(studio, /id="cad-autotune"/);
   assert.match(app, /createCandidateAutotuneAction/);
+  assert.ok(app.indexOf("const candidateAutotuneAction=") > app.indexOf("const showCopilotChangePreview ="));
   assert.match(candidateAutotuneAction, /cad_ir\?\.family !== "PLATE_FOUR_HOLES"/);
   assert.match(candidateAutotuneAction, /showChangePreview/);
   assert.match(proExportHub, /const meshScript = asArtifact\(artifacts\['model\.mesh\.py'\]\)/);
