@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import cadquery as cq
 import numpy as np
@@ -257,7 +257,8 @@ def reconstruct_generic_brep(
                     .close()
                     .extrude(height)
                 )
-                if extruded.val().isValid() and extruded.val().Volume() > 0:
+                extruded_shape = cast(cq.Shape, extruded.val())
+                if extruded_shape.isValid() and extruded_shape.Volume() > 0:
                     cq_result = extruded
                     is_solid = True
         except Exception:
@@ -316,7 +317,8 @@ def reconstruct_generic_brep(
                     .translate((axis_pt[0], axis_pt[1], axis_pt[2] - length * 0.5))
                 )
                 cut_attempt = cq_result.cut(cutter)
-                if cut_attempt.val().isValid() and cut_attempt.val().Volume() > 0:
+                cut_shape = cast(cq.Shape, cut_attempt.val())
+                if cut_shape.isValid() and cut_shape.Volume() > 0:
                     cq_result = cut_attempt
                     cylinders_cut += 1
             except Exception:
@@ -333,6 +335,7 @@ def reconstruct_generic_brep(
         if tmp_path.is_file():
             tmp_path.unlink()
 
+    result_shape = cast(cq.Shape, cq_result.val())
     return {
         "success": True,
         "workplane": cq_result,
@@ -343,8 +346,8 @@ def reconstruct_generic_brep(
         "planes_count": len(planes),
         "cylinders_count": len(cylinders),
         "cylinders_cut": cylinders_cut,
-        "volume_mm3": float(cq_result.val().Volume()),
-        "surface_area_mm2": float(cq_result.val().Area()),
+        "volume_mm3": float(result_shape.Volume()),
+        "surface_area_mm2": float(result_shape.Area()),
         "step_bytes": step_bytes,
         "reconstruction_mode": "GENERIC_BOUNDARY_BREP",
     }
