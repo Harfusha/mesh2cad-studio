@@ -1957,6 +1957,16 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Semantic STEP PMI added to strict mypy — 2026-12-08 — `c777329`
+
+On exact source HEAD `c777329fbf0c07c5e94f65eb0f691e714822ccb2`, STEP import results are narrowed to a CadQuery `Shape` before solid operations, measurement payloads are explicitly narrowed after the existing exact numeric-type check, and expected PMI round-trip values have a concrete tuple type. OCP lacks published Python typing metadata, so ignores are limited to its two imports. PMI entity selection, units, validation and round-trip checks are unchanged. The module now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/semantic_step_pmi.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_step_pmi_exporter.py tests/test_step_pmi_llm.py`: **18 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/semantic_step_pmi.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,570 errors across 27 of 199 source files**, down from 1,584 across 28 files at `f5aabff`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
 
 On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
