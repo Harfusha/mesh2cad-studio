@@ -308,12 +308,10 @@ test('main scan flow does not expose an internal asset hash', () => {
 });
 
 test('download cards are keyboard-accessible actions', () => {
-  const start = app.indexOf('function renderWizardDownloads(recDoc) {');
-  const end = app.indexOf("if ($('wizard-new-scan-btn'))", start);
-  const renderer = app.slice(start, end);
-  assert.match(renderer, /document\.createElement\('button'\)/);
-  assert.match(renderer, /card\.type = 'button'/);
-  assert.match(renderer, /bindAttribute\(card,'aria-label',it\.title\)/);
+  assert.match(app, /createWizardDownloadRenderer/);
+  assert.match(wizardDownloadOptions, /createElement\("button"\)/);
+  assert.match(wizardDownloadOptions, /card\.type = "button"/);
+  assert.match(wizardDownloadOptions, /bindAttribute\(card, "aria-label", item\.title\)/);
 });
 
 test('Studio declares its own favicon instead of requesting a missing file', () => {

@@ -56,7 +56,7 @@ import { createProjectRevisionController } from './dist/app/project-revision.mjs
 import { createApiClient } from './dist/app/api-client.mjs';
 import { createStudioStageSynchronizer } from './dist/app/studio-stage-sync.mjs';
 import { createMultiscanCapabilityChecker } from './dist/app/multiscan-capability.mjs';
-import { createWizardDownloadOptions } from './dist/app/wizard-download-options.mjs';
+import { createWizardDownloadRenderer } from './dist/app/wizard-download-options.mjs';
 import { createProjectListController } from './dist/app/project-list-controller.mjs';
 import { createProjectOverviewRenderer } from './dist/app/project-overview.mjs';
 import { createProjectChoiceLabeler } from './dist/app/project-choice.mjs';
@@ -107,6 +107,12 @@ setupStudioNavigation(document,window);
 setupDiagnosticsDrawer(document,window);
 setupPcvrControls(document,window);
 const state=createStudioState();
+const renderWizardDownloads=createWizardDownloadRenderer({
+ document,grid:()=>$('wizard-downloads-grid'),projectId:()=>state.project.id,
+ openSurface:isOpenSurfaceCandidate,translate:key=>t(key),bindText,bindAttribute,
+ download:(url,filename,sha256,integrityRequired)=>downloadFileFromUrl(url,filename,sha256,integrityRequired),
+ updateProExportHub:candidate=>updateProExportHub(candidate)
+});
 let candidatePreviewGeneration=0;
 let assetPreviewGeneration=0;
 const candidatePreviewUi=createCandidatePreviewUi({
@@ -1743,55 +1749,6 @@ function setWizardResultCopy(recDoc){
  const deviation=recDoc.validation?.simplification_deviation?.max_mm;
  bindText($('wizard-success-desc'),()=>copy().description+
   (Number.isFinite(deviation)?t("app.setWizardResultCopy.mesh.simplification.the.maximum.sampled.deviation.is.an",{p1:deviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):''));
-}
-
-function renderWizardDownloads(recDoc) {
- const grid = $('wizard-downloads-grid');
- if (!grid) return;
- grid.replaceChildren();
- const otherFormats = document.createElement('details');
- otherFormats.className = 'export-formats';
- otherFormats.id = 'wizard-other-downloads';
- const formatLabel = document.createElement('summary');
- bindText(formatLabel,()=>t('review.otherFormats'));
- const formatList = document.createElement('div');
- formatList.className = 'export-format-list';
- otherFormats.append(formatLabel,formatList);
- const items=createWizardDownloadOptions({
-  projectId:state.project.id,candidateId:recDoc.candidate_id,artifacts:recDoc.artifacts,
-  openSurface:isOpenSurfaceCandidate(recDoc),translate:key=>t(key),
- });
-
- for (const it of items) {
-  if (!it.url) continue;
-  const card = document.createElement('button');
-  card.type = 'button';
-  card.className = 'dl-card';
-  bindAttribute(card,'aria-label',it.title);
-  if (it.primary) {
-   card.classList.add('is-primary');
-  }
-  const icon = document.createElement('div');
-  icon.className = 'dl-icon';
-  icon.setAttribute('aria-hidden','true');
-  bindText(icon,()=>it.icon);
-  const content = document.createElement('div');
-  const title = document.createElement('div');
-  title.className = 'dl-title';
-  bindText(title,it.title);
-  const description = document.createElement('div');
-  description.className = 'dl-desc';
-  bindText(description,it.desc);
-  content.append(title, description);
-  card.append(icon, content);
-  card.onclick = () => downloadFileFromUrl(it.url, it.filename, it.sha256, it.integrityRequired);
-  (it.primary ? grid : formatList).appendChild(card);
- }
- if(formatList.childElementCount){
-  otherFormats.open=!grid.querySelector('.is-primary');
-  grid.appendChild(otherFormats);
- }
- updateProExportHub(recDoc);
 }
 
 const updateProExportHub=createProExportHubUpdater({

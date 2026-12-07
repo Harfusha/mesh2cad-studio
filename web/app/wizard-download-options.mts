@@ -117,3 +117,69 @@ export function createWizardDownloadOptions(input: WizardDownloadOptionsInput): 
 
   return items.filter(item => item.url.length > 0 && !(input.openSurface && item.icon === "DXF"));
 }
+
+export interface WizardDownloadRendererDependencies {
+  document: Pick<Document, "createElement">;
+  grid(): HTMLElement | null;
+  projectId(): string;
+  openSurface(candidate: unknown): boolean;
+  translate(key: string): string;
+  bindText(element: Element | null, render: () => string): unknown;
+  bindAttribute(element: Element | null, name: string, render: () => string): unknown;
+  download(url: string, filename: string, sha256: string | undefined, integrityRequired: boolean): void;
+  updateProExportHub(candidate: unknown): void;
+}
+
+export function createWizardDownloadRenderer(deps: WizardDownloadRendererDependencies) {
+  return function renderWizardDownloads(value: unknown): void {
+    const grid = deps.grid();
+    if (!grid) return;
+    const candidate = readRecord(value);
+    const candidateId = candidate["candidate_id"];
+    if (typeof candidateId !== "string" || candidateId.length === 0) {
+      throw new TypeError("Wizard download candidate is missing its ID.");
+    }
+    grid.replaceChildren();
+    const otherFormats = deps.document.createElement("details") as HTMLDetailsElement;
+    otherFormats.className = "export-formats";
+    otherFormats.id = "wizard-other-downloads";
+    const formatLabel = deps.document.createElement("summary");
+    deps.bindText(formatLabel, () => deps.translate("review.otherFormats"));
+    const formatList = deps.document.createElement("div");
+    formatList.className = "export-format-list";
+    otherFormats.append(formatLabel, formatList);
+    const items = createWizardDownloadOptions({
+      projectId: deps.projectId(), candidateId, artifacts: candidate["artifacts"],
+      openSurface: deps.openSurface(candidate), translate: key => deps.translate(key),
+    });
+
+    for (const item of items) {
+      if (!item.url) continue;
+      const card = deps.document.createElement("button") as HTMLButtonElement;
+      card.type = "button";
+      card.className = "dl-card";
+      deps.bindAttribute(card, "aria-label", item.title);
+      if (item.primary) card.classList.add("is-primary");
+      const icon = deps.document.createElement("div");
+      icon.className = "dl-icon";
+      icon.setAttribute("aria-hidden", "true");
+      deps.bindText(icon, () => item.icon);
+      const content = deps.document.createElement("div");
+      const title = deps.document.createElement("div");
+      title.className = "dl-title";
+      deps.bindText(title, item.title);
+      const description = deps.document.createElement("div");
+      description.className = "dl-desc";
+      deps.bindText(description, item.desc);
+      content.append(title, description);
+      card.append(icon, content);
+      card.onclick = () => deps.download(item.url, item.filename, item.sha256, item.integrityRequired);
+      (item.primary ? grid : formatList).appendChild(card);
+    }
+    if (formatList.childElementCount > 0) {
+      otherFormats.open = !grid.querySelector(".is-primary");
+      grid.appendChild(otherFormats);
+    }
+    deps.updateProExportHub(candidate);
+  };
+}
