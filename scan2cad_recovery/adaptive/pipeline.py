@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 import numpy as np
-import scipy.spatial
+import scipy.spatial  # type: ignore[import-untyped]
 
 from .backends.cad_backends import (
     InverseRenderingOptimizerBackend,
@@ -988,7 +988,7 @@ class AdaptiveReconstructionPipeline:
                 )
                 continue
 
-            req_params = (
+            req_params: dict[str, Any] = (
                 {"resolution": 36, "local_refinement": True}
                 if selected_action == ActionKind.REFINE_LOCAL.value
                 else {}
@@ -1066,6 +1066,7 @@ class AdaptiveReconstructionPipeline:
                         )
                     )
                     if is_regression:
+                        assert best_prior is not None
                         cand.validation_status = "REJECTED"
                         cand.export_approved = False
                         diagnostics["rollbacks"] = (
