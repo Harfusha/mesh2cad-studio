@@ -65,6 +65,13 @@ class PlateParameters(TypedDict):
     pitch_y: float
 
 
+class PlateQuality(TypedDict):
+    hole_circles: list[HoleCircle]
+    point_count: int
+    bounds_min_mm: list[float]
+    bounds_max_mm: list[float]
+
+
 class PlateProposal(TypedDict):
     status: Literal["REVIEW_REQUIRED"]
     frame_id: Literal["PART_LOCAL"]
@@ -74,7 +81,7 @@ class PlateProposal(TypedDict):
     uncertainty: dict[str, str]
     topology: Literal["FOUR_THROUGH_HOLES_HYPOTHESIS"]
     warnings: list[str]
-    quality: dict[str, object]
+    quality: PlateQuality
 
 
 def fit_circle_2d(points_mm: np.ndarray) -> CircleFit:

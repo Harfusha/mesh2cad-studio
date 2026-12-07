@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                 "bounds": {"min": b_min.tolist(), "max": b_max.tolist()},
             }
         else:
-            proposal = plate_proposal(values)
+            proposal = dict(plate_proposal(values))
         proposal["sampling_provenance"] = sample
         proposal["source_frame_id"] = "PART_LOCAL" if reg else "SCAN_CALIBRATED"
         # Input geometry is NEVER automatically accepted as an approved CAD.

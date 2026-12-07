@@ -422,8 +422,8 @@ def validate_physical_acceptance_dataset(
                         if diff > limit:
                             pass_scenario = False
             else:
-                proposal = plate_proposal(pts)
-                recon = proposal["parameters"]
+                proposal = dict(plate_proposal(pts))
+                recon = dict(proposal["parameters"])
                 for key in (
                     "length",
                     "width",
