@@ -1406,3 +1406,21 @@ These are local synthetic/project tests, not Unity player, headset or physical s
 On exact source HEAD `6545dc938fe613dd7abf3a50963305cc9d90658d`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,086 errors across 95 of 199 source files**. This is down from 2,183 errors across 98 files at `0a378c1`; selected CI coverage remains partial.
 
 Largest remaining groups remain `mcp_server.py` (342), `api.py` (184), `scan_cleaning.py` (165), `smart_cad_engine.py` (95), `cad_worker.py` (91), `multiscan_workflow.py` (90), and `general_reconstruction.py` (80). No report artifact was added to Git.
+
+## Quest dense preview added to strict mypy — 2026-12-07 — `8fdcd0e`
+
+On exact source HEAD `8fdcd0ee840c50795350a773ed17c199fc191faf`, the dense Quest stereo preview now uses explicit JSON mapping types, a typed result mapping, and a separately named voxel-deduplication index. Two narrow OpenCV stub gaps are ignored; runtime behavior is unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/quest_dense_preview.py`: **passed**.
+- Updated CI mypy command: **passed**, reporting 71 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_dense_preview.py tests/test_quest_live.py tests/test_quest_geometry.py`: **47 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/quest_dense_preview.py` and owned-file `git diff --check`: **passed**.
+- Whole-package strict inventory: **2,019 errors across 88 of 199 source files**; broader typing remains incomplete.
+
+Synthetic stereo fixtures do not establish camera calibration or headset acceptance.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `8fdcd0e`
+
+On exact source HEAD `8fdcd0ee840c50795350a773ed17c199fc191faf`, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery` exited 1 with **2,019 errors across 88 of 199 source files**. This is down from 2,029 errors across 89 files at `a7ec29d`; selected CI coverage remains partial.
+
+No generated report was added to Git.
