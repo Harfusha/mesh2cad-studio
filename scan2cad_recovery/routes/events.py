@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import time
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
@@ -19,7 +21,7 @@ def create_events_router(context: ApiContext) -> APIRouter:
         pid: str,
         limit: int | None = Query(None, ge=1, le=1000),
         after: int = Query(0, ge=0),
-    ):
+    ) -> list[dict[str, object]]:
         with store.connect() as connection:
             store.project(connection, pid)
             if limit is not None:
@@ -54,7 +56,7 @@ def create_events_router(context: ApiContext) -> APIRouter:
         request: Request,
         after: int = Query(0, ge=0),
         live: bool = Query(False),
-    ):
+    ) -> StreamingResponse:
         header_last = request.headers.get("last-event-id") or request.headers.get(
             "Last-Event-ID"
         )
@@ -62,13 +64,13 @@ def create_events_router(context: ApiContext) -> APIRouter:
         if header_last and header_last.isdigit():
             cursor = max(cursor, int(header_last))
 
-        def verify_project():
+        def verify_project() -> None:
             with store.connect() as connection:
                 store.project(connection, pid)
 
         await asyncio.to_thread(verify_project)
 
-        def fetch_batch(after_sequence: int):
+        def fetch_batch(after_sequence: int) -> list[sqlite3.Row]:
             with store.connect() as connection:
                 return connection.execute(
                     "SELECT sequence, type, payload, created_at FROM events "
@@ -76,7 +78,7 @@ def create_events_router(context: ApiContext) -> APIRouter:
                     (pid, after_sequence),
                 ).fetchall()
 
-        async def event_stream():
+        async def event_stream() -> AsyncIterator[str]:
             nonlocal cursor
             last_activity = time.monotonic()
             while not await request.is_disconnected():
