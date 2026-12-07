@@ -1720,3 +1720,16 @@ On exact source HEAD `ab90acc43565087bb3445d875bad24338b0d683b`, the planar patc
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `ab90acc`
 
 On exact source HEAD `ab90acc43565087bb3445d875bad24338b0d683b`, the full-package strict run found **1,923 errors across 68 of 199 source files**, down from 1,926 across 69 files at `088f1e6`. The CI selection passes but does not represent whole-package strictness.
+
+## 3MF export validates CadQuery shape values — 2026-12-07 — `a7665e0`
+
+On exact source HEAD `a7665e0223d5da49d4e6896af26a6efffe5819d3`, the exporter checks that a Workplane resolves to a CadQuery `Shape` before tessellation. Invalid stack objects fail with the existing exporter error type instead of leaking an attribute error. The module joins CI strict mypy.
+
+- CI strict mypy command: **passed**, reporting 93 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_slicer_and_3mf.py`: **15 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/threemf_export.py tests/test_slicer_and_3mf.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,920 errors across 67 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `a7665e0`
+
+On exact source HEAD `a7665e0223d5da49d4e6896af26a6efffe5819d3`, the full-package strict run found **1,920 errors across 67 of 199 source files**, down from 1,923 across 68 files at `ab90acc`. The CI selection passes but does not represent whole-package strictness.
