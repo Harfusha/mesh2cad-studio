@@ -18,7 +18,7 @@ def create_workspace_router(context: ApiContext) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/v1/workspace/backup", dependencies=[Depends(context.auth)])
-    def workspace_backup_export(body: BackupExport):
+    def workspace_backup_export(body: BackupExport) -> FileResponse:
         """Explicit opt-in download; no restore endpoint for a running DB."""
         if not body.passphrase and body.acknowledge_unencrypted is not True:
             raise HTTPException(409, detail={"code": "BACKUP_UNENCRYPTED_ACK_REQUIRED"})
