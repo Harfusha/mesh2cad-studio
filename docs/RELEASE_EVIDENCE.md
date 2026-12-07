@@ -2027,6 +2027,17 @@ On exact source HEAD `9e09579d5f12c8050f3ecde03cd11ecb81bd0ffd`, frame, calibrat
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,464 errors across 21 of 199 source files**, down from 1,483 across 22 files at `3b067ef`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## GPU point-cloud helpers added to strict mypy — 2026-12-08 — `c858222`
+
+On exact source HEAD `c858222f7a21ab429d7e1c91df5ebab7bd48667f`, the content-addressed cKDTree cache key/weak reference, kNN stats map, recursive world-primitive transform and CUDA tie-order temporaries have explicit types. CPU/GPU branches, stable distance/index tie ordering, cache validation, and native fallbacks remain unchanged. The module now has a dedicated strict CI check.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/gpu_pointcloud.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_gpu_knn.py tests/regression/test_gpu_cleaning_sampling.py tests/regression/test_gpu_precision.py tests/test_gpu_runtime.py tests/test_world_transform.py tests/test_performance_and_scheduling.py -k 'gpu_knn or pointcloud or normal or transform or gpu_runtime or tree_cache'`: **89 passed, 45 deselected**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/gpu_pointcloud.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,442 errors across 20 of 199 source files**, down from 1,464 across 21 files at `9e09579`.
+- These regression tests are not a fresh GPU throughput benchmark; no performance gain is claimed.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## OpenCode bridge JSON contracts added to strict mypy — 2026-12-07 — `1acbe2c`
 
 On exact source HEAD `1acbe2c89c4f718f1f38a8540ed6f9551a9a718f`, bridge configuration and status payloads use a recursive JSON value type, and the CLI entry point has an explicit `None` result. Registration shape, atomic replacement, conflict refusal and read-only verification behavior are unchanged. The bridge has a dedicated strict CI gate.
