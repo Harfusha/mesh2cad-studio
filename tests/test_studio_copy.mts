@@ -15,6 +15,7 @@ const { createApiClient } = await import(new URL("../web/dist/app/api-client.mjs
 
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.js"), "utf8");
+const candidateAutotuneAction = readFileSync(path.resolve("web/app/candidate-autotune-action.mts"), "utf8");
 const cadBuildActionSource = readFileSync(path.resolve("web/app/cad-build-action.mts"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
 const multiscanUploader = readFileSync(path.resolve("web/app/multiscan-uploader.mts"), "utf8");
@@ -90,8 +91,9 @@ test('export hub offers candidate-bound Auto-Tune only through explicit review',
   assert.doesNotMatch(studio, /hub-autotune-script|formální GD&T|přesný analytický model/);
   assert.doesNotMatch(app, /hub-autotune-script/);
   assert.match(studio, /id="cad-autotune"/);
-  assert.match(app, /cad\/autotune`,'POST',\{candidate_id:candidateId,expected_revision:expectedRevision\}/);
-  assert.match(app, /showCopilotChangePreview\(preview,t\("app.module.auto.tune.estimated.rms.mm.points.this.is"/);
+  assert.match(app, /createCandidateAutotuneAction/);
+  assert.match(candidateAutotuneAction, /cad_ir\?\.family !== "PLATE_FOUR_HOLES"/);
+  assert.match(candidateAutotuneAction, /showChangePreview/);
   assert.match(proExportHub, /const meshScript = asArtifact\(artifacts\['model\.mesh\.py'\]\)/);
   assert.match(proExportHub, /compileButton\.disabled = deps\.scriptBuildPending\(\) \|\| !pythonScript \|\| Boolean\(meshScript\)/);
   assert.match(localizedCopy('app.updateProExportHub.this.file.loads.a.triangle.mesh.it.is'), /nejde o parametrický CAD model/);

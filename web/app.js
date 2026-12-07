@@ -20,6 +20,7 @@ import { createCompilerBuildAction } from './dist/app/compiler-build-action.mjs'
 import { createCalibrationActions } from './dist/app/calibration-actions.mjs';
 import { createAnalysisActions } from './dist/app/analysis-actions.mjs';
 import { createCadBuildAction } from './dist/app/cad-build-action.mjs';
+import { createCandidateAutotuneAction } from './dist/app/candidate-autotune-action.mjs';
 import { createProjectScanUpload } from './dist/app/project-scan-upload.mjs';
 import { invalidateDesignProposal } from './dist/app/design-proposal-invalidation.mjs';
 import { renderWizardResultCopy } from './dist/app/wizard-result-copy.mjs';
@@ -888,23 +889,12 @@ $('load-exports').onclick=()=>run(async()=>{
 $('refresh-candidates').onclick=()=>run(async()=>{
  const list=await refreshCandidates();report(()=>t("app.module.loaded")+list.length+t("app.module.immutable.cad.candidates"));
 });
-$('cad-autotune').onclick=()=>run(async()=>{
- const projectId=state.project?.id,candidateId=$('candidate-list')?.value;
- if(!projectId||!candidateId||state.candidate?.candidate_id!==candidateId)throw localizedError(()=>(t("app.module.load.the.candidate.you.selected")));
- if(state.candidate.cad_ir?.family!=='PLATE_FOUR_HOLES')throw localizedError(()=>(t("app.module.auto.tune.is.available.only.for.a.plate")));
- const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration,expectedRevision=revision();
- const stillCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration&&$('candidate-list')?.value===candidateId;
- const result=await api(`/projects/${projectId}/cad/autotune`,'POST',{candidate_id:candidateId,expected_revision:expectedRevision});
- if(!stillCurrent())return;
- if(result.status==='NO_CHANGES'){report(()=>t("app.module.auto.tune.found.no.improvement.within.the.permitted"));return;}
- if(result.status!=='PROPOSAL'||result.candidate_id!==candidateId)throw localizedError(()=>(t("app.module.auto.tune.did.not.return.a.proposal.for")));
- updateRevision(result.proposal_revision);
- const preview=await api(`/projects/${projectId}/candidate-changes/${result.proposal_id}?expected_revision=${encodeURIComponent(revision())}`);
- if(!stillCurrent())return;
- const score=result.autotune||{};
- showCopilotChangePreview(preview,t("app.module.auto.tune.estimated.rms.mm.points.this.is",{p1:Number(score.initial_rms_mm).toFixed(3),p2:Number(score.proposed_rms_mm).toFixed(3),p3:score.sample_count}));
- report(()=>t("app.module.the.auto.tune.proposal.is.waiting.for.review"));
+const candidateAutotuneAction=createCandidateAutotuneAction({
+ currentProjectId:()=>state.project?.id??null,selectedCandidateId:()=>$('candidate-list')?.value??null,
+ currentCandidate:()=>state.candidate,projectGeneration:()=>projectSelectionGeneration,candidateGeneration:()=>candidateSelectionGeneration,
+ revision,updateRevision,api,showChangePreview:showCopilotChangePreview,report,translate:(key,values)=>t(key,values),localizedError,
 });
+$('cad-autotune').onclick=()=>run(candidateAutotuneAction);
 $('candidate-list').onchange=()=>{
  candidateSelectionGeneration++;
  window.scan2cadViewer?.clearNbvOverlay?.();
