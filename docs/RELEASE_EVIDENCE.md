@@ -1616,3 +1616,16 @@ On exact source HEAD `b97c35feff8e9ed02fda00df47fc5e07465d663f`, the bracket pro
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `b97c35f`
 
 On exact source HEAD `b97c35feff8e9ed02fda00df47fc5e07465d663f`, the full-package strict run found **1,938 errors across 76 of 199 source files**, down from 1,939 across 77 files at `ae326d4`. The CI selection passes but does not represent whole-package strictness.
+
+## Compiler lineage added to strict mypy — 2026-12-07 — `40880f4`
+
+On exact source HEAD `40880f4401b2f59e672842d35d899799b249a68b`, the stored compiler-lineage path now verifies the JSON-decoded value is a mapping before returning it. Corrupt or unexpected content still fails closed with `CANDIDATE_PROVENANCE_MISMATCH`.
+
+- CI strict mypy command: **passed**, reporting 85 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_compiler_candidate_persistence.py`: **34 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/compiler_candidate.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,937 errors across 75 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `40880f4`
+
+On exact source HEAD `40880f4401b2f59e672842d35d899799b249a68b`, the full-package strict run found **1,937 errors across 75 of 199 source files**, down from 1,938 across 76 files at `b97c35f`. The CI selection passes but does not represent whole-package strictness.
