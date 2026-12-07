@@ -108,6 +108,7 @@ module = [
     "scan2cad_recovery.calibration",
     "scan2cad_recovery.cam_toolpath_generator",
     "scan2cad_recovery.class_a_surfacing",
+    "scan2cad_recovery.cleaning_proposal",
     "scan2cad_recovery.cmm_inspector",
     "scan2cad_recovery.conpty_terminal",
     "scan2cad_recovery.constraint_graph_solver",
@@ -152,8 +153,10 @@ module = [
     "scan2cad_recovery.services.project_service",
     "scan2cad_recovery.unified_pipeline",
     "scan2cad_recovery.upload_staging",
+    "scan2cad_recovery.upload_guard",
     "scan2cad_recovery.visual_marking_inspector",
     "scan2cad_recovery.workflow_cli",
+    "scan2cad_recovery.workspace_api_lock",
 ]
 strict = true
 
