@@ -621,14 +621,14 @@ function enterProjectWorkspace(){
   editorLink?.click();
  if(currentWizardStep===1&&!$('wizard-resume')?.hidden)$('wizard-resume-title')?.focus({preventScroll:true});
 }
-/** @param {string} generation */
+/** @param {string | number} generation */
 function showScanUploadProgress(generation){
  const progress=$('wizard-upload-progress');
  if(!progress)return;
  progress.dataset['uploadGeneration']=String(generation);
  progress.hidden=false;
 }
-/** @param {string} generation */
+/** @param {string | number} generation */
 function clearScanUploadProgress(generation){
  const progress=$('wizard-upload-progress');
  if(!progress||progress.dataset['uploadGeneration']!==String(generation))return;
@@ -1229,7 +1229,7 @@ const uploadScanFile=createSingleScanUploadHandler({
    isCurrent,projectName:fileName=>t("copy.project")+fileName.replace(/\.[^/.]+$/,''),
    applyCreatedProject:onProjectCreated,
    applyUploadedAsset:asset=>{updateRevision(asset.revision);selectAsset(asset);},
-   hasReferencePhotoControl:()=>!!$('wizard-reference-photos'),refreshReferencePhotos,
+   hasReferencePhotoControl:()=>!!$('wizard-reference-photos'),refreshReferencePhotos:async()=>{await refreshReferencePhotos();},
    uploadComplete:()=>{if($('wizard-upload-bar')){$('wizard-upload-bar').value=100;bindText($('wizard-upload-percent'),()=>'100%');}},
    previewStarting:()=>report(()=>t("app.uploadScanFile.loading.the.3d.point.cloud.preview")),
    setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
@@ -1257,7 +1257,9 @@ const uploadScanFile=createSingleScanUploadHandler({
    :'—';
   if($('wizard-stat-name'))bindText($('wizard-stat-name'),()=>t("copy.scan.e99d13",{p1:file.name}));
   if($('wizard-stat-details')){
-   const unitEvidence=()=>metadataScaleDetected?t("app.uploadScanFile.units.declared.in.the.file.header",{p1:asset['unit_metadata']['unit']}):'';
+    const unitMetadata=asset['unit_metadata'];
+    const unit=unitMetadata!==null&&typeof unitMetadata==='object'&&'unit' in unitMetadata?unitMetadata['unit']:null;
+    const unitEvidence=()=>metadataScaleDetected&&typeof unit==='string'?t("app.uploadScanFile.units.declared.in.the.file.header",{p1:unit}):'';
    bindText($('wizard-stat-details'),()=>t("copy.approximate.size",{p1:extentsStr(),p2:unitEvidence()}));
   }
   setWizardStep(2);
@@ -1286,22 +1288,24 @@ const multiscanReviewActions=createMultiscanReviewActions({
 /** @param {readonly File[]} files */
 function uploadScanFiles(files) {
  if (files.length > 1) return uploadMultipleScans(files);
- if (files.length === 1) return uploadScanFile(files[0]);
+ if (files.length === 1) {const file=files[0];if(file)return uploadScanFile(file);}
 }
 
-/** @param {Parameters<typeof refreshPendingMultiscanReviewModule>[0]} current @param {string} projectId */
+/** @param {Parameters<typeof refreshPendingMultiscanReviewModule>[1]} current @param {string} projectId */
 function refreshPendingMultiscanReview(current,projectId){
  return refreshPendingMultiscanReviewModule({api,renderReview:renderMultiscanReview},current,projectId);
 }
 /** @param {string} assetId */
 function resetMultiscanSource(assetId){
  return resetMultiscanSourceModule({api,renderReview:renderMultiscanReview,updateRevision},
-  state.multiscan,state.project?.id,assetId,revision());
+  state.multiscan,state.project?.id??null,assetId,revision());
 }
 
 document.addEventListener('click',event=>{
+ if(!(event.target instanceof HTMLElement))return;
  const reset=event.target.closest('[data-reset-multiscan-asset]');
- if(reset)run(()=>resetMultiscanSource(reset.dataset.resetMultiscanAsset));
+ const assetId=reset instanceof HTMLElement?reset.dataset['resetMultiscanAsset']:undefined;
+ if(assetId)run(()=>resetMultiscanSource(assetId));
 });
 
 if($('wizard-multiscan-preview-toggle'))$('wizard-multiscan-preview-toggle').onclick=()=>{
@@ -1327,7 +1331,7 @@ const multipleScanUploader=createMultiscanUploader({
  nextUploadGeneration:()=>++savedProjectGeneration,currentUploadGeneration:()=>savedProjectGeneration,
  revision,updateRevision,showProgress:showScanUploadProgress,clearProgress:clearScanUploadProgress,
  setPendingAssetIds:ids=>{state.pendingMultiscanAssetIds=ids;},
- setPendingCalibratedIds:ids=>{state.pendingMultiscanCalibratedIds=ids;},
+ setPendingCalibratedIds:ids=>{state.pendingMultiscanCalibratedIds=[...ids];},
  selectAsset,setWizardStep,updateWizardRunAvailability,
  setPreview:preview=>window.scan2cadViewer?.setPreview(preview),
  originalScanAssetIds,confirmedCommonScanScale,

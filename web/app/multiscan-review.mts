@@ -1,4 +1,6 @@
 import { t, localizedError } from './i18n.mjs';
+import { parseStudioAsset } from './project-library.mjs';
+import type { StudioAsset } from './studio-state.mjs';
 
 type DataRecord = Record<string, unknown>;
 type AssetWithId = DataRecord & { asset_id: string };
@@ -51,14 +53,18 @@ export function listPendingMultiscanReviews(workflows: unknown): PendingMultisca
     });
 }
 
-export function resolveConfirmedMultiscanAsset(result: unknown, assets: unknown): unknown {
+export function resolveConfirmedMultiscanAsset(result: unknown, assets: unknown): StudioAsset {
   if (confirmedMultiscanCandidateReadiness(result) === 'NOT_CONFIRMED') {
     throw localizedError(() => t('multiscan.review.resolveConfirmedMultiscanAsset.the.server.did.not.confirm.the.merged.scan'));
   }
   const record = isRecord(result) ? result : {};
   const assetId = record['derived_asset_id'];
   const existing = records(assets).find(asset => asset['asset_id'] === assetId);
-  return existing ?? record['asset'];
+  try {
+    return parseStudioAsset(existing ?? record['asset']);
+  } catch {
+    throw localizedError(() => t('copy.file.error'));
+  }
 }
 
 export function confirmedCommonScanScale(assetsValue: unknown, scanIdsValue: unknown, sourceAssetId: unknown): ConfirmedScale | null {

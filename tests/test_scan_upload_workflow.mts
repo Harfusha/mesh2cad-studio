@@ -5,7 +5,7 @@ import type { ScanFileUploadResult, ScanProject, ScanUploadFile } from "../web/a
 
 const file: ScanUploadFile = { name: "part.stl", size: 12, slice: () => new Blob(["scan"]) };
 const result: ScanFileUploadResult = {
-  asset: { asset_id: "asset-a", revision: 1 }, metadataScaleDetected: false,
+  asset: { asset_id: "asset-a", original_name: "part.stl", calibrated: false, revision: 1 }, metadataScaleDetected: false,
   previewBounds: null, previewUnits: null,
 };
 

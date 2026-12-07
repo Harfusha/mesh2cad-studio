@@ -50,7 +50,7 @@ function harness(responses: unknown[], options: { project?: ScanProject | null }
 }
 
 const asset = {
-  asset_id: 'asset-1', revision: 8, calibrated: true,
+  asset_id: 'asset-1', original_name: 'part scan.stl', revision: 8, calibrated: true,
   unit_metadata: { unit: 'mm' }, intake_metadata: { file_size_bytes: 12 },
 };
 
@@ -104,6 +104,12 @@ test('rejects malformed project and upload receipts before applying them', async
   });
   await assert.rejects(invalidAsset.run(), /invalid response/);
   assert.deepEqual(invalidAsset.events, []);
+
+  const incompleteAsset = harness([{ asset_id: 'asset-1', original_name: 'part scan.stl', revision: 8 }], {
+    project: { id: 'project-1', name: 'Workshop', revision: 7 },
+  });
+  await assert.rejects(incompleteAsset.run(), /invalid response/);
+  assert.deepEqual(incompleteAsset.events, []);
 });
 
 test('preview failure remains nonfatal and stale upload never requests preview', async () => {

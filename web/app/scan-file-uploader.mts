@@ -1,4 +1,5 @@
 import type { ApiClient } from './api-client.mjs';
+import type { StudioAsset } from './studio-state.mjs';
 
 export type ScanProject = Record<string, unknown> & {
   id: string;
@@ -6,10 +7,7 @@ export type ScanProject = Record<string, unknown> & {
   revision: number;
 };
 
-export type UploadedScanAsset = Record<string, unknown> & {
-  asset_id: string;
-  revision: number;
-};
+export type UploadedScanAsset = StudioAsset & { revision: number };
 
 export interface ScanUploadFile {
   name: string;
@@ -65,9 +63,15 @@ function project(value: unknown): ScanProject | null {
 function uploadedAsset(value: unknown): UploadedScanAsset | null {
   const result = record(value);
   const revision = safeRevision(result?.['revision']);
-  return typeof result?.['asset_id'] === 'string' && result['asset_id'].length > 0
+  const assetId = result?.['asset_id'];
+  const originalName = result?.['original_name'];
+  const calibrated = result?.['calibrated'];
+  const scale = result?.['scale_mm_per_source_unit'];
+  return result && typeof assetId === 'string' && assetId.length > 0
+    && typeof originalName === 'string' && typeof calibrated === 'boolean'
+    && (scale === undefined || scale === null || typeof scale === 'number')
     && revision !== undefined
-    ? { ...result, asset_id: result['asset_id'], revision }
+    ? { ...result, asset_id: assetId, original_name: originalName, calibrated, revision }
     : null;
 }
 

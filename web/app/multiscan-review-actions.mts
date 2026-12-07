@@ -1,4 +1,5 @@
 import type { ApiClient } from './api-client.mjs';
+import type { StudioAsset } from './studio-state.mjs';
 
 interface Review {
   workflowId: string;
@@ -15,14 +16,14 @@ interface Dependencies {
   api: ApiClient;
   updateRevision(revision: number): void;
   renderAssets(assets: readonly unknown[]): void;
-  selectAsset(asset: Record<string, unknown>): void;
+  selectAsset(asset: StudioAsset): void;
   setPreview(preview: unknown): void;
   setReviewVisible(visible: boolean): void;
   setCurrent(review: null): void;
   clearViewer(): void;
   setWizardStep(step: number): void;
   readiness(result: unknown): CandidateReadiness;
-  resolveAsset(result: unknown, assets: unknown): unknown;
+  resolveAsset(result: unknown, assets: unknown): StudioAsset;
   localizedError(message: () => string): Error;
   translate(key: string): string;
   report(render: () => string): void;
@@ -73,10 +74,7 @@ export function createMultiscanReviewActions(deps: Dependencies) {
       const assets = await deps.api(`/projects/${projectId}/assets`);
       if (!isCurrent()) return;
       if (!Array.isArray(assets)) throw deps.localizedError(() => deps.translate('copy.file.error'));
-      const asset = record(deps.resolveAsset(result, assets));
-      if (!asset || typeof asset['asset_id'] !== 'string' || asset['asset_id'].length === 0) {
-        throw deps.localizedError(() => deps.translate('copy.file.error'));
-      }
+      const asset = deps.resolveAsset(result, assets);
       const preview = await deps.api(`/projects/${projectId}/assets/${asset['asset_id']}/preview?max_points=5000`);
       if (!isCurrent()) return;
 

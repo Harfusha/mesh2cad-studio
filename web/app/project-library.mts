@@ -37,7 +37,7 @@ function asProject(value: unknown): StudioProject {
   return project as StudioProject;
 }
 
-function asAsset(value: unknown): StudioAsset {
+export function parseStudioAsset(value: unknown): StudioAsset {
   const asset = asRecord(value, "asset item");
   if (typeof asset["asset_id"] !== "string" || typeof asset["original_name"] !== "string"
     || typeof asset["calibrated"] !== "boolean"
@@ -49,7 +49,7 @@ function asAsset(value: unknown): StudioAsset {
 }
 
 export function parseProjectAssets(value: unknown): StudioAsset[] {
-  return asArray(value, "assets").map(asAsset);
+  return asArray(value, "assets").map(parseStudioAsset);
 }
 
 function asWorkflow(value: unknown): Workflow {

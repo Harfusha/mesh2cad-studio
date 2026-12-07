@@ -1,6 +1,7 @@
 import type { CandidateResultDocument } from "./candidate-result.mjs";
 import type { DesignProposalRef } from "./design-around-actions.mjs";
 import type { FrameDocument } from "./frame-registration.mjs";
+import type { ActiveMultiscanReview } from "./multiscan-review-view.mjs";
 
 export interface StudioProject extends Record<string, unknown> {
   id: string;
@@ -48,7 +49,7 @@ export interface StudioState {
   reconstructionJobId: string | null;
   reconstructionPrompt: (() => string) | null;
   reconstructionJob: (Record<string, unknown> & { status: string }) | null;
-  multiscan: (Record<string, unknown> & { revision: number }) | null;
+  multiscan: ActiveMultiscanReview | null;
   workflowBusy: boolean;
 }
 

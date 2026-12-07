@@ -53,11 +53,12 @@ test("pending multiscan reviews read the project workflow contract", () => {
 });
 
 test("confirmation uses verified merged asset without inventing a missing record", () => {
-  const reported = { asset_id: "merged-1", original_name: "Sloučený náhled skenů.ply" };
+  const reported = { asset_id: "merged-1", original_name: "Sloučený náhled skenů.ply", calibrated: false };
   const existing = { ...reported, calibrated: true };
   const confirmation = { status: "CONFIRMED", derived_asset_id: "merged-1", source_unchanged: true, asset: reported };
   assert.equal(resolveConfirmedMultiscanAsset(confirmation, [existing]), existing);
   assert.equal(resolveConfirmedMultiscanAsset(confirmation, []), reported);
+  assert.throws(() => resolveConfirmedMultiscanAsset({ ...confirmation, asset: { asset_id: "merged-1" } }, []));
   assert.throws(
     () => resolveConfirmedMultiscanAsset({ ...confirmation, asset: undefined }, [existing]),
     (error: unknown) => error instanceof Error && error.message === "Server nepotvrdil vytvoření sloučeného skenu. Načtěte projekt znovu a zkuste to znovu.",

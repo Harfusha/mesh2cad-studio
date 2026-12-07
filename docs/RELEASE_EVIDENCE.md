@@ -769,4 +769,13 @@ Validation ran on the dirty shared worktree snapshot; other user-owned files rem
 
 Follow-up on `0d77d8170815579d932a40d723250c75e6e0fbc9`: narrowed the editor navigation element before calling its anchor-only `click()` method. `npm run typecheck` passed; the same strict `checkJs` command reports **131 errors** (one fewer). Full TypeScript runtime tests were not repeated for this DOM type narrowing; the prior 738/738 result covers the preceding workflow checkpoint.
 
+Follow-up candidate based on `32c5bf2`: validated upload and confirmed multiscan assets against the existing Studio asset contract before selection; tightened multiscan review state and callback types; fixed nullable DOM and upload-generation contracts. Two new malformed-asset regressions failed before the guards were added, then passed.
+
+- `npm run build`: passed; `npm run typecheck`: passed.
+- Focused upload/library/multiscan tests — **28 passed**: `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_multiscan_resume.mts tests/test_scan_file_uploader.mts tests/test_project_library.mts tests/test_multiscan_review_actions.mts tests/test_scan_upload_workflow.mts`.
+- `npm run test:typescript`: **738 passed, 0 failed, 0 skipped**.
+- Strict `checkJs` on `web/app.js` with `--strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noPropertyAccessFromIndexSignature`: **110 errors remain**, down from 131.
+
+The checks used the shared dirty worktree snapshot; other owners' files remained unstaged. Browser, Python, Unity, OCP stress and headset acceptance were not run.
+
 

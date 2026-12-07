@@ -9,7 +9,7 @@ export interface ActiveMultiscanReview {
   sources: unknown[];
   proposal: RecordValue;
   baselinePreview: unknown;
-  showingBaseline: false;
+  showingBaseline: boolean;
 }
 
 export interface MultiscanReviewViewDependencies {
