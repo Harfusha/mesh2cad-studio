@@ -31,6 +31,124 @@ export interface CleaningFailureSummaryDependencies {
   viewer(): { setProposalPreview?(points: unknown[]): void } | null | undefined;
 }
 
+export interface ManualMeshReviewDependencies {
+  element(id: string): HTMLElement | null;
+  bindText(element: Element | null | undefined, text: () => string): void;
+  translate(key: string, values?: Record<string, string | number | null | undefined>): string;
+  locale(): string;
+  confidenceLabel(): string;
+  updateManualCutGizmo(): void;
+  viewer(): {
+    setProposalPreview?(points: unknown[], caption?: () => string): void;
+    setUncertaintyPreview?(points: unknown[]): void;
+    setFixtureComparison?(preview: Record<string, unknown>): void;
+  } | null | undefined;
+}
+
+export function renderManualMeshReview(result: unknown, dependencies: ManualMeshReviewDependencies): boolean {
+  const data = record(result);
+  if (!data || (data['kind'] !== 'MANUAL_FIXTURE_CUT' && data['kind'] !== 'MANUAL_FIXTURE_REGION')) return false;
+  const mesh = record(data['mesh_review']);
+  const viewer = dependencies.viewer();
+  if (!mesh) {
+    viewer?.setProposalPreview?.([]);
+    viewer?.setUncertaintyPreview?.([]);
+    dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(
+      'app.renderCleaningReview.this.proposal.cannot.create.a.cad.model.yet',
+    ));
+    const confirmation = dependencies.element('clean-confirm-wrap');
+    if (confirmation) confirmation.hidden = true;
+    const accept = dependencies.element('clean-accept');
+    if (accept) (accept as HTMLButtonElement).disabled = true;
+    return true;
+  }
+  const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+
+  if (data['kind'] === 'MANUAL_FIXTURE_CUT') {
+    const afterPreview = record(mesh['after_preview']);
+    const deviation = record(afterPreview?.['deviation']);
+    const deviationText = (): string => {
+      const maximum = deviation?.['max_mm'];
+      return typeof maximum === 'number' && Number.isFinite(maximum)
+        ? dependencies.translate('app.renderCleaningReview.the.mesh.is.simplified.the.maximum.sampled.deviation', {
+          p1: maximum.toLocaleString(dependencies.locale(), { maximumSignificantDigits: 4 }),
+        })
+        : '';
+    };
+    const preservedText = (): string => mesh['remaining_geometry_preserved']
+      ? dependencies.translate('app.renderCleaningReview.simplification.would.exceed.the.safe.limit.so.all')
+      : '';
+    dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(
+      'app.renderCleaningReview.orange.shows.a.sample.of.marked.faces.this',
+      { p1: finiteCount(mesh['removed_face_count']) },
+    ) + dependencies.translate(
+      'app.renderCleaningReview.faces.near.the.boundary.are.preserved.the.occluded',
+      {
+        p1: finiteCount(mesh['uncertain_face_count']),
+        p2: deviationText(),
+        p3: preservedText(),
+      },
+    ) + dependencies.translate('app.renderCleaningReview.are.the.orange.faces.only.the.lower.fixture'));
+    viewer?.setProposalPreview?.(array(mesh['removed_preview']), () => dependencies.translate(
+      'app.renderCleaningReview.orange.faces.proposed.for.removal.yellow.uncertain.boundary',
+    ));
+    viewer?.setUncertaintyPreview?.(array(mesh['uncertain_preview']));
+    dependencies.updateManualCutGizmo();
+    if (afterPreview && mesh['mask_sha256']) {
+      viewer?.setFixtureComparison?.(afterPreview);
+      const comparison = dependencies.element('clean-comparison');
+      if (comparison) comparison.hidden = false;
+      dependencies.bindText(dependencies.element('clean-face-label'), () => dependencies.translate(
+        'app.renderCleaningReview.i.confirm.the.orange.faces.belong.only.to',
+      ));
+    }
+    const adjust = dependencies.element('clean-adjust');
+    if (adjust) adjust.hidden = false;
+    return true;
+  }
+
+  const afterPreview = record(mesh['after_preview']);
+  const ready = mesh['status'] === 'REVIEW_REQUIRED' && Boolean(afterPreview && mesh['mask_sha256']);
+  const deviation = record(mesh['deviation']);
+  const deviationText = (): string => {
+    const maximum = deviation?.['max_mm'];
+    return typeof maximum === 'number' && Number.isFinite(maximum)
+      ? dependencies.translate('app.renderCleaningReview.the.mesh.was.simplified.estimated.maximum.sampled.deviation', {
+        p1: maximum.toLocaleString(dependencies.locale(), { maximumSignificantDigits: 4 }),
+      })
+      : '';
+  };
+  const preservedText = (): string => mesh['remaining_geometry_preserved']
+    ? dependencies.translate('app.renderCleaningReview.simplification.would.exceed.the.safe.limit.so.all.9601a8')
+    : '';
+  dependencies.bindText(dependencies.element('clean-review'), () => dependencies.translate(
+    'app.renderCleaningReview.before.original.scan.orange.faces.proposed.for.removal',
+    {
+      p1: finiteCount(mesh['removed_face_count']),
+      p2: finiteCount(mesh['uncertain_face_count']),
+      p3: finiteCount(mesh['protected_face_count']),
+      p4: dependencies.confidenceLabel(),
+      p5: deviationText(),
+      p6: preservedText(),
+    },
+  ));
+  viewer?.setProposalPreview?.(array(mesh['removed_preview']));
+  viewer?.setUncertaintyPreview?.(array(mesh['uncertain_preview']));
+  if (ready && afterPreview) {
+    viewer?.setFixtureComparison?.(afterPreview);
+    const comparison = dependencies.element('clean-comparison');
+    if (comparison) comparison.hidden = false;
+    dependencies.bindText(dependencies.element('clean-face-label'), () => dependencies.translate(
+      'app.renderCleaningReview.i.confirm.the.faces.marked.for.removal.protected',
+    ));
+  }
+  const confirmation = dependencies.element('clean-confirm-wrap');
+  if (confirmation) confirmation.hidden = !ready;
+  const adjust = dependencies.element('clean-adjust');
+  if (adjust) adjust.hidden = !data['workflow_id'];
+  return true;
+}
+
 export function renderCleaningFailureSummary(result: unknown, dependencies: CleaningFailureSummaryDependencies): boolean {
   const data = record(result);
   if (!data) return false;

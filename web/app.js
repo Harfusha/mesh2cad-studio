@@ -45,7 +45,7 @@ import { createScaleControls } from './dist/app/scale-controls.mjs';
 import { createStudioAssetSelector } from './dist/app/asset-selection.mjs';
 import { updateCleaningMode, updateCleaningSymmetryControls } from './dist/app/cleaning-mode.mjs';
 import { invalidateCleaningReview as invalidateCleaningReviewModule, invalidateManualRegionReview as invalidateManualRegionReviewModule } from './dist/app/cleaning-review-invalidation.mjs';
-import { renderCleaningFailureSummary, renderLimitedCutPreview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
+import { renderCleaningFailureSummary, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from './dist/app/cleaning-review.mjs';
 import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
@@ -2178,37 +2178,11 @@ function renderCleaningReview(result){
  const unknownBounds=()=>((result.unknown_regions||[]).map(r=>t("app.renderCleaningReview.to",{p1:fmtCleanVector(r.min||[]),p2:fmtCleanVector(r.max||[])})).join('; ')||t("app.renderCleaningReview.unknown"));
  window.scan2cadViewer?.setUnknownRegions(result.unknown_regions||[]);
  window.scan2cadViewer?.setObservedOpenBoundaries(result.observed_open_boundaries||[]);
- if(result.kind==='MANUAL_FIXTURE_CUT'){
-  const mesh=result.mesh_review;
-  const deviation=mesh.after_preview?.deviation;
-  const deviationText=()=>(Number.isFinite(deviation?.max_mm)
-   ?t("app.renderCleaningReview.the.mesh.is.simplified.the.maximum.sampled.deviation",{p1:deviation.max_mm.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'');
-  const preservedText=()=>(mesh.remaining_geometry_preserved
-   ?t("app.renderCleaningReview.simplification.would.exceed.the.safe.limit.so.all"):'');
-  bindText($('clean-review'),()=>t("app.renderCleaningReview.orange.shows.a.sample.of.marked.faces.this",{p1:mesh.removed_face_count})+
-   t("app.renderCleaningReview.faces.near.the.boundary.are.preserved.the.occluded",{p1:mesh.uncertain_face_count,p2:deviationText(),p3:preservedText()})+
-   t("app.renderCleaningReview.are.the.orange.faces.only.the.lower.fixture"));
-  window.scan2cadViewer?.setProposalPreview(mesh.removed_preview||[], ()=>t("app.renderCleaningReview.orange.faces.proposed.for.removal.yellow.uncertain.boundary"));
-  window.scan2cadViewer?.setUncertaintyPreview(mesh.uncertain_preview||[]);
-  updateManualCutGizmo();
-  if(mesh.after_preview&&mesh.mask_sha256){
-   window.scan2cadViewer?.setFixtureComparison(mesh.after_preview);$('clean-comparison').hidden=false;
-   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.i.confirm.the.orange.faces.belong.only.to"));
-  }
- $('clean-adjust').hidden=false;
- }else if(result.kind==='MANUAL_FIXTURE_REGION'){
-  const mesh=result.mesh_review,ready=mesh?.status==='REVIEW_REQUIRED'&&mesh.after_preview&&mesh.mask_sha256;
-  const deviation=mesh?.deviation;
-  const deviationText=()=>(Number.isFinite(deviation?.max_mm)
-   ?t("app.renderCleaningReview.the.mesh.was.simplified.estimated.maximum.sampled.deviation",{p1:deviation.max_mm.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'');
- const preservedText=()=>(mesh?.remaining_geometry_preserved
-  ?t("app.renderCleaningReview.simplification.would.exceed.the.safe.limit.so.all.9601a8"):'');
- bindText($('clean-review'),()=>t("app.renderCleaningReview.before.original.scan.orange.faces.proposed.for.removal",{p1:mesh?.removed_face_count||0,p2:mesh?.uncertain_face_count||0,p3:mesh?.protected_face_count||0,p4:confidence(),p5:deviationText(),p6:preservedText()}));
-  window.scan2cadViewer?.setProposalPreview(mesh?.removed_preview||[]);
-  window.scan2cadViewer?.setUncertaintyPreview(mesh?.uncertain_preview||[]);
-  if(ready){window.scan2cadViewer?.setFixtureComparison(mesh.after_preview);$('clean-comparison').hidden=false;
-   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.i.confirm.the.faces.marked.for.removal.protected"));}
-  $('clean-confirm-wrap').hidden=!ready;$('clean-adjust').hidden=!result.workflow_id;
+ if(result.kind==='MANUAL_FIXTURE_CUT'||result.kind==='MANUAL_FIXTURE_REGION'){
+  renderManualMeshReview(result,{
+   element:id=>$(id),bindText,translate:(key,values)=>t(key,values),locale:getIntlLocale,
+   confidenceLabel:confidence,updateManualCutGizmo,viewer:()=>window.scan2cadViewer,
+  });
  }else if(result.kind==='FIXTURE_REMOVAL'){
   bindText($('clean-face-label'),()=>t("app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal"));
   bindText($('clean-review'),()=>t("app.renderCleaningReview.in.the.approximate.sample.points.match.the.stand",{p1:result.removed_count||0,p2:confidence()})+

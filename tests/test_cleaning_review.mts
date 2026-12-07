@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderCleaningFailureSummary, renderLimitedCutPreview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
+import { renderCleaningFailureSummary, renderLimitedCutPreview, renderManualMeshReview, renderStatisticalOutlierReview } from "../web/dist/app/cleaning-review.mjs";
 
 type FakeElement = { hidden: boolean; disabled: boolean; text?: string };
 
@@ -150,4 +150,80 @@ test("manual cut failure uses localized reason or safe fallback", () => {
   assert.equal(renderCleaningFailureSummary({ kind: "MANUAL_FIXTURE_CUT", reason: "UNEXPECTED" }, dependencies), true);
   assert.equal(harness.get("clean-review").text, "app.renderCleaningReview.the.proposal.could.not.be.prepared.check.the");
   assert.equal(renderCleaningFailureSummary({ kind: "ROTATIONAL_AXIS" }, dependencies), false);
+});
+
+test("manual fixture cut review preserves uncertainty and requires explicit confirmation", () => {
+  const harness = createHarness();
+  const handled = renderManualMeshReview({
+    kind: "MANUAL_FIXTURE_CUT", workflow_id: "workflow", mesh_review: {
+      removed_face_count: 120, uncertain_face_count: 17, remaining_geometry_preserved: true,
+      mask_sha256: "digest",
+      removed_preview: [[1, 1, 1]], uncertain_preview: [[2, 2, 2]],
+      after_preview: { deviation: { max_mm: 0.05 }, display_points: [[0, 0, 0]] },
+    },
+  }, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    locale: () => "en-US",
+    confidenceLabel: () => "high confidence",
+    updateManualCutGizmo: () => harness.events.push(["manual-gizmo"]),
+    viewer: () => ({
+      setProposalPreview: points => harness.events.push(["preview", points]),
+      setUncertaintyPreview: points => harness.events.push(["uncertain", points]),
+      setFixtureComparison: preview => harness.events.push(["comparison", preview]),
+    }),
+  });
+
+  assert.equal(handled, true);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+  assert.equal(harness.get("clean-adjust").hidden, false);
+  assert.equal(harness.get("clean-face-label").text, "app.renderCleaningReview.i.confirm.the.orange.faces.belong.only.to:{}");
+  assert.match(harness.get("clean-review").text ?? "", /are.the.orange.faces.only.the.lower.fixture/);
+  assert.match(harness.get("clean-review").text ?? "", /120/);
+  assert.match(harness.get("clean-review").text ?? "", /17/);
+  assert.deepEqual(harness.events.map(event => event[0]), ["preview", "uncertain", "manual-gizmo", "comparison"]);
+});
+
+test("manual fixture region review confirms only complete, hashed mesh preview", () => {
+  const harness = createHarness();
+  const complete = renderManualMeshReview({
+    kind: "MANUAL_FIXTURE_REGION", workflow_id: "workflow", mesh_review: {
+      status: "REVIEW_REQUIRED", mask_sha256: "digest", removed_face_count: 9,
+      uncertain_face_count: 2, protected_face_count: 3, removed_preview: [[1, 2, 3]], uncertain_preview: [[4, 5, 6]],
+      after_preview: { display_points: [[0, 0, 0]] }, deviation: { max_mm: 0.02 },
+    },
+  }, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: (key, values) => `${key}:${JSON.stringify(values ?? {})}`,
+    locale: () => "en-US", confidenceLabel: () => "medium confidence", updateManualCutGizmo() {}, viewer: () => null,
+  });
+  assert.equal(complete, true);
+  assert.equal(harness.get("clean-confirm-wrap").hidden, false);
+  assert.equal(harness.get("clean-adjust").hidden, false);
+  assert.equal(harness.get("clean-comparison").hidden, false);
+
+  const incomplete = createHarness();
+  renderManualMeshReview({ kind: "MANUAL_FIXTURE_REGION", mesh_review: { status: "REVIEW_REQUIRED" } }, {
+    element: id => incomplete.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: key => key, locale: () => "en-US", confidenceLabel: () => "", updateManualCutGizmo() {}, viewer: () => null,
+  });
+  assert.equal(incomplete.get("clean-confirm-wrap").hidden, true);
+  assert.equal(incomplete.get("clean-comparison").hidden, true);
+});
+
+test("manual mesh review without mesh payload clears stale confirmation", () => {
+  const harness = createHarness();
+  harness.get("clean-confirm-wrap").hidden = false;
+  harness.get("clean-accept").disabled = false;
+  assert.equal(renderManualMeshReview({ kind: "MANUAL_FIXTURE_REGION", workflow_id: "workflow" }, {
+    element: id => harness.get(id) as unknown as HTMLElement,
+    bindText(target, text) { if (target) (target as unknown as FakeElement).text = text(); },
+    translate: key => key, locale: () => "en-US", confidenceLabel: () => "", updateManualCutGizmo() {}, viewer: () => null,
+  }), true);
+  assert.equal(harness.get("clean-confirm-wrap").hidden, true);
+  assert.equal(harness.get("clean-accept").disabled, true);
+  assert.match(harness.get("clean-review").text ?? "", /cannot.create.a.cad.model.yet/);
 });
