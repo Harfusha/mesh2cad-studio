@@ -1694,3 +1694,16 @@ On exact source HEAD `b8c567beb38d998f17d5edf24cec7a7eb4d0cf44`, Windows `os.sta
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `b8c567b`
 
 On exact source HEAD `b8c567beb38d998f17d5edf24cec7a7eb4d0cf44`, the full-package strict run found **1,929 errors across 70 of 199 source files**, down from 1,931 across 71 files at `5bc3bb7`. The CI selection passes but does not represent whole-package strictness.
+
+## Vision assistant added to strict mypy — 2026-12-07 — `088f1e6`
+
+On exact source HEAD `088f1e66ebc180c1177bb3c5a57a6c081fe4498d`, the vision assistant returns an explicitly typed Python float list for normalized normals and its initializer declares `None`. Runtime values remain the same.
+
+- CI strict mypy command: **passed**, reporting 91 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/regression/test_nominal_inference.py tests/regression/test_depth_map_visibility.py tests/test_smart_gpu_engine.py::test_vision_assistant_nominal_snapping`: **5 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/vision_assistant.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,926 errors across 69 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `088f1e6`
+
+On exact source HEAD `088f1e66ebc180c1177bb3c5a57a6c081fe4498d`, the full-package strict run found **1,926 errors across 69 of 199 source files**, down from 1,929 across 70 files at `b8c567b`. The CI selection passes but does not represent whole-package strictness.
