@@ -1798,3 +1798,16 @@ On exact source HEAD `947b2737ac7ac90276b2adf545a5d092c559837e`, the neighbor li
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `947b273`
 
 On exact source HEAD `947b2737ac7ac90276b2adf545a5d092c559837e`, the full-package strict run found **1,904 errors across 62 of 199 source files**, down from 1,908 across 63 files at `9da7d43`. The CI selection passes but does not represent whole-package strictness.
+
+## Adaptive decision engine added to strict mypy — 2026-12-07 — `74acfba`
+
+On exact source HEAD `74acfba39e97a6fffb23ae4160592b1825e5a262`, local-model response dictionaries are narrowed before parsing, and the optional model receipt is captured once before validation. Empty or unavailable responses retain the existing fallback. The module is now covered by the strict mypy override and a dedicated CI command.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision/decision_engine.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_reconstruction_e2e.py::test_t13_local_decision_model_schema_rejection_abstain tests/test_adaptive_reconstruction_e2e.py::test_local_model_client_and_dense_mvs`: **2 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/decision/decision_engine.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,900 errors across 61 of 199 source files**, down from 1,904 errors across 62 files at `947b273`; whole-package strict typing remains incomplete.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `74acfba`
+
+On exact source HEAD `74acfba39e97a6fffb23ae4160592b1825e5a262`, the full-package strict run found **1,900 errors across 61 of 199 source files**, down from 1,904 across 62 files at `947b273`. The selected CI checks do not represent whole-project strictness.
