@@ -2055,3 +2055,11 @@ On exact source HEAD `19572db06c8b81461bd2b608f3c015b616724b6a`, the already str
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_multi_reference_calibration.py`: **6 passed**, one existing Starlette/httpx warning.
 - `git diff --check -- .github/workflows/ci.yml`: **passed**.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Support and geometry utilities guarded by strict mypy — 2026-12-07 — `b190de5`
+
+On exact source HEAD `b190de5aae4b514f731b3999c8e5f06225dae852`, CI strictly checks the small utility modules for studio CSP policy, worker environment, package resources, world transforms, candidate comparison, shaft-fit evidence and scale metadata. No runtime behavior changed.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/studio_security.py scan2cad_recovery/worker_environment.py scan2cad_recovery/package_resources.py scan2cad_recovery/world_transform.py scan2cad_recovery/candidate_comparison.py scan2cad_recovery/shaft_fit_evidence.py scan2cad_recovery/scale_metadata.py`: **passed**, seven source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_studio_csp_policy.py tests/test_worker_environment.py tests/test_package_resources.py tests/test_world_transform.py tests/test_candidate_comparison.py tests/test_shaft_fit_evidence.py tests/test_scale_metadata.py`: **31 passed**, one existing Starlette/httpx warning.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
