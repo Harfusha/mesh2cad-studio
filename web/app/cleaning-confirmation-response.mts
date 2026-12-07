@@ -6,7 +6,9 @@ export interface CleaningConfirmationResponse extends Record<string, unknown> {
   removed_count?: number;
   candidate_id?: string;
   validation?: Record<string, unknown>;
-  artifacts?: Record<string, unknown>;
+  artifacts?: Record<string, unknown> & {
+    "model.step"?: { id?: string; [key: string]: unknown };
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,6 +41,7 @@ export function parseCleaningConfirmationResponse(value: unknown): CleaningConfi
   if (isRecord(artifacts)) {
     const step = artifacts["model.step"];
     if (step !== undefined && !isRecord(step)) return null;
+    if (isRecord(step) && step["id"] !== undefined && typeof step["id"] !== "string") return null;
   }
 
   return value as CleaningConfirmationResponse;

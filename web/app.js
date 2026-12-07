@@ -2282,8 +2282,9 @@ const useCandidateForCleaning=createCleaningDerivedSourceAction({
   loadAssetPreview:async(assetId,expectedGeneration)=>{await loadAssetPreview(assetId,{cleaning:true,generation:expectedGeneration});},
 });if($('clean-accept'))$('clean-accept').onclick=()=>run(async()=>{
  const current=state.cleanWorkflow;
+  const projectId=state.project?.id;
  const request=buildCleaningConfirmationRequest({
-  projectId:state.project?.id,expectedRevision:revision(),confirmed:$('clean-confirm').checked,axisDirty:cleanState.axisDirty,
+   projectId,expectedRevision:revision(),confirmed:$('clean-confirm').checked,axisDirty:cleanState.axisDirty,
   facesConfirmed:$('clean-confirm-faces').checked,
   workflow:current?{
    workflowId:current['workflow_id'],kind:current.kind,proposalSha256:current['proposal_sha256'],
@@ -2298,13 +2299,15 @@ const useCandidateForCleaning=createCleaningDerivedSourceAction({
   const result=parseCleaningConfirmationResponse(rawResult);
   if(!result)throw localizedError(()=>(t("app.module.proposal.stopped.the.result.has.not.been.verified")));
   if(!current)throw localizedError(()=>(t("app.module.preview.the.proposal.first")));
+  if(state.project?.id!==projectId)return;
  if(result.revision!==undefined)updateRevision(result.revision);
  if(current.kind==='STATISTICAL_OUTLIER_REMOVAL'){
   if(result.status!=='DERIVED_SOURCE_CREATED'){
    bindText($('clean-review'),()=>t("app.module.the.cleaned.scan.was.not.created.the.original",{p1:result.reason||result.status}));
    $('clean-confirm').checked=false;$('clean-accept').disabled=true;report(()=>$('clean-review').textContent);return;
   }
-  const refreshedAssets=await refreshAssets();
+   const refreshedAssets=parseProjectAssets(await refreshAssets());
+   if(state.project?.id!==projectId)return;
   const cleanedAsset=refreshedAssets.find(asset=>asset.asset_id===result.derived_asset_id);
   state.cleanWorkflow={...current,status:'CONFIRMED'};
   $('clean-confirm-wrap').hidden=true;$('clean-accept').disabled=true;$('clean-download').replaceChildren();
@@ -2324,7 +2327,7 @@ const useCandidateForCleaning=createCleaningDerivedSourceAction({
  }
  window.scan2cadViewer?.clearProposalPreview();
  $('clean-download').replaceChildren();const step=result.artifacts?.['model.step'];
- if(valid&&step?.id){const a=document.createElement('a');a.href=`/api/v1/projects/${state.project.id}/artifacts/${step.id}`;bindText(a,()=>isOpenSurfaceCandidate(result)?t("app.module.download.step.open.surface"):t("app.module.download.verified.step"));a.className='dl-card';$('clean-download').appendChild(a);await refreshCandidates();
+  if(valid&&step?.id&&projectId){const a=document.createElement('a');a.href=`/api/v1/projects/${projectId}/artifacts/${step.id}`;bindText(a,()=>isOpenSurfaceCandidate(result)?t("app.module.download.step.open.surface"):t("app.module.download.verified.step"));a.className='dl-card';$('clean-download').appendChild(a);await refreshCandidates();
   if(result.candidate_id){const button=document.createElement('button');button.type='button';bindText(button,()=>t("app.module.continue.editing.this.model"));button.onclick=()=>run(()=>useCandidateForCleaning(result.candidate_id));$('clean-download').appendChild(button)}
  }
  $('clean-confirm-wrap').hidden=true;$('clean-accept').disabled=true;
