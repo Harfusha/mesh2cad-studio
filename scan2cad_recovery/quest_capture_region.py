@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import product
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
 from .quest_capture import CaptureError, _matrix, _number
 
 
 @dataclass(frozen=True)
 class ImageRegion:
-    polygon: np.ndarray
+    polygon: npt.NDArray[np.float32]
     bounds: tuple[int, int, int, int]
 
-    def mask(self, cv2, x: int, y: int, width: int, height: int) -> np.ndarray:
+    def mask(
+        self, cv2: Any, x: int, y: int, width: int, height: int
+    ) -> npt.NDArray[np.uint8]:
         mask = np.zeros((height, width), dtype=np.uint8)
         vertices = np.rint(self.polygon - [x, y]).astype(np.int32)
         cv2.fillConvexPoly(mask, vertices, 255)
@@ -24,8 +28,8 @@ class ImageRegion:
 
 @dataclass(frozen=True)
 class CaptureRegion:
-    box_to_stage: np.ndarray
-    half_size: np.ndarray
+    box_to_stage: npt.NDArray[np.float64]
+    half_size: npt.NDArray[np.float64]
 
     @classmethod
     def parse(cls, raw: object) -> CaptureRegion:
@@ -49,12 +53,20 @@ class CaptureRegion:
         except (ValueError, OverflowError) as exc:
             raise CaptureError("QUEST_CAPTURE_REGION_INVALID") from exc
 
-    def contains(self, stage_points: np.ndarray) -> np.ndarray:
+    def contains(
+        self, stage_points: npt.NDArray[np.float64]
+    ) -> npt.NDArray[np.bool_]:
         local = (stage_points - self.box_to_stage[:3, 3]) @ self.box_to_stage[:3, :3]
-        return (np.abs(local) <= self.half_size + 1e-8).all(axis=1)
+        return np.asarray(
+            (np.abs(local) <= self.half_size + 1e-8).all(axis=1), dtype=np.bool_
+        )
 
     def project(
-        self, cv2, projection: np.ndarray, width: int, height: int
+        self,
+        cv2: Any,
+        projection: npt.NDArray[np.float64],
+        width: int,
+        height: int,
     ) -> ImageRegion | None:
         signs = np.array(list(product((-1, 1), repeat=3)))
         local = signs * self.half_size
