@@ -1018,4 +1018,14 @@ On source HEAD `4dc97b5d74ffa9b549fe6efda402f516dbf639f5`, the project list/crea
 
 The round-trip covers project APIs used in the synthetic CAD workflow. Whole-package strict typing, full-suite verification and physical acceptance remain open.
 
+## AI and workflow routes added to strict mypy — 2026-12-07 — `b1d073f`
+
+On source HEAD `b1d073fd316b5d89671c32a56834db40c8671faf`, AI model and adaptive workflow route responses now use `dict[str, object]` / `list[dict[str, object]]` instead of `Any`. CI strict-mypy selection includes both modules and checks **46 source files**.
+
+- The exact CI command completed with **no issues found in 46 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/routes/ai.py scan2cad_recovery/routes/workflows.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_api_route_contract.py tests/test_ai_api.py::test_ai_models_and_mcp_status tests/test_adaptive_workflow_integration.py::test_f011_f012_f023_f057_http_workflow_question_cas_and_resume`: **3 passed**, one upstream Starlette/httpx warning, 11.54 s.
+
+These are source/API contract and adaptive workflow tests. Whole-package strict typing and installed desktop/VR acceptance remain open.
+
 
