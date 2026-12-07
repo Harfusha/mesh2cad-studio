@@ -1957,6 +1957,16 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Generic B-rep reconstruction added to strict mypy — 2026-12-08 — `774198f`
+
+On exact source HEAD `774198fee0ffd3296aad46a97d68541d8cfb3716`, generic B-rep reconstruction now passes a dedicated `mypy --strict` CI check. CadQuery result values are narrowed to `cq.Shape` at extrusion, boolean-cut and final metric boundaries; `typing.cast` is runtime-neutral. `import-untyped` is disabled only for this module because the installed OCP and SciPy dependencies do not ship stubs. Reconstruction and export behavior are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/generic_brep_reconstruction.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_generic_brep_reconstruction.py tests/test_universal_cad_edge_paths.py`: **17 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/generic_brep_reconstruction.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,399 errors across 18 of 199 source files**, down from 1,421 across 19 files at `b6e92515763f8ca14f2d997e72acfd11ddc4f9e5`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## Semantic STEP PMI added to strict mypy — 2026-12-08 — `c777329`
 
 On exact source HEAD `c777329fbf0c07c5e94f65eb0f691e714822ccb2`, STEP import results are narrowed to a CadQuery `Shape` before solid operations, measurement payloads are explicitly narrowed after the existing exact numeric-type check, and expected PMI round-trip values have a concrete tuple type. OCP lacks published Python typing metadata, so ignores are limited to its two imports. PMI entity selection, units, validation and round-trip checks are unchanged. The module now has a dedicated strict CI check.
