@@ -27,6 +27,7 @@ import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
 import { createCandidatePreviewUi } from './dist/app/candidate-preview-ui.mjs';
 import { createCandidateReviewController } from './dist/app/candidate-review.mjs';
 import { createAssetPreviewLoader } from './dist/app/asset-preview-loader.mjs';
+import { createWorkspaceBackupExporter } from './dist/app/workspace-backup-export.mjs';
 import { createCleaningGizmoController } from './dist/app/cleaning-gizmos.mjs';
 import { rotateVector } from './dist/app/cleaning-transform.mjs';
 import { createErrorCopy } from './dist/app/error-copy.mjs';
@@ -747,21 +748,13 @@ if($('viewer-heatmap-mode'))$('viewer-heatmap-mode').addEventListener('change',e
  const tolRow=$('heatmap-tolerance-row');
  if(tolRow)tolRow.hidden=(e.target.value!=='deviation');
 });
-$('backup-export').onclick=()=>run(async()=>{
- if(!$('backup-confirm').checked)throw localizedError(()=>(t("app.module.explicitly.confirm.that.the.export.is.not.encrypted")));
- $('backup-export').disabled=true;
- try {
-   const response=await fetch('/api/v1/workspace/backup',{method:'POST',
-     credentials:'same-origin',headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({acknowledge_unencrypted:true})});
-   if(!response.ok)throw Error(t("app.module.export.rejected.http")+response.status+' '+await response.text());
-   const payload=await response.blob();
-   const uri=URL.createObjectURL(payload);const link=document.createElement('a');
-   link.href=uri;link.download='scan2cad-workspace.s2cbak';link.click();
-   setTimeout(()=>URL.revokeObjectURL(uri),30000);
-   $('backup-confirm').checked=false;report(()=>t("app.module.backup.downloaded.an.unencrypted.archive.of.all.projects"));
- }finally{$('backup-export').disabled=false;}
+const exportWorkspaceBackup=createWorkspaceBackupExporter({
+ confirmed:()=>$('backup-confirm').checked,confirmBox:()=>$('backup-confirm'),button:()=>$('backup-export'),
+ fetch:(url,init)=>fetch(url,init),createObjectURL:blob=>URL.createObjectURL(blob),revokeObjectURL:url=>URL.revokeObjectURL(url),
+ createDownloadLink:()=>document.createElement('a'),setTimeout:(callback,delay)=>window.setTimeout(callback,delay),
+ translate:key=>t(key),report
 });
+$('backup-export').onclick=()=>run(exportWorkspaceBackup);
 $('scan-view-load').onclick=()=>run(async()=>{
  if(!state.project||!state.asset)throw localizedError(()=>(t("copy.choose.a.scan.first")));
  if(!await loadAssetPreview(state.asset.asset_id))return;

@@ -39,9 +39,11 @@ def test_html_offline_backup_cannot_restore_while_server_running(fixture_client)
     c,root=fixture_client
     html=c.get('/studio/').text
     js=c.get('/studio/app.js').text
+    backup_source=(Path(__file__).parents[1]/'web/app/workspace-backup-export.mts').read_text(encoding='utf-8')
     assert 'id="backup-export"' in html and 'id="backup-confirm"' in html
-    assert "'/api/v1/workspace/backup'" in js
-    assert 'acknowledge_unencrypted:true' in js
+    assert 'createWorkspaceBackupExporter' in js
+    assert "'/api/v1/workspace/backup'" in backup_source
+    assert 'acknowledge_unencrypted: true' in backup_source
     for endpoint in ('/api/v1/workspace/restore','/api/v1/workspace/import'):
         r=c.post(endpoint,json={},headers={'Origin':'http://127.0.0.1'})
         assert r.status_code==404
