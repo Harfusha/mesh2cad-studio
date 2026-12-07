@@ -206,6 +206,8 @@ def export_cadquery_to_3mf(
         if isinstance(shape_or_workplane, cq.Workplane)
         else shape_or_workplane
     )
+    if not isinstance(shape, cq.Shape):
+        raise ThreeMfExportError("CadQuery workplane does not contain a shape")
     # Tessellate shape to mesh
     mesh_data = shape.tessellate(tolerance_mm)
     if len(mesh_data[0]) > 0 and len(mesh_data[1]) > 0:

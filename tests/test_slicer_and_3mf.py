@@ -100,6 +100,11 @@ def test_export_cadquery_to_3mf(tmp_path: Path):
     assert out_file.stat().st_size == len(data)
 
 
+def test_export_cadquery_to_3mf_rejects_non_shape_workplane():
+    with pytest.raises(ThreeMfExportError, match="does not contain a shape"):
+        export_cadquery_to_3mf(cq.Workplane("XY").center(1, 1))
+
+
 def test_slicer_integration_dry_run(tmp_path: Path):
     dummy_model = tmp_path / "model.step"
     dummy_model.write_text("ISO-10303-21;")
