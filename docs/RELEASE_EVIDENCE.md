@@ -813,6 +813,14 @@ Follow-up on master `bdfcf83c8d541f5f5e6e02b4447e2447c9b294a6`: align the global
 
 No browser, Python, Unity, OCP stress, or headset acceptance was performed in this follow-up.
 
+Follow-up on master `2ae0a0b` plus the current uncommitted frontend slice: add a strict parser for scan-cleaning confirmation responses and reject malformed fields before advancing revision or changing workflow/UI state. A derived-source success requires a nonempty asset ID, safe integer removed count, and safe revision. The test covers valid derived-source and candidate responses and malformed records.
+
+- `npm run typecheck`: passed.
+- `npm run test:typescript`: **748 passed, 0 failed, 0 skipped** (includes TS build).
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_cleaning_confirmation_response.mts`: **3 passed**.
+- Strict `checkJs` with the exact command and three global declaration files from the preceding entry: **83 errors remain**, down from 94.
+- Browser, Python, Unity, OCP stress, and headset acceptance were not run.
+
 Follow-up on `0652dcef5d347f6f176a41e2ec49381b00f57035` (dirty shared master worktree): constrain rotational gizmos to `line`/`cross`, reject cross proposals that do not contain exactly two finite directions, and resolve lazy localized accessibility labels when attributes refresh. The viewer regression was RED because a label callback itself reached the attribute; after the fix the label follows language changes.
 
 - `npm run typecheck`: passed.

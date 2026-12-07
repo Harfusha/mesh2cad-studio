@@ -48,6 +48,7 @@ import { createFixtureScanUpload } from './dist/app/fixture-scan-upload.mjs';
 import { buildCleaningProposalRequest } from './dist/app/cleaning-proposal-request.mjs';
 import { buildCleaningResumeRequest } from './dist/app/cleaning-resume-request.mjs';
 import { canConfirmCleaning, buildCleaningConfirmationRequest } from './dist/app/cleaning-confirmation-gate.mjs';
+import { parseCleaningConfirmationResponse } from './dist/app/cleaning-confirmation-response.mjs';
 import { createAddCleaningExclusion, createPickCleaningExclusion } from './dist/app/cleaning-exclusion-actions.mjs';
 import { createCleaningRegionBrushPicker } from './dist/app/cleaning-region-brush-picker.mjs';
 import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loader.mjs';
@@ -2293,7 +2294,10 @@ const useCandidateForCleaning=createCleaningDerivedSourceAction({
   'proposal-stale':"app.module.the.proposal.is.out.of.date.preview.and",
   'face-confirmation':"app.module.confirm.the.displayed.face.proposal.first",
  })[key])));
- const result=await api(request.path,'POST',request.payload);
+  const rawResult=await api(request.path,'POST',request.payload);
+  const result=parseCleaningConfirmationResponse(rawResult);
+  if(!result)throw localizedError(()=>(t("app.module.proposal.stopped.the.result.has.not.been.verified")));
+  if(!current)throw localizedError(()=>(t("app.module.preview.the.proposal.first")));
  if(result.revision!==undefined)updateRevision(result.revision);
  if(current.kind==='STATISTICAL_OUTLIER_REMOVAL'){
   if(result.status!=='DERIVED_SOURCE_CREATED'){
