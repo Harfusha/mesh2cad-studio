@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import os
-from typing import Any
+from typing import Any, cast
 import numpy as np
 import scipy.spatial
 from scipy.sparse import csr_matrix
@@ -202,7 +202,9 @@ def remesh_and_transfer_details(
     )
     if max_edge > spacing * 2.5 and len(work.faces) < 12_000:
         try:
-            v_sub, f_sub = trimesh.remesh.subdivide(work.vertices, work.faces)
+            v_sub, f_sub = trimesh.remesh.subdivide(  # type: ignore[no-untyped-call]
+                work.vertices, work.faces
+            )
             work = trimesh.Trimesh(vertices=v_sub, faces=f_sub, process=True)
             subdivided = True
         except Exception:
@@ -260,7 +262,7 @@ def remesh_and_transfer_details(
         verts = new_verts
         work = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
-    trimesh.repair.fix_normals(work)
+    trimesh.repair.fix_normals(work)  # type: ignore[no-untyped-call]
     rms_after, _, _ = _measure_surface_fit(pts_f, work)
     if math.isfinite(rms_after) and rms_after <= rms_before + 0.02:
         return work, {
@@ -885,7 +887,7 @@ class NeuralKernelSurfaceBackend:
             )
         # Execute real NKSR when upstream package is installed
         import torch
-        import nksr  # type: ignore[import-not-found]
+        import nksr
 
         pts_np, norms_np = _extract_roi_points(request)
         if len(pts_np) < 15:
@@ -945,7 +947,7 @@ def _solve_cell_qef(
     """Solve Ju-style truncated-SVD Quadratic Error Function inside cell bounds (F-014)."""
     mass_point = p_cross.mean(axis=0)
     if len(p_cross) == 1:
-        return np.clip(mass_point, c_min, c_max)
+        return np.asarray(np.clip(mass_point, c_min, c_max), dtype=np.float64)
 
     A = n_cross
     b = np.sum((p_cross - mass_point) * n_cross, axis=1)
@@ -966,7 +968,7 @@ def _solve_cell_qef(
         except np.linalg.LinAlgError:
             vertex = mass_point
         vertex = np.clip(vertex, c_min, c_max)
-    return vertex
+    return np.asarray(vertex, dtype=np.float64)
 
 
 def _qef_grid_resolution(resolution: int) -> int:
@@ -1041,10 +1043,10 @@ def run_qef_dual_contouring(
             cell_crossings.setdefault(cell_xyz, []).append((p_e, n_e))
 
     # Sign-changing edges per axis -> accumulate onto 4 adjacent cells
-    edge_coordinates = []
-    edge_axis_ids = []
-    edge_points = []
-    edge_normals = []
+    edge_coordinates: list[np.ndarray] = []
+    edge_axis_ids: list[np.ndarray] = []
+    edge_points: list[np.ndarray] = []
+    edge_normals: list[np.ndarray] = []
 
     for axis in range(3):
         sl_u = [slice(None), slice(None), slice(None)]
@@ -1086,8 +1088,14 @@ def run_qef_dual_contouring(
         all_edge_coordinates, all_edge_axes, res
     )
     qef_margin = 0.02 * cell_size
-    grouped_cell_keys = None
-    grouped_vertices = None
+    grouped_cell_keys: np.ndarray | None = None
+    grouped_vertices: np.ndarray | None = None
+    cell_items: list[
+        tuple[tuple[int, int, int], tuple[np.ndarray, np.ndarray]]
+    ] = []
+    cell_vert_idx: dict[tuple[int, int, int], int] | None = None
+    verts: np.ndarray | list[np.ndarray]
+    width = res - 1
     if grouped_edges is None:
         # Use the Python backend when the native kernel is unavailable.
         for edge_id, (axis, coord) in enumerate(zip(all_edge_axes, all_edge_coordinates)):
@@ -1099,7 +1107,9 @@ def run_qef_dual_contouring(
                     cell[other_axes[0]] += d1
                     cell[other_axes[1]] += d2
                     _add_crossing(
-                        tuple(cell), all_edge_points[edge_id], all_edge_normals[edge_id]
+                        (cell[0], cell[1], cell[2]),
+                        all_edge_points[edge_id],
+                        all_edge_normals[edge_id],
                     )
         cell_items = [
             (
@@ -1125,23 +1135,20 @@ def run_qef_dual_contouring(
             qef_margin,
             res,
         )
-        width = res - 1
-    cell_vertex_ids = np.full((res - 1) ** 3, -1, dtype=np.int32)
-    width = res - 1
-    if grouped_vertices is not None:
-        cell_vertex_ids[grouped_cell_keys] = np.arange(len(grouped_cell_keys), dtype=np.int32)
-        verts = grouped_vertices
-        cell_vert_idx = None
-    else:
-        if grouped_edges is not None:
-            cell_items = []
-            for group_id, key in enumerate(grouped_cell_keys):
+        if grouped_vertices is None:
+            for group_id, key in enumerate(cell_keys):
                 x, remainder = divmod(int(key), width * width)
                 y, z = divmod(remainder, width)
-                selected = edge_ids[offsets[group_id]:offsets[group_id + 1]]
+                selected = edge_ids[offsets[group_id] : offsets[group_id + 1]]
                 cell_items.append(
                     ((x, y, z), (all_edge_points[selected], all_edge_normals[selected]))
                 )
+    cell_vertex_ids = np.full((res - 1) ** 3, -1, dtype=np.int32)
+    if grouped_vertices is not None:
+        assert grouped_cell_keys is not None
+        cell_vertex_ids[grouped_cell_keys] = np.arange(len(grouped_cell_keys), dtype=np.int32)
+        verts = grouped_vertices
+    else:
         if not cell_items:
             raise RuntimeError("DUAL_CONTOURING_NO_SIGN_CHANGES")
         cell_vert_idx = {}
@@ -1177,6 +1184,7 @@ def run_qef_dual_contouring(
     )
     if faces is None:
         if cell_vert_idx is None:
+            assert grouped_cell_keys is not None
             cell_vert_idx = {}
             for index, key in enumerate(grouped_cell_keys):
                 x, remainder = divmod(int(key), width * width)
@@ -1192,12 +1200,13 @@ def run_qef_dual_contouring(
                 zip(all_edge_axes, all_edge_coordinates)
             )
         ]
-        faces = []
+        python_faces: list[tuple[int, int, int]] = []
     else:
         edges_to_quad = []
 
     # Use the Python backend when the native kernel is unavailable.
     for axis, (ix, iy, iz), u_neg in edges_to_quad:
+        assert cell_vert_idx is not None
         if axis == 0:
             if iy == 0 or iz == 0:
                 continue
@@ -1228,13 +1237,16 @@ def run_qef_dual_contouring(
 
         if any(idx is None for idx in q):
             continue
-        i0, i1, i2, i3 = int(q[0]), int(q[1]), int(q[2]), int(q[3])
+        i0, i1, i2, i3 = (int(idx) for idx in q if idx is not None)
         if u_neg:
-            faces.append((i0, i1, i2))
-            faces.append((i0, i2, i3))
+            python_faces.append((i0, i1, i2))
+            python_faces.append((i0, i2, i3))
         else:
-            faces.append((i0, i2, i1))
-            faces.append((i0, i3, i2))
+            python_faces.append((i0, i2, i1))
+            python_faces.append((i0, i3, i2))
+
+    if faces is None:
+        faces = np.asarray(python_faces, dtype=np.int32)
 
     if len(faces) == 0:
         raise RuntimeError("DUAL_CONTOURING_EMPTY_FACES")
@@ -1242,7 +1254,7 @@ def run_qef_dual_contouring(
     mesh = trimesh.Trimesh(
         vertices=np.array(verts), faces=np.array(faces), process=True
     )
-    trimesh.repair.fix_normals(mesh)
+    trimesh.repair.fix_normals(mesh)  # type: ignore[no-untyped-call]
     return mesh
 
 
@@ -1439,11 +1451,12 @@ class HybridCadMeshBridgeBackend:
         cad_max = cad_pts.max(axis=0)
         cad_ext = np.maximum(cad_max - cad_min, 1.0)
         cad_ctr = (cad_min + cad_max) / 2.0
-        cad_solid = (
+        cad_solid = cast(
+            cq.Shape,
             cq.Workplane("XY")
             .box(float(cad_ext[0]), float(cad_ext[1]), float(cad_ext[2]))
             .translate((float(cad_ctr[0]), float(cad_ctr[1]), float(cad_ctr[2])))
-            .val()
+            .val(),
         )
         cad_verts_raw, cad_tris_raw = cad_solid.tessellate(0.5)
         cad_mesh = trimesh.Trimesh(
@@ -1513,7 +1526,9 @@ class HybridCadMeshBridgeBackend:
                 if len(near_seam) > 0
                 else float(np.min(org_dists))
             )
-            combined_mesh = trimesh.util.concatenate([cad_mesh, organic_mesh])
+            combined_mesh = cast(
+                trimesh.Trimesh, trimesh.util.concatenate([cad_mesh, organic_mesh])
+            )
             combined_vol = float(
                 abs(cad_mesh.volume)
                 + (abs(organic_mesh.volume) if organic_mesh.is_watertight else 0.0)
