@@ -1733,3 +1733,16 @@ On exact source HEAD `a7665e0223d5da49d4e6896af26a6efffe5819d3`, the exporter ch
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `a7665e0`
 
 On exact source HEAD `a7665e0223d5da49d4e6896af26a6efffe5819d3`, the full-package strict run found **1,920 errors across 67 of 199 source files**, down from 1,923 across 68 files at `ab90acc`. The CI selection passes but does not represent whole-package strictness.
+
+## GPU implicit reconstruction added to strict mypy — 2026-12-07 — `c541efc`
+
+On exact source HEAD `c541efc1d01db53bf4ea3958cfbfe1e6d5e37b0a`, the Fourier buffer is explicitly typed, the neural module result is narrowed to a tensor, and the untyped trimesh normal-fix API has a scoped ignore. No GPU performance or device execution is claimed; focused training and reconstruction tests used CPU.
+
+- CI strict mypy command: **passed**, reporting 94 source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_gpu_implicit.py tests/test_mesh_topology_preservation.py`: **21 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/gpu_implicit.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,917 errors across 66 of 199 source files** (expected incomplete whole-package audit).
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `c541efc`
+
+On exact source HEAD `c541efc1d01db53bf4ea3958cfbfe1e6d5e37b0a`, the full-package strict run found **1,917 errors across 66 of 199 source files**, down from 1,920 across 67 files at `a7665e0`. The CI selection passes but does not represent whole-package strictness.
