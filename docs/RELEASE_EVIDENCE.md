@@ -1170,3 +1170,13 @@ On exact source HEAD `9f4857bb3ba33d5dffb1af6470e498335d6a8b91`, the database co
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_store_migrations.py tests/test_database_migration_resume.py`: **10 passed**, one upstream Starlette/httpx warning, 1.14 s. The regression test rejects a non-integer pragma value.
 
 This covers the schema migration helpers and resume tests, not the entire database/API suite or an on-disk upgrade from every historical release.
+
+## Authored JavaScript guarded by TypeScript CI — 2026-12-07 — `73eb17e`
+
+On exact source HEAD `73eb17e5d0dc839dc447f295b1d0ed2e5268cc49`, the TypeScript test suite asserts that Git tracks no `.js`, `.mjs` or `.cjs` files. This protects the user requirement that authored JavaScript remain migrated to TypeScript. Generated browser JavaScript under ignored `web/dist` remains a build output required by WebView/browser runtimes.
+
+- `npm run typecheck`: **passed** (application and test TypeScript projects).
+- `npm run test:typescript`: build passed; **753 passed, 0 failed, 0 skipped**.
+- `git ls-files -- '*.js' '*.mjs' '*.cjs'`: **0 tracked authored JavaScript files**.
+
+This enforces source-file migration. It does not remove JavaScript generated for the browser runtime.
