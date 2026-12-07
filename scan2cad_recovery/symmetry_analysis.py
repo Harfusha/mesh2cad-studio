@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 
 class SymmetryError(ValueError):
