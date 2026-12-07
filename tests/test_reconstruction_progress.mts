@@ -13,11 +13,18 @@ type FakeElement = {
   max: number;
   value: number;
   className: string;
+  dataset: Record<string, string>;
+  classList: { remove(...tokens: string[]): void };
+  textContent: string | null;
   text?: () => string;
 };
 
 function makeElement(): FakeElement {
-  return { hidden: false, disabled: false, max: 0, value: 0, className: "" };
+  const element: FakeElement = {
+    hidden: false, disabled: false, max: 0, value: 0, className: "", dataset: {}, textContent: null,
+    classList: { remove(...tokens) { element.className = element.className.split(" ").filter(token => !tokens.includes(token)).join(" "); } },
+  };
+  return element;
 }
 
 function createHarness(pendingCommands: ReadonlySet<string> = new Set()) {
@@ -84,4 +91,24 @@ test("paused reconstruction retains its last stage and disables a pending resume
   assert.equal(get("wizard-reconstruction-pause-help").hidden, true);
   assert.match(get("wizard-reconstruction-status").text?.() ?? "", /interrupted/);
   assert.equal(workflowRenderCount(), 1);
+});
+
+test("reset clears progress, stage state and reconstruction controls", () => {
+  const { controller, get } = createHarness();
+  controller.render({ status: "RUNNING", progress: { total_stages: 8, completed_stages: 4 } });
+  get("wizard-reconstruction-status").dataset["kind"] = "error";
+
+  controller.reset();
+
+  assert.equal(get("wizard-reconstruction-progress").value, 0);
+  assert.equal(get("wizard-reconstruction-progress").max, 7);
+  assert.equal(get("wizard-reconstruction-progress-count").textContent, "0 / 7");
+  assert.equal(get("wizard-reconstruction-skeleton").hidden, true);
+  assert.equal(get("wizard-reconstruction-pause-help").hidden, true);
+  assert.equal(get("wizard-reconstruction-pause").hidden, true);
+  assert.equal(get("wizard-reconstruction-pause").disabled, false);
+  assert.equal(get("wizard-reconstruction-resume").hidden, true);
+  assert.equal(get("wizard-reconstruction-cancel").hidden, true);
+  assert.equal(get("wizard-reconstruction-status").dataset["kind"], undefined);
+  assert.equal(get("reconstruction-step-point_cloud_analyzed").className, "");
 });

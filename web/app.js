@@ -42,7 +42,7 @@ import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, se
 import { canVisitStage, nextAction, ACTIVE_JOB_STATES } from './dist/app/workflow.mjs';
 import { createWorkflowStepNavigator, deriveWorkflowReadinessFromStudio, renderStudioWorkflowState as renderWorkflowUi } from './dist/app/workflow-ui.mjs';
 import { createScaleControls } from './dist/app/scale-controls.mjs';
-import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES, RECONSTRUCTION_STAGE_KEYS } from './dist/app/reconstruction-progress.mjs';
+import { createReconstructionProgressController, RECONSTRUCTION_JOB_TITLES } from './dist/app/reconstruction-progress.mjs';
 import { createReconstructionJobPoller } from './dist/app/reconstruction-poller.mjs';
 import { createReconstructionJobStarter } from './dist/app/reconstruction-start.mjs';
 import { createCandidateResultController, renderCandidateView } from './dist/app/candidate-result.mjs';
@@ -1567,19 +1567,6 @@ const checkMultiscanCapability=createMultiscanCapabilityChecker({
 });
 checkMultiscanCapability();
 
-function resetWizardProgress(){
- RECONSTRUCTION_STAGE_KEYS.forEach(stage=>$(`reconstruction-step-${stage}`)?.classList.remove('active','done'));
- if($('wizard-reconstruction-progress')){$('wizard-reconstruction-progress').value=0;$('wizard-reconstruction-progress').max=7;}
- if($('wizard-reconstruction-progress-count'))$('wizard-reconstruction-progress-count').textContent='0 / 7';
- if($('wizard-reconstruction-skeleton'))$('wizard-reconstruction-skeleton').hidden=true;
- if($('wizard-reconstruction-pause-help'))$('wizard-reconstruction-pause-help').hidden=true;
- ['pause','resume','cancel'].forEach(action=>{
-  const button=$(`wizard-reconstruction-${action}`);if(button){button.hidden=true;button.disabled=false;}
- });
- if($('wizard-reconstruction-status')){$('wizard-reconstruction-status').hidden=false;delete $('wizard-reconstruction-status').dataset.kind;bindText($('wizard-reconstruction-status'),()=>t("app.resetWizardProgress.preparing.the.server.request"));}
- if($('wizard-reconstruction-failure-stage'))$('wizard-reconstruction-failure-stage').hidden=true;
-}
-
 if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
  const focusOrigin=document.activeElement,startStep=currentWizardStep;
  const projectId=state.project?.id,assetId=state.asset?.asset_id,generation=projectSelectionGeneration;
@@ -1667,7 +1654,7 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
   const flow=deriveWorkflowReadinessFromStudio(document,state);
   if(!flow.canBuild)throw localizedError(()=>(t(flow.readinessReason||'workflow.needScale')));
   state.reconstructionJob=null;state.reconstructionJobId=null;
-  setWizardStep(3);resetWizardProgress();
+  setWizardStep(3);reconstructionProgress.reset();
   report(()=>t('workflow.processing'));
   try{
    await startReconstructionJob({

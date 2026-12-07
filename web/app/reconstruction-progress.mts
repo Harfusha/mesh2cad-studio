@@ -123,5 +123,29 @@ export function createReconstructionProgressController(deps: ReconstructionProgr
     deps.renderWorkflowState();
   }
 
-  return { render };
+  function reset(): void {
+    for (const key of RECONSTRUCTION_STAGE_KEYS) deps.element(`reconstruction-step-${key}`)?.classList.remove('active', 'done');
+    const progress = deps.element('wizard-reconstruction-progress') as HTMLProgressElement | null;
+    if (progress) { progress.value = 0; progress.max = 7; }
+    const count = deps.element('wizard-reconstruction-progress-count');
+    if (count) count.textContent = '0 / 7';
+    for (const id of ['wizard-reconstruction-skeleton', 'wizard-reconstruction-pause-help']) {
+      const element = deps.element(id);
+      if (element) element.hidden = true;
+    }
+    for (const action of ['pause', 'resume', 'cancel']) {
+      const button = deps.element(`wizard-reconstruction-${action}`) as HTMLButtonElement | null;
+      if (button) { button.hidden = true; button.disabled = false; }
+    }
+    const status = deps.element('wizard-reconstruction-status');
+    if (status) {
+      status.hidden = false;
+      delete status.dataset['kind'];
+      deps.bindText(status, () => deps.translate('app.resetWizardProgress.preparing.the.server.request'));
+    }
+    const failureStage = deps.element('wizard-reconstruction-failure-stage');
+    if (failureStage) failureStage.hidden = true;
+  }
+
+  return { render, reset };
 }
