@@ -2193,3 +2193,13 @@ On exact source HEAD `d054c37ff906adde9fdbe4472be8c4663d69e86e`, release receipt
 - `uv run --locked --no-sync ruff check scan2cad_recovery/release_gate.py tests/test_release_gate.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,645 errors across 33 of 199 source files**, down from 1,654 across 34 files at `cdc853a`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Reconstruction CLI entrypoints added to strict mypy — 2026-12-07 — `b8520da`
+
+On exact source HEAD `b8520daca2ec64c2a3c0716d63bbf419d5c95444`, the reconstruction CLI accepts an optional argument list and returns an explicit exit code; its temporary output path is optional only after successful atomic publication. The frozen CAD worker's public CLI signature is also explicit. Existing output staging, refusals, scale confirmations and file publication are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/cli.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_mesh_cli.py tests/test_general_reconstruction.py::test_cli_general_arbitrary_scan tests/test_interface_parity.py::test_mcp_rest_cli_deterministic_step_parity tests/test_workflow_lifecycle_contract.py::test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls`: **10 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/cli.py scan2cad_recovery/cad_worker.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,633 errors across 32 of 199 source files**, down from 1,645 across 33 files at `d054c37`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
