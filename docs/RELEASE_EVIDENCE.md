@@ -966,4 +966,16 @@ On source commit `20eb2a6fc641185329b00b333200f75cf6241b7a`, `ProjectEventModel.
 
 This checks two focused service boundaries; strict mypy still does not cover the whole Python project.
 
+## Strict Python selection expanded — 2026-12-07 — `01b3df9`
+
+On source HEAD `01b3df9e0e94ed99f4e8e95d5dc09c55639679a7`, the CI strict-mypy selection covers 40 Python source files. It now includes `runtime_identity.py`, `mcp_preview.py`, `orchestrator.py` and `upload_staging.py` alongside the previously recorded Store, candidate-source and project-service boundaries.
+
+- The exact 40-file command is maintained in [the CI workflow](../.github/workflows/ci.yml); `uv run --locked --no-sync mypy --follow-imports=silent <the CI file list>` completed with **no issues found** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check . --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_api_scan_upload_concurrency.py tests/test_api_upload_process_recovery.py`: **9 passed**, one upstream Starlette/httpx warning.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_mcp_preview_payload.py tests/test_workflow_orchestrator.py`: **9 passed**, one upstream Starlette/httpx warning.
+- A separate whole-package audit, `uv run --locked --no-sync mypy --follow-imports=silent --strict scan2cad_recovery`, reported **2,390 errors across 117 files**. This is an inventory of remaining strict-typing work, not a passing check.
+
+The selected CI modules are strict; the whole Python package and Unity nullable/analyzer coverage remain incomplete. No full Python suite, hosted CI, Unity build or headset test is claimed by this checkpoint.
+
 
