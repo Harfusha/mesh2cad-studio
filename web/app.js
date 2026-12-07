@@ -235,6 +235,7 @@ const refreshCandidates=candidateListController.refresh;
 const renderCandidates=candidateListController.render;
 const updateModelIdentity=candidateListController.updateModelIdentity;
 let currentWizardStep = 1;
+/** @type {ReturnType<typeof createStudioStageSynchronizer> | null} */
 let studioStageSync = null;
 const reconstructionCommands = new Set();
 const workflowFeedbackController=createWorkflowFeedbackController({element:id=>$(id),getLocale,bindText});
@@ -267,7 +268,9 @@ let pendingProjectId='';
 let projectCreatePending=false;
 let compilerBuildPending=false;
 let scriptBuildPending=false;
+/** @type {unknown} */
 let savedResumeSnapshot=null;
+/** @type {(() => string) | null} */
 let savedItemsStatus=null;
 const labels=createParameterLabels(t);
 const candidateHasEditableParameters=createCandidateEditableParameterCheck(
@@ -529,6 +532,7 @@ $('projects-overview-search')?.addEventListener('input',()=>renderProjectsOvervi
 $('projects-overview-clear')?.addEventListener('click',()=>{
  $('projects-overview-search').value='';renderProjectsOverview(state.projects);$('projects-overview-search').focus();
 });
+/** @param {unknown} list */
 function renderAssets(list){
  const assetList=$('asset-list'),part=$('clean-part'),fixture=$('clean-fixture');
  const fixtureUpload=$('clean-fixture-upload'),propose=$('clean-propose');
@@ -538,6 +542,7 @@ function renderAssets(list){
  renderAssetSelectors({assetList,part,fixture,fixtureUpload,propose,assets:list,
   hasProject:Boolean(state.project),translatedOption,translate:key=>t(key)});
 }
+/** @param {unknown} result @param {string} projectId */
 function renderReferencePhotos(result,projectId){
  return renderReferencePhotoGallery({document,projectId,result,gallery:$('wizard-reference-photos'),
   compare:$('reference-compare'),choices:$('reference-compare-choices'),preview:$('reference-compare-image'),
@@ -545,6 +550,7 @@ function renderReferencePhotos(result,projectId){
   setStatus:setPhotoAnnotationStatus});
 }
 let photoScanPointPicked=false;
+/** @param {string} message */
 function setPhotoAnnotationStatus(message){const status=$('photo-annotation-status');if(status)bindText(status,()=>message)}
 function updatePhotoPoseControls(){
  const estimateButton=$('photo-camera-pose-estimate');if(!estimateButton)return;
@@ -565,7 +571,9 @@ function renderPhotoAnnotationList(){
  renderPhotoAnnotationListModule({document,list:$('photo-annotation-list'),annotations:photoAnnotationState.annotations,
   bindText,annotationTypeLabel:photoAnnotationTypeLabel,translate:(key,params)=>t(key,params),updateControls:updatePhotoPoseControls});
 }
+/** @param {Parameters<typeof selectAssetInStudio>[0]} a */
 function selectAsset(a){selectAssetInStudio(a)}
+/** @param {import('./dist/app/studio-state.mjs').StudioProposal} doc */
 function renderDraft(doc){state.proposal=doc;
  renderDraftModule({document,proposal:$('proposal'),params:$('params'),
   confirmation:$('cad-confirm'),confirmationLabel:$('cad-confirm-label'),labels,bindText,
@@ -593,12 +601,14 @@ function enterProjectWorkspace(){
  document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
  if(currentWizardStep===1&&!$('wizard-resume')?.hidden)$('wizard-resume-title')?.focus({preventScroll:true});
 }
+/** @param {string} generation */
 function showScanUploadProgress(generation){
  const progress=$('wizard-upload-progress');
  if(!progress)return;
  progress.dataset['uploadGeneration']=String(generation);
  progress.hidden=false;
 }
+/** @param {string} generation */
 function clearScanUploadProgress(generation){
  const progress=$('wizard-upload-progress');
  if(!progress||progress.dataset['uploadGeneration']!==String(generation))return;
@@ -706,6 +716,7 @@ const loadCandidatePreviews=createCandidatePreviewLoader({
  waitForViewer:()=>waitForViewer(window),restoreEvidence:restoreCandidatePreviewEvidence,
  setFeedback:setCandidatePreviewFeedback,bindText,element:id=>$(id),translate:(key,values)=>t(key,values)
 });
+/** @param {import('./dist/app/candidate-result.mjs').CandidateResultDocument} doc */
 function renderCandidate(doc){
  state.candidate=doc;
  renderCandidateView({document,element:id=>$(id),input:id=>$(id),button:id=>$(id),bindText,
@@ -719,6 +730,7 @@ function renderCandidate(doc){
   updateProExportHub,controls
  },doc);
 }
+/** @param {import('./dist/app/candidate-preview.mjs').CandidatePreviewDocument} preview @param {string} candidateId */
 function renderCadFeatureTree(preview,candidateId){
  return renderCadFeatureTreeModule({document,tree:$('cad-feature-tree'),status:$('cad-feature-select-status'),
   candidate:state.candidate,candidateId,preview,labels,bindText,translate:(key,values)=>t(key,values),
@@ -744,6 +756,7 @@ const deviationHeatmap=createDeviationHeatmapLoader({
    ?t('app.module.the.ply.file.exceeds.the.100.mb.limit'):error instanceof Error?error.message:t('copy.file.error')}));
  }
 });
+/** @param {unknown} artifacts @param {string} [target='downloads'] */
 function showDownloads(artifacts,target='downloads'){
  renderDownloadLinks({document,container:$(target),artifacts,projectId:$('project-list')?.value||'',
   setArtifacts:(value,projectId)=>deviationHeatmap.setArtifacts(value,projectId),bindText,download:downloadFileFromUrl,
@@ -937,6 +950,7 @@ function invalidateDesign(){
 for(const id of ['da-clearance','da-wall','da-height','da-hole','da-travel','da-forbidden'])
  $(id).addEventListener('input',invalidateDesign);
 $('da-mounts').addEventListener('input',()=>{designGeneration++;$('da-build-confirm').checked=false});
+/** @param {Parameters<typeof renderDesignProposalModule>[1]} doc */
 function renderDesignProposal(doc){
  state.designProposal=doc;
  renderDesignProposalModule({
@@ -1085,7 +1099,7 @@ if(taskInspector){
  }
 }
 $('wizard-design-intent')?.addEventListener('change',renderWorkflowState);
-window.jumpToWizardStep = n => {
+window.jumpToWizardStep = (/** @type {number} */ n) => {
  const flow=deriveWorkflowReadinessFromStudio(document,state);
  if(!canVisitStage(flow,n)){
   const reason=flow.stageReasons[n-1]||'workflow.needScan';report(()=>t(reason));return;
@@ -1229,14 +1243,17 @@ const multiscanReviewActions=createMultiscanReviewActions({
  localizedError,translate:key=>t(key),report:render=>report(render),run,
 });
 
+/** @param {readonly File[]} files */
 function uploadScanFiles(files) {
  if (files.length > 1) return uploadMultipleScans(files);
  if (files.length === 1) return uploadScanFile(files[0]);
 }
 
+/** @param {Parameters<typeof refreshPendingMultiscanReviewModule>[0]} current @param {string} projectId */
 function refreshPendingMultiscanReview(current,projectId){
  return refreshPendingMultiscanReviewModule({api,renderReview:renderMultiscanReview},current,projectId);
 }
+/** @param {string} assetId */
 function resetMultiscanSource(assetId){
  return resetMultiscanSourceModule({api,renderReview:renderMultiscanReview,updateRevision},
   state.multiscan,state.project?.id,assetId,revision());
@@ -1279,6 +1296,7 @@ const multipleScanUploader=createMultiscanUploader({
   bindText($('project'),()=>t('copy.revision.c782b8',{p1:project.name,p2:revision}));
  },report:render=>report(render),run,
 });
+/** @param {readonly File[]} files */
 function uploadMultipleScans(files){multipleScanUploader(files);}
 if($('wizard-multiscan-confirm'))$('wizard-multiscan-confirm').onclick=()=>multiscanReviewActions.confirm();
 if($('wizard-multiscan-cancel'))$('wizard-multiscan-cancel').onclick=()=>multiscanReviewActions.cancel();
@@ -1335,7 +1353,7 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
    if(remaining.length){
     const assets=await api(`/projects/${projectId}/assets`);
     if(!isCurrent())return;
-    const next=assets.find(asset=>asset.asset_id===remaining[0]);
+    const next=assets.find(/** @param {Parameters<typeof selectAssetInStudio>[0]} asset */ asset=>asset.asset_id===remaining[0]);
     if(next){$('asset-list').value=next.asset_id;selectAsset(next);}
     report(()=>t("app.module.of.scans.are.calibrated.select.each.remaining.scan",{p1:state.pendingMultiscanAssetIds.length-remaining.length,p2:state.pendingMultiscanAssetIds.length}));
     return;
@@ -1411,6 +1429,7 @@ if($('wizard-run-btn'))$('wizard-run-btn').onclick=()=>{
  },isCurrent);
 };
 
+/** @param {unknown} recDoc */
 function setWizardResultCopy(recDoc){
  renderWizardResultCopy({element:id=>$(id),bindText,translate:(key,values)=>t(key,values),locale:getIntlLocale,
   candidateResultCopy:candidate=>errorCopy.candidateResultCopy(candidate)},recDoc);
@@ -1441,7 +1460,8 @@ if ($('hub-compile-script')) {
   if (status) bindText(status,()=>t("app.module.running.the.cad.script"));
   const projectId=state.project.id,expectedRevision=state.project.revision,scriptCode=editor.value;
   const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
-  let candidateId=state.candidate?.candidate_id||null,savedId=null;
+  let candidateId=state.candidate?.candidate_id||null;
+  /** @type {string | null} */ let savedId=null;
   const stillSelected=()=>state.project?.id===projectId&&
    projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration&&
    (state.candidate?.candidate_id||null)===candidateId;
@@ -1661,6 +1681,7 @@ if ($('wizard-inspect-cad-btn')) {
 /* ========================================================
    LOKÁLNÍ AI CAD CO-PILOT & INTERAKTIVNÍ LADĚNÍ (RTX 5070 Ti)
    ======================================================== */
+/** @type {import('./dist/app/copilot-change-preview.mjs').PendingCopilotChange | null} */
 let pendingCopilotChange = null;
  const appendLocalizedCopilotMessage = createLocalizedCopilotMessageAppender({
   appendMessage: appendCopilotMessage, bindText, document,
@@ -1744,6 +1765,7 @@ const cleanState={axisOrigin:null,axisDirection:null,crossNormals:null,basePlane
 function resetSymmetryMap(){
  resetSymmetryMapModule($('clean-symmetry-map-confirm'),window.scan2cadViewer);
 }
+/** @param {string | null} kind */
 function configureSymmetryMapControls(kind){
  configureSymmetryMapControlsModule(kind,$('clean-symmetry-map-controls'),$('clean-symmetry-map-confirm'),window.scan2cadViewer);
 }
@@ -1807,6 +1829,7 @@ function invalidateCleaningReview({keepPicker=false}={}){
   configureSymmetryMapControls,viewer:()=>window.scan2cadViewer,incrementGeneration:()=>{cleanGeneration++;},
  },{keepPicker});
 }
+/** @param {string} assetId */
 function invalidateSymmetryForCalibration(assetId){
  invalidateSymmetryForCalibrationModule({
   state,invalidateCleaningReview,clearCleaningExclusions,
@@ -1827,7 +1850,9 @@ function cleaningSymmetryChanged(){
   updateAxisGizmoPreview,clearAxisGizmo:()=>window.scan2cadViewer?.clearAxisGizmo(),
  });
 }
+/** @param {unknown} vector */
 function fmtCleanVector(vector){return formatCleanVector(vector,getIntlLocale,()=>t("app.fmtCleanVector.unknown"))}
+/** @param {string} space */
 function applyCleaningCoordinateSpace(space){
  const unit=()=>(cleaningUnits.coordinateUnitLabel(space));
  document.querySelectorAll('[data-clean-unit]').forEach(node=>bindText(node,()=>unit()));
@@ -1836,6 +1861,7 @@ function applyCleaningCoordinateSpace(space){
   :t("app.applyCleaningCoordinateSpace.scale.is.not.confirmed.coordinates.use.scan.units"));
  return unit();
 }
+/** @param {Parameters<typeof renderAxisProposalModule>[1]} result */
 function renderAxisProposal(result){
  return renderAxisProposalModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
@@ -1845,12 +1871,14 @@ function renderAxisProposal(result){
   updateAxisGizmoPreview
  },result);
 }
+/** @param {readonly unknown[]} counts @param {readonly unknown[]} similarities */
 function renderFourPartReview(counts,similarities){
  renderFourPartReviewModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
   translate:(key,values)=>t(key,values)
  },counts,similarities);
 }
+/** @param {Parameters<typeof renderCrossProposalModule>[1]} result */
 function renderCrossProposal(result){
  return renderCrossProposalModule({
   container:$('clean-sector-review'),createCard:()=>document.createElement('div'),bindText,
