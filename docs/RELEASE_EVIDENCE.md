@@ -1919,3 +1919,16 @@ On exact source HEAD `5c13971fdb935975dc653aeaa2c89664da77b4b4`, validation now 
 ## Whole-package strict typing inventory refreshed — 2026-12-07 — `5c13971`
 
 On exact source HEAD `5c13971fdb935975dc653aeaa2c89664da77b4b4`, the full-package strict run found **1,866 errors across 56 of 199 source files**, down from 1,874 across 57 files at `4f10bfd`.
+
+## Adaptive CAD backends added to strict mypy — 2026-12-07 — `5392aa5`
+
+On exact source HEAD `5392aa5f3d6e6c82948dfbaf5ccb1eb4d50a4938`, the adaptive CAD backend is strict-typed. The box residual helper now states its float64 array contract, SciPy stub gaps are scoped, STEP-imported shapes must expose validity and volume methods before use, and inverse-render applicability decodes each photo once. Generated CAD geometry and validation gates remain unchanged.
+
+- `uv run --locked --no-sync mypy --follow-imports=silent scan2cad_recovery/adaptive/decision scan2cad_recovery/adaptive/evidence_map.py scan2cad_recovery/adaptive/checkpoint.py scan2cad_recovery/adaptive/pipeline.py scan2cad_recovery/adaptive/backends/registry.py scan2cad_recovery/adaptive/backends/photogrammetry_backend.py scan2cad_recovery/adaptive/backends/cad_backends.py scan2cad_recovery/adaptive/validation.py`: **passed**, thirteen source files.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_cad_geometry_quality.py tests/test_adaptive_parametric_exports.py tests/test_point_cloud_completion_precision.py tests/test_adaptive_reconstruction_e2e.py::test_t05_technical_gridded_model tests/test_audit_findings_regressions.py::test_f013_f016_f040_f044_surface_and_cad_fidelity`: **14 passed**, one existing Starlette/httpx warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/backends/cad_backends.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,848 errors across 55 of 199 source files**, down from 1,866 across 56 files at `5c13971`.
+
+## Whole-package strict typing inventory refreshed — 2026-12-07 — `5392aa5`
+
+On exact source HEAD `5392aa5f3d6e6c82948dfbaf5ccb1eb4d50a4938`, the full-package strict run found **1,848 errors across 55 of 199 source files**, down from 1,866 across 56 files at `5c13971`.
