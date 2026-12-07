@@ -53,6 +53,11 @@ export interface StudioState {
   workflowBusy: boolean;
 }
 
+export function requireStudioProject(project: StudioProject | null): StudioProject {
+  if (!project) throw new Error("No active project.");
+  return project;
+}
+
 export function selectStudioAsset(state: StudioState, asset: StudioAsset): void {
   state.frame = null;
   state.asset = asset;

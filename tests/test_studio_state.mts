@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createStudioState, selectStudioAsset } from "../web/app/studio-state.mts";
+import { createStudioState, requireStudioProject, selectStudioAsset } from "../web/app/studio-state.mts";
 
 test("studio state starts with explicit nullable records and empty collections", () => {
   const state = createStudioState();
@@ -20,6 +20,12 @@ test("studio state starts with explicit nullable records and empty collections",
   assert.equal(state.cadReconstructionAvailable, null);
   assert.equal(state.smartReconstructionAvailable, null);
   assert.equal(state.smartGpuReconstructionAvailable, null);
+});
+
+test("project-required callbacks fail clearly when no project is selected", () => {
+  const project = { id: "project-a", name: "Project A", revision: 1 };
+  assert.equal(requireStudioProject(project), project);
+  assert.throws(() => requireStudioProject(null), /No active project/);
 });
 
 test("selecting an asset clears frame and preserves only matching multiscan state", () => {

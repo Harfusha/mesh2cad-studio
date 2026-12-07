@@ -51,7 +51,7 @@ import { createCleaningWorkflowLoader } from './dist/app/cleaning-workflow-loade
 import { createCleaningWorkflowRestorer } from './dist/app/cleaning-workflow-restorer.mjs';
 import { createWizardCleaningOpenAction } from './dist/app/wizard-cleaning-open-action.mjs';
 import { createSavedMultiscanOpenAction } from './dist/app/saved-multiscan-open-action.mjs';
-import { createStudioState } from './dist/app/studio-state.mjs';
+import { createStudioState, requireStudioProject } from './dist/app/studio-state.mjs';
 import { createProjectSnapshotApplier } from './dist/app/project-snapshot-applier.mjs';
 import { createFrameRegistrationController } from './dist/app/frame-registration.mjs';
 import { createProExportHubUpdater } from './dist/app/pro-export-hub.mjs';
@@ -146,7 +146,7 @@ setupDiagnosticsDrawer(document);
 setupPcvrControls(document,window);
 const state=createStudioState();
 const renderWizardDownloads=createWizardDownloadRenderer({
- document,grid:()=>$('wizard-downloads-grid'),projectId:()=>state.project.id,
+ document,grid:()=>$('wizard-downloads-grid'),projectId:()=>requireStudioProject(state.project).id,
  openSurface:isOpenSurfaceCandidate,translate:key=>t(key),bindText,bindAttribute,
  download:(url,filename,sha256,integrityRequired)=>downloadFileFromUrl(url,filename,sha256,integrityRequired),
  updateProExportHub:candidate=>updateProExportHub(candidate)
@@ -248,14 +248,16 @@ syncWorkspaceProjectVisibility(document,state.project,bindText,key=>t(key));
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
 const projectMedia=createProjectMediaLoader({
- currentProjectId:()=>state.project.id,currentProject:()=>state.project,
+ currentProjectId:()=>requireStudioProject(state.project).id,currentProject:()=>state.project,
  selectionGeneration:()=>projectSelectionGeneration,
  readAssets:id=>api(`/projects/${id}/assets`),renderAssets,
  hasReferencePhotoGallery:()=>Boolean($('wizard-reference-photos')),
  readReferencePhotos:id=>api(`/projects/${id}/reference-photos`),renderReferencePhotos
 });
 const {refreshAssets,refreshReferencePhotos}=projectMedia;
-window.state = state;
+/** @type {Window & {state?: ReturnType<typeof createStudioState>}} */
+const studioWindow=window;
+studioWindow.state = state;
 /** @type {import('./dist/app/photo-annotation-editor.mjs').PhotoAnnotationEditorState} */
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
@@ -324,7 +326,7 @@ const uploadReferencePhotos=createReferencePhotoUploader({
  api,current:()=>({projectId:state.project?.id||null,projectSelectionGeneration,revision:state.project?.revision??-1}),
  isCurrent:snapshot=>state.project?.id===snapshot.projectId&&projectSelectionGeneration===snapshot.projectSelectionGeneration,
  updateRevision,
- refreshReferencePhotos,
+  refreshReferencePhotos:async()=>{await refreshReferencePhotos();},
  localizedError,
  translate:(key,params)=>t(key,params),
  report,
