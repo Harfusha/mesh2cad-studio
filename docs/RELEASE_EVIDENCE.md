@@ -978,4 +978,14 @@ On source HEAD `01b3df9e0e94ed99f4e8e95d5dc09c55639679a7`, the CI strict-mypy se
 
 The selected CI modules are strict; the whole Python package and Unity nullable/analyzer coverage remain incomplete. No full Python suite, hosted CI, Unity build or headset test is claimed by this checkpoint.
 
+## Workspace backup route added to strict mypy — 2026-12-07 — `5027eb9`
+
+On source HEAD `5027eb9d885d245386ea34afd1bef5c9a04f3195`, the authenticated workspace backup route now declares its existing `FileResponse` return type and is included in the strict mypy CI selection. The original 40 CI targets remain; the selection now checks 41 source files.
+
+- The exact CI command completed with **no issues found in 41 source files** on Windows/Python 3.11.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/routes/workspace.py --output-format concise`: **all checks passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_workspace_backup_http.py tests/test_api_route_contract.py`: **4 passed**, one upstream Starlette/httpx warning.
+
+The focused route tests preserve the encrypted and explicitly acknowledged unencrypted export behavior. This is one typed API boundary; whole-package strict typing, full-suite verification and Unity analyzer coverage remain open.
+
 
