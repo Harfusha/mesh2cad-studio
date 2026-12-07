@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 from typing import Any
 import numpy as np
-from scipy.spatial import ConvexHull
+from scipy.spatial import ConvexHull  # type: ignore[import-untyped]
 
 
 class SplineFittingError(ValueError):
