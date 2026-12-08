@@ -10,6 +10,7 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 
@@ -19,7 +20,7 @@ from scan2cad_recovery import importers
 from scan2cad_recovery.api import create_app
 
 
-def main():
+def main() -> None:
     code = inspect.getsource(importers._ply_intake_counts)
     marker = 'if len(list_properties) == 1:'
     assert code.count(marker) == 1
@@ -28,8 +29,8 @@ def main():
     baseline = namespace['_ply_intake_counts']
     candidate = importers._ply_intake_counts
     payload = Path('fixtures/real_scans/cycloidal.ply').read_bytes()
-    samples = {'baseline': [], 'candidate': []}
-    expected = None
+    samples: dict[str, list[float]] = {'baseline': [], 'candidate': []}
+    expected: tuple[str, int | None, Any] | None = None
     with tempfile.TemporaryDirectory(prefix='scan2cad-ply-metadata-http-') as temp:
         app = create_app(Path(temp), token='T' * 48)
         with TestClient(app, base_url='http://127.0.0.1', headers={
@@ -40,9 +41,9 @@ def main():
                 for mode in order:
                     project = client.post('/api/v1/projects', json={'name': f'{mode}-{iteration}'})
                     project.raise_for_status()
-                    calls = []
+                    calls: list[tuple[int | None, int | None]] = []
                     function = baseline if mode == 'baseline' else candidate
-                    def count(path):
+                    def count(path: Path) -> tuple[int | None, int | None]:
                         value = function(path)
                         calls.append(value)
                         return value
