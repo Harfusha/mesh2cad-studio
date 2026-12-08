@@ -15,7 +15,11 @@
 
 ## Photo backend bounds screen strict typing — 2026-12-08 (`bbfb010`)
 
-- On the Windows master worktree based on `bbfb0108bb5fb253a827b203a06aa357e64f31b3`, `scripts/screen_photo_backend_bounds.py` passed `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/screen_photo_backend_bounds.py` and Ruff. The exact standalone CI Mypy gate passed **55 files** with `MYPYPATH=scripts`; `tests/test_ci_contract.py::test_ci_strictly_typechecks_feature_edge_and_geometry_screens` plus the documentation-link test passed **2/2**. The workload was not run: it writes `docs/superpowers/evidence/photo-backend-bounds-screen-2026-12-01.json`, a tracked historical evidence file.
+- On the Windows master worktree based on `bbfb0108bb5fb253a827b203a06aa357e64f31b3`, `scripts/screen_photo_backend_bounds.py` passed `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/screen_photo_backend_bounds.py` and Ruff. The exact standalone CI Mypy gate passed **55 files** with `MYPYPATH=scripts`; `tests/test_ci_contract.py::test_ci_strictly_typechecks_feature_and_geometry_screens` plus the documentation-link test passed **2/2**. The workload was not run: it writes `docs/superpowers/evidence/photo-backend-bounds-screen-2026-12-01.json`, a tracked historical evidence file.
+
+## Feature-extraction edge-chain benchmark strict typing and parity — 2026-12-08 (`0276e89`)
+
+- On the Windows master worktree based on `0276e89b908293df1a037b9e7f162007c87185fc`, `scripts/benchmark_feature_extraction_mesh.py` passed strict Mypy and Ruff and is added to the standalone CI gate. The exact standalone gate passed **56 files** with `MYPYPATH=scripts`; `tests/test_ci_contract.py::test_ci_strictly_typechecks_feature_and_geometry_screens`, `tests/test_feature_extractor.py` and the documentation-link test passed **14**, with **3 skipped** and one existing Starlette/httpx warning. `uv run --locked --no-sync python scripts/benchmark_feature_extraction_mesh.py` passed exact output parity on Bunny (**34,834 vertices, 69,451 faces**, fixture SHA-256 `f2f563320bfc6f7ee98be952fb84de6f7019c6bd4009c31253db090820117111`); baseline/candidate medians were **88.45/89.74 ms** across five pairs. This one-host benchmark shows no benefit for the candidate variant; no Rust port is justified.
 
 ## Windows PCVR build and manifest — 2026-12-06 (`fe38999`, local working tree)
 
