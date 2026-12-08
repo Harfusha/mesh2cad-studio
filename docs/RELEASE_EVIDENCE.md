@@ -1977,6 +1977,15 @@ On the shared Windows checkout based on local master `eecd36bc39c2f74154fb04ffc5
 - Scratch path `D:\CodexScratch\scan2cad-photo-prototype-strict-eecd36b` contains **0 files / 0 bytes**. It was left in place.
 - No production checkpoint behavior or physical photogrammetry result is claimed from this failed probe.
 
+## Photo checkpoint process-restart verifier — 2026-12-08
+
+On the shared Windows x64 checkout based on local master `241be56`, Python 3.11.9 and uv 0.11.30, `scripts/check_checkpoint_photo_process_restart.py` exercised the production adaptive checkpoint serializer/store across two separate child processes. The first child called `os._exit(71)` after writing the checkpoint; a second child resumed it successfully. The image and mask arrays were preserved byte-for-byte, the worker used one deterministic stub-backend call, and the final status was `REVIEW_REQUIRED`.
+
+- `uv run --project C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad --locked --no-sync python C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad\scripts\check_checkpoint_photo_process_restart.py`, run with working directory `D:\CodexScratch\scan2cad-photo-process-restart-241be56`: **passed**. Child exit codes were 71 and 0; checkpoint size was **1,926,539 bytes**.
+- JSON report: `D:\CodexScratch\scan2cad-photo-process-restart-241be56\docs\superpowers\evidence\checkpoint-photo-production-process-restart-2026-12-01.json` (**323 bytes**).
+- `mypy --strict` and Ruff pass for the verifier. The CI strict gate now covers **245 source files** after inclusion.
+- This verifies synthetic photos across a controlled process exit/restart with a stub decision engine/backend. It does not verify OCP geometry, large scans, production worker failure, physical photos or camera calibration. Hosted CI was skipped because the Actions quota is exhausted.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.

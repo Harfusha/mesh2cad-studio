@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 
 def main() -> None:
@@ -19,7 +20,7 @@ def main() -> None:
         "OMP_NUM_THREADS": "1",
         "CUDA_VISIBLE_DEVICES": "-1",
     }
-    report = {}
+    report: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-photo-process-") as temp_dir:
         for label in ("production",):
             directory = Path(temp_dir) / label
@@ -54,27 +55,18 @@ def main() -> None:
                 capture_output=True,
                 timeout=120,
             )
-            if label == "baseline":
-                assert resume.returncode != 0 and "CHECKPOINT_INVALID" in resume.stderr
-                report[label] = {
-                    "crash_exit": crash.returncode,
-                    "resume_exit": resume.returncode,
-                    "resume_error": "CHECKPOINT_INVALID",
-                    "checkpoint_file_bytes": checkpoint.stat().st_size,
-                }
-            else:
-                assert resume.returncode == 0, resume.stderr[-1500:]
-                result = json.loads(resume.stdout.strip().splitlines()[-1])
-                assert (
-                    result["checkpoint_resumed"]
-                    and result["image_and_mask_arrays_preserved"]
-                )
-                report[label] = {
-                    "crash_exit": crash.returncode,
-                    "resume_exit": resume.returncode,
-                    "checkpoint_file_bytes": checkpoint.stat().st_size,
-                    **result,
-                }
+            assert resume.returncode == 0, resume.stderr[-1500:]
+            result = json.loads(resume.stdout.strip().splitlines()[-1])
+            assert (
+                result["checkpoint_resumed"]
+                and result["image_and_mask_arrays_preserved"]
+            )
+            report[label] = {
+                "crash_exit": crash.returncode,
+                "resume_exit": resume.returncode,
+                "checkpoint_file_bytes": checkpoint.stat().st_size,
+                **result,
+            }
     report["limitations"] = "synthetic image; stub decision and backend"
     Path(
         "docs/superpowers/evidence/checkpoint-photo-production-process-restart-2026-12-01.json"
