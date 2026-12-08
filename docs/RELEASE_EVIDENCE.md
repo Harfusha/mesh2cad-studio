@@ -2374,3 +2374,12 @@ On exact source HEAD `83541a95d04447add1e43a1fd5de19d808bbeb0d`, candidate valid
 - `uv run --locked --no-sync ruff check scan2cad_recovery/services/candidate_validation_service.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,324 errors across 15 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py` edit and is not a clean-tree baseline; the preceding working-tree run reported 1,352 across 16 files at source HEAD `ebfbfbd`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+## Auto-surfacing added to strict mypy — 2026-12-08 — `320426c`
+
+On exact source HEAD `320426ca36aa1decef645eef0ce0fae3e9e578a7`, auto-surfacing's cube-chart entries now have a private `TypedDict`, generated NumPy results are explicitly typed, and CadQuery values are narrowed at B-Rep operation/metric boundaries. Missing OCP stubs are ignored only for this module. Surface fitting, hybrid cuts, fallback paths and export remain unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/auto_surfacing.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_auto_surfacing.py tests/test_generic_brep_reconstruction.py tests/test_universal_cad_edge_paths.py`: **25 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/auto_surfacing.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,296 errors across 14 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py` edit and is not a clean-tree baseline; the preceding working-tree run reported 1,324 across 15 files at source HEAD `83541a9`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
