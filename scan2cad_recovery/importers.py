@@ -7,6 +7,8 @@ import hashlib
 import json
 import re
 import struct
+from typing import Any, Literal, TypeAlias, TypedDict, cast, overload
+
 import numpy as np
 
 
@@ -17,6 +19,18 @@ class ScanError(ValueError):
 MAX_BYTES = 128 * 1024 * 1024
 MAX_POINTS = 500_000
 MAX_TRIANGLES = 2_000_000
+_PlyProperty: TypeAlias = (
+    tuple[Literal["scalar"], str, str]
+    | tuple[Literal["list"], str, str, str]
+)
+
+
+class _PlyElement(TypedDict):
+    name: str
+    count: int
+    properties: list[_PlyProperty]
+
+
 _ASCII_FLOAT = re.compile(
     rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z"
 )
@@ -65,7 +79,21 @@ def stage_scan_file(source: Path, destination: Path) -> int:
         raise
 
 
-def _sample_binary_stl(path: Path, *, with_face_indices: bool = False):
+@overload
+def _sample_binary_stl(
+    path: Path, *, with_face_indices: Literal[False] = False
+) -> np.ndarray | None: ...
+
+
+@overload
+def _sample_binary_stl(
+    path: Path, *, with_face_indices: Literal[True]
+) -> tuple[np.ndarray, np.ndarray] | None: ...
+
+
+def _sample_binary_stl(
+    path: Path, *, with_face_indices: bool = False
+) -> np.ndarray | tuple[np.ndarray, np.ndarray] | None:
     size = path.stat().st_size
     if size < 84:
         return None
@@ -198,9 +226,24 @@ TYPE_MAP = {
 }
 
 
+def _ply_face_dtype(properties: list[_PlyProperty]) -> np.dtype[Any]:
+    fields: list[Any] = []
+    for index, prop in enumerate(properties):
+        if prop[0] == "scalar":
+            fields.append((f"scalar_{index}", TYPE_MAP[prop[1]]))
+        else:
+            fields.extend(
+                (
+                    ("count", TYPE_MAP[prop[1]]),
+                    ("indices", TYPE_MAP[prop[2]], (3,)),
+                )
+            )
+    return np.dtype(fields)
+
+
 def read_ply_with_metadata(
     path: Path, *, apply_origin_offset: bool = False, _capture_preview_faces: bool = False
-) -> tuple[np.ndarray, dict]:
+) -> tuple[np.ndarray, dict[str, Any]]:
     """Read ASCII or binary little-endian PLY vertices and metadata (§13)."""
     from .path_policy import _is_symlink_or_junction
 
@@ -210,7 +253,7 @@ def read_ply_with_metadata(
         if _is_symlink_or_junction(parent):
             raise ScanError("SYMLINK_PATH_FORBIDDEN")
 
-    elements: list[dict] = []
+    elements: list[_PlyElement] = []
     comments_list: list[str] = []
     origin_offset: np.ndarray | None = None
     file_size = path.stat().st_size
@@ -223,7 +266,7 @@ def read_ply_with_metadata(
         if fmt not in (b"format ascii 1.0", b"format binary_little_endian 1.0"):
             raise ScanError("UNSUPPORTED_PLY_FORMAT")
         binary = fmt == b"format binary_little_endian 1.0"
-        current = None
+        current: _PlyElement | None = None
         for _ in range(100):
             line = fh.readline()
             if not line or len(line) > 1024:
@@ -278,7 +321,7 @@ def read_ply_with_metadata(
             if fields[0] != "property" or current is None:
                 raise ScanError("INVALID_PLY_HEADER")
             if len(fields) == 3 and fields[1] in TYPE_MAP:
-                prop = ("scalar", fields[1], fields[2])
+                prop: _PlyProperty = ("scalar", fields[1], fields[2])
             elif (
                 len(fields) == 5
                 and fields[1] == "list"
@@ -357,21 +400,21 @@ def read_ply_with_metadata(
                     native_vertices = getattr(library, "s2c_rust_validate_ascii_ply_vertices", None) if library else None
                 while processed < element["count"]:
                     count = min(4096, element["count"] - processed)
-                    lines = []
+                    lines: list[bytes] = []
                     for _ in range(count):
-                        line = fh.readline(2049) if native_vertices is not None else fh.readline()
+                        vertex_line = fh.readline(2049) if native_vertices is not None else fh.readline()
                         if (
-                            not line
-                            or len(line) > 2048
+                            not vertex_line
+                            or len(vertex_line) > 2048
                         ):
                             valid = False
                             break
                         if native_vertices is None:
-                            fields = line.split()
-                            if len(fields) != len(props) or not all(_ASCII_FLOAT.fullmatch(field) for field in fields):
+                            vertex_fields = vertex_line.split()
+                            if len(vertex_fields) != len(props) or not all(_ASCII_FLOAT.fullmatch(field) for field in vertex_fields):
                                 valid = False
                                 break
-                        lines.append(line)
+                        lines.append(vertex_line)
                     if not valid:
                         break
                     if native_vertices is not None:
@@ -431,17 +474,17 @@ def read_ply_with_metadata(
                             pass
                     while remaining:
                         count = min(remaining, 4096)
-                        lines = []
+                        preview_lines: list[bytes] = []
                         for _ in range(count):
                             line = fh.readline(2049)
                             if not line or len(line) > 2048:
                                 valid_native = False
                                 native_rejected = True
                                 break
-                            lines.append(line)
+                            preview_lines.append(line)
                         if not valid_native:
                             break
-                        payload = b"".join(lines)
+                        payload = b"".join(preview_lines)
                         extracted = False
                         if captured is not None and native_extract is not None:
                             try:
@@ -482,17 +525,17 @@ def read_ply_with_metadata(
                     fh.seek(start)
                 valid = not native_rejected
                 for _ in range(element["count"] if valid else 0):
-                    line = fh.readline()
-                    fields = line.split()
+                    face_line = fh.readline()
+                    face_fields = face_line.split()
                     if (
-                        not line
-                        or len(line) > 2048
-                        or len(fields) != 4
-                        or fields[0] != b"3"
+                        not face_line
+                        or len(face_line) > 2048
+                        or len(face_fields) != 4
+                        or face_fields[0] != b"3"
                         or any(
-                            not part.isdigit() or len(part) > 9 for part in fields[1:]
+                            not part.isdigit() or len(part) > 9 for part in face_fields[1:]
                         )
-                        or any(int(part) > index_limit for part in fields[1:])
+                        or any(int(part) > index_limit for part in face_fields[1:])
                     ):
                         valid = False
                         break
@@ -505,12 +548,7 @@ def read_ply_with_metadata(
                 and sum(prop[0] == "list" for prop in props) == 1
                 and any(prop[0] == "list" and prop[-1] in ("vertex_indices", "vertex_index") for prop in props)
             ):
-                dtype = np.dtype([
-                    field
-                    for i, prop in enumerate(props)
-                    for field in ([(f"scalar_{i}", TYPE_MAP[prop[1]])] if prop[0] == "scalar" else [
-                        ("count", TYPE_MAP[prop[1]]), ("indices", TYPE_MAP[prop[2]], (3,))])
-                ])
+                dtype = _ply_face_dtype(props)
                 start = fh.tell()
                 remaining = element["count"]
                 valid = True
@@ -544,13 +582,15 @@ def read_ply_with_metadata(
                 if len(raw) != payload_size:
                     raise ScanError("INVALID_VERTEX")
                 values = np.frombuffer(raw, dtype=dtype, count=element["count"])
+                named_values = cast(Any, values)
                 for axis, name in enumerate(("x", "y", "z")):
-                    points[:, axis] = values[name]
+                    points[:, axis] = named_values[name]
                 if not np.isfinite(points).all():
                     raise ScanError("INVALID_VERTEX")
                 normals = ("nx", "ny", "nz")
-                if all(n in values.dtype.names for n in normals) and any(
-                    not np.isfinite(values[n]).all() for n in normals
+                value_names = values.dtype.names
+                if value_names is not None and all(n in value_names for n in normals) and any(
+                    not np.isfinite(named_values[n]).all() for n in normals
                 ):
                     raise ScanError("INVALID_NORMALS")
                 continue
@@ -740,7 +780,13 @@ def _load_ascii_xyz(path: Path) -> np.ndarray:
     return points[:count].copy()
 
 
-def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False, _capture_preview_faces: bool = False):
+def _load_scan(
+    path: Path,
+    kind: str,
+    *,
+    with_face_indices: bool = False,
+    _capture_preview_faces: bool = False,
+) -> np.ndarray | tuple[np.ndarray, np.ndarray | None]:
     from .path_policy import _is_symlink_or_junction
 
     if (
@@ -752,8 +798,9 @@ def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False, _captu
     for parent in getattr(path, "parents", ()):
         if _is_symlink_or_junction(parent):
             raise ScanError("SYMLINK_PATH_FORBIDDEN")
-    chosen = None
-    preview_faces = None
+    chosen: np.ndarray | None = None
+    preview_faces: np.ndarray | None = None
+    p: np.ndarray | None = None
     if kind == "asc":
         p = _load_ascii_xyz(path)
     elif kind == "ply":
@@ -763,12 +810,14 @@ def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False, _captu
         else:
             p = read_ply(path)
     elif kind in ("obj", "stl"):
-        sampled = (
-            _sample_binary_stl(path, with_face_indices=with_face_indices)
-            if kind == "stl"
-            else None
-        )
-        if sampled is not None and with_face_indices:
+        sampled: np.ndarray | tuple[np.ndarray, np.ndarray] | None
+        if kind == "stl" and with_face_indices:
+            sampled = _sample_binary_stl(path, with_face_indices=True)
+        elif kind == "stl":
+            sampled = _sample_binary_stl(path)
+        else:
+            sampled = None
+        if isinstance(sampled, tuple):
             p, chosen = sampled
         else:
             p = sampled
@@ -790,11 +839,13 @@ def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False, _captu
         import trimesh
 
         try:
-            load_options = {"file_type": kind, "force": "mesh", "process": False}
             if kind == "obj":
                 # OBJ material libraries can reference texture files outside the approved scan path.
-                load_options["skip_materials"] = True
-            mesh = trimesh.load(path, **load_options)
+                mesh = trimesh.load(
+                    path, file_type=kind, force="mesh", process=False, skip_materials=True
+                )
+            else:
+                mesh = trimesh.load(path, file_type=kind, force="mesh", process=False)
             if not isinstance(mesh, trimesh.Trimesh):
                 raise ScanError("INVALID_OR_OVERSIZED_MESH")
             vertices = np.asarray(mesh.vertices, dtype=np.float64)
@@ -843,6 +894,8 @@ def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False, _captu
             raise ScanError("INVALID_MESH") from exc
     else:
         raise ScanError("UNSUPPORTED_SCAN_TYPE")
+    if p is None:
+        raise ScanError("INVALID_POINT_CLOUD")
     if (
         p.ndim != 2
         or p.shape[1] != 3
@@ -858,22 +911,24 @@ def _load_scan(path: Path, kind: str, *, with_face_indices: bool = False, _captu
 
 
 def load_scan(path: Path, kind: str) -> np.ndarray:
-    return _load_scan(path, kind)
+    return cast(np.ndarray, _load_scan(path, kind))
 
 
 def load_ply_for_preview(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
     """Capture canonical PLY triangles during the validated point read when available."""
-    return _load_scan(path, "ply", _capture_preview_faces=True)
+    return cast(tuple[np.ndarray, np.ndarray | None], _load_scan(path, "ply", _capture_preview_faces=True))
 
 
-def load_scan_with_face_indices(path: Path, kind: str):
+def load_scan_with_face_indices(
+    path: Path, kind: str
+) -> tuple[np.ndarray, np.ndarray | None]:
     """Return legacy samples and their source face indices, or None for PLY.
 
     Indices refer to the unprocessed triangles read from this exact source;
     no samples, and therefore no evidence of membership, exist for many faces.
     They are not themselves a safe face-removal mask.
     """
-    return _load_scan(path, kind, with_face_indices=True)
+    return cast(tuple[np.ndarray, np.ndarray | None], _load_scan(path, kind, with_face_indices=True))
 
 
 def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
@@ -890,8 +945,8 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
             ):
                 return None, None
             binary = format_line == b"format binary_little_endian 1.0"
-            elements: list[dict] = []
-            current = None
+            elements: list[_PlyElement] = []
+            current: _PlyElement | None = None
             for _ in range(100):
                 line = source.readline()
                 if not line or len(line) > 1024:
@@ -932,6 +987,8 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                 return None, None
             if face_index is None or elements[face_index]["count"] == 0:
                 return vertex_count, 0
+            if vertex_count is None:
+                return None, None
             if elements[face_index]["count"] > MAX_TRIANGLES:
                 return vertex_count, None
             if vertex_index is None or face_index < vertex_index:
@@ -973,12 +1030,7 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                 if len(list_properties) == 1:
                     start = source.tell()
                     try:
-                        dtype = np.dtype([
-                            field
-                            for i, prop in enumerate(face_element["properties"])
-                            for field in ([(f"scalar_{i}", TYPE_MAP[prop[1]])] if prop[0] == "scalar" else [
-                                ("count", TYPE_MAP[prop[1]]), ("indices", TYPE_MAP[prop[2]], (3,))])
-                        ])
+                        dtype = _ply_face_dtype(face_element["properties"])
                     except (KeyError, TypeError):
                         return vertex_count, None
                     remaining = face_element["count"]
@@ -1105,8 +1157,8 @@ def scan_intake_metadata(
     kind: str,
     *,
     point_count: int | None = None,
-    unit_metadata: dict | None = None,
-) -> dict:
+    unit_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Describe file-derived intake facts and clearly mark untrusted declarations."""
     kind = kind.lower().lstrip(".")
     if kind not in {"ply", "obj", "stl"}:
@@ -1202,7 +1254,9 @@ def scan_intake_metadata(
     }
 
 
-def sampling_provenance(path: Path, kind: str, sample_count: int) -> dict:
+def sampling_provenance(
+    path: Path, kind: str, sample_count: int
+) -> dict[str, Any]:
     if kind == "ply":
         return {"method": "PLY_INPUT_POINTS", "count": sample_count}
     digest = file_sha256(path)
@@ -1287,4 +1341,4 @@ def write_binary_ply(
     with path.open("wb") as stream:
         stream.write(header_bytes)
         if data.size:
-            stream.write(memoryview(data).cast("B"))
+            stream.write(memoryview(cast(Any, data)).cast("B"))
