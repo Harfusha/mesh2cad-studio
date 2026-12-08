@@ -111,6 +111,9 @@ jobs:
       - name: Check strict planar boundary screen types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/screen_planar_boundary_seen.py
+      - name: Check strict PLY intake benchmark types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/benchmark_ply_intake_counts.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command

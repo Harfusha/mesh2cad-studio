@@ -15,7 +15,7 @@ from scan2cad_recovery import importers
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main() -> None:
     code = inspect.getsource(importers._ply_intake_counts)
     marker = 'if len(face_element["properties"]) == 1:'
     assert code.count(marker) == 1
@@ -34,7 +34,7 @@ def main():
         path = ROOT / "fixtures/real_scans" / name
         counts = baseline(path)
         assert candidate(path) == counts
-        times = {"baseline": [], "fast": []}
+        times: dict[str, list[float]] = {"baseline": [], "fast": []}
         for index in range(15):
             order = (("baseline", baseline), ("fast", candidate))
             for mode, function in order if index % 2 == 0 else reversed(order):
