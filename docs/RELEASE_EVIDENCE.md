@@ -3295,3 +3295,7 @@ The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or
 ## Tauri PCVR handoff tests at master `a9dbb87`
 
 On Windows, `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**, and `cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` passed. These checks cover Tauri-side sidecar lifecycle, validated project/asset/revision handoff, environment filtering and child-process containment. They do not prove a fresh Tauri package, Unity build/player launch, headset runtime or physical acceptance. The worktree had independent dirty Unity/browser paths; those were not edited by this verification.
+
+## Geometry Rust core current master `753d66a`
+
+On Windows at current `master` source `753d66a8360ec19f9c43f03effd25334f4c5d4d6`, `cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- --check`, `cargo clippy --offline --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all-targets -- -D warnings`, and `cargo test --offline --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml` passed. The crate ran **65 tests**, 0 failed. This validates existing kernels, not a new Rust port, benchmark speedup, packaged wheel or physical geometry.
