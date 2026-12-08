@@ -48,14 +48,16 @@ def main() -> None:
                "candidate": namespace["reconstruct_unposed_multiview"]}
     images, matrix = runpy.run_path("tests/test_w2_reconstruction_algorithms.py")["_render_textured_plane_views"]()
     h, w = images[-1].shape[:2]
-    images = (images + [cv2.warpAffine(images[-1], np.float32([[1, 0, 3], [0, 1, -2]]), (w, h))])[:args.views]
-    samples = {name: [] for name in methods}
+    images = (images + [cv2.warpAffine(images[-1], np.array([[1, 0, 3], [0, 1, -2]], dtype=np.float32), (w, h))])[:args.views]
+    samples: dict[str, list[float]] = {name: [] for name in methods}
     expected = None
     for iteration in range(5):
         for mode in (("baseline", "candidate") if iteration % 2 == 0 else ("candidate", "baseline")):
             cv2.setRNGSeed(20261203)
             engine = photogrammetry.PhotogrammetryEngine()
             engine._ensure_detectors()
+            if engine._sift is None:
+                raise RuntimeError("SIFT detector unavailable")
             assert engine._sift.getNFeatures() == 2000
             start = time.perf_counter()
             result = methods[mode](engine, images, matrix, min_inliers=10)
@@ -71,6 +73,7 @@ def main() -> None:
                     np.testing.assert_array_equal(a.t_vec.view(np.uint64), b.t_vec.view(np.uint64))
             else:
                 expected = result
+    assert expected is not None
     result = {"views": args.views, "feature_limit": 2000, "samples_ms": samples,
               "median_ms": {name: statistics.median(values) for name, values in samples.items()},
               "source_sha256": hashlib.sha256(Path(photogrammetry.__file__).read_bytes()).hexdigest(),
