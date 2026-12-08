@@ -11,8 +11,9 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import cadquery as cq
 import numpy as np
 import torch
 import trimesh
@@ -157,11 +158,12 @@ def _benchmark_b_algorithms() -> dict[str, Any]:
         compiler = CADCompiler(test_ir)
         compiler.validate_schema()
         compiled_solid = compiler.compile_geometry()
+        solid = cast(cq.Shape, compiled_solid.val())
         results["B-17"] = {
             "name": "CAD-Recode Whitelist IR",
             "verdict": "PROMOTE",
-            "proof": f"Whitelist IR compiled to valid B-Rep solid (valid={compiled_solid.val().isValid()}); supports parametric editing of primitives",
-            "metric": f"solid_valid={compiled_solid.val().isValid()}",
+            "proof": f"Whitelist IR compiled to valid B-Rep solid (valid={solid.isValid()}); supports parametric editing of primitives",
+            "metric": f"solid_valid={solid.isValid()}",
         }
     except Exception as exc:
         results["B-17"] = {"name": "CAD-Recode", "verdict": "KEEP_OPTIONAL", "error": str(exc)}

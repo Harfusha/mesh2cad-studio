@@ -2969,6 +2969,17 @@ The strict baseline gate now includes `scripts/benchmark_octree_stored_slices.py
 - Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,086 errors in 102 files**.
 - Hosted CI was skipped because private Actions quota is exhausted.
 
+## Local-model W3 benchmark added to strict Mypy — 2026-12-08 — `e11b605`
+
+`scripts/benchmark_local_models_w3.py` now passes strict Mypy and joins the main strict CI selection. Its CadQuery union return is narrowed to `cq.Shape` before calling `isValid`; benchmark control flow and output are unchanged.
+
+- Source snapshot: Windows `master` at `e11b605c6cdeea5fb16d974611008222fd1e3b06` plus this local typing slice; Python 3.11.
+- Focused strict Mypy and Ruff passed.
+- Exact strict CI command from `.github/workflows/ci.yml`: **269 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_cad_compiler.py`: **22 passed**, one upstream Starlette/httpx deprecation warning.
+- Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,080 errors in 101 files**.
+- Local-model benchmark was not run: it probes Ollama and GPU runtime, outside this typing-only slice. Hosted CI was skipped because private Actions quota is exhausted.
+
 - `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_shell_face_components_rust.py`: **passed**, one source file. Workflow-equivalent strict CI command: **passed**, 261 source files. Ruff passed.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_indexed_shell_components.py tests/test_mesh_components.py`: **18 passed**, one upstream Starlette/httpx warning. The new large-mesh fallback parity test covers the regression and loader restoration.
 - `uv run --locked --no-sync python scripts/benchmark_shell_face_components_rust.py --output D:\CodexScratch\scan2cad-shell-face-rust-66c462b.json`: **passed**, five paired runs with exact component-order parity at all sizes. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust medians were:
