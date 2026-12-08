@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import pytest
+from scripts.benchmark_multiscan_registration_rust_nn import _emit_report
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +125,25 @@ def test_ci_strictly_typechecks_photo_cuda_raster_screen():
         "uv run --locked mypy --strict --explicit-package-bases "
         "scripts/benchmark_photo_projection_raster_cuda_screen.py"
     ) in ci_text
+
+
+def test_ci_strictly_typechecks_multiscan_registration_benchmark():
+    ci_text = CI_YML.read_text(encoding="utf-8")
+    assert (
+        "uv run --locked mypy --strict --explicit-package-bases "
+        "scripts/benchmark_multiscan_registration_rust_nn.py"
+    ) in ci_text
+
+
+def test_multiscan_benchmark_report_is_stdout_only_by_default(tmp_path, capsys):
+    output = tmp_path / "evidence.json"
+    _emit_report('{"ok": true}', None)
+    assert capsys.readouterr().out == '{"ok": true}\n'
+    assert not output.exists()
+
+    _emit_report('{"ok": true}', output)
+    assert output.read_text(encoding="utf-8") == '{"ok": true}\n'
+    assert capsys.readouterr().out.endswith(f"Evidence: {output}\n")
 
 
 def test_ci_strictly_typechecks_feature_and_geometry_screens():

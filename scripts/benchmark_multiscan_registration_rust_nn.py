@@ -8,7 +8,10 @@ import os
 import platform
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
+from unittest.mock import patch
 
 import numpy as np
 
@@ -18,7 +21,7 @@ import scan2cad_recovery.rust_geometry as rust_geometry
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _pose():
+def _pose() -> tuple[np.ndarray, np.ndarray]:
     ax, ay, az = np.deg2rad([19.0, -31.0, 67.0])
     rx = np.array(
         [[1, 0, 0], [0, np.cos(ax), -np.sin(ax)], [0, np.sin(ax), np.cos(ax)]]
@@ -32,20 +35,28 @@ def _pose():
     return rz @ ry @ rx, np.array([12.0, -7.0, 3.0])
 
 
-def _run(reference, moving, backend):
-    original = registration.batch_nearest_indices_rust
-    registration.batch_nearest_indices_rust = (
-        (lambda *_: None)
+def _run(
+    reference: np.ndarray, moving: np.ndarray, backend: str
+) -> dict[str, object]:
+    replacement: Callable[
+        [np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray] | None
+    ] = (
+        (lambda _queries, _references: None)
         if backend == "scipy"
         else rust_geometry.batch_nearest_indices_rust
     )
-    try:
-        return registration.propose_pairwise_alignment(reference, moving)
-    finally:
-        registration.batch_nearest_indices_rust = original
+    with patch.object(
+        cast(Any, registration), "batch_nearest_indices_rust", replacement
+    ):
+        return cast(
+            dict[str, object],
+            registration.propose_pairwise_alignment(reference, moving),
+        )
 
 
-def _measure(reference, moving, runs):
+def _measure(
+    reference: np.ndarray, moving: np.ndarray, runs: int
+) -> dict[str, int | float | str | bool]:
     results = {
         backend: _run(reference, moving, backend) for backend in ("scipy", "rust")
     }
@@ -62,8 +73,11 @@ def _measure(reference, moving, runs):
                 raise AssertionError("SciPy/Rust matrices differ")
         elif a != b:
             raise AssertionError(f"SciPy/Rust result differs: {key}")
+    status = left["status"]
+    if not isinstance(status, str):
+        raise AssertionError("Registration status must be a string")
 
-    samples = {"scipy": [], "rust": []}
+    samples: dict[str, list[float]] = {"scipy": [], "rust": []}
     for run in range(runs):
         order = ("scipy", "rust") if run % 2 == 0 else ("rust", "scipy")
         for backend in order:
@@ -76,7 +90,7 @@ def _measure(reference, moving, runs):
         "input_moving_points": len(moving),
         "sampled_reference_points": len(registration._points(reference)),
         "sampled_moving_points": len(registration._points(moving)),
-        "status": left["status"],
+        "status": status,
         "exact_parity": True,
         "scipy_median_seconds": medians["scipy"],
         "scipy_p95_seconds": float(np.percentile(samples["scipy"], 95)),
@@ -86,13 +100,21 @@ def _measure(reference, moving, runs):
     }
 
 
-def main():
+def _emit_report(encoded: str, output: Path | None) -> None:
+    print(encoded)
+    if output is not None:
+        output.write_text(encoded + "\n", encoding="utf-8")
+        print(f"Evidence: {output}")
+
+
+def main() -> None:
     if not hasattr(registration, "batch_nearest_indices_rust"):
         raise SystemExit("Rust ICP dispatch disabled: nearest-index ties can differ from SciPy")
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=21)
     parser.add_argument("--sizes", type=int, nargs="+", default=[800, 1200, 1800, 3000])
     parser.add_argument("--rust-dll", type=Path)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.runs < 5 or any(size < 100 or size > 3000 for size in args.sizes):
         parser.error("Requires at least 5 runs and scan sizes from 100 through 3,000")
@@ -136,13 +158,7 @@ def main():
             "Synthetic partial scans; real-scanner distributions and packaged release acceptance remain unverified."
         ],
     }
-    output = (
-        ROOT
-        / "docs/superpowers/evidence/multiscan-registration-rust-nn-2026-11-30.json"
-    )
-    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(report, indent=2))
-    print(f"Evidence: {output.relative_to(ROOT)}")
+    _emit_report(json.dumps(report, indent=2), args.output)
 
 
 if __name__ == "__main__":

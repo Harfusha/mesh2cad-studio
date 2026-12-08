@@ -127,6 +127,11 @@ jobs:
         env:
           MYPYPATH: scripts
         run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_photo_projection_raster_cuda_screen.py
+      - name: Check strict multiscan registration benchmark types
+        if: matrix.suite == 'non-browser'
+        env:
+          MYPYPATH: scripts
+        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_multiscan_registration_rust_nn.py
       - name: Check strict array hash snapshot types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict --explicit-package-bases scripts/check_array_hash_snapshot.py
