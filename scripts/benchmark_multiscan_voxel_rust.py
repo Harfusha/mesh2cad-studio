@@ -17,7 +17,6 @@ import numpy as np
 import scan2cad_recovery.multiscan_workflow as workflow
 import scan2cad_recovery.rust_geometry as geometry
 
-ROOT = Path(__file__).resolve().parents[1]
 VoxelDownsample = Callable[[np.ndarray, float], np.ndarray | None]
 
 
@@ -25,15 +24,18 @@ def disable_voxel_downsample(_points: np.ndarray, _voxel_size: float) -> None:
     return None
 
 
+def _emit_report(encoded: str, output: Path | None) -> None:
+    print(encoded)
+    if output is not None:
+        output.write_text(encoded + "\n", encoding="utf-8")
+        print(f"Evidence: {output}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--sizes", nargs="+", type=int, default=[10000, 50000, 100000])
     parser.add_argument("--runs", type=int, default=11)
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=ROOT / "docs/superpowers/evidence/multiscan-voxel-rust-2026-11-30.json",
-    )
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.runs < 5 or any(size < 2 for size in args.sizes):
         parser.error(
@@ -98,8 +100,7 @@ def main() -> None:
             "Synthetic point clouds on one host; real scan distributions and CUDA dispatch unmeasured."
         ],
     }
-    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(report, indent=2))
+    _emit_report(json.dumps(report, indent=2), args.output)
 
 
 if __name__ == "__main__":

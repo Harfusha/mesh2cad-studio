@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import pytest
 from scripts.benchmark_multiscan_registration_rust_nn import _emit_report
+from scripts.benchmark_multiscan_voxel_rust import _emit_report as _emit_voxel_report
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -142,6 +143,15 @@ def test_multiscan_benchmark_report_is_stdout_only_by_default(tmp_path, capsys):
     assert not output.exists()
 
     _emit_report('{"ok": true}', output)
+    assert output.read_text(encoding="utf-8") == '{"ok": true}\n'
+    assert capsys.readouterr().out.endswith(f"Evidence: {output}\n")
+
+    output.unlink()
+    _emit_voxel_report('{"ok": true}', None)
+    assert capsys.readouterr().out == '{"ok": true}\n'
+    assert not output.exists()
+
+    _emit_voxel_report('{"ok": true}', output)
     assert output.read_text(encoding="utf-8") == '{"ok": true}\n'
     assert capsys.readouterr().out.endswith(f"Evidence: {output}\n")
 
