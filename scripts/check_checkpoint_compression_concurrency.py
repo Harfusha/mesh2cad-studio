@@ -47,7 +47,7 @@ def main() -> None:
             )
             store.save("mesh_prepared", {"points": np.zeros((10, 3))}, {"writer": -1})
 
-            def write(index):
+            def write(index: int) -> str:
                 data = np.full((1000, 3), index, dtype=np.int32)
                 try:
                     func(store, "mesh_prepared", {"points": data}, {"writer": index})
@@ -57,11 +57,14 @@ def main() -> None:
 
             with ThreadPoolExecutor(max_workers=4) as executor:
                 outcomes = list(executor.map(write, range(16)))
-            arrays, state = store.load("mesh_prepared")
-            assert state["writer"] in range(-1, 16)
+            loaded = store.load("mesh_prepared")
+            assert loaded is not None
+            arrays, state = loaded
+            writer = state.get("writer")
+            assert isinstance(writer, int) and writer in range(-1, 16)
             assert (
-                np.all(arrays["points"] == state["writer"])
-                if state["writer"] >= 0
+                np.all(arrays["points"] == writer)
+                if writer >= 0
                 else np.all(arrays["points"] == 0)
             )
             assert not list(directory.glob("*.tmp"))
@@ -72,7 +75,7 @@ def main() -> None:
             }
         before = (directory / "mesh_prepared.s2ccp").read_bytes()
 
-        def fail(*args, **kwargs):
+        def fail(*args: object, **kwargs: object) -> None:
             raise OSError("controlled write failure")
 
         namespace["candidate_writer"] = fail
