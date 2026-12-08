@@ -58,9 +58,9 @@ jobs:
       - name: Check undefined Python names
         if: matrix.suite == 'non-browser'
         run: uv run --locked ruff check . --output-format concise
-      - name: Check strict Python package types
+      - name: Check strict Python types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict scan2cad_recovery --exclude '(^|/)(server|smart_cad_engine)\.py$'
+        run: uv run --locked mypy --strict scan2cad_recovery scripts/migrate_project_store.py --exclude '(^|/)(server|smart_cad_engine)\.py$'
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
