@@ -21,12 +21,12 @@ from scan2cad_recovery.general_reconstruction import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _legacy_count(shape) -> int:
+def _legacy_count(shape: cq.Shape) -> int:
     counts = Counter(edge.hashCode() for face in shape.Faces() for edge in face.Edges())
     return sum(count == 1 for count in counts.values())
 
 
-def _open_grid(subdivisions: int):
+def _open_grid(subdivisions: int) -> tuple[trimesh.Trimesh, cq.Shape]:
     mesh = trimesh.creation.box(extents=(10, 10, 1))
     for _ in range(subdivisions):
         mesh = mesh.subdivide()
@@ -62,7 +62,8 @@ def main() -> int:
         expected = _legacy_count(shape)
         actual = _brep_boundary_edge_count(shape)
         assert actual == expected
-        old_times, native_times = [], []
+        old_times: list[float] = []
+        native_times: list[float] = []
         for repeat in range(args.repeats):
             order = (_legacy_count, _brep_boundary_edge_count)
             if repeat % 2:
