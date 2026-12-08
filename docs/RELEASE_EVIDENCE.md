@@ -2852,3 +2852,11 @@ The stale source-rewriting comparison was removed from `check_checkpoint_photo_f
 - `uv run --locked --no-sync mypy --strict scripts/benchmark_ascii_ply_faces.py scripts/benchmark_ascii_ply_vertices.py`: **passed**, two source files.
 - `uv run --locked --no-sync ruff check scripts/benchmark_ascii_ply_vertices.py` and `python -m py_compile scripts/benchmark_ascii_ply_vertices.py`: **passed**.
 - The benchmark was not run because it reads the versioned bunny fixture and overwrites a tracked dated report. No new timing or performance claim is made.
+
+## Metrology CUDA benchmark added to strict mypy — dirty snapshot of `bebb496`
+
+The private metrology `_measure` helper now declares the inspector, NumPy inputs, result dictionary and duration samples. The CUDA-only measurement itself was not run.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_metrology_cuda_scaling.py scripts/benchmark_metrology_query_workers.py`: **passed**, two source files.
+- `uv run --locked --no-sync ruff check scripts/benchmark_metrology_cuda_scaling.py` and `python -m py_compile scripts/benchmark_metrology_cuda_scaling.py`: **passed**.
+- The new non-browser CI Mypy step uses the same strict command. CUDA availability, GPU parity, benchmark timing and report output were not tested.

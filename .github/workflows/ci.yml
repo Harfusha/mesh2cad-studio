@@ -103,6 +103,9 @@ jobs:
       - name: Check strict ASCII PLY benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces.py scripts/benchmark_ascii_ply_vertices.py
+      - name: Check strict metrology CUDA benchmark types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/benchmark_metrology_cuda_scaling.py scripts/benchmark_metrology_query_workers.py
       - name: Check strict W4/W5 registry update types
         if: matrix.suite == 'non-browser'
         env:

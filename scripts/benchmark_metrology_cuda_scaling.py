@@ -6,6 +6,7 @@ import statistics
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -40,7 +41,13 @@ def _grid(side: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return vertices, faces, points
 
 
-def _measure(inspector, points, vertices, faces, repeats: int) -> tuple[dict, list[float]]:
+def _measure(
+    inspector: GPUMetrologyInspector,
+    points: np.ndarray,
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    repeats: int,
+) -> tuple[dict[str, Any], list[float]]:
     durations = []
     result = None
     for _ in range(repeats):
