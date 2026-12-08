@@ -3435,6 +3435,13 @@ In the master worktree at baseline `867bfed`, the per-triangle versus batched vi
 - `uv run --locked python scripts/benchmark_photo_projection_visibility_batch_rust.py --dll crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll --repeats 3`: **12,000 faces**, exact result parity. Per-triangle median **1.443713 s**, batch median **54.389 ms**, ratio **26.544×**; batch path invoked FFI on all three measured runs with 12,000 faces per call. Result SHA-256 `f4546479a2147632d7693f662fea23e1dbd7f6d9c34d573c25bd69b1735c6576`; DLL SHA-256 `ab5f1421e04aed79599be1b15bfbf49ee545bb4cdac3b1e398308e8b110a9ab9`.
 - This single Windows/Python host and synthetic scene do not prove general workflow or headset performance. No new Rust code was added; the measurement supports the existing batch kernel. Hosted CI was not run because private Actions quota is exhausted.
 
+## Photo CUDA raster screen strict typing — 2026-12-08 — base `0405986`
+
+In the master worktree at baseline `0405986`, the CUDA depth-raster comparison screen gained strict annotations and a dedicated CI Mypy gate. Its CUDA rasterizer, route substitutions and Rust-library discovery now use scoped mocks; a failed/over-budget CUDA rasterizer result is rejected instead of silently counted as a valid sample.
+
+- `MYPYPATH=scripts uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_photo_projection_raster_cuda_screen.py`: passed; Ruff, byte-compilation, CI contract and `git diff --check` passed.
+- The CUDA screen was not run. GPU availability, result parity and CUDA performance remain unverified; this change adds no CUDA or device acceptance claim. Hosted CI was not run because private Actions quota is exhausted.
+
 ## Fused photo raster screen strict typing and profile — 2026-12-08 — base `9a78f32`
 
 In the master worktree at baseline `9a78f32`, the separate-versus-fused Rust photo raster screen gained strict annotations and a dedicated CI gate. DLL discovery and temporary clipping function substitutions now use `ExitStack`, restoring the original module state on errors.

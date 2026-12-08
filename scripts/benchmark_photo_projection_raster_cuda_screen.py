@@ -6,7 +6,11 @@ import json
 import platform
 import statistics
 import time
+from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
+from typing import Any, cast
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -15,12 +19,22 @@ from scan2cad_recovery import photo_projection, rust_geometry
 from benchmark_photo_projection_raster_rust import _run, _scene
 
 
-def _cuda_rasterize(uv, depths, width, height, step, depth_buffer, max_checks):
+def _cuda_rasterize(
+    uv: np.ndarray,
+    depths: np.ndarray,
+    width: int,
+    height: int,
+    step: int,
+    depth_buffer: np.ndarray,
+    max_checks: int,
+) -> int | None:
     uv = np.asarray(uv, dtype=np.float64)
     depths = np.asarray(depths, dtype=np.float64)
     grid_width = (width + step - 1) // step
     grid_height = (height + step - 1) // step
-    face_ids, rows, cols = [], [], []
+    face_ids_list: list[np.ndarray] = []
+    rows_list: list[np.ndarray] = []
+    cols_list: list[np.ndarray] = []
     checks = 0
     for face_index, triangle in enumerate(uv):
         xs, ys = triangle[:, 0], triangle[:, 1]
@@ -39,15 +53,15 @@ def _cuda_rasterize(uv, depths, width, height, step, depth_buffer, max_checks):
         checks += face_rows.size
         if checks > max_checks:
             return None
-        rows.append(face_rows.ravel())
-        cols.append(face_cols.ravel())
-        face_ids.append(np.full(face_rows.size, face_index, dtype=np.int64))
+        rows_list.append(face_rows.ravel())
+        cols_list.append(face_cols.ravel())
+        face_ids_list.append(np.full(face_rows.size, face_index, dtype=np.int64))
     if checks == 0:
         return 0
 
-    face_ids = torch.as_tensor(np.concatenate(face_ids), device="cuda")
-    rows = torch.as_tensor(np.concatenate(rows), device="cuda")
-    cols = torch.as_tensor(np.concatenate(cols), device="cuda")
+    face_ids = torch.as_tensor(np.concatenate(face_ids_list), device="cuda")
+    rows = torch.as_tensor(np.concatenate(rows_list), device="cuda")
+    cols = torch.as_tensor(np.concatenate(cols_list), device="cuda")
     triangles = torch.as_tensor(uv, dtype=torch.float64, device="cuda")[face_ids]
     triangle_depths = torch.as_tensor(depths, dtype=torch.float64, device="cuda")[
         face_ids
@@ -96,7 +110,7 @@ def _cuda_rasterize(uv, depths, width, height, step, depth_buffer, max_checks):
     return checks
 
 
-def _result_json(value):
+def _result_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, default=lambda item: item.tolist())
 
 
@@ -117,49 +131,71 @@ def main() -> int:
     if args.repeats < 3 or not args.dll.is_file():
         parser.error("repeats >= 3 and an existing Rust DLL are required")
 
-    rust_geometry._RUST_LIB = None
-    rust_geometry._find_rust_library = lambda: args.dll.resolve()
-    lib = rust_geometry._get_rust_lib()
-    if lib is None or not hasattr(lib, "s2c_rust_rasterize_triangles_depth"):
-        raise RuntimeError(f"Rust batch rasterizer unavailable: {args.dll}")
-
     vertices, faces = _scene()
-    original = photo_projection.rasterize_triangles_depth_into_rust
-    original_fused = photo_projection.clip_rasterize_polygons_to_image_rust
-    photo_projection.clip_rasterize_polygons_to_image_rust = lambda *values: None
-    buffers = {}
-    results = {}
-    timings = {"rust_batch": [], "cuda_screen": []}
+    original = cast(
+        Callable[..., Any],
+        getattr(photo_projection, "rasterize_triangles_depth_into_rust"),
+    )
+    buffers: dict[str, np.ndarray] = {}
+    results: dict[str, Any] = {}
+    timings: dict[str, list[float]] = {"rust_batch": [], "cuda_screen": []}
 
-    def run(name, rasterizer):
-        def capture(uv, depths, width, height, step, buffer, budget):
-            checks = rasterizer(uv, depths, width, height, step, buffer, budget)
-            buffers[name] = buffer.copy()
-            return checks
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(rust_geometry, "_RUST_LIB", None))
+        stack.enter_context(
+            patch.object(rust_geometry, "_find_rust_library", lambda: args.dll.resolve())
+        )
+        lib = rust_geometry._get_rust_lib()
+        if lib is None or not hasattr(lib, "s2c_rust_rasterize_triangles_depth"):
+            raise RuntimeError(f"Rust batch rasterizer unavailable: {args.dll}")
+        rasterizer_patch = stack.enter_context(
+            patch.object(photo_projection, "rasterize_triangles_depth_into_rust")
+        )
+        stack.enter_context(
+            patch.object(
+                photo_projection,
+                "clip_rasterize_polygons_to_image_rust",
+                lambda *values: None,
+            )
+        )
 
-        photo_projection.rasterize_triangles_depth_into_rust = capture
-        started = time.perf_counter()
-        result = _run(vertices, faces)
-        torch.cuda.synchronize()
-        elapsed = time.perf_counter() - started
-        results[name] = result
-        return elapsed
+        def run(name: str, rasterizer: Callable[..., Any]) -> float:
+            def capture(
+                uv: np.ndarray,
+                depths: np.ndarray,
+                width: int,
+                height: int,
+                step: int,
+                buffer: np.ndarray,
+                budget: int,
+            ) -> int:
+                checks = rasterizer(uv, depths, width, height, step, buffer, budget)
+                if not isinstance(checks, int):
+                    raise RuntimeError(f"{name} depth rasterizer did not report checks")
+                buffers[name] = buffer.copy()
+                return checks
 
-    try:
+            rasterizer_patch.side_effect = capture
+            started = time.perf_counter()
+            result = _run(vertices, faces)
+            torch.cuda.synchronize()
+            elapsed = time.perf_counter() - started
+            results[name] = result
+            return elapsed
+
         run("rust_batch", original)
         run("cuda_screen", _cuda_rasterize)
         torch.cuda.synchronize()
         torch.cuda.reset_peak_memory_stats()
         for repeat in range(args.repeats):
-            order = ("rust_batch", "cuda_screen")
-            if repeat % 2:
-                order = tuple(reversed(order))
+            order = (
+                ("cuda_screen", "rust_batch")
+                if repeat % 2
+                else ("rust_batch", "cuda_screen")
+            )
             for name in order:
                 function = original if name == "rust_batch" else _cuda_rasterize
                 timings[name].append(run(name, function))
-    finally:
-        photo_projection.rasterize_triangles_depth_into_rust = original
-        photo_projection.clip_rasterize_polygons_to_image_rust = original_fused
 
     rust_depth = buffers["rust_batch"]
     cuda_depth = buffers["cuda_screen"]

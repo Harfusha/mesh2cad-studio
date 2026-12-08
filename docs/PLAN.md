@@ -16,6 +16,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Photo visibility batch screen (working tree based on `867bfed`, 2026-12-08):** strict Mypy/CI and exact parity pass; batch Rust median 54.4 ms vs 1.444 s per-triangle on the synthetic 12k-face scene. See [receipt](RELEASE_EVIDENCE.md#photo-visibility-batch-screen-strict-typing-and-parity--2026-12-08--867bfed).
 
+**Photo CUDA raster screen (working tree based on `0405986`, 2026-12-08):** strict Mypy/CI pass; CUDA execution and GPU parity remain unverified.
+
 **Strict typing checkpoint (working tree based on `406406f`, 2026-12-08):** the experimental ASCII PLY vertex parser screen now passes strict Mypy and has a dedicated CI gate; focused PLY/contract tests pass 21 with 10 candidate-DLL skips. Benchmark and hosted CI were not run. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-parser-screen-strict-typing--2026-12-08--406406f).
 
 **Strict typing follow-up (working tree based on `26fe106`, 2026-12-08):** the ASCII PLY metadata/vertex HTTP screens now join that CI gate. Focused importer/upload/contract checks pass 78, with 11 candidate-DLL skips; no benchmark or hosted CI ran. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-http-screens-strict-typing--2026-12-08--26fe106).
