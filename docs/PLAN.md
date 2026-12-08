@@ -12,6 +12,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Pokračování strict Python (`6bc0618`, 2026-12-08):** hlavní Mypy brána kontroluje 285 souborů. Native boundary benchmark nově prochází strict Mypy; široký `scripts/` přehled klesl na 932 chyb/84 souborů. Jeho DLL běh čeká na dodaný candidate DLL. [Evidence](RELEASE_EVIDENCE.md#native-boundary-benchmark-strict-typing--2026-12-08--6bc0618).
 
+**Pokračování strict Python a preview profil (`3fe529f`, 2026-12-08):** hlavní Mypy brána kontroluje 286 souborů. Bunny fixture benchmark zachoval přesný JSON a naměřil 3,41× rychlejší vektorový výběr bound-preview dat, bez změny produkčního kódu. Široký `scripts/` přehled: 924 chyb/83 souborů. [Evidence](RELEASE_EVIDENCE.md#mesh-binding-preview-benchmark-strict-typing-and-parity--2026-12-08--3fe529f).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

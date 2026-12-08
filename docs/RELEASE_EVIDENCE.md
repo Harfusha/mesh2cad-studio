@@ -3162,6 +3162,14 @@ This working-tree slice adds `scripts/benchmark_boundary_native.py` to the main 
 - On Windows with locked Python 3.11, direct strict Mypy, Ruff, `py_compile`, `python scripts/benchmark_boundary_native.py --help`, CI YAML parsing and scoped `git diff --check` passed. The exact main strict Mypy command passed **285 source files**.
 - Whole-scripts strict Mypy reports **932 errors in 84 files** across 278 checked files; this script no longer reports an error. The benchmark workload was not run because its required candidate DLL was not supplied; no performance result is claimed. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Mesh binding preview benchmark strict typing and parity — 2026-12-08 — `3fe529f`
+
+This working-tree slice adds `scripts/benchmark_mesh_binding_weights.py` to the main strict Mypy CI command. It narrows `trimesh.load` to `Trimesh`, types the dynamic in-memory sampler functions and bound-face records, and makes benchmark samples explicit.
+
+- On Windows with locked Python 3.11, strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**286 source files**). `tests/test_viewer_mesh_binding_selection.py tests/test_cad_feature_preview.py`: **21 passed**, one upstream Starlette/httpx warning.
+- The benchmark used existing `fixtures/real_scans/bunny.ply` (**3,138,646 bytes**): 69,451 faces, 139 bound faces, 10,000 output faces, seven paired runs. Complete output JSON matched exactly. Median sampler time was **171.99 ms** baseline and **50.48 ms** vectorized candidate (**3.41×** on this host/workload). This is a fixture-level preview result, not end-to-end reconstruction or CAD export timing; no production code or Rust kernel changed.
+- The benchmark prints to stdout and writes no report. Whole-scripts strict Mypy reports **924 errors in 83 files** across 278 checked files; this benchmark no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
