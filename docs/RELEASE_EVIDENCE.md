@@ -2443,3 +2443,13 @@ On exact source HEAD `74bafb7d0227d47d3fe6c7728accc601fab8d0f9` (Windows, Python
 - `.github/workflows/ci.yml` parsed successfully with PyYAML; `git diff --check` passed.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,045 errors across 8 of 199 source files** in the shared dirty worktree. This includes another owner's uncommitted `scan2cad_recovery/server.py` and is not a clean-tree baseline. Compared with the immediately preceding inventory at `b06ec85` (1,113 errors across 9 files), this slice removes 68 diagnostics and one file. Remaining files: `api.py`, `cad_worker.py`, `general_reconstruction.py`, `mcp_server.py`, `multiscan_workflow.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Browser suite after upload-response fixture fix — 2026-12-08 — `20d516c`
+
+On source HEAD `20d516cc076f6ef9f5c29debc684d742a6bbc815` (Windows, Python 3.11), the complete browser-marked pytest selection passed after stabilizing upload-response capture in `test_multiscan_partial_adjustment_refreshes_saved_preview`. The shared worktree also contained another owner's dirty `web/viewer.ts` and `web/types.d.ts`; the run used their compiled `web/dist` output, so this is an exact shared-snapshot result, not a clean-tree candidate receipt.
+
+- `uv run --locked --no-sync pytest -q -rs --no-testmon -m browser`: **130 passed, 3,680 deselected**, one Starlette/httpx deprecation warning, 934.56 s.
+- The preceding run on the same UI snapshot before the fixture change was **129 passed, 1 failed, 3,680 deselected**. The failing test read `response.json()` from a Playwright response event callback; teardown could close the page while that body read was pending, producing `TargetClosedError`. The fixture now stores response handles and parses all three upload bodies after upload completion while the page is open. Product code and assertions are unchanged.
+- `uv run --locked --no-sync ruff check --select F821 tests/test_browser_gui.py`: **passed**.
+- The corrected test passed three repeated focused runs before commit and also passed in the full 130-test run at the exact source HEAD above.
+- The suite does not verify desktop/Unity runtime stage synchronization, Meta Link, a physical headset, or CAD geometry acceptance. Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
