@@ -12,13 +12,15 @@ import sys
 import time
 from ctypes import wintypes
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 import trimesh
 
 from scan2cad_recovery import rust_geometry, scan_cleaning, triangle_distance
 from scan2cad_recovery.adaptive import validation
+from scan2cad_recovery.adaptive.contracts import Candidate
 
 
 class MemoryCounters(ctypes.Structure):
@@ -37,7 +39,7 @@ class MemoryCounters(ctypes.Structure):
     ]
 
 
-def memory():
+def memory() -> dict[str, int]:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     psapi = ctypes.WinDLL("psapi", use_last_error=True)
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
@@ -93,17 +95,23 @@ def child(mode: str, point_count: int) -> None:
         "native_fallback": 0,
     }
 
-    def search(points, triangles, **kwargs):
+    def search(
+        points: NDArray[np.float64],
+        triangles: NDArray[np.float64],
+        **kwargs: Any,
+    ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
         distances, complete = original_search(points, triangles, **kwargs)
         observed["search_calls"] += 1
         observed["incomplete_points"] += int(np.count_nonzero(~complete))
         return distances, complete
 
-    def pair(points, triangles):
+    def pair(
+        points: NDArray[np.float64], triangles: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         observed["max_pair_batch"] = max(observed["max_pair_batch"], len(points))
         return original_pair(points, triangles)
 
-    def native(*args, **kwargs):
+    def native(*args: Any, **kwargs: Any) -> NDArray[np.float64] | None:
         value = None if mode == "cpu" else original_native(*args, **kwargs)
         observed["native_fallback" if value is None else "native_success"] += 1
         return value
@@ -115,7 +123,7 @@ def child(mode: str, point_count: int) -> None:
     try:
         start = time.perf_counter()
         result = validation._source_surface_distances(
-            SimpleNamespace(geometry_ref=mesh), points, points
+            Candidate(id="memory-stress", geometry_ref=mesh), points, points
         )
         elapsed = (time.perf_counter() - start) * 1000
         after = memory()

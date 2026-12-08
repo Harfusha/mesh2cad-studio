@@ -3070,3 +3070,11 @@ This working-tree slice adds `scripts/benchmark_voxel_representatives.py` to the
 - The workflow-equivalent strict Mypy command passed **276 source files**. The broader scripts inventory still reports **1,031 errors in 94 files** across 278 checked files; this is not whole-scripts strictness.
 - The voxel benchmark was not run because it writes to a tracked evidence JSON. No runtime or performance claim is made by this typing change.
 - The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
+## Validation surface memory stress script added to strict Mypy — 2026-12-08 — `3681d7c`
+
+This working-tree slice adds `scripts/stress_validation_surface_memory.py` to the main strict Mypy command in `.github/workflows/ci.yml`. The helper functions now expose precise memory/distance wrapper types, and the worker passes an actual `Candidate` dataclass instance instead of a `SimpleNamespace` with a partial shape.
+
+- On Windows with the locked Python environment, `uv run --locked --no-sync mypy --strict scripts/stress_validation_surface_memory.py`, Ruff and `py_compile` passed. `tests/test_validation_surface_distance_precision.py tests/test_triangle_distance_rust_sensitivity.py` passed **13 tests**.
+- The workflow-equivalent strict Mypy command passed **277 source files**. The wider scripts inventory reports **1,024 errors in 93 files** across 278 checked files; this is not whole-scripts strictness.
+- The multi-process memory benchmark was not run: it overwrites a tracked evidence JSON and requires a pinned native DLL. No memory or runtime performance claim is made by this typing change.
+- The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
