@@ -6,15 +6,16 @@ import json
 import statistics
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 
 from scan2cad_recovery import importers, rust_geometry
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     rust_geometry._find_rust_library = lambda: (
         root
@@ -22,19 +23,24 @@ def main():
     )
     rust_geometry._RUST_LIB = None
     library = rust_geometry._get_rust_lib()
-    native = getattr(library, "s2c_rust_validate_ascii_ply_vertices", None)
-    if native is None:
+    if library is None:
         raise RuntimeError("Native validator unavailable")
-    calls = []
+    native_function = getattr(
+        library, "s2c_rust_validate_ascii_ply_vertices", None
+    )
+    if native_function is None:
+        raise RuntimeError("Native validator unavailable")
+    native = cast(Callable[..., int], native_function)
+    calls: list[int] = []
 
-    def observe(*args):
+    def observe(*args: Any) -> int:
         value = native(*args)
         calls.append(value)
         return value
 
-    library.s2c_rust_validate_ascii_ply_vertices = observe
-    old_library = SimpleNamespace()
-    results = {}
+    setattr(library, "s2c_rust_validate_ascii_ply_vertices", observe)
+    results: dict[str, dict[str, object]] = {}
+    old_library = None
     with tempfile.TemporaryDirectory(prefix="scan2cad-ply-vertex-cross-") as temp:
         path = Path(temp) / "scan.ply"
         for count in (9_999, 10_000, 20_000, 50_000):
@@ -44,8 +50,8 @@ def main():
                 ).encode()
                 + b"0.1 0.2 0.3\n" * count
             )
-            samples = {"baseline": [], "rust": []}
-            reference = None
+            samples: dict[str, list[float]] = {"baseline": [], "rust": []}
+            reference: tuple[np.ndarray, dict[str, Any]] | None = None
             for iteration in range(7):
                 for mode in (
                     ("baseline", "rust") if iteration % 2 == 0 else ("rust", "baseline")

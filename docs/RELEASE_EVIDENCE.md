@@ -3215,6 +3215,13 @@ This working-tree slice adds `scripts/benchmark_preview_identity_array.py` to ma
 - Seven paired synthetic runs at 2,000 and 200,000 points preserved exact JSON bytes. At 200,000 points, medians were **170.4 ms** for the Python-list conversion candidate and **75.3 ms** for the existing direct NumPy rounding. This host-specific screen rejects the conversion as a production optimization; no runtime product code changed. Output was stdout only.
 - Hosted CI was not run because the private Actions quota is exhausted.
 
+## ASCII PLY vertex-dispatch screen strict typing — 2026-12-08 — `a0d0f42`
+
+This working-tree slice adds `scripts/benchmark_ascii_ply_vertices_crossover.py` to main strict Mypy. It types the optional native library/result and output collections; the simulated Python path now returns `None`, matching the loader's declared optional-library contract.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**293 source files**). `tests/test_ascii_ply_vertices_rust.py tests/regression/test_ply_intake.py`: **20 passed, 10 skipped**, one upstream warning. The skips cover candidate-DLL behavior; that candidate DLL is absent in this checkout.
+- The paired vertex-dispatch benchmark was not run. Whole-scripts strict Mypy reports **865 errors in 76 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
