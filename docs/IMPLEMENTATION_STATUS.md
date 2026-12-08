@@ -96,6 +96,8 @@
 
 **Photo checkpoint file-store verifier refreshed (dirty source based on `6eb7cd0`, 2026-12-08):** The verifier now checks production schema-v3 serialization and restore through the real checkpoint file store; its obsolete source-rewriter helper was removed. Masked and image-only synthetic runs passed. Timings are single-run observations, not performance benchmarks.
 
+**ASCII PLY vertex benchmark strict typing (dirty source based on `1e9992b`, 2026-12-08):** Added entry-point and timing-list types to `scripts/benchmark_ascii_ply_vertices.py`; it now shares the existing strict Mypy CI step with the face benchmark. The fixture benchmark was not run and no new performance claim is made.
+
 **PCVR build deadline and cancellation (dirty source based on `d3c2519`, 2026-12-08):** The Windows wrapper now enforces one total Unity deadline across scene generation and player build, bounds `taskkill` cleanup, and confirms the launched Unity process identity/exit before reporting cancellation as handled. Process-harness tests pass **18/18**. No Unity build or headset runtime was run at this source revision; shared Unity scene/settings files remain dirty under another owner.
 
 **Planar unique-small screen strict typing (dirty source based on `1a9d756`, 2026-12-08):** `scripts/screen_planar_unique_small.py` now annotates its entry point and joins the strict Mypy CI selection. Its embedded subprocess benchmark remains unrun because it requires a specific wheel and fixture. The CI selection now covers **247 source files**.

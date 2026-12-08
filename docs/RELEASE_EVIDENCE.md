@@ -2844,3 +2844,11 @@ The stale source-rewriting comparison was removed from `check_checkpoint_photo_f
 - `uv run --locked --no-sync python scripts/check_checkpoint_photo_file.py`: **passed**, two synthetic 480×640 images and masks round-tripped byte-identically; checkpoint **2,652,604 bytes**, header **2,977 bytes**. Default report path is `C:\Users\Adam\AppData\Local\Temp\checkpoint-photo-file-witness.json`.
 - `uv run --locked --no-sync python scripts/check_checkpoint_photo_file.py --no-mask --output C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-file-nomask-final.json` also passed; checkpoint **2,514,630 bytes**, header **2,857 bytes**. Recorded save/load times are single runs and are not benchmark evidence.
 - The three JSON reports are **287 bytes**, **286 bytes**, and **286 bytes**, outside Git. No full suite, OCP geometry or physical photogrammetry was run.
+
+## ASCII PLY vertex benchmark added to strict mypy — dirty snapshot of `1e9992b`
+
+`scripts/benchmark_ascii_ply_vertices.py` now has strict entry-point and timing-sample annotations and shares the existing non-browser Mypy step with `benchmark_ascii_ply_faces.py`.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_ascii_ply_faces.py scripts/benchmark_ascii_ply_vertices.py`: **passed**, two source files.
+- `uv run --locked --no-sync ruff check scripts/benchmark_ascii_ply_vertices.py` and `python -m py_compile scripts/benchmark_ascii_ply_vertices.py`: **passed**.
+- The benchmark was not run because it reads the versioned bunny fixture and overwrites a tracked dated report. No new timing or performance claim is made.

@@ -100,9 +100,9 @@ jobs:
       - name: Check strict viewer heatmap benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_viewer_heatmap_browser.py
-      - name: Check strict ASCII PLY face benchmark types
+      - name: Check strict ASCII PLY benchmark types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces.py
+        run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces.py scripts/benchmark_ascii_ply_vertices.py
       - name: Check strict W4/W5 registry update types
         if: matrix.suite == 'non-browser'
         env:
