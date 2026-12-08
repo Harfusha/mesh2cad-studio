@@ -37,7 +37,9 @@ RECONSTRUCTION_STAGES = (
 )
 
 
-def _checkpoint_pack(value, arrays, prefix):
+def _checkpoint_pack(
+    value: Any, arrays: dict[str, np.ndarray], prefix: str
+) -> Any:
     is_tensor = isinstance(value, torch.Tensor)
     if is_tensor:
         value = value.detach().cpu().numpy()
@@ -59,7 +61,7 @@ def _checkpoint_pack(value, arrays, prefix):
     raise ValueError("CHECKPOINT_STATE_INVALID")
 
 
-def _checkpoint_unpack(value, arrays):
+def _checkpoint_unpack(value: Any, arrays: dict[str, np.ndarray]) -> Any:
     if isinstance(value, dict):
         if set(value) == {"__array__", "__tensor__"}:
             array = arrays[value["__array__"]]
@@ -677,7 +679,7 @@ class SmartGPUEngine:
         checkpoint_chain = checkpoint_store.load_chain() if checkpoint_store else {}
         latest_stage = next(reversed(checkpoint_chain), None)
 
-        def report(stage, status):
+        def report(stage: str, status: str) -> None:
             if progress_callback:
                 progress_callback(
                     {
@@ -689,15 +691,22 @@ class SmartGPUEngine:
                     }
                 )
 
-        def save_checkpoint(stage, arrays, state):
+        def save_checkpoint(
+            stage: str, arrays: dict[str, np.ndarray], state: dict[str, object]
+        ) -> None:
             if checkpoint_store:
                 checkpoint_store.save(stage, arrays, state)
             report(stage, "COMPLETED")
 
-        def load_stage(stage):
-            return checkpoint_chain.get(stage)
+        def load_stage(
+            stage: str,
+        ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+            checkpoint = checkpoint_chain.get(stage)
+            if checkpoint is None:
+                raise ValueError("CHECKPOINT_CHAIN_INCOMPLETE")
+            return checkpoint
 
-        def reached(stage):
+        def reached(stage: str) -> bool:
             return latest_stage is not None and RECONSTRUCTION_STAGES.index(
                 latest_stage
             ) >= RECONSTRUCTION_STAGES.index(stage)
@@ -707,7 +716,10 @@ class SmartGPUEngine:
         if latest_stage == "metrology_complete":
             arrays, state = load_stage("metrology_complete")
             report("metrology_complete", "COMPLETED")
-            return _checkpoint_unpack(state["result"], arrays)
+            result = _checkpoint_unpack(state["result"], arrays)
+            if not isinstance(result, dict):
+                raise ValueError("CHECKPOINT_STATE_INVALID")
+            return result
 
         # 1. Load scan points (and faces if mesh)
         suffix = input_path.suffix.lower().lstrip(".")

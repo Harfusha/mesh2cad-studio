@@ -255,3 +255,57 @@ def test_adaptive_steps_keep_every_completed_checkpoint(tmp_path):
     assert latest[0] == "adaptive_step_000002"
     assert latest[2]["step"] == 2
     assert store.load("adaptive_step_000001")[1]["step"] == 1
+
+def test_smart_engine_checkpoint_round_trips_nested_arrays_and_tensors():
+    import torch
+
+    from scan2cad_recovery.smart_cad_engine import (
+        _checkpoint_pack,
+        _checkpoint_unpack,
+    )
+
+    arrays = {}
+    value = {
+        "points": np.array([[1.25, 2.5]], dtype=np.float32),
+        "metadata": {"count": np.int64(2)},
+        "tensor": torch.tensor([3, 4], dtype=torch.int64),
+        "labels": ("left", "right"),
+    }
+
+    packed = _checkpoint_pack(value, arrays, "test")
+    restored = _checkpoint_unpack(packed, arrays)
+
+    assert isinstance(restored, dict)
+    np.testing.assert_array_equal(restored["points"], value["points"])
+    assert restored["metadata"] == {"count": 2}
+    assert isinstance(restored["tensor"], torch.Tensor)
+    torch.testing.assert_close(restored["tensor"], value["tensor"])
+    assert restored["labels"] == ["left", "right"]
+
+
+@pytest.mark.parametrize(
+    ("chain", "error"),
+    [
+        ({"mesh_prepared": ({}, {})}, "CHECKPOINT_CHAIN_INCOMPLETE"),
+        (
+            {"metrology_complete": ({}, {"result": "not a dictionary"})},
+            "CHECKPOINT_STATE_INVALID",
+        ),
+    ],
+)
+def test_smart_engine_rejects_invalid_checkpoint_resume_state(
+    tmp_path, chain, error
+):
+    from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+
+    class Checkpoints:
+        def load_chain(self):
+            return chain
+
+    engine = SmartGPUEngine.__new__(SmartGPUEngine)
+    with pytest.raises(ValueError, match=error):
+        engine.process_and_reconstruct(
+            tmp_path / "unused.ply",
+            tmp_path / "out",
+            checkpoint_store=Checkpoints(),
+        )

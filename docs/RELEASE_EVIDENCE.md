@@ -2791,3 +2791,13 @@ On Windows/Python 3.11.9, the live SMART/OCP worker was exercised against a gene
 - The test observed the live isolated `smart_solid_worker --build-solid`, canceled through the actual MCP stdio → local API path, waited for the owned worker to exit, and verified `CANCELLED`, exactly one cancellation event, no completion/failure/build event, no candidate artifact, and no leftover worker files. The process handle and test server Job Object constrain cleanup to test-owned processes.
 - Retained test scratch `D:\CodexScratch\scan2cad-large-cancel-f0fe4c3`: **149 files / 75,442,309 bytes**. It was left untouched.
 - This uses synthetic geometry. It does not establish physical-scan performance, concurrent reconstructions, recovery after abrupt server/process loss, physical disk exhaustion or headset/CMM accuracy. Hosted CI was not run.
+
+## Smart engine checkpoint typing on 2026-12-08 at `a54a1ad`
+
+On Windows/Python 3.11.9, the shared dirty `master` checkout at `a54a1ad` added explicit types to nested checkpoint packing/unpacking and stage callbacks. Resume now rejects a missing stage with `CHECKPOINT_CHAIN_INCOMPLETE` and a non-dictionary completed result with `CHECKPOINT_STATE_INVALID`. The code/test diff is local and uncommitted in this evidence snapshot.
+
+- Before the change, `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/smart_cad_engine.py` reported **93 errors**. After the change it reports **45 errors**. Whole-package strict diagnostic reports **49 errors across 2 files**: 45 in `smart_cad_engine.py`, 4 in another owner's dirty `server.py`.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_reconstruction_checkpoints.py tests/test_smart_step_validation_worker.py tests/test_adaptive_checkpoint_resume.py --basetemp D:\CodexScratch\scan2cad-smart-checkpoint-a54a1ad`: **26 passed**, one upstream Starlette/httpx deprecation warning, 28.76 s.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/smart_cad_engine.py tests/test_reconstruction_checkpoints.py`: **passed**. `git diff --check` on the two changed source/test files: **passed**.
+- CI still excludes `smart_cad_engine.py`; its remaining 45 errors prevent adding it to the strict gate. No full strict pass or hosted CI is claimed.
+- Retained test scratch `D:\CodexScratch\scan2cad-smart-checkpoint-a54a1ad`: **24 files / 1,031,064 bytes**. It was left untouched.

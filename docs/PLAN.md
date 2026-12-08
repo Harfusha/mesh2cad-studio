@@ -86,3 +86,5 @@ This section lists only open work; dated commands, counts and limitations stay i
 - [Datovaný registr požadavků a evidence](SCAN2CAD_COMPLETION_PLAN.md) zachovává historické řádkové odkazy.
 - [Auditní trasovatelnost](SCAN2CAD_AUDIT_TRACEABILITY.md) a [GUI audit](GUI_UX_AUDIT_2026-12-04.md).
 - Záznamy původních plánů jsou dostupné v Git historii. Změny zdroje nejsou samy o sobě přejímkou ani žádostí o release.
+
+**Current strict typing diagnostic (dirty snapshot of `a54a1ad`, 2026-12-08):** Explicit checkpoint serializer/callback annotations and malformed-resume guards reduced `smart_cad_engine.py` from 93 to 45 strict Mypy errors. The full package diagnostic now reports 49 errors across that module and another owner's dirty `server.py` (4). The engine is still excluded from the strict CI gate until its remaining 45 errors are resolved; see [checkpoint typing evidence](RELEASE_EVIDENCE.md#smart-engine-checkpoint-typing-on-2026-12-08-at-a54a1ad). This is not a clean-tree or full strict pass.
