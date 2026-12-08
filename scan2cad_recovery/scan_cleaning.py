@@ -1595,7 +1595,9 @@ def validate_mesh_sections(
     return results
 
 
-def _validated_protected_regions(regions):
+def _validated_protected_regions(
+    regions: Any,
+) -> list[tuple[NDArray[np.float64], float]]:
     if regions is None:
         return []
     if not isinstance(regions, list) or len(regions) > 32:

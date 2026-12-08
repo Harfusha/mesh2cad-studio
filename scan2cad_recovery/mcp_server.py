@@ -3241,13 +3241,13 @@ def cad_change_confirm(
 ) -> dict[str, Any]:
     """Build a new immutable candidate only after explicit hash-bound confirmation."""
     def builder(pid: str, revision: int, parameters: dict[str, Any], lineage: dict[str, Any]) -> dict[str, Any]:
-        return cad_rebuild(
+        return cast(dict[str, Any], cad_rebuild(
             pid,
             family=lineage["family"],
             parameters=parameters,
             expected_revision=revision,
             candidate_change_lineage=lineage,
-        )
+        ))
 
     return CandidateChangeService(get_store()).confirm_change(
         project_id,
@@ -4769,7 +4769,7 @@ def _scan_to_cad_fingerprint(
     calibration_reference_id: str,
     enable_design_intent: bool,
     user_assertions: dict[str, Any],
-    review_constraints: list,
+    review_constraints: list[dict[str, Any]],
     multiscan_provenance: dict[str, Any] | None,
 ) -> str:
     request = {
@@ -5246,7 +5246,7 @@ def _scan_to_cad_impl(
             "candidate_created": False,
         }
 
-    attached_photos = []
+    attached_photos: list[dict[str, Any]] = []
     for photo_path in reference_photo_paths:
         photo_result = project_add_reference_photo(
             project_id, photo_path, expected_revision
@@ -6388,7 +6388,7 @@ def _manual_fixture_mesh_review(
     def sample(indices: NDArray[np.int64]) -> list[list[float]]:
         if len(indices) > 1024:
             indices = indices[np.linspace(0, len(indices) - 1, 1024, dtype=np.int64)]
-        return vertices[faces[indices]].mean(axis=1).tolist()
+        return cast(list[list[float]], vertices[faces[indices]].mean(axis=1).tolist())
 
     inherited = payload.get("source_provenance") or {}
     unknown_regions = list(cut["unknown_regions"]) + list(
@@ -6583,7 +6583,7 @@ def _manual_fixture_region_mesh_review(
     def sample(indices: NDArray[np.int64]) -> list[list[float]]:
         if len(indices) > 1024:
             indices = indices[np.linspace(0, len(indices) - 1, 1024, dtype=np.int64)]
-        return vertices[faces[indices]].mean(axis=1).tolist()
+        return cast(list[list[float]], vertices[faces[indices]].mean(axis=1).tolist())
 
     inherited = payload.get("source_provenance") or {}
     unknown_regions = list(mask.get("unknown_regions", [])) + list(
@@ -7304,10 +7304,10 @@ def _cross_mesh_review(
             added, source_indices = added[safe], source_indices[safe]
             if not len(added):
                 review["reason"] = "ORIGINAL_SUPPORT_NOT_CONFIRMED"
-        sample = (
+        sample: NDArray[np.int64] = (
             np.linspace(0, len(added) - 1, min(len(added), 128), dtype=np.int64)
             if len(added)
-            else []
+            else np.empty(0, dtype=np.int64)
         )
         deviation = prepared["deviation"]
         if deviation is not None and scale is None:
@@ -7557,8 +7557,10 @@ def _mirror_mesh_review(
                     }
                 )
         count = len(added)
-        sample = (
-            np.linspace(0, count - 1, min(count, 128), dtype=np.int64) if count else []
+        sample: NDArray[np.int64] = (
+            np.linspace(0, count - 1, min(count, 128), dtype=np.int64)
+            if count
+            else np.empty(0, dtype=np.int64)
         )
         deviation = prepared["deviation"]
         if deviation is not None and scale is None:
