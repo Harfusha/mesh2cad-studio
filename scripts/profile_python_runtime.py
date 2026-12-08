@@ -8,6 +8,7 @@ import json
 import platform
 import pstats
 from pathlib import Path
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = ROOT / "scan2cad_recovery"
@@ -39,7 +40,7 @@ def main() -> int:
         original_get = rust_geometry._get_rust_lib
         candidate_library = args.rust_dll.resolve(strict=True)
 
-        def get_candidate_rust_library():
+        def get_candidate_rust_library() -> Any:
             if rust_geometry._find_rust_library is not original_find:
                 return original_get()
             rust_geometry._find_rust_library = lambda: candidate_library
@@ -59,8 +60,10 @@ def main() -> int:
     profiler = cProfile.Profile()
     result = profiler.runcall(pytest.main, pytest_args)
     stats = pstats.Stats(profiler)
+    # pstats.Stats exposes these runtime fields, but its type stubs omit them.
+    stats_data = cast(Any, stats)
     functions = []
-    for (filename, line, name), values in stats.stats.items():
+    for (filename, line, name), values in stats_data.stats.items():
         try:
             relative = Path(filename).resolve().relative_to(SOURCE_ROOT)
         except (OSError, ValueError):
@@ -84,7 +87,7 @@ def main() -> int:
         "python": platform.python_version(),
         "platform": platform.platform(),
         "profiled_production_function_count": len(functions),
-        "total_profile_seconds": stats.total_tt,
+        "total_profile_seconds": stats_data.total_tt,
         "functions": sorted(
             functions, key=lambda row: row["cumulative_seconds"], reverse=True
         ),
