@@ -86,11 +86,11 @@ jobs:
       - name: Check strict performance benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_performance.py
-      - name: Check strict Rust benchmark and geometry helper types
+      - name: Check strict benchmark and geometry screen types
         if: matrix.suite == 'non-browser'
         env:
           MYPYPATH: scripts
-        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_ascii_ply_faces_rust.py scripts/check_checkpoint_photo_reference_swap.py scripts/profile_planar_fandisk.py scripts/check_checkpoint_photo_malformed.py scripts/screen_balanced_world_grid.py scripts/screen_feature_edge_grouping.py scripts/benchmark_octree_copy_modes.py scripts/measure_feature_edge_memory.py
+        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_ascii_ply_faces_rust.py scripts/check_checkpoint_photo_reference_swap.py scripts/profile_planar_fandisk.py scripts/check_checkpoint_photo_malformed.py scripts/screen_balanced_world_grid.py scripts/screen_feature_edge_grouping.py scripts/benchmark_octree_copy_modes.py scripts/measure_feature_edge_memory.py scripts/screen_hull_projection_cache.py
       - name: Check strict array hash snapshot types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict --explicit-package-bases scripts/check_array_hash_snapshot.py
