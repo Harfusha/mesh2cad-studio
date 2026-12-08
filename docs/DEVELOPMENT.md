@@ -137,9 +137,9 @@ real CI gate, not a claim that all Ruff rule families or formatting are clean.
 Mypy has strict overrides for selected modules and ignores errors in several
 others. Use the explicit module list in `.github/workflows/ci.yml` to reproduce
 that gate. It includes strict checks for `scan2cad_recovery/api.py`,
-`scan2cad_recovery/mcp_server.py`, and the scan-cleaning and adaptive geometry,
-workflow, backend, checkpoint, contract, evidence, and decision modules named
-in `.github/workflows/ci.yml`; `mypy --strict .` is a different, broader check.
+`scan2cad_recovery/mcp_server.py`, `scan2cad_recovery/scan_cleaning.py`, and
+the full `scan2cad_recovery/adaptive/` package; `mypy --strict .` is a
+different, broader check.
 
 The Windows Python CI runs the two suites in independent jobs. Each uploads its
 own JUnit report even if the other suite fails. Large benchmark payloads use Git
