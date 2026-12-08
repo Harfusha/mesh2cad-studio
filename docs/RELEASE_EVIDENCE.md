@@ -3264,6 +3264,13 @@ This working-tree slice adds `scripts/benchmark_pocket_pair_rust_screen.py` to m
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**299 source files**). `tests/test_feature_graph_extended.py`: **9 passed**, one upstream warning.
 - The benchmark was not run because it writes over tracked `docs/superpowers/evidence/pocket-pair-rust-screen-2026-11-30.json`. Whole-scripts strict Mypy reports **814 errors in 70 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Validation edge-count screen strict typing — 2026-12-08 — `2d0063b`
+
+This working-tree slice adds `scripts/benchmark_validation_edge_counts.py` to main strict Mypy. It narrows mesh loads to `Trimesh`, types samples and optional expected counts, and keeps the ctypes call at a deliberately dynamic FFI boundary.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**300 source files**). `tests/test_mesh_acceleration.py tests/test_nonmanifold_diagnostics.py`: **13 passed**, one upstream warning.
+- The benchmark was not run because it uses a withdrawn experimental DLL and writes over tracked `docs/superpowers/evidence/edge-incidence-stage-rescreen-2026-12-01.json`. Whole-scripts strict Mypy reports **806 errors in 69 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

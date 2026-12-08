@@ -8,13 +8,13 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import trimesh
 
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.adaptive import validation
-
 
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
@@ -23,7 +23,7 @@ def main() -> None:
     rust_geometry._find_rust_library = lambda: dll
     lib = rust_geometry._get_rust_lib()
     assert lib is not None and hasattr(lib, "s2c_rust_mesh_edge_counts")
-    kernel = lib.s2c_rust_mesh_edge_counts
+    kernel: Any = lib.s2c_rust_mesh_edge_counts
     kernel.argtypes = [
         ctypes.POINTER(ctypes.c_int64),
         ctypes.c_size_t,
@@ -32,15 +32,19 @@ def main() -> None:
     ]
     kernel.restype = ctypes.c_int
     source = root / "fixtures/real_scans/bunny.ply"
-    bunny = trimesh.load(source, file_type="ply", force="mesh", process=True)
+    bunny = cast(
+        trimesh.Trimesh,
+        trimesh.load(source, file_type="ply", force="mesh", process=True),
+    )
     original = validation._mesh_edge_counts
     native_calls = 0
-    output = {}
+    output: dict[str, dict[str, object]] = {}
     try:
-        for label, base in (("bunny", bunny), ("bunny_subdivided", bunny.subdivide())):
+        subdivided = bunny.subdivide()
+        for label, base in (("bunny", bunny), ("bunny_subdivided", subdivided)):
             faces = np.vstack([base.faces, base.faces[0]])
-            samples = {"numpy": [], "rust": []}
-            expected = None
+            samples: dict[str, list[float]] = {"numpy": [], "rust": []}
+            expected: tuple[int, int] | None = None
             for run in range(4):
                 for mode in ("numpy", "rust") if run % 2 == 0 else ("rust", "numpy"):
                     mesh = trimesh.Trimesh(
@@ -48,7 +52,7 @@ def main() -> None:
                     )
                     assert not mesh.is_watertight
 
-                    def native(mesh):
+                    def native(mesh: trimesh.Trimesh) -> tuple[int, int]:
                         nonlocal native_calls
                         faces = np.ascontiguousarray(mesh.faces, dtype=np.int64)
                         value = (ctypes.c_size_t * 2)()
@@ -70,6 +74,8 @@ def main() -> None:
                     assert counts == expected
                     if run:
                         samples[mode].append(elapsed)
+            if expected is None:
+                raise RuntimeError("Edge-count benchmark produced no result")
             output[label] = {
                 "faces": len(faces),
                 "boundary_edges": expected[0],
