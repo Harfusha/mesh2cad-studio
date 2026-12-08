@@ -7,8 +7,11 @@ import json
 import statistics
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
+import numpy as np
 from fastapi.testclient import TestClient
 
 from scan2cad_recovery import rust_geometry
@@ -16,7 +19,7 @@ from scan2cad_recovery.api import create_app
 from scan2cad_recovery.routes import scans
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = (
         root
@@ -27,28 +30,37 @@ def main():
     rust_geometry._find_rust_library = lambda: dll
     rust_geometry._RUST_LIB = None
     library = rust_geometry._get_rust_lib()
-    native = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None)
-    if native is None:
+    if library is None:
         raise RuntimeError("Native validator unavailable")
-    calls = []
+    native_function = getattr(
+        library, "s2c_rust_validate_ascii_ply_triangles", None
+    )
+    if native_function is None:
+        raise RuntimeError("Native validator unavailable")
+    native = cast(
+        Callable[..., int], native_function
+    )
+    calls: list[int] = []
 
-    def observe_native(*args):
+    def observe_native(*args: Any) -> int:
         result = native(*args)
         calls.append(result)
         return result
 
-    library.s2c_rust_validate_ascii_ply_triangles = observe_native
-    original_load = scans.load_scan
-    point_hashes = []
+    setattr(library, "s2c_rust_validate_ascii_ply_triangles", observe_native)
+    original_load = cast(
+        Callable[[Path, str], np.ndarray], getattr(scans, "load_scan")
+    )
+    point_hashes: list[str] = []
 
-    def observe_load(*args, **kwargs):
-        points = original_load(*args, **kwargs)
+    def observe_load(path: Path, kind: str) -> np.ndarray:
+        points = original_load(path, kind)
         point_hashes.append(hashlib.sha256(points.tobytes()).hexdigest())
         return points
 
-    scans.load_scan = observe_load
-    samples = {"python": [], "rust": []}
-    reference = None
+    setattr(scans, "load_scan", observe_load)
+    samples: dict[str, list[float]] = {"python": [], "rust": []}
+    reference: tuple[str, Any, Any, Any] | None = None
     with tempfile.TemporaryDirectory(prefix="scan2cad-ply-http-") as temp:
         app = create_app(Path(temp) / "workspace", token="T" * 48)
         with TestClient(
@@ -93,6 +105,8 @@ def main():
                     reference = evidence
                     if iteration:
                         samples[mode].append(elapsed)
+    if reference is None:
+        raise RuntimeError("No upload result was produced")
     print(
         json.dumps(
             {

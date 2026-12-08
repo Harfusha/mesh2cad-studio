@@ -3200,6 +3200,13 @@ This working-tree slice adds `scripts/benchmark_segmenter_inliers.py` to main st
 - Seven paired repetitions over synthetic plane/cylinder clouds preserved exact output in all six cases. Observed speedup factors were **1.47×, 1.01×, 1.35×, 1.16×, 1.04× and 0.96×** at 250/1,000/10,000 points. Results are mixed and host-specific; no production optimization is justified from this run.
 - Scratch report: `D:\CodexScratch\scan2cad-segmenter-inliers-597c8e9.json` (**3,499 bytes**), outside Git. Whole-scripts strict Mypy reports **892 errors in 79 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## ASCII PLY upload benchmark strict typing — 2026-12-08 — `27485f1`
+
+This working-tree slice adds `scripts/benchmark_ascii_ply_upload_rust.py` to the main strict Mypy command. The benchmark now types its callbacks, sample collections and optional native library result while retaining the explicit missing-library/symbol failures.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile`, the exact main Mypy command and `git diff --check` passed (**291 source files**). `tests/test_ascii_ply_faces_rust.py tests/regression/test_ply_intake.py`: **21 passed, 9 skipped**, one upstream warning. The skips require a candidate Rust DLL and do not establish candidate-DLL behavior.
+- The paired HTTP upload benchmark was not run. Whole-scripts strict Mypy reports **882 errors in 78 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

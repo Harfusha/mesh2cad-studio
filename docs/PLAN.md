@@ -22,6 +22,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **RANSAC inlier typing/profil (`597c8e9`, 2026-12-08):** strict Mypy kontroluje 290 souborů; RANSAC/segmenter regrese 44/44. Šest syntetických případů mělo přesnou paritu, výkon smíšený 0,96–1,47×. Produkční optimalizace nedoložena. Broad `scripts/` dluh: 892/79. [Evidence](RELEASE_EVIDENCE.md#ransac-inlier-selection-benchmark-strict-typing-and-parity--2026-12-08--597c8e9).
 
+**ASCII PLY upload benchmark typing (`27485f1`, working tree):** hlavní strict Mypy 291/291; upload/intake regresní testy 21 passed, 9 kandidátní DLL případů skip. Broad `scripts/` dluh 882/78. Párový benchmark nebyl spuštěn. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-upload-benchmark-strict-typing--2026-12-08--27485f1).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.
