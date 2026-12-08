@@ -3375,3 +3375,12 @@ The paired metadata and vertex HTTP benchmark utilities now pass strict Mypy alo
 - `--mode numpy`: seven alternating samples, baseline without the current triplet fast paths median **215.7 ms**, NumPy candidate **225.1 ms**. Crossover values were mixed; no candidate win.
 - `--mode unroll`: seven alternating samples, stripped baseline **221.1 ms**, existing production triplet fast paths **118.5 ms** (about **1.86×** faster in this single host run). This measures existing behavior, not a new product optimization.
 - No further optimization or Rust port was made; this screen does not prove headset or physical performance. Hosted CI was not run because the private Actions quota is exhausted.
+
+## Frontend strict validation on dirty shared snapshot — 2026-12-08 — `994f84d`
+
+Validation ran in `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad` at HEAD `994f84de3cd9c8d13d312da39be33cb651e5ecdf` (`origin/master` same), with dirty work from other owners in the browser tests, `web/viewer.ts`, `web/types.d.ts`, Unity scene/settings, `scan2cad_recovery/server.py`, license inventory and three historical evidence JSON files. The check is therefore bound to that shared dirty snapshot, not clean HEAD alone.
+
+- `npm run typecheck`: passed (`tsconfig.json` and `tsconfig.tests.json`).
+- `npm run test:typescript`: TypeScript build passed; Node suite **755 passed, 0 failed, 0 skipped**. Includes `tests/regression/test_javascript_source_policy.mts`, which confirmed no tracked `.js/.jsx/.mjs/.cjs` sources.
+- The build created/updated ignored `web/dist`: **748 files, 2,749,164 bytes**. It was left in place; no generated frontend assets were staged.
+- Browser-marked Python tests, Chromium GUI, Unity player/build, physical Quest and hosted CI were not run in this check. Hosted CI remains unavailable due exhausted private Actions quota.
