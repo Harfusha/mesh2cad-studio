@@ -2049,6 +2049,8 @@ On Windows/Node.js `v22.14.0`, at source HEAD `a84196de1c459b8dedb38220d8e18307b
 - Each run left seven files (**551,329 bytes**) under `C:\Users\Adam\AppData\Local\Temp\pytest-of-Adam\pytest-18048\test_chromium_multiscan_review0`, `...\pytest-18049\test_chromium_multiscan_review0` and `...\pytest-18050\test_chromium_multiscan_review0`. They were left untouched.
 - The TypeScript build output is ignored by Git: `web/dist` contains **748 files / 2,749,164 bytes**. It was left in place.
 - The earlier reload error was not reproduced in these three runs. This does not establish its root cause or prove all browser flows, PCVR runtime behavior or headset acceptance.
+- On the same dirty source paths at `3c3e211`, `uv run --locked --no-sync pytest -q -rs --no-testmon -m browser` completed **130 passed, 3,697 deselected**, one upstream Starlette/httpx warning, in **973.00 seconds**. This is full browser-marked coverage, not the entire Python suite.
+- Browser-suite output stayed under `C:\Users\Adam\AppData\Local\Temp\pytest-of-Adam\pytest-18053`: **1,429 files / 155,400,952 bytes**. It was left untouched.
 - No hosted CI was run; Actions quota remains exhausted.
 - The run included `tests/regression/test_viewer_lifecycle.mts`; the previous missing-`Event` VM failure did not reproduce.
 - `git ls-files '*.js' '*.mjs' '*.cjs'`: no tracked JavaScript-family source files.
