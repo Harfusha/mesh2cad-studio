@@ -10,8 +10,10 @@ import statistics
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from pathlib import Path
 from threading import Event
+from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
@@ -37,13 +39,15 @@ def build_payload(count: int) -> bytes:
     return header.encode("ascii") + vertices.tobytes()
 
 
-def measure(client, pool, count: int, runs: int) -> dict:
+def measure(
+    client: TestClient, pool: ThreadPoolExecutor, count: int, runs: int
+) -> dict[str, Any]:
     payload = build_payload(count)
     source_sha = hashlib.sha256(payload).hexdigest()
     measure_started = Event()
-    validate = scans.validate_scan_signature
+    validate = cast(Callable[..., None], getattr(scans, "validate_scan_signature"))
 
-    def observe_validation(*args, **kwargs):
+    def observe_validation(*args: Any, **kwargs: Any) -> None:
         measure_started.set()
         return validate(*args, **kwargs)
 
@@ -56,7 +60,7 @@ def measure(client, pool, count: int, runs: int) -> dict:
             route = f"/api/v1/projects/{project.json()['id']}"
             measure_started.clear()
 
-            def upload():
+            def upload() -> tuple[dict[str, Any], float]:
                 start = time.perf_counter()
                 response = client.post(
                     f"{route}/upload?expected_revision=0&filename=source.ply",
