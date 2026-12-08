@@ -3514,7 +3514,7 @@ def reconstruct_arbitrary_scan(
             from .scan_cleaning import prepare_reviewed_mesh
 
             try:
-                prepared_mesh = prepare_reviewed_mesh(  # type: ignore[no-untyped-call]
+                prepared_mesh = prepare_reviewed_mesh(
                     vertices, faces, max_faces=max_faces, prefer_gpu_cluster=False
                 )
             except ValueError as exc:
