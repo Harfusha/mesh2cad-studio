@@ -2015,6 +2015,15 @@ On the Windows x64 checkout based on `1a9d756`, `scripts/screen_planar_unique_sm
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_docs_and_product_polish.py`: **7 passed**, one upstream Starlette/httpx deprecation warning.
 - The embedded benchmark was not run; it requires a specific native wheel and the selected fixture. No performance claim is made.
 
+## Planar benchmark screen entry points added to strict Mypy — 2026-12-08
+
+On the Windows x64 checkout based on `3752632`, six planar/Rust and heatmap screens now declare `main() -> None`: `screen_planar_rust_edges.py`, `screen_planar_native_components.py`, `screen_planar_large_rust_edges.py`, `screen_planar_edge_limit.py`, `screen_heatmap_rust_distance.py` and `benchmark_planar_real_boundary_sizes.py`. No benchmark logic changed.
+
+- The exact CI strict Mypy selection passed after inclusion: **253 source files**.
+- Full-repository Ruff, CI YAML parsing, and `git diff --check` passed.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_docs_and_product_polish.py`: **7 passed**, one upstream Starlette/httpx deprecation warning.
+- Native-wheel benchmark execution was skipped; no performance result is claimed.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.

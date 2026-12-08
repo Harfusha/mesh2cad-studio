@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     wheel = Path(sys.argv[1]).resolve(strict=True)
     root = Path(__file__).resolve().parents[1]
     child = r'''

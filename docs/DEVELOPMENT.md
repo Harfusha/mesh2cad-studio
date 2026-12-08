@@ -142,7 +142,7 @@ that gate. It includes strict checks for `scan2cad_recovery/api.py`,
 release SBOM, wheel/Rust export, Windows release receipts, synthetic geometry
 generator, privacy audit, audit-registry verification, checkpoint photo-mask,
 NPZ compatibility, photo-array serialization, process-restart and PCVR backend
-verifiers, frozen CLI, and physical-acceptance
+verifiers, selected planar geometry screens, frozen CLI, and physical-acceptance
 entry points, plus the full
 `scan2cad_recovery/` package except `server.py` and
 `smart_cad_engine.py`, which remain excluded while their concurrent work is
