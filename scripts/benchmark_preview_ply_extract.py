@@ -8,12 +8,17 @@ import json
 import statistics
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, TypeAlias, cast
 
 from scan2cad_recovery import preview_worker, rust_geometry
 
+TriangleExtractor: TypeAlias = Callable[[bytes, int, int, int, object, int], int]
+RustLibraryGetter: TypeAlias = Callable[[], object | None]
 
-def main():
+
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=13)
@@ -26,20 +31,30 @@ def main():
     dll = args.dll.resolve(strict=True)
     rust_geometry._find_rust_library = lambda: dll
     library = rust_geometry._get_rust_lib()
-    extractor = getattr(library, "s2c_rust_extract_ascii_ply_triangles", None) if library else None
+    if library is None:
+        raise RuntimeError("Fused PLY extraction unavailable")
+    extractor = getattr(library, "s2c_rust_extract_ascii_ply_triangles", None)
     if extractor is None:
         raise RuntimeError("Fused PLY extraction unavailable")
+    extractor = cast(TriangleExtractor, extractor)
     calls = []
 
-    def observe(*arguments):
-        result = extractor(*arguments)
+    def observe(
+        payload: bytes,
+        payload_length: int,
+        row_count: int,
+        index_limit: int,
+        output_pointer: object,
+        output_size: int,
+    ) -> int:
+        result = extractor(payload, payload_length, row_count, index_limit, output_pointer, output_size)
         calls.append(result)
         return result
 
-    library.s2c_rust_extract_ascii_ply_triangles = observe
+    setattr(library, "s2c_rust_extract_ascii_ply_triangles", observe)
 
     class PreviousLibrary:
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
             if name == "s2c_rust_extract_ascii_ply_triangles":
                 raise AttributeError(name)
             return getattr(library, name)
@@ -59,22 +74,24 @@ def main():
         source = Path(temporary.name) / "repeated.ply"
         source.write_bytes(header + b"".join(lines[header_end:face_start]) + b"".join(lines[face_start:]) * args.repeat_faces)
     inputs = (source, "ply", 1.0, 120, None, None, 150_000)
-    samples = {"baseline": [], "rust": []}
+    samples: dict[str, list[float]] = {"baseline": [], "rust": []}
     try:
-        rust_geometry._get_rust_lib = lambda: PreviousLibrary()
-        expected = preview_worker.preview(*inputs)
+        get_rust_lib: RustLibraryGetter = PreviousLibrary
+        setattr(rust_geometry, "_get_rust_lib", get_rust_lib)
+        expected = preview_worker.preview(source, "ply", 1.0, 120, max_mesh_faces=150_000)
         for iteration in range(args.samples):
             variants = (("baseline", PreviousLibrary()), ("rust", library))
             for name, value in (variants if iteration % 2 == 0 else variants[::-1]):
-                rust_geometry._get_rust_lib = lambda: value
+                getter: RustLibraryGetter = lambda: value
+                setattr(rust_geometry, "_get_rust_lib", getter)
                 before = len(calls)
                 start = time.perf_counter()
-                result = preview_worker.preview(*inputs)
+                result = preview_worker.preview(source, "ply", 1.0, 120, max_mesh_faces=150_000)
                 samples[name].append((time.perf_counter() - start) * 1000)
                 assert result == expected
                 assert (len(calls) > before) == (name == "rust")
     finally:
-        rust_geometry._get_rust_lib = old_getter
+        setattr(rust_geometry, "_get_rust_lib", old_getter)
         if temporary:
             temporary.cleanup()
     assert calls and all(value == 1 for value in calls)
