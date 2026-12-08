@@ -10,6 +10,7 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import trimesh
@@ -17,7 +18,7 @@ import trimesh
 from scan2cad_recovery import heatmap_generator, importers
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--mesh', action='store_true')
     parser.add_argument('--ply', action='store_true')
@@ -43,8 +44,8 @@ def main():
     if args.mesh:
         points = points[::18]
     reference = trimesh.creation.box() if args.mesh else points[::20]
-    samples = {'baseline': [], 'candidate': []}
-    expected = None
+    samples: dict[str, list[float]] = {'baseline': [], 'candidate': []}
+    expected: tuple[dict[str, Any], bytes | None] | None = None
     with tempfile.TemporaryDirectory(prefix='scan2cad-heatmap-benchmark-') as temp:
         for iteration in range(7):
             for mode in (('baseline', 'candidate') if iteration % 2 == 0 else ('candidate', 'baseline')):
@@ -59,6 +60,8 @@ def main():
                 if expected is not None:
                     assert (result, encoded) == expected
                 expected = result, encoded
+    if expected is None:
+        raise RuntimeError("No heatmap samples were produced")
     result, encoded = expected
     print(json.dumps({'points': len(points), 'result_sha256': hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest(),
                       'mesh': args.mesh, 'ply_sha256': hashlib.sha256(encoded).hexdigest() if encoded else None,
