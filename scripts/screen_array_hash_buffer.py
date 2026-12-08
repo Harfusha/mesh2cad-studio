@@ -18,13 +18,13 @@ def buffer_hash(array: np.ndarray) -> str:
     digest = hashlib.sha256()
     digest.update(str(contiguous.shape).encode("ascii"))
     digest.update(str(contiguous.dtype).encode("ascii"))
-    digest.update(memoryview(contiguous).cast("B"))
+    digest.update(contiguous.data.cast("B"))
     return digest.hexdigest()
 
 
 def main() -> None:
     rng = np.random.default_rng(42)
-    cases = {
+    cases: dict[str, np.ndarray] = {
         "float32": rng.normal(size=(13, 3)).astype(np.float32),
         "float64": rng.normal(size=(9, 3)),
         "strided": rng.normal(size=(20, 6))[::2, ::2],
@@ -35,7 +35,7 @@ def main() -> None:
         "structured": np.array([(1, 2.0)], dtype=[("x", "i4"), ("y", "f8")]),
         "object": np.array([object(), object()], dtype=object),
     }
-    outcomes = {}
+    outcomes: dict[str, str | dict[str, str]] = {}
     for label, array in cases.items():
         expected = sha256_of_array(array)
         try:
@@ -47,7 +47,7 @@ def main() -> None:
             outcomes[label] = "same hash"
     data = rng.normal(size=(4_000_000, 3)).astype(np.float32)
     assert sha256_of_array(data) == buffer_hash(data)
-    samples = {"original": [], "buffer": []}
+    samples: dict[str, list[float]] = {"original": [], "buffer": []}
     for i in range(5):
         order = (("original", sha256_of_array), ("buffer", buffer_hash))
         for label, func in order if i % 2 == 0 else reversed(order):
