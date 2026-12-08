@@ -3013,6 +3013,17 @@ The strict baseline gate now includes `scripts/benchmark_octree_stored_slices.py
 - Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,059 errors in 98 files**.
 - The benchmark was not run because it compiles and loads a temporary Rust DLL. Hosted CI was skipped because private Actions quota is exhausted.
 
+## Point-triangle CPU/Rust benchmark — 2026-12-08 — `f98cb24`
+
+The strict-typing repair for `scripts/benchmark_point_triangle_cpu_rust.py` also replaces the old invalid `_RUST_LIB = object()` switch with scoped patches to `_get_rust_lib`, `_RUST_LIB` and `_find_rust_library`. The adapter state is restored after each CPU/native call. The benchmark was run against the existing packaged DLL; no DLL was rebuilt or changed.
+
+- Source snapshot: Windows `master` at `f98cb24b7520422369611ac9eddf4c16dc4cadc5` plus this local slice; Windows 10 build `10.0.26300`, Python 3.11.9, NumPy 2.4.6.
+- Command: `uv run --locked --no-sync python scripts/benchmark_point_triangle_cpu_rust.py --rust-dll scan2cad_recovery/scan2cad_geometry_core.dll --side 65 --repeats 7 --output D:\CodexScratch\scan2cad-point-triangle-cpu-rust-f98cb24.json`.
+- Workload: 4,225 vertices, 8,192 faces, 1,089 query points, 36,740 exact triangle evaluations. Seven CPU/native pairs had equal evaluation counts and distance output parity within `1e-12`.
+- Median CPU time: **4.8914 s**; median Rust time: **0.01679 s**; observed median ratio: **291.3×**. This synthetic, single-host measurement isolates the CPU search path and does not prove a real-scan, end-to-end or cross-machine speedup.
+- Packaged DLL SHA-256: `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`. Report is **1,005 bytes** outside Git.
+- Focused strict Mypy/Ruff passed; exact strict CI passed **273 source files**. `tests/test_point_triangle_rust.py`: **9 passed, 1 skipped**, one upstream warning. Whole-scripts strict Mypy reports **1,052 errors in 97 files**. Hosted CI was skipped because private Actions quota is exhausted.
+
 - `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_shell_face_components_rust.py`: **passed**, one source file. Workflow-equivalent strict CI command: **passed**, 261 source files. Ruff passed.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_indexed_shell_components.py tests/test_mesh_components.py`: **18 passed**, one upstream Starlette/httpx warning. The new large-mesh fallback parity test covers the regression and loader restoration.
 - `uv run --locked --no-sync python scripts/benchmark_shell_face_components_rust.py --output D:\CodexScratch\scan2cad-shell-face-rust-66c462b.json`: **passed**, five paired runs with exact component-order parity at all sizes. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust medians were:

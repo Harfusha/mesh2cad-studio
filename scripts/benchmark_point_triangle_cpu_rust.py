@@ -5,6 +5,8 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -47,14 +49,16 @@ def main() -> int:
     vertices, faces, points = _mesh(args.side)
     inspector = gpu_metrology.GPUMetrologyInspector(device=torch.device("cpu"))
 
-    def run_without_rust():
-        rust_geometry._RUST_LIB = object()
-        return inspector.compute_deviation(points, vertices, faces)
+    def run_without_rust() -> dict[str, Any]:
+        with patch.object(rust_geometry, "_get_rust_lib", return_value=None):
+            return inspector.compute_deviation(points, vertices, faces)
 
-    def run_with_rust():
-        rust_geometry._RUST_LIB = None
-        rust_geometry._find_rust_library = lambda: args.rust_dll
-        return inspector.compute_deviation(points, vertices, faces)
+    def run_with_rust() -> dict[str, Any]:
+        with (
+            patch.object(rust_geometry, "_RUST_LIB", None),
+            patch.object(rust_geometry, "_find_rust_library", lambda: args.rust_dll),
+        ):
+            return inspector.compute_deviation(points, vertices, faces)
 
     baseline = run_without_rust()
     candidate = run_with_rust()
@@ -67,8 +71,8 @@ def main() -> int:
     ):
         raise AssertionError("CPU candidate changed the exact evaluation count")
 
-    python_times = []
-    rust_times = []
+    python_times: list[float] = []
+    rust_times: list[float] = []
     for _ in range(args.repeats):
         started = time.perf_counter()
         reference = run_without_rust()
