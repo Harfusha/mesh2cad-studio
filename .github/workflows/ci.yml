@@ -64,9 +64,9 @@ jobs:
       - name: Check strict MCP server types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scan2cad_recovery/mcp_server.py
-      - name: Check strict adaptive module types
+      - name: Check strict Python package types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict scan2cad_recovery/scan_cleaning.py scan2cad_recovery/adaptive scan2cad_recovery/reconstruction scan2cad_recovery/routes scan2cad_recovery/services
+        run: uv run --locked mypy --strict scan2cad_recovery --exclude '(^|/)(server|smart_cad_engine)\.py$'
       - name: Check strict scan unit normalization types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scan2cad_recovery/scan_units.py
