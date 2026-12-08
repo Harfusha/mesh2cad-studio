@@ -82,7 +82,7 @@ except ModuleNotFoundError as exc:
         raise
     CAD_BUILD_AVAILABLE = False
 
-    class BuildError(RuntimeError):
+    class BuildError(RuntimeError):  # type: ignore[no-redef]
         pass
 
     def _cadquery_unavailable(*_args: Any, **_kwargs: Any) -> Never:
@@ -2392,6 +2392,8 @@ def geometry_compare_pointcloud_deviation(
     import trimesh
 
     mesh = trimesh.load(cad_path, force="mesh")
+    if not isinstance(mesh, trimesh.Trimesh):
+        return {"status": "INVALID_CAD_MESH", "candidate_created": False}
     ref_vertices = np.asarray(mesh.vertices, dtype=np.float64)
 
     sample_pts = pts
@@ -2588,9 +2590,11 @@ def cad_extract_section_sketch(
         mesh = trimesh.load(mesh_path)
         scale = float(asset_row["scale"] or 1.0)
         if scale != 1.0:
-            mesh.apply_scale(scale)
+            mesh.apply_scale(scale)  # type: ignore[no-untyped-call]
     else:
         raise ValueError("TRIANGLE_MESH_MISSING_FOR_SECTION")
+    if not isinstance(mesh, trimesh.Trimesh):
+        raise ValueError("TRIANGLE_MESH_UNAVAILABLE_FOR_SECTION")
 
     from scan2cad_recovery.section_extractor import (
         slice_mesh_with_plane,
@@ -7379,7 +7383,7 @@ def _cross_mesh_review(
         # No inferred triangle may overlap another inferred triangle's box.
         # This can reject adjacent safe patches; it never asserts they are clear.
         if len(added) > 1:
-            from scipy.spatial import cKDTree
+            from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
             lower, upper = added.min(axis=1), added.max(axis=1)
             centers = (lower + upper) * 0.5
@@ -8534,6 +8538,12 @@ def _build_reviewed_mesh_candidate(
         )
         reviewed_mesh.export(source)
         reloaded = trimesh.load(source, file_type="stl", force="mesh", process=True)
+        if not isinstance(reloaded, trimesh.Trimesh):
+            return {
+                "status": "NEEDS_REVIEW",
+                "reason": "MESH_EXPORT_CHANGED_TOPOLOGY",
+                "candidate_created": False,
+            }
         if (
             len(reloaded.faces) != len(reviewed_mesh.faces)
             or reloaded.euler_number != reviewed_mesh.euler_number
@@ -9894,7 +9904,7 @@ def extract_cad_feature_edges(project_id: str, threshold_deg: float = 35.0) -> d
         force="mesh",
         process=False,
     )
-    if not hasattr(mesh, "faces") or len(mesh.faces) == 0:
+    if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
         return {"status": "UNAVAILABLE", "reason": "NO_FACES_IN_GEOMETRY"}
 
     from scan2cad_recovery.feature_extractor import FeatureEdgeExtractor
