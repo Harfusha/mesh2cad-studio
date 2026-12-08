@@ -7,7 +7,9 @@ import ctypes
 import gc
 import json
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import trimesh
 
@@ -24,7 +26,7 @@ class Counters(ctypes.Structure):
     ]
 
 
-def memory():
+def memory() -> dict[str, int]:
     counters = Counters()
     counters.cb = ctypes.sizeof(counters)
     current = ctypes.windll.kernel32.GetCurrentProcess
@@ -37,7 +39,7 @@ def memory():
     return {"working_set": counters.WorkingSetSize, "peak_working_set": counters.PeakWorkingSetSize}
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--mode", choices=("rust", "fallback"), required=True)
@@ -46,15 +48,17 @@ def main():
     ptr = ctypes.POINTER(ctypes.c_int64)
     lib.s2c_rust_feature_edge_groups.argtypes = [ptr, ctypes.c_size_t, ptr, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
     lib.s2c_rust_feature_edge_groups.restype = ctypes.c_int
-    rust_geometry._get_rust_lib = (lambda: lib) if args.mode == "rust" else (lambda: None)
-    mesh = trimesh.load("fixtures/real_scans/bunny.ply", process=True)
+    get_rust_lib: Callable[[], ctypes.CDLL | None]
+    get_rust_lib = lambda: lib if args.mode == "rust" else None
+    setattr(rust_geometry, "_get_rust_lib", get_rust_lib)
+    mesh = cast(trimesh.Trimesh, trimesh.load("fixtures/real_scans/bunny.ply", process=True))
     gc.collect()
     before = memory()
-    samples = []
+    samples: list[int] = []
     stop = threading.Event()
     ready = threading.Event()
 
-    def sample():
+    def sample() -> None:
         while not stop.is_set():
             samples.append(memory()["working_set"])
             ready.set()
