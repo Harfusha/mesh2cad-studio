@@ -9,6 +9,7 @@ import platform
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -17,7 +18,7 @@ from scan2cad_recovery.geometric_segmenter import GeometricPointSegmenter
 from scan2cad_recovery.importers import load_scan
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=9)
@@ -32,21 +33,23 @@ def main():
     lib = rust_geometry._get_rust_lib()
     if lib is None or not hasattr(lib, "s2c_rust_plane_scores_guarded"):
         raise RuntimeError("Checked Rust plane-score export unavailable")
-    calls = []
+    calls: list[int] = []
 
     original_score = rust_geometry.plane_scores_guarded_rust
 
-    def observe_score(*args):
-        result = original_score(*args)
+    def observe_score(
+        points: np.ndarray, planes: np.ndarray, threshold: float
+    ) -> np.ndarray | None:
+        result = original_score(points, planes, threshold)
         if result is None:
             raise RuntimeError("Native bridge rejected input")
-        calls.append(len(args[1]))
+        calls.append(len(planes))
         return result
 
     rust_geometry.plane_scores_guarded_rust = observe_score
 
     root = Path(__file__).resolve().parents[1] / "fixtures/real_scans"
-    cases = {}
+    cases: dict[str, dict[str, Any]] = {}
     for name in ("featuretype.stl", "bunny.ply", "fandisk.ply"):
         path = root / name
         cloud = load_scan(path, path.suffix[1:])
@@ -54,7 +57,7 @@ def main():
             np.linspace(0, len(cloud) - 1, min(len(cloud), args.max_points), dtype=int)
         ]
         segmenter = GeometricPointSegmenter(distance_threshold_mm=0.05)
-        timings = [[], []]
+        timings: list[list[float]] = [[], []]
         expected = None
         initial_calls = len(calls)
         for i in range(args.repeats):
