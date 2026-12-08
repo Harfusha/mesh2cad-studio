@@ -58,9 +58,9 @@ def main() -> None:
         representation=CandidateRepresentation.POINT_CLOUD,
         geometry_ref=np.zeros((0, 3), dtype=np.float32),
     )
-    outputs = {}
-    samples = {"original": [], "stream": []}
-    peak = {"original": [], "stream": []}
+    outputs: dict[str, str] = {}
+    samples: dict[str, list[float]] = {"original": [], "stream": []}
+    peak: dict[str, list[int]] = {"original": [], "stream": []}
     for iteration in range(3):
         order = (("original", original), ("stream", candidate))
         for label, func in order if iteration % 2 == 0 else reversed(order):

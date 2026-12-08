@@ -88,6 +88,9 @@ jobs:
       - name: Check strict Rust distance fallback benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_triangle_distance_fallback.py
+      - name: Check strict validation snapshot screen types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/screen_validation_snapshot_stream.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
