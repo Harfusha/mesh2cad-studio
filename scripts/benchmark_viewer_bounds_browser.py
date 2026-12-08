@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", type=Path, required=True)
     executable = parser.parse_args().browser.resolve(strict=True)
@@ -60,7 +60,7 @@ def main():
                   if(JSON.stringify(window.picked)!==JSON.stringify([[0,0,0],[1.29,0,0],[-0.29,0,0]]))throw Error('bounds');
                 }''')
                 pages[name] = page
-            samples = {"baseline": [], "candidate": []}
+            samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
             for iteration in range(7):
                 for name in (("baseline", "candidate") if iteration % 2 == 0 else ("candidate", "baseline")):
                     result = pages[name].evaluate('''() => {
