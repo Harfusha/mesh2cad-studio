@@ -10,33 +10,41 @@ import random
 import statistics
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, Literal, TypeAlias, cast
 
 import numpy as np
 
 from scan2cad_recovery import importers, rust_geometry
 
+Outcome: TypeAlias = (
+    tuple[Literal["ok"], np.ndarray, dict[str, Any]]
+    | tuple[Literal["error"], str, str]
+)
 
-def main():
+
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = root / "crates/scan2cad-geometry-core/target/ascii_ply_vertices_candidate.dll"
-    native_abi = ctypes.CDLL(str(dll)).s2c_ascii_ply_vertices_candidate
-    native_abi.argtypes = [
+    native_handle = ctypes.CDLL(str(dll)).s2c_ascii_ply_vertices_candidate
+    native_handle.argtypes = [
         ctypes.c_char_p,
         ctypes.c_size_t,
         ctypes.c_size_t,
         ctypes.c_size_t,
     ]
-    native_abi.restype = ctypes.c_int
+    native_handle.restype = ctypes.c_int
+    native_abi = cast(Callable[..., int], native_handle)
     rng = random.Random(20261201)
     alphabet = b"0123456789.+-eE nan_\xff"
     for _ in range(10_000):
         token = bytes(rng.choice(alphabet) for _ in range(rng.randrange(24)))
         fields = token.split()
-        expected = len(fields) == 1 and bool(
+        expected_token = len(fields) == 1 and bool(
             importers._ASCII_FLOAT.fullmatch(fields[0])
         )
-        assert bool(native_abi(token, len(token), 1, 1)) == expected, token
+        assert bool(native_abi(token, len(token), 1, 1)) == expected_token, token
     rust_geometry._find_rust_library = lambda: (
         root
         / "crates/scan2cad-geometry-core/target/ascii-ply/release/scan2cad_geometry_core.dll"
@@ -44,17 +52,17 @@ def main():
     rust_geometry._RUST_LIB = None
     if rust_geometry._get_rust_lib() is None:
         raise RuntimeError("Rust triangle validator unavailable")
-    accepted = []
+    accepted: list[int] = []
 
-    def native(*args):
+    def native(*args: Any) -> int:
         result = native_abi(*args)
         accepted.append(result)
         return result
 
     baseline = importers.read_ply_with_metadata
     code = inspect.getsource(baseline)
-    start = code.index('                while processed < element["count"]:')
-    end = code.index("                if valid:\n                    continue", start)
+    branch_start = code.index('                while processed < element["count"]:')
+    branch_end = code.index("                if valid:\n                    continue", branch_start)
     branch = """                while processed < element["count"]:
                     count = min(4096, element["count"] - processed)
                     lines = []
@@ -78,27 +86,34 @@ def main():
                     points[processed:processed + count] = values.reshape(count, len(props))[:, indices]
                     processed += count
 """
-    namespace = dict(vars(importers), _screen_native_vertices=native)
+    namespace: dict[str, Any] = dict(vars(importers), _screen_native_vertices=native)
     exec(
-        compile(code[:start] + branch + code[end:], importers.__file__, "exec"),
+        compile(
+            code[:branch_start] + branch + code[branch_end:],
+            importers.__file__,
+            "exec",
+        ),
         namespace,
     )
-    candidate = namespace["read_ply_with_metadata"]
+    ReadResult: TypeAlias = tuple[np.ndarray, dict[str, Any]]
+    Reader: TypeAlias = Callable[[Path], ReadResult]
+    candidate = cast(Reader, namespace["read_ply_with_metadata"])
 
-    def outcome(function, path):
+    def outcome(function: Reader, path: Path) -> Outcome:
         try:
             points, metadata = function(path)
             return ("ok", points, metadata)
         except Exception as exc:
-            return (type(exc).__name__, str(exc))
+            return ("error", type(exc).__name__, str(exc))
 
-    def equivalent(left, right):
-        return left[0] == right[0] and (
-            np.array_equal(left[1].view(np.uint64), right[1].view(np.uint64))
-            and left[2] == right[2]
-            if left[0] == "ok"
-            else left[1] == right[1]
-        )
+    def equivalent(left: Outcome, right: Outcome) -> bool:
+        if left[0] != right[0]:
+            return False
+        if left[0] == "ok" and right[0] == "ok":
+            return np.array_equal(left[1].view(np.uint64), right[1].view(np.uint64)) and left[2] == right[2]
+        if left[0] == "error" and right[0] == "error":
+            return left[1:] == right[1:]
+        return False
 
     header = b"ply\nformat ascii 1.0\nelement vertex 4097\nproperty float x\nproperty float y\nproperty float z\nend_header\n"
     mutations = (
@@ -116,14 +131,18 @@ def main():
             rows = [b"0.1 0.2 0.3\n"] * 4097
             rows[4095] = mutation
             path.write_bytes(header + b"".join(rows))
-            expected, actual = outcome(baseline, path), outcome(candidate, path)
-            if not equivalent(expected, actual):
-                raise RuntimeError(f"Parser parity failed for {mutation!r}: {expected[:2]} != {actual[:2]}")
+            expected_outcome = outcome(baseline, path)
+            actual_outcome = outcome(candidate, path)
+            if not equivalent(expected_outcome, actual_outcome):
+                raise RuntimeError(
+                    f"Parser parity failed for {mutation!r}: "
+                    f"{expected_outcome[:2]} != {actual_outcome[:2]}"
+                )
     path = root / "fixtures/real_scans/bunny.ply"
     reference = outcome(baseline, path)
     if reference[0] != "ok":
         raise RuntimeError("Fixture baseline failed")
-    samples = {"baseline": [], "candidate": []}
+    samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
     previous_calls = len(accepted)
     for iteration in range(7):
         for mode, function in (
@@ -131,9 +150,9 @@ def main():
             if iteration % 2 == 0
             else (("candidate", candidate), ("baseline", baseline))
         ):
-            start = time.perf_counter()
+            started_at = time.perf_counter()
             result = outcome(function, path)
-            samples[mode].append((time.perf_counter() - start) * 1000)
+            samples[mode].append((time.perf_counter() - started_at) * 1000)
             if not equivalent(reference, result):
                 raise RuntimeError("Fixture parser parity failed")
     if not accepted[previous_calls:] or not all(accepted[previous_calls:]):

@@ -2,6 +2,8 @@
 
 Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevřené úkoly a akceptační mezery. Aktuální produktové požadavky: [specifikace](SCAN2CAD_PRODUCT_SPEC.md); rozsah [implementace](IMPLEMENTATION_STATUS.md); [release evidence](RELEASE_EVIDENCE.md). Dřívější matice a audity jsou datované důkazy, nikoli aktivní backlog.
 
+**Strict typing checkpoint (working tree based on `406406f`, 2026-12-08):** the experimental ASCII PLY vertex parser screen now passes strict Mypy and has a dedicated CI gate; focused PLY/contract tests pass 21 with 10 candidate-DLL skips. Benchmark and hosted CI were not run. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-parser-screen-strict-typing--2026-12-08--406406f).
+
 **Desktop→PCVR handoff (current `master` `a9dbb87`):** Tauri source tests pass 13/13; Clippy passes with `-D warnings`. This verifies launch validation, environment handoff and process containment only. Fresh Unity packaging/player execution, Quest runtime and physical acceptance remain open. [Evidence](RELEASE_EVIDENCE.md#tauri-pcvr-handoff-tests-at-master-a9dbb87).
 
 **Geometry Rust core (current `master` `753d66a`):** `cargo fmt --check`, all-target Clippy with warnings denied and the complete 65-test crate suite pass. This is source-level native verification; no new port or performance claim follows. [Evidence](RELEASE_EVIDENCE.md#geometry-rust-core-current-master-753d66a).

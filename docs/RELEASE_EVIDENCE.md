@@ -3318,3 +3318,12 @@ On Windows, `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml`
 ## Geometry Rust core current master `753d66a`
 
 On Windows at current `master` source `753d66a8360ec19f9c43f03effd25334f4c5d4d6`, `cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- --check`, `cargo clippy --offline --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all-targets -- -D warnings`, and `cargo test --offline --locked --manifest-path crates/scan2cad-geometry-core/Cargo.toml` passed. The crate ran **65 tests**, 0 failed. This validates existing kernels, not a new Rust port, benchmark speedup, packaged wheel or physical geometry.
+
+## ASCII PLY vertex parser screen strict typing — 2026-12-08 — working tree based on `406406f`
+
+The experimental `scripts/benchmark_ascii_ply_vertices_rust.py` now has strict function, callback and outcome types. The non-browser CI workflow strictly checks the script; a contract test prevents removal of that gate. The production importer and parser behavior are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_ascii_ply_vertices_rust.py`: passed, one source file.
+- `uv run --locked --no-sync ruff check scripts/benchmark_ascii_ply_vertices_rust.py tests/test_ci_contract.py` and `python -m py_compile scripts/benchmark_ascii_ply_vertices_rust.py tests/test_ci_contract.py`: passed.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_ascii_ply_vertex_parser_screen tests/test_ascii_ply_vertices_rust.py tests/regression/test_ply_intake.py`: **21 passed, 10 skipped**, one upstream Starlette/httpx warning. All skips require the absent experimental candidate DLL.
+- The paired screen was not run because its candidate DLL is absent. No performance claim is made. Hosted CI was not run because the private Actions quota is exhausted.
