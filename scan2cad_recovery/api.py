@@ -3589,7 +3589,9 @@ def create_app(
             raise Corrupt("RECONSTRUCTION_JOB_PATH_UNSAFE")
         return job_dir
 
-    def recovered_candidate_result(pid: str, candidate_id: str):
+    def recovered_candidate_result(
+        pid: str, candidate_id: str
+    ) -> dict[str, Any] | None:
         with store.connect() as c:
             if not c.execute(
                 "SELECT 1 FROM artifacts WHERE project_id=? AND candidate_id=? LIMIT 1",
@@ -3862,10 +3864,11 @@ def create_app(
         "/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs",
         status_code=202,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
     def create_reconstruction_job(
         pid: str, body: SmartGpuReconstructRequest, queue_if_busy: bool = False
-    ):
+    ) -> dict[str, Any]:
         if not SMART_RECONSTRUCTION_AVAILABLE and not CAD_RECONSTRUCTION_AVAILABLE:
             raise HTTPException(
                 503, detail={"code": "RESUMABLE_RECONSTRUCTION_UNAVAILABLE"}
@@ -3967,8 +3970,9 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def reconstruction_job_status(pid: str, wid: str):
+    def reconstruction_job_status(pid: str, wid: str) -> dict[str, Any]:
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
@@ -3993,8 +3997,11 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}/events",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def reconstruction_job_events(pid: str, wid: str, after_seq: int = 0):
+    def reconstruction_job_events(
+        pid: str, wid: str, after_seq: int = 0
+    ) -> list[dict[str, Any]]:
         with store.connect() as c:
             store.project(c, pid)
             if not c.execute(
@@ -4037,8 +4044,12 @@ def create_app(
         if adaptive:
             raise HTTPException(409, detail={"code": "WORKFLOW_LIFECYCLE_UNSUPPORTED"})
 
-    @app.post("/api/v1/workflows/{wid}/pause", dependencies=[Depends(auth)])
-    def pause_workflow(wid: str):
+    @app.post(
+        "/api/v1/workflows/{wid}/pause",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def pause_workflow(wid: str) -> dict[str, Any]:
         with reconstruction_lock, store.transaction() as c:
             r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
             if not r:
@@ -4094,8 +4105,12 @@ def create_app(
             store.event(c, r["project_id"], "WORKFLOW_PAUSED", {"workflow_id": wid})
             return {"id": wid, "status": "PAUSED"}
 
-    @app.post("/api/v1/workflows/{wid}/resume", dependencies=[Depends(auth)])
-    def resume_workflow(wid: str):
+    @app.post(
+        "/api/v1/workflows/{wid}/resume",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def resume_workflow(wid: str) -> dict[str, Any]:
         current_thread = reconstruction_threads.get(wid)
         with store.connect() as c:
             current = c.execute(
@@ -4168,8 +4183,12 @@ def create_app(
             return {"id": wid, "status": "RUNNING", "resumed_from_saved_stage": True}
 
 
-    @app.post("/api/v1/workflows/{wid}/cancel", dependencies=[Depends(auth)])
-    def cancel_workflow(wid: str):
+    @app.post(
+        "/api/v1/workflows/{wid}/cancel",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def cancel_workflow(wid: str) -> dict[str, Any]:
         with reconstruction_lock, store.transaction() as c:
             r = c.execute("SELECT * FROM workflows WHERE id=?", (wid,)).fetchone()
             if not r:
