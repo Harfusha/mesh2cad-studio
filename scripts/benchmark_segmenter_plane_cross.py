@@ -10,7 +10,9 @@ import statistics
 import textwrap
 import time
 import types
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 
@@ -18,13 +20,19 @@ import scan2cad_recovery.geometric_segmenter as module
 from scan2cad_recovery import rust_geometry
 
 
-def previous_plane_fit():
+PlaneFit = Callable[
+    [module.GeometricPointSegmenter, np.ndarray, np.random.Generator],
+    tuple[np.ndarray, np.ndarray],
+]
+
+
+def previous_plane_fit() -> PlaneFit:
     source = textwrap.dedent(
         inspect.getsource(module.GeometricPointSegmenter._fit_plane_ransac)
     )
     start = source.index("norm = np.array(\n")
     end = source.index("\n        norm_len =", start)
-    namespace = dict(vars(module))
+    namespace: dict[str, Any] = dict(vars(module))
     exec(
         compile(
             source[:start] + "norm = np.cross(v1, v2)" + source[end:],
@@ -33,10 +41,10 @@ def previous_plane_fit():
         ),
         namespace,
     )
-    return namespace["_fit_plane_ransac"]
+    return cast(PlaneFit, namespace["_fit_plane_ransac"])
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=21)
     parser.add_argument("--output", type=Path)
@@ -46,7 +54,7 @@ def main():
         parser.error("--repeats must be positive")
     baseline = previous_plane_fit()
     rng = np.random.default_rng(42)
-    cases = {}
+    cases: dict[str, dict[str, object]] = {}
     for count in (250, 1_000, 5_000):
         points = rng.uniform(-50, 50, (count, 3))
         points[:, 2] *= 0.001
@@ -54,12 +62,14 @@ def main():
             distance_threshold_mm=0.1, min_inliers=20
         )
         current = segmenter._fit_plane_ransac
-        samples = [[], []]
-        reference = None
+        samples: list[list[float]] = [[], []]
+        reference: dict[str, Any] | None = None
         for iteration in range(args.repeats):
             for index in (0, 1) if iteration % 2 == 0 else (1, 0):
-                segmenter._fit_plane_ransac = (
-                    types.MethodType(baseline, segmenter) if index == 0 else current
+                setattr(
+                    segmenter,
+                    "_fit_plane_ransac",
+                    types.MethodType(baseline, segmenter) if index == 0 else current,
                 )
                 start = time.perf_counter()
                 result = segmenter.segment(points)

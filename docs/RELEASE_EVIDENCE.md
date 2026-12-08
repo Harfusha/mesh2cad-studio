@@ -2925,6 +2925,17 @@ The strict baseline gate now includes `scripts/benchmark_octree_stored_slices.py
 - Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,110 errors in 106 files**.
 - Benchmark workload, performance, and Rust benefit were not measured. Hosted CI was skipped because private Actions quota is exhausted.
 
+## Plane-cross segmenter benchmark added to strict Mypy — 2026-12-08 — `d8e8d92`
+
+`scripts/benchmark_segmenter_plane_cross.py` now passes strict Mypy and joins the main CI strict selection. Its dynamically extracted reference function has an explicit callable contract; benchmark samples and result metadata have concrete types. The existing per-instance method override now uses `setattr`, preserving runtime behavior.
+
+- Source snapshot: Windows `master` at `d8e8d9222e8ea6db0fa0441216c69612c147b0bd` plus this local typing slice; Python 3.11.
+- Focused strict Mypy and Ruff passed.
+- Exact strict CI command from `.github/workflows/ci.yml`: **265 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_geometric_segmenter.py`: **6 passed**, one upstream Starlette/httpx deprecation warning.
+- Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,104 errors in 105 files**.
+- Benchmark workload and performance were not measured. Hosted CI was skipped because private Actions quota is exhausted.
+
 - `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_shell_face_components_rust.py`: **passed**, one source file. Workflow-equivalent strict CI command: **passed**, 261 source files. Ruff passed.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_indexed_shell_components.py tests/test_mesh_components.py`: **18 passed**, one upstream Starlette/httpx warning. The new large-mesh fallback parity test covers the regression and loader restoration.
 - `uv run --locked --no-sync python scripts/benchmark_shell_face_components_rust.py --output D:\CodexScratch\scan2cad-shell-face-rust-66c462b.json`: **passed**, five paired runs with exact component-order parity at all sizes. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust medians were:
