@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--worker-repeats", type=int, default=1)
@@ -231,9 +231,12 @@ started_cpu = time.process_time()
 status = preview_worker.main(['--source', str(workspace / 'scan.ply'), '--kind', 'ply', '--scale', '1', '--max-points', '2500', '--output', str(workspace / sys.argv[4]), '--workspace-root', str(workspace)])
 print(json.dumps({'status': status, 'native_calls': calls, 'main_ms': (time.perf_counter() - started) * 1000, 'main_cpu_ms': (time.process_time() - started_cpu) * 1000, 'preview_ms': phases, 'viewer_import_ms': imports}))
 """
-        worker_ms = {"numpy": [], "rust": []}
-        worker_main_ms = {"numpy": [], "rust": []}
-        worker_phase_ms = {"numpy": [], "rust": []}
+        worker_ms: dict[str, list[float]] = {"numpy": [], "rust": []}
+        worker_main_ms: dict[str, list[float]] = {"numpy": [], "rust": []}
+        worker_phase_ms: dict[str, list[dict[str, float]]] = {
+            "numpy": [],
+            "rust": [],
+        }
         reference = None
         for iteration in range(args.worker_repeats):
             modes = ("numpy", "rust") if iteration % 2 == 0 else ("rust", "numpy")
@@ -393,8 +396,8 @@ print(json.dumps({'status': status, 'native_calls': calls, 'vertex_calls': verte
             destination = args.output_dir.resolve()
             destination.mkdir(parents=True, exist_ok=True)
             exported = destination / wheel.name
-            with wheel.open("rb") as source, exported.open("xb") as target:
-                shutil.copyfileobj(source, target)
+            with wheel.open("rb") as wheel_source, exported.open("xb") as target:
+                shutil.copyfileobj(wheel_source, target)
         print(
             json.dumps(
                 {

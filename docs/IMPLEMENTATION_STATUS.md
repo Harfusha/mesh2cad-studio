@@ -1,6 +1,6 @@
 # Scan2CAD Studio — current implementation map
 
-**Source reviewed:** Local `master` HEAD `52fe07933e84422f8f170a4b055f09b190547271`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
+**Source reviewed:** Local `master` HEAD `cb4e8177b2eb2c0d10268dac3b73a9637caac849`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
 
 **Strict helper-script checkpoint (worktree based on `19e09a6`, 2026-12-08):** Added ten benchmark/evidence scripts to a dedicated CI Mypy step. Strict Mypy passed **10/10**; the existing strict CI command passed **255 source files**; Ruff passed for the ten files. JSON samples stay typed at the subprocess parsing boundary. No benchmark was executed; runtime behavior is unchanged.
 
@@ -13,6 +13,8 @@
 **Installed-wheel verifier typing (worktree based on `75e1bc6`, 2026-12-08):** Four installed-package verifiers are now included in the auxiliary strict CI step; Mypy passed **17/17** scripts. Their offline wheel-install and runtime verification was not run in this checkpoint.
 
 **Synthetic PCVR geometry verifier typing (worktree based on `52fe079`, 2026-12-08):** `verify_pcvr_geometry.py` now narrows rejected marker settings before calling the production tracker and is in strict CI. Mypy passed; the synthetic stereo smoke passed for yaw 15°, 30° and 45°. This does not verify Unity, headset calibration, physical geometry or CAD accuracy.
+
+**Staged native wheel verifier typing (worktree based on `cb4e817`, 2026-12-08):** The wheel smoke verifier now types its worker timing payload and uses a distinct handle name for the wheel input stream. Focused Mypy and Ruff passed. The verifier itself was not run because it builds and installs a candidate wheel/DLL into a temporary environment.
 
 **Strict typing and desktop companion checkpoint (`b47c50b05fc7bec958fbe2d315a0e501218f281c`, 2026-12-08):** On the shared Windows checkout, the CI Mypy command passed **207 source files**: the strict `scan2cad_recovery/` package except concurrently owned `server.py` and `smart_cad_engine.py`, plus ten release/workflow scripts. Tauri formatting and all-target Clippy with warnings denied passed; `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**, including desktop-managed PCVR launch, handoff validation and process containment. Independent dirty UI, backend, Unity and evidence files were not included in this checkpoint. Hosted CI, a current Unity build and physical Quest acceptance were not run. A broad diagnostic at the pre-ratchet source `b050bef` found **1,930 strict Mypy errors across 263 of 279 scripts**; ten scripts have since entered the CI gate, but the remaining tooling is still outside it.
 
