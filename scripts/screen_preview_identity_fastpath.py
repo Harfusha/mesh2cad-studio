@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--points", type=int, default=2_000)
@@ -97,9 +97,9 @@ start=time.perf_counter()
 status=worker.main(['--source',sys.argv[3],'--kind','ply','--scale','1','--max-points',sys.argv[7],'--output',sys.argv[4],'--workspace-root',sys.argv[5]])
 print(json.dumps({'status':status,'main_ms':(time.perf_counter()-start)*1000,'scipy_loaded':'scipy.spatial' in sys.modules,'memory_before':before,'memory_after':memory()}))
 '''
-    samples = {"baseline": [], "candidate": []}
-    loaded = {"baseline": [], "candidate": []}
-    memory_samples = {"baseline": [], "candidate": []}
+    samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
+    loaded: dict[str, list[bool]] = {"baseline": [], "candidate": []}
+    memory_samples: dict[str, list[dict[str, dict[str, int]]]] = {"baseline": [], "candidate": []}
     with tempfile.TemporaryDirectory(prefix="scan2cad-small-preview-") as temp:
         workspace = Path(temp)
         python = sys.executable
@@ -157,6 +157,7 @@ print(json.dumps({'status':status,'main_ms':(time.perf_counter()-start)*1000,'sc
                 samples[mode].append(observation["main_ms"])
                 loaded[mode].append(observation["scipy_loaded"])
                 memory_samples[mode].append({"before": observation["memory_before"], "after": observation["memory_after"]})
+    assert expected is not None
     print(json.dumps({"points": result["total_sampled_surface_points"], "fixture": args.fixture,
                       "optimization": "face-scalars" if args.face_scalars else "identity",
                       "input_sha256": input_sha256, "exact_byte_parity": True,
