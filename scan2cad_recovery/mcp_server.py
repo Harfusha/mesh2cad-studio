@@ -760,7 +760,7 @@ def project_add_reference_photo(
 
 
 @mcp.tool()
-def project_list_reference_photos(project_id: str) -> dict:
+def project_list_reference_photos(project_id: str) -> dict[str, Any]:
     """List attached visual references and their project-scoped preview URLs."""
     store = get_store()
     with store.connect() as connection:
@@ -828,7 +828,7 @@ def project_inspect_reference_photo_markings(
     project_id: str,
     photo_id: str,
     model_id: str = "minicpm-v-8b-vision-local",
-) -> dict:
+) -> dict[str, Any]:
     """Read visible markings from a hash-verified reference photo; output is review-only."""
     from .visual_marking_inspector import inspect_visual_markings
 
@@ -868,9 +868,9 @@ def project_annotate_reference_photo(
     region_type: str,
     polygon: list[list[float]],
     note: str = "",
-    scan_correspondences: list[dict] | None = None,
+    scan_correspondences: list[dict[str, Any]] | None = None,
     asset_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Save an image-only polygon and optional explicit 2D-to-scan ties; no pose is inferred."""
     from .photo_annotations import create_photo_annotation
 
@@ -898,7 +898,7 @@ def project_annotate_reference_photo(
 
 
 @mcp.tool()
-def project_list_photo_annotations(project_id: str, photo_id: str) -> dict:
+def project_list_photo_annotations(project_id: str, photo_id: str) -> dict[str, Any]:
     """List immutable image-space regions with explicit no-projection status."""
     from .photo_annotations import list_photo_annotations
 
@@ -923,7 +923,7 @@ def project_estimate_photo_camera_pose(
     expected_revision: int,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Propose a review-only camera pose from checked ties and an optional confirmed multi-scan registration."""
     from .photo_pose_review import estimate_photo_pose_for_review
 
@@ -957,7 +957,7 @@ def project_get_confirmed_photo_camera_pose(
     expected_revision: int,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Return a confirmed photo pose for the current revision; never trust cached IDs."""
     from .photo_pose_review import active_photo_pose_confirmation
 
@@ -993,7 +993,7 @@ def project_confirm_photo_camera_pose(
     user_confirmed: bool,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Confirm a specific hash/revision-bound photo camera pose before face projection."""
     from .photo_pose_review import confirm_photo_pose
 
@@ -1030,7 +1030,7 @@ def project_photo_region_projection(
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
     confirmed_pose_workflow_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Project annotated photo regions onto verified scan faces for review; never edits geometry."""
     from .photo_projection import propose_project_photo_regions
 
@@ -1058,7 +1058,7 @@ def project_photo_region_projection(
         return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
 
 
-def _mesh_topology_summary(path: Path, scale_mm_per_source_unit: float | None) -> dict:
+def _mesh_topology_summary(path: Path, scale_mm_per_source_unit: float | None) -> dict[str, Any]:
     """Report mesh connectivity without classifying or removing any component."""
     if path.suffix.lower() not in {".stl", ".obj", ".ply"}:
         return {"status": "TOPOLOGY_UNAVAILABLE", "reason": "UNSUPPORTED_FORMAT"}
@@ -1128,7 +1128,7 @@ def _mesh_topology_summary(path: Path, scale_mm_per_source_unit: float | None) -
 
 
 @mcp.tool()
-def scan_assess(project_id: str, asset_id: str = "") -> dict:
+def scan_assess(project_id: str, asset_id: str = "") -> dict[str, Any]:
     """Inspect a scan; an unclassified calibrated mesh can still produce a reviewable draft.
 
     When ``draft_available`` is true, ``recommended_action`` names the safe next
@@ -1243,7 +1243,7 @@ def scan_assess(project_id: str, asset_id: str = "") -> dict:
 
 
 @mcp.tool()
-def scan_boundary_preview(project_id: str, asset_id: str = "") -> dict:
+def scan_boundary_preview(project_id: str, asset_id: str = "") -> dict[str, Any]:
     """Inspect sampled open mesh edges without changing the scan or project."""
     store = get_store()
     try:
@@ -1353,7 +1353,7 @@ def scan_set_scale(
     reference_id: str,
     source_coordinate_unit: str = "unknown",
     calibration_uncertainty_mm: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Record a measured physical scale reference; estimates are not calibration."""
     if reference_is_estimated(reference_id):
         return {
@@ -1439,7 +1439,7 @@ def scan_share_scale(
     target_asset_ids: list[str],
     expected_revision: int,
     confirmed: bool,
-) -> dict:
+) -> dict[str, Any]:
     """Copy a confirmed scan scale to new scans only after explicit user confirmation."""
     if not confirmed:
         return {
@@ -1550,7 +1550,7 @@ def scan_share_scale(
 
 
 @mcp.tool()
-def frame_propose_alignment(project_id: str, asset_id: str = "") -> dict:
+def frame_propose_alignment(project_id: str, asset_id: str = "") -> dict[str, Any]:
     """Suggest PCA alignment for a calibrated scan; proposal never changes the project."""
     store = get_store()
     try:
@@ -1614,7 +1614,7 @@ def frame_register(
     translation_mm: list[float],
     reference_id: str,
     user_confirmed: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Persist one immutable scan-to-part frame after explicit user confirmation."""
     if user_confirmed is not True:
         return {
@@ -1764,7 +1764,7 @@ def frame_register(
 
 
 @mcp.tool()
-def frame_get(project_id: str, asset_id: str) -> dict:
+def frame_get(project_id: str, asset_id: str) -> dict[str, Any]:
     """Read and verify the immutable registered part-local frame for one asset."""
     store = get_store()
     try:
@@ -1880,7 +1880,7 @@ def _get_project_asset(
 
 
 @mcp.tool()
-def project_list(limit: int = 20) -> dict:
+def project_list(limit: int = 20) -> dict[str, Any]:
     """List recent projects so an agent can resume work without already knowing a project ID."""
     store = get_store()
     bounded_limit = max(1, min(int(limit), 100))
@@ -1897,7 +1897,7 @@ def project_list(limit: int = 20) -> dict:
 
 
 @mcp.tool()
-def project_get_events(project_id: str, limit: int = 100, offset: int = 0) -> dict:
+def project_get_events(project_id: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
     """Read recent project events, newest first, so an agent can recover its recent context."""
     store = get_store()
     bounded_limit = max(1, min(int(limit), 500))
@@ -1937,7 +1937,7 @@ def project_get_events(project_id: str, limit: int = 100, offset: int = 0) -> di
 
 
 @mcp.tool()
-def project_get_context(project_id: str) -> dict:
+def project_get_context(project_id: str) -> dict[str, Any]:
     """Return comprehensive project state: revision, assets, calibration, registration, proposals, artifacts."""
     store = get_store()
     with store.connect() as c:
@@ -2014,13 +2014,13 @@ def project_get_context(project_id: str) -> dict:
 
 
 @mcp.tool()
-def project_list_observations(project_id: str, asset_id: str = "") -> dict:
+def project_list_observations(project_id: str, asset_id: str = "") -> dict[str, Any]:
     """Analyze point cloud and list detected primitive observations (extents, planes, cylinders, holes)."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
     raw = load_scan(path, asset["kind"])
     pts = raw * scale
-    obs: list[dict] = []
+    obs: list[dict[str, Any]] = []
 
     # Bounding extents
     min_b = np.min(pts, axis=0).tolist()
@@ -2084,7 +2084,7 @@ def project_list_observations(project_id: str, asset_id: str = "") -> dict:
 
 
 @mcp.tool()
-def project_list_constraints(project_id: str) -> dict:
+def project_list_constraints(project_id: str) -> dict[str, Any]:
     """List only constraints stored for this project."""
     store = get_store()
     with store.connect() as c:
@@ -2124,7 +2124,7 @@ def project_add_constraint(
     value: object = None,
     source: str = "USER_CONFIRMED",
     description: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Add an explicit project constraint, matching the Studio/API constraint contract."""
     if type not in {"HARD", "SOFT", "RELATIONAL", "TOPOLOGICAL"}:
         return {"status": "INVALID", "error": "Unsupported constraint type."}
@@ -2210,7 +2210,7 @@ def geometry_inspect_region(
     y_max: float | None = None,
     z_min: float | None = None,
     z_max: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Inspect spatial properties of points inside a coordinate box: count, centroid, covariance, PCA eigenvalues."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -2249,7 +2249,7 @@ def geometry_inspect_region(
 @mcp.tool()
 def geometry_fit_plane(
     project_id: str, asset_id: str = "", distance_threshold_mm: float = 0.2
-) -> dict:
+) -> dict[str, Any]:
     """Fit a dominant planar primitive to points using SVD: normal, d, inlier ratio, and RMS error."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -2283,7 +2283,7 @@ def geometry_fit_plane(
 @mcp.tool()
 def geometry_fit_cylinder(
     project_id: str, asset_id: str = "", radius_hint_mm: float = 15.0
-) -> dict:
+) -> dict[str, Any]:
     """Fit a cylinder primitive (axis and radius) to the scan geometry."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -2337,7 +2337,7 @@ def geometry_fit_cylinder(
 @mcp.tool()
 def geometry_fit_sphere(
     project_id: str, asset_id: str = "", distance_threshold_mm: float = 0.2
-) -> dict:
+) -> dict[str, Any]:
     """Fit a sphere primitive (center and radius) to the scan geometry using native Rust RANSAC."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -2370,7 +2370,7 @@ def geometry_compare_pointcloud_deviation(
     project_id: str,
     asset_id: str = "",
     tolerance_mm: float = 0.1,
-) -> dict:
+) -> dict[str, Any]:
     """Compare scan point cloud against latest compiled CAD candidate mesh and compute metrology deviation stats."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -2422,7 +2422,7 @@ def metrology_evaluate_gdt(
     asset_id: str = "",
     position_tolerance_mm: float = 0.15,
     flatness_tolerance_mm: float = 0.05,
-) -> dict:
+) -> dict[str, Any]:
     """Evaluate comprehensive ISO 1101 / ASME Y14.5 GD&T compliance (Flatness, Perpendicularity, True Position with MMC)."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -2473,7 +2473,7 @@ def cad_autotune_parameters(
     project_id: str,
     asset_id: str = "",
     grid_step_mm: float = 0.5,
-) -> dict:
+) -> dict[str, Any]:
     """Report that Auto-Tune is unavailable until the selected CAD graph is preserved."""
     return {
         "status": "AUTOTUNE_UNAVAILABLE",
@@ -2487,7 +2487,7 @@ def cad_detect_symmetry_and_patterns(
     project_id: str,
     asset_id: str = "",
     tolerance_mm: float = 0.5,
-) -> dict:
+) -> dict[str, Any]:
     """Detect planar reflection symmetry and circular repetition patterns (bolt circles), synthesizing occluded ghost features and CadQuery arrays."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -2560,7 +2560,7 @@ def cad_extract_section_sketch(
     normal: list[float] = [0.0, 0.0, 1.0],
     offset_d: float = 0.0,
     tolerance_mm: float = 0.05,
-) -> dict:
+) -> dict[str, Any]:
     """Slice 3D mesh with an arbitrary plane and vectorize 2D contour into lines, circular arcs, SVG, and CadQuery sketch code."""
     store = get_store()
     with store.connect() as c:
@@ -2621,7 +2621,7 @@ def cad_extract_section_sketch(
 
 
 @mcp.tool()
-def geometry_measure_distance(point1: list[float], point2: list[float]) -> dict:
+def geometry_measure_distance(point1: list[float], point2: list[float]) -> dict[str, Any]:
     """Compute Euclidean 3D distance and vector components between two coordinates."""
     p1 = np.array(point1, dtype=np.float64)
     p2 = np.array(point2, dtype=np.float64)
@@ -2635,7 +2635,7 @@ def geometry_measure_distance(point1: list[float], point2: list[float]) -> dict:
 
 
 @mcp.tool()
-def cad_list_candidates(project_id: str) -> dict:
+def cad_list_candidates(project_id: str) -> dict[str, Any]:
     """List generated CAD candidates, parameter revisions, and built artifacts for a project."""
     store = get_store()
     with store.connect() as c:
@@ -2643,7 +2643,7 @@ def cad_list_candidates(project_id: str) -> dict:
             "SELECT candidate_id, kind, relative_path, sha256, created_at FROM artifacts WHERE project_id = ? ORDER BY created_at DESC",
             (project_id,),
         ).fetchall()
-        groups: dict[str, list[dict]] = {}
+        groups: dict[str, list[dict[str, Any]]] = {}
         for a in artifacts:
             item = dict(a)
             groups.setdefault(a["candidate_id"], []).append(item)
@@ -2673,7 +2673,7 @@ def cad_list_candidates(project_id: str) -> dict:
 
 
 @mcp.tool()
-def cad_export_dxf(project_id: str, candidate_id: str) -> dict:
+def cad_export_dxf(project_id: str, candidate_id: str) -> dict[str, Any]:
     """Create a checked DXF artifact for one validated CAD candidate."""
     store = get_store()
     try:
@@ -2723,7 +2723,7 @@ def cad_export_dxf(project_id: str, candidate_id: str) -> dict:
 
 
 @mcp.tool()
-def cad_generate_2d_drawing(project_id: str, candidate_id: str) -> dict:
+def cad_generate_2d_drawing(project_id: str, candidate_id: str) -> dict[str, Any]:
     """Generate engineering 2D technical drawing (ISO 128 multi-view) with SVG/DXF for one candidate."""
     store = get_store()
     try:
@@ -2765,7 +2765,7 @@ def cad_generate_2d_drawing(project_id: str, candidate_id: str) -> dict:
 
 
 @mcp.tool()
-def cad_export_bundle(project_id: str, candidate_id: str) -> dict:
+def cad_export_bundle(project_id: str, candidate_id: str) -> dict[str, Any]:
     """Package the checked candidate deliverables and DXF into a local ZIP artifact."""
     import io
     import zipfile
@@ -2840,7 +2840,7 @@ def cad_export_bundle(project_id: str, candidate_id: str) -> dict:
 
 
 @mcp.tool()
-def cad_export_metrology_report(project_id: str, candidate_id: str) -> dict:
+def cad_export_metrology_report(project_id: str, candidate_id: str) -> dict[str, Any]:
     """Export a plain-language deviation report only when scan measurements are stored."""
     from html import escape
 
@@ -2958,8 +2958,8 @@ def _persist_candidate_export(
     kind: str,
     filename: str,
     payload: bytes,
-    validation: dict,
-) -> dict:
+    validation: dict[str, Any],
+) -> dict[str, Any]:
     relative = f"cad/{candidate_id}/{filename}"
     digest = hashlib.sha256(payload).hexdigest()
     with store.transaction() as connection:
@@ -3014,7 +3014,7 @@ def _persist_candidate_export(
 
 
 @mcp.tool()
-def cad_get_artifact(project_id: str, artifact_id: str) -> dict:
+def cad_get_artifact(project_id: str, artifact_id: str) -> dict[str, Any]:
     """Return the verified local path and checksum for a generated CAD deliverable."""
     store = get_store()
     try:
@@ -3047,7 +3047,7 @@ def cad_get_artifact(project_id: str, artifact_id: str) -> dict:
 
 
 @mcp.tool()
-def cad_get_parameters(project_id: str, candidate_id: str = "") -> dict:
+def cad_get_parameters(project_id: str, candidate_id: str = "") -> dict[str, Any]:
     """Get editable parameter dictionary for the specified CAD candidate or latest proposal."""
     store = get_store()
     with store.connect() as c:
@@ -3105,7 +3105,7 @@ def cad_copilot_propose(
     candidate_id: str,
     message: str,
     expected_revision: int | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Consult or propose candidate-bound parameter changes; never builds or mutates a candidate."""
     message = message.strip()
     if not message or len(message) > 1000:
@@ -3223,7 +3223,7 @@ def cad_copilot_propose(
 @mcp.tool()
 def cad_change_preview(
     project_id: str, proposal_id: str, expected_revision: int
-) -> dict:
+) -> dict[str, Any]:
     """Preview a persisted candidate change at the exact current project revision."""
     return CandidateChangeService(get_store()).preview_change(
         project_id, proposal_id, expected_revision
@@ -3238,9 +3238,9 @@ def cad_change_confirm(
     proposal_id: str,
     proposal_sha256: str,
     confirmed: bool,
-) -> dict:
+) -> dict[str, Any]:
     """Build a new immutable candidate only after explicit hash-bound confirmation."""
-    def builder(pid: str, revision: int, parameters: dict, lineage: dict) -> dict:
+    def builder(pid: str, revision: int, parameters: dict[str, Any], lineage: dict[str, Any]) -> dict[str, Any]:
         return cad_rebuild(
             pid,
             family=lineage["family"],
@@ -3266,7 +3266,7 @@ def cad_change_reject(
     proposal_id: str,
     proposal_sha256: str,
     expected_revision: int,
-) -> dict:
+) -> dict[str, Any]:
     """Persist dismissal of an exact candidate change proposal."""
     return CandidateChangeService(get_store()).reject_change(
         project_id, proposal_id, proposal_sha256, expected_revision
@@ -3274,7 +3274,7 @@ def cad_change_reject(
 
 
 @mcp.tool()
-def cad_repair_propose(family: str, parameters: dict) -> dict:
+def cad_repair_propose(family: str, parameters: dict[str, Any]) -> dict[str, Any]:
     """Propose safe corrections to explicit dimensions; never builds or mutates a candidate."""
     from .model_manager import RepairLoop
 
@@ -3291,10 +3291,10 @@ def cad_repair_propose(family: str, parameters: dict) -> dict:
 def cad_rebuild(
     project_id: str,
     family: str = "PLATE_FOUR_HOLES",
-    parameters: dict | None = None,
+    parameters: dict[str, Any] | None = None,
     expected_revision: int | None = None,
-    candidate_change_lineage: dict | None = None,
-) -> dict:
+    candidate_change_lineage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build and persist a CAD candidate from explicit dimensions; never guesses missing values."""
     if parameters is None:
         return {"status": "NEEDS_PARAMETERS", "family": family}
@@ -3509,7 +3509,7 @@ def cad_confirm(
     candidate_id: str,
     candidate_sha256: str,
     expected_revision: int,
-) -> dict:
+) -> dict[str, Any]:
     """Explicitly confirm one freshly validated B-Rep candidate by its exact STEP hash."""
     store = get_store()
     try:
@@ -3537,7 +3537,7 @@ def cad_confirm(
 
 
 @mcp.tool()
-def cad_validate(project_id: str, candidate_id: str = "") -> dict:
+def cad_validate(project_id: str, candidate_id: str = "") -> dict[str, Any]:
     """Read a stored STEP candidate and report actual OCCT validity and solid count."""
 
     store = get_store()
@@ -3642,7 +3642,7 @@ def _cad_candidate_unknown_regions(
 
 
 @mcp.tool()
-def question_get_pending(project_id: str, asset_id: str = "") -> dict:
+def question_get_pending(project_id: str, asset_id: str = "") -> dict[str, Any]:
     """Return persisted clarification questions; create a scale question when an asset is uncalibrated."""
     store = get_store()
     with store.connect() as c:
@@ -3755,7 +3755,7 @@ def question_get_pending(project_id: str, asset_id: str = "") -> dict:
 
 
 @mcp.tool()
-def question_resolve(project_id: str, question_id: str, answer: str) -> dict:
+def question_resolve(project_id: str, question_id: str, answer: str) -> dict[str, Any]:
     """Persist the answer; scale questions require a confirmed scale and physical reference."""
     store = get_store()
     try:
@@ -4028,8 +4028,8 @@ def question_resolve(project_id: str, question_id: str, answer: str) -> dict:
 def workflow_create(
     project_id: str,
     workflow_type: str = "REVERSE_ENGINEERING",
-    parameters: dict | None = None,
-) -> dict:
+    parameters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Create a project-bound workflow and persist the orchestrator's next action."""
     try:
         request = WorkflowCreateRequest.model_validate(
@@ -4174,7 +4174,7 @@ def workflow_create(
 
 
 @mcp.tool()
-def workflow_get_status(project_id: str) -> dict:
+def workflow_get_status(project_id: str) -> dict[str, Any]:
     """Return persisted workflow records; never invent completion state."""
     store = get_store()
     with store.connect() as c:
@@ -4238,7 +4238,7 @@ def workflow_get_status(project_id: str) -> dict:
 
 
 @mcp.tool()
-def workflow_pause(project_id: str, workflow_id: str | None = None) -> dict:
+def workflow_pause(project_id: str, workflow_id: str | None = None) -> dict[str, Any]:
     """Pause project workflows, or control one SMART GPU job through the running Studio API."""
     if workflow_id is not None:
         return _control_smart_workflow(project_id, workflow_id, "pause")
@@ -4246,7 +4246,7 @@ def workflow_pause(project_id: str, workflow_id: str | None = None) -> dict:
 
 
 @mcp.tool()
-def workflow_resume(project_id: str, workflow_id: str | None = None) -> dict:
+def workflow_resume(project_id: str, workflow_id: str | None = None) -> dict[str, Any]:
     """Resume project workflows, or control one SMART GPU job through the running Studio API."""
     if workflow_id is not None:
         return _control_smart_workflow(project_id, workflow_id, "resume")
@@ -4254,7 +4254,7 @@ def workflow_resume(project_id: str, workflow_id: str | None = None) -> dict:
 
 
 @mcp.tool()
-def workflow_cancel(project_id: str, workflow_id: str | None = None) -> dict:
+def workflow_cancel(project_id: str, workflow_id: str | None = None) -> dict[str, Any]:
     """Cancel project workflows, or control one SMART GPU job through the running Studio API."""
     if workflow_id is not None:
         return _control_smart_workflow(project_id, workflow_id, "cancel")
@@ -4266,7 +4266,7 @@ def workflow_cancel(project_id: str, workflow_id: str | None = None) -> dict:
     )
 
 
-def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> dict:
+def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> dict[str, Any]:
     """Use the API-owned worker lifecycle; never mutate SMART job state in MCP."""
     if not project_id or not workflow_id:
         return {
@@ -4332,7 +4332,7 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
 
 def _set_workflow_status(
     project_id: str, expected: str | tuple[str, ...], target: str, event: str
-) -> dict:
+) -> dict[str, Any]:
     store = get_store()
     expected_states = (expected,) if isinstance(expected, str) else expected
     lifecycle_types = (
@@ -4377,7 +4377,7 @@ def _set_workflow_status(
 
 
 @mcp.tool()
-def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
+def cad_compile_ir(project_id: str, cad_ir: dict[str, Any]) -> dict[str, Any]:
     """Compile arbitrary CAD IR, persist its STEP/STL candidate, and return verified local artifact paths."""
     from scan2cad_recovery.cad_compiler import CadCompiler, CompilerError
     import tempfile
@@ -4467,7 +4467,7 @@ def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
 
 
 @mcp.tool()
-def cad_compile_script(project_id: str, script_code: str) -> dict:
+def cad_compile_script(project_id: str, script_code: str) -> dict[str, Any]:
     """Disabled: agentic calls must use validated CAD IR via cad_compile_ir."""
     del script_code
     return {
@@ -4479,8 +4479,8 @@ def cad_compile_script(project_id: str, script_code: str) -> dict:
 
 @mcp.tool()
 def constraint_solve(
-    parameters: dict, constraints: list[dict], cad_ir: dict | None = None
-) -> dict:
+    parameters: dict[str, Any], constraints: list[dict[str, Any]], cad_ir: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (§21)."""
     from scan2cad_recovery.constraint_engine import (
         ConstraintSolver,
@@ -4500,7 +4500,7 @@ def constraint_solve(
 @mcp.tool()
 def reconstruct_arbitrary_object(
     input_path: str, output_dir: str, scale_mm: float | None = None
-) -> dict:
+) -> dict[str, Any]:
     """Reconstruct a scan when its scale is known; otherwise ask for units or a physical reference first."""
     if scale_mm is None:
         return {
@@ -4532,7 +4532,7 @@ def smart_gpu_reconstruct_scan(
     output_dir: str,
     scale_mm: float | None = None,
     enable_design_intent: bool = True,
-) -> dict:
+) -> dict[str, Any]:
     """Run reconstruction at a confirmed scale; serialize writers to its output directory.
 
     A `.scan2cad-workflow-locks` directory remains inside the approved
@@ -4612,7 +4612,7 @@ def _persist_surface_topology_question(
     expected_revision: int,
     prompt: str,
     workflow_id: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Bind a localized surface question to an immutable source and resumable workflow."""
     store = get_store()
     reuse_workflow = bool(workflow_id)
@@ -4768,9 +4768,9 @@ def _scan_to_cad_fingerprint(
     scale_mm_per_source_unit: float,
     calibration_reference_id: str,
     enable_design_intent: bool,
-    user_assertions: dict,
+    user_assertions: dict[str, Any],
     review_constraints: list,
-    multiscan_provenance: dict | None,
+    multiscan_provenance: dict[str, Any] | None,
 ) -> str:
     request = {
         "algorithm_revision": _SCAN_TO_CAD_FINGERPRINT_REVISION,
@@ -4886,8 +4886,8 @@ class _ReusableScanCandidateFound(Exception):
 
 
 def _scan_to_cad_reuse_response(
-    project_id: str, asset_id: str, revision: int, candidate: dict
-) -> dict:
+    project_id: str, asset_id: str, revision: int, candidate: dict[str, Any]
+) -> dict[str, Any]:
     candidate_id = candidate["candidate_id"]
     validation = cad_validate(project_id, candidate_id)
     return {
@@ -5039,7 +5039,7 @@ def _scan_to_cad_impl(
     reference_photo_paths: list[str] | None = None,
     workflow_id: str = "",
     _attempt_token: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Build a reviewable first CAD draft from a scan; ask only for missing physical scale or other blocking input."""
     if not confirm_reconstruction:
         return {
@@ -5801,7 +5801,7 @@ def _scan_to_cad_impl(
             blobs["lineage.json"] = (
                 json.dumps(lineage, indent=2, sort_keys=True) + "\n"
             ).encode()
-            artifacts: dict[str, dict] = {}
+            artifacts: dict[str, dict[str, Any]] = {}
             written: list[str] = []
             try:
                 with store.transaction() as c:
@@ -6022,7 +6022,7 @@ def scan_to_cad(
     enable_design_intent: bool = True,
     reference_photo_paths: list[str] | None = None,
     workflow_id: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Build a reviewable first CAD draft from a scan; ask only for missing physical scale or other blocking input."""
     if not workflow_id or not project_id:
         return _scan_to_cad_impl(
@@ -7817,7 +7817,7 @@ def _scan_cleaning_status_impl(
     }
 
 
-def _symmetry_calibration_changed(payload: dict, scale: float | None) -> bool:
+def _symmetry_calibration_changed(payload: dict[str, Any], scale: float | None) -> bool:
     # Plane points, axis origins and exclusions are stored in the coordinate
     # space of the reviewed proposal. A new calibration changes that space.
     if "scale" not in payload:
@@ -7830,7 +7830,7 @@ def _symmetry_calibration_changed(payload: dict, scale: float | None) -> bool:
 
 def _symmetry_calibration_review(
     workflow_id: str, project_id: str, revision: int
-) -> dict:
+) -> dict[str, Any]:
     return {
         "status": "NEEDS_REVIEW",
         "reason": "CALIBRATION_CHANGED",
@@ -7843,8 +7843,8 @@ def _symmetry_calibration_review(
 
 
 def _cached_manual_fixture_resume(
-    store, project_id: str, workflow_id: str, expected_revision: int, payload: dict
-) -> dict | None:
+    store, project_id: str, workflow_id: str, expected_revision: int, payload: dict[str, Any]
+) -> dict[str, Any] | None:
     """Reuse an unchanged manual mesh review after cheap source checks."""
     if payload.get("kind") not in ("MANUAL_FIXTURE_CUT", "MANUAL_FIXTURE_REGION"):
         return None
@@ -8680,9 +8680,9 @@ def _confirm_statistical_outlier_cleaning(
     project_id: str,
     workflow_id: str,
     expected_revision: int,
-    payload: dict,
+    payload: dict[str, Any],
     retained_indices: list[int] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     from scan2cad_recovery.importers import write_binary_ply
     from scan2cad_recovery.scan_cleaning import (
         protected_point_mask,
@@ -9688,7 +9688,7 @@ def _scan_cleaning_confirm_impl(
 @mcp.tool()
 def cad_candidate_to_scan(
     project_id: str, candidate_id: str, expected_revision: int
-) -> dict:
+) -> dict[str, Any]:
     """Use a validated CAD candidate as a provenance-bound source for further editing."""
     return candidate_to_scan(get_store(), project_id, candidate_id, expected_revision)
 
@@ -9696,7 +9696,7 @@ def cad_candidate_to_scan(
 @mcp.tool()
 def manual_fixture_cut_suggest(
     project_id: str, asset_id: str, expected_revision: int
-) -> dict:
+) -> dict[str, Any]:
     """Suggest a geometric thick-end boundary; it does not identify fixture and may include part."""
     return _manual_fixture_cut_suggest_impl(
         get_store(), project_id, asset_id, expected_revision
@@ -9712,8 +9712,8 @@ def manual_fixture_cut_propose(
     normal: list[float],
     removed_side: int,
     margin: float = 0.0,
-    excluded_regions: list[dict] | None = None,
-) -> dict:
+    excluded_regions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Preview a user-defined cut; removed geometry may contain part and remains unknown."""
     return bound_mcp_preview(
         _manual_fixture_cut_propose_impl(
@@ -9735,9 +9735,9 @@ def manual_fixture_region_propose(
     project_id: str,
     asset_id: str,
     expected_revision: int,
-    remove_strokes: list[dict],
-    keep_strokes: list[dict] | None = None,
-) -> dict:
+    remove_strokes: list[dict[str, Any]],
+    keep_strokes: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Preview user-painted removal and protected regions; preserves unknown occluded surfaces."""
     return bound_mcp_preview(
         _manual_fixture_region_propose_impl(
@@ -9753,8 +9753,8 @@ def manual_fixture_region_propose(
 
 @mcp.tool()
 def crop_box_cleaning_propose(
-    project_id: str, asset_id: str, expected_revision: int, bounds: dict
-) -> dict:
+    project_id: str, asset_id: str, expected_revision: int, bounds: dict[str, Any]
+) -> dict[str, Any]:
     """Propose 3D spatial bounding box crop to isolate parts from table or background noise."""
     return bound_mcp_preview(
         _crop_box_propose_impl(
@@ -9768,7 +9768,7 @@ def crop_box_cleaning_propose(
 
 
 @mcp.tool()
-def generate_metrology_report(project_id: str, tolerance_mm: float = 0.05) -> dict:
+def generate_metrology_report(project_id: str, tolerance_mm: float = 0.05) -> dict[str, Any]:
     """Generate engineering metrology inspection certificate with GD&T statistics against CAD ground truth."""
     store = get_store()
     with store.connect() as c:
@@ -9807,7 +9807,7 @@ def generate_metrology_report(project_id: str, tolerance_mm: float = 0.05) -> di
 
 
 @mcp.tool()
-def extract_cad_feature_edges(project_id: str, threshold_deg: float = 35.0) -> dict:
+def extract_cad_feature_edges(project_id: str, threshold_deg: float = 35.0) -> dict[str, Any]:
     """Extract sharp crease polylines and boundary loops from reconstructed mesh or scan."""
     store = get_store()
     with store.connect() as c:
@@ -9850,8 +9850,8 @@ def fixture_removal_propose(
     part_asset_id: str,
     fixture_asset_id: str,
     expected_revision: int,
-    excluded_regions: list[dict] | None = None,
-) -> dict:
+    excluded_regions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Align fixture-only and combined-part scans and return a removal preview."""
     return bound_mcp_preview(
         _fixture_removal_propose_impl(
@@ -9876,11 +9876,11 @@ def symmetry_repair_propose(
     plane_normal: list[float] | None = None,
     axis_origin: list[float] | None = None,
     axis_direction: list[float] | None = None,
-    excluded_regions: list[dict] | None = None,
+    excluded_regions: list[dict[str, Any]] | None = None,
     cross_origin: list[float] | None = None,
     normal_u: list[float] | None = None,
     normal_v: list[float] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Propose a mirror plane, two perpendicular mirror planes, or rotational axis.
 
     MIRROR_CROSS compares four quadrants by reflections, distinct from rotational
@@ -10061,8 +10061,8 @@ def scan_cleaning_outliers_preview(
     nb_neighbors: int = 20,
     std_ratio: float = 2.0,
     protected_indices: list[int] | None = None,
-    protected_regions: list[dict] | None = None,
-) -> dict:
+    protected_regions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Preview statistical point outliers without mutating the source scan."""
     result = _statistical_outlier_preview_impl(
         get_store(),
@@ -10078,7 +10078,7 @@ def scan_cleaning_outliers_preview(
 
 
 @mcp.tool()
-def scan_cleaning_status(project_id: str, workflow_id: str) -> dict:
+def scan_cleaning_status(project_id: str, workflow_id: str) -> dict[str, Any]:
     """Return proposal state, candidate validation and exact artifact paths."""
     return bound_mcp_preview(
         _scan_cleaning_status_impl(get_store(), project_id, workflow_id)
@@ -10094,14 +10094,14 @@ def scan_cleaning_resume(
     plane_normal: list[float] | None = None,
     axis_origin: list[float] | None = None,
     axis_direction: list[float] | None = None,
-    excluded_regions: list[dict] | None = None,
+    excluded_regions: list[dict[str, Any]] | None = None,
     cross_origin: list[float] | None = None,
     normal_u: list[float] | None = None,
     normal_v: list[float] | None = None,
     clarification_answer: str | None = None,
-    remove_strokes: list[dict] | None = None,
-    keep_strokes: list[dict] | None = None,
-) -> dict:
+    remove_strokes: list[dict[str, Any]] | None = None,
+    keep_strokes: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Resume the same cleaning proposal after an answer or axis adjustment."""
     return bound_mcp_preview(
         _scan_cleaning_resume_impl(
@@ -10135,7 +10135,7 @@ def scan_cleaning_confirm(
     axis_origin: list[float] | None = None,
     axis_direction: list[float] | None = None,
     mesh_mask_sha256: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Confirm the exact reviewed proposal and revision before building a candidate."""
     return _scan_cleaning_confirm_impl(
         get_store(),
