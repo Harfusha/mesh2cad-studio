@@ -4263,8 +4263,12 @@ def create_app(
             store.event(c, r["project_id"], "WORKFLOW_CANCELLED", {"workflow_id": wid})
             return {"id": wid, "status": "CANCELLED"}
 
-    @app.get("/api/v1/projects/{pid}/questions", dependencies=[Depends(auth)])
-    def project_questions(pid: str):
+    @app.get(
+        "/api/v1/projects/{pid}/questions",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def project_questions(pid: str) -> list[dict[str, Any]]:
         with store.connect() as c:
             store.project(c, pid)
             rows = c.execute(
@@ -4286,8 +4290,14 @@ def create_app(
                 for r in rows
             ]
 
-    @app.post("/api/v1/questions/{qid}/resolve", dependencies=[Depends(auth)])
-    def resolve_question(qid: str, body: QuestionResolveRequest):
+    @app.post(
+        "/api/v1/questions/{qid}/resolve",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def resolve_question(
+        qid: str, body: QuestionResolveRequest
+    ) -> dict[str, Any]:
         with store.connect() as c_read:
             q_pre = c_read.execute(
                 "SELECT status, options FROM questions WHERE id=?", (qid,)
@@ -4487,8 +4497,12 @@ def create_app(
                 )
             return {"id": qid, "status": "RESOLVED", "answer": body.answer}
 
-    @app.get("/api/v1/projects/{pid}/constraints", dependencies=[Depends(auth)])
-    def list_constraints(pid: str):
+    @app.get(
+        "/api/v1/projects/{pid}/constraints",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def list_constraints(pid: str) -> list[dict[str, Any]]:
         with store.connect() as c:
             store.project(c, pid)
             rows = c.execute(
@@ -4514,8 +4528,11 @@ def create_app(
         "/api/v1/projects/{pid}/constraints",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def add_constraint(pid: str, body: ConstraintCreateRequest):
+    def add_constraint(
+        pid: str, body: ConstraintCreateRequest
+    ) -> dict[str, Any]:
         with store.transaction() as c:
             store.check(c, pid, body.expected_revision)
             cid = ident("const")
@@ -4555,8 +4572,14 @@ def create_app(
                 "revision": new_revision,
             }
 
-    @app.post("/api/v1/projects/{pid}/constraints/solve", dependencies=[Depends(auth)])
-    def solve_constraints(pid: str, body: ConstraintSolveRequest | None = None):
+    @app.post(
+        "/api/v1/projects/{pid}/constraints/solve",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def solve_constraints(
+        pid: str, body: ConstraintSolveRequest | None = None
+    ) -> dict[str, Any]:
         with store.transaction() as c:
             store.project(c, pid)
             rows = c.execute(
