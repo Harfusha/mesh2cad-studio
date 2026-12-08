@@ -4893,8 +4893,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/outliers/preview",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def preview_statistical_outlier_cleaning(pid: str, body: dict):
+    def preview_statistical_outlier_cleaning(
+        pid: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .mcp_server import _statistical_outlier_preview_impl
 
         return _statistical_outlier_preview_impl(
@@ -4911,8 +4914,9 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/manual-cut/suggest",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def suggest_manual_cut(pid: str, body: dict):
+    def suggest_manual_cut(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .mcp_server import _manual_fixture_cut_suggest_impl
 
         return _manual_fixture_cut_suggest_impl(
@@ -4922,8 +4926,9 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/manual-cut/propose",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def propose_manual_cut(pid: str, body: dict):
+    def propose_manual_cut(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .mcp_server import _manual_fixture_cut_propose_impl
 
         return _manual_fixture_cut_propose_impl(
@@ -4941,8 +4946,9 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/manual-region/propose",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def propose_manual_region(pid: str, body: dict):
+    def propose_manual_region(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         if body.get("coordinate_frame_id") != "SCAN_CALIBRATED":
             raise HTTPException(422, detail={"code": "MANUAL_REGION_FRAME_REQUIRED"})
         if not isinstance(body.get("source_sha256"), str) or len(body["source_sha256"]) != 64:
@@ -4969,8 +4975,9 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/crop/propose",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def propose_crop_box_cleaning(pid: str, body: dict):
+    def propose_crop_box_cleaning(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .mcp_server import _crop_box_propose_impl
 
         bounds = body.get("bounds")
@@ -4987,8 +4994,9 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/fixture/propose",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def propose_fixture_cleaning(pid: str, body: dict):
+    def propose_fixture_cleaning(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .mcp_server import _fixture_removal_propose_impl
 
         return _fixture_removal_propose_impl(
@@ -5003,8 +5011,9 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/symmetry/propose",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def propose_symmetry_cleaning(pid: str, body: dict):
+    def propose_symmetry_cleaning(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .mcp_server import _symmetry_repair_propose_impl
 
         return _symmetry_repair_propose_impl(
@@ -5027,8 +5036,9 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def scan_cleaning_status_api(pid: str, workflow_id: str):
+    def scan_cleaning_status_api(pid: str, workflow_id: str) -> dict[str, Any]:
         from .mcp_server import _scan_cleaning_status_impl
 
         return _scan_cleaning_status_impl(store, pid, workflow_id)
@@ -5036,8 +5046,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/resume",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def scan_cleaning_resume_api(pid: str, workflow_id: str, body: dict):
+    def scan_cleaning_resume_api(
+        pid: str, workflow_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .mcp_server import _scan_cleaning_resume_impl
 
         return _scan_cleaning_resume_impl(
@@ -5061,8 +5074,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/confirm",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def scan_cleaning_confirm_api(pid: str, workflow_id: str, body: dict):
+    def scan_cleaning_confirm_api(
+        pid: str, workflow_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .mcp_server import _scan_cleaning_confirm_impl
 
         return _scan_cleaning_confirm_impl(
@@ -5081,8 +5097,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/reject",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def scan_cleaning_reject_api(pid: str, workflow_id: str, body: dict):
+    def scan_cleaning_reject_api(
+        pid: str, workflow_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .cleaning_proposal import cleaning_proposal_sha256
 
         if set(body) != {"expected_revision", "proposal_sha256"}:
