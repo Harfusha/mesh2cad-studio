@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import statistics
 import time
+from typing import Any
 
 import numpy as np
 import torch
@@ -23,7 +24,9 @@ def _cloud(count: int) -> np.ndarray:
     return np.vstack((points, outliers))
 
 
-def _cuda_sor(points: np.ndarray, k_neighbors: int = 16, std_ratio: float = 2.0):
+def _cuda_sor(
+    points: np.ndarray, k_neighbors: int = 16, std_ratio: float = 2.0
+) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     device = torch.device("cuda")
     source = torch.as_tensor(points, dtype=torch.float64, device=device)
     distances = torch.empty(len(points), dtype=torch.float64, device=device)
@@ -58,7 +61,10 @@ def _cuda_sor(points: np.ndarray, k_neighbors: int = 16, std_ratio: float = 2.0)
     return points[mask], points[~mask], metrics
 
 
-def _equal_outputs(left, right) -> bool:
+def _equal_outputs(
+    left: tuple[np.ndarray, np.ndarray, dict[str, Any]],
+    right: tuple[np.ndarray, np.ndarray, dict[str, Any]],
+) -> bool:
     if not np.array_equal(left[0], right[0]) or not np.array_equal(left[1], right[1]):
         return False
     return all(
@@ -71,8 +77,8 @@ def _equal_outputs(left, right) -> bool:
     )
 
 
-def benchmark(repeats: int = 5) -> dict:
-    result = {
+def benchmark(repeats: int = 5) -> dict[str, Any]:
+    result: dict[str, Any] = {
         "cuda_usable": bool(cuda_is_usable(torch)),
         "torch_version": torch.__version__,
         "device_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
@@ -86,10 +92,10 @@ def benchmark(repeats: int = 5) -> dict:
     torch.cuda.synchronize()
     for count in (1_000, 5_000, 10_000, 50_000):
         points = _cloud(count)
-        samples = {"cpu": [], "cuda": []}
+        samples: dict[str, list[float]] = {"cpu": [], "cuda": []}
         for repeat in range(repeats):
             order = ("cpu", "cuda") if repeat % 2 == 0 else ("cuda", "cpu")
-            outputs = {}
+            outputs: dict[str, tuple[np.ndarray, np.ndarray, dict[str, Any]]] = {}
             for method in order:
                 torch.cuda.synchronize()
                 started = time.perf_counter()
