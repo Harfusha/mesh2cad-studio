@@ -9,16 +9,23 @@ import os
 import platform
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import scan2cad_recovery.multiscan_workflow as workflow
 import scan2cad_recovery.rust_geometry as geometry
 
 ROOT = Path(__file__).resolve().parents[1]
+VoxelDownsample = Callable[[np.ndarray, float], np.ndarray | None]
 
 
-def main():
+def disable_voxel_downsample(_points: np.ndarray, _voxel_size: float) -> None:
+    return None
+
+
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--sizes", nargs="+", type=int, default=[10000, 50000, 100000])
     parser.add_argument("--runs", type=int, default=11)
@@ -32,7 +39,7 @@ def main():
         parser.error(
             "Require at least five measured pairs and at least two points per view"
         )
-    native = workflow.voxel_downsample_rust
+    native = cast(VoxelDownsample, getattr(workflow, "voxel_downsample_rust"))
     dll = geometry._find_rust_library()
     assert dll is not None and native(np.zeros((1, 3)), 1.0) is not None
     records = []
@@ -42,12 +49,14 @@ def main():
             cloud = rng.normal(size=(count, 3)) * [20.0, 8.0, 2.0]
             rows = [{"points": cloud}, {"points": cloud + [50.0, 0.0, 0.0]}]
             transforms = [np.eye(4)] * 2
-            timings = {"numpy": [], "rust": []}
+            timings: dict[str, list[float]] = {"numpy": [], "rust": []}
             for index in range(args.runs + 1):
-                outputs = {}
+                outputs: dict[str, tuple[np.ndarray, dict[str, Any]]] = {}
                 for mode in ("numpy", "rust") if index % 2 == 0 else ("rust", "numpy"):
-                    workflow.voxel_downsample_rust = (
-                        (lambda *_: None) if mode == "numpy" else native
+                    setattr(
+                        workflow,
+                        "voxel_downsample_rust",
+                        disable_voxel_downsample if mode == "numpy" else native,
                     )
                     start = time.perf_counter()
                     points, metadata = workflow._balanced_multiscan_points(
@@ -75,7 +84,7 @@ def main():
                 }
             )
     finally:
-        workflow.voxel_downsample_rust = native
+        setattr(workflow, "voxel_downsample_rust", native)
     report = {
         "scenario": "full balanced multiscan CPU sampling",
         "platform": platform.platform(),

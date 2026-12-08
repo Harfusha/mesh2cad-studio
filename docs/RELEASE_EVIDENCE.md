@@ -2878,3 +2878,13 @@ The private metrology `_measure` helper now declares the inspector, NumPy inputs
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_mesh_boundary_rust.py`: **2 passed**, one upstream Starlette/httpx warning.
 - `uv run --locked --no-sync python scripts/benchmark_mesh_boundary_rust.py --runs 5 --output D:\CodexScratch\scan2cad-mesh-boundary-rust-b002706.json`: **passed**, exact parity on all three synthetic open planar grids. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust-dispatch medians were **1.611 vs 0.291 ms** (22 cells/side, 968 faces, 5.54×), **19.549 vs 2.028 ms** (71 cells/side, 10,082 faces, 9.64×), and **213.205 vs 27.523 ms** (224 cells/side, 100,352 faces, 7.75×).
 - Rust DLL SHA-256: `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`. Generated JSON is **2,676 bytes** outside Git. This is a single-host synthetic kernel benchmark, not real-scan or end-to-end workflow evidence.
+
+## Multiscan voxel Rust benchmark typing and remeasure — 2026-12-08 — working tree based on `841b742`
+
+`scripts/benchmark_multiscan_voxel_rust.py` now has strict function, timing and output annotations. It accesses the imported native function through a typed callable boundary and uses a typed fallback; sampling code is unchanged.
+
+- `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_multiscan_voxel_rust.py`: **passed**, one source file.
+- Workflow-equivalent strict CI command: **passed**, 260 source files. `ruff check scripts/benchmark_multiscan_voxel_rust.py` passed.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_multiscan_voxel_backend_parity.py`: **2 passed**, one upstream Starlette/httpx warning.
+- `uv run --locked --no-sync python scripts/benchmark_multiscan_voxel_rust.py --runs 11 --output D:\CodexScratch\scan2cad-multiscan-voxel-rust-841b742.json`: **passed**, exact points and metadata parity at all sizes. On Windows 10 build 26300, Python 3.11.9, NumPy 2.4.6 and 16 logical CPUs, NumPy vs Rust medians were **43.318 vs 6.997 ms** for 10,000 points/view (**6.19×**), **263.959 vs 47.319 ms** for 50,000 (**5.58×**), and **547.508 vs 101.394 ms** for 100,000 (**5.40×**), two views each. Each mode had one warmup and 11 measured runs.
+- Rust DLL SHA-256: `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`. Generated JSON is **1,516 bytes** outside Git. Synthetic clouds on one host do not establish real-scan, CUDA or end-to-end speedup.
