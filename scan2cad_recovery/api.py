@@ -269,7 +269,9 @@ def create_app(
     app.include_router(create_project_router(api_context))
 
     @app.exception_handler(RequestValidationError)
-    async def request_invalid(_, exc):
+    async def request_invalid(
+        _: Request, exc: RequestValidationError
+    ) -> Response:
         # Never echo arbitrary raw payload values: NaN/Inf cannot be encoded
         # in strict JSON and untrusted user input does not belong in errors.
         details = [
@@ -287,15 +289,15 @@ def create_app(
         )
 
     @app.exception_handler(Conflict)
-    async def conflict(_, exc):
+    async def conflict(_: Request, exc: Conflict) -> Response:
         return JSONResponse(status_code=409, content={"error": {"code": str(exc)}})
 
     @app.exception_handler(Corrupt)
-    async def corruption(_, exc):
+    async def corruption(_: Request, exc: Corrupt) -> Response:
         return JSONResponse(status_code=409, content={"error": {"code": str(exc)}})
 
     @app.exception_handler(ReferenceConflict)
-    async def reference_conflict(_, exc):
+    async def reference_conflict(_: Request, exc: ReferenceConflict) -> Response:
         return JSONResponse(
             status_code=409,
             content={
@@ -307,21 +309,21 @@ def create_app(
         )
 
     @app.exception_handler(ScanError)
-    async def invalid_scan(_, exc):
+    async def invalid_scan(_: Request, exc: ScanError) -> Response:
         return JSONResponse(status_code=422, content={"error": {"code": str(exc)}})
 
     @app.exception_handler(GeometryError)
-    async def geometry_error(_, exc):
+    async def geometry_error(_: Request, exc: GeometryError) -> Response:
         return JSONResponse(status_code=422, content={"error": {"code": str(exc)}})
 
     from .design_around import DesignError
 
     @app.exception_handler(DesignError)
-    async def design_error(_, exc):
+    async def design_error(_: Request, exc: DesignError) -> Response:
         return JSONResponse(status_code=422, content={"error": {"code": str(exc)}})
 
     @app.exception_handler(KeyError)
-    async def not_found(_, exc):
+    async def not_found(_: Request, exc: KeyError) -> Response:
         return JSONResponse(
             status_code=404, content={"error": {"code": str(exc).strip(chr(39))}}
         )
