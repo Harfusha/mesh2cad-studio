@@ -10,12 +10,16 @@ import statistics
 import textwrap
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from scan2cad_recovery.adaptive.backends import photogrammetry_backend as backend_module
 from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest
-from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryEngine
+from scan2cad_recovery.adaptive.photogrammetry import (
+    PhotogrammetryEngine,
+    PhotogrammetryResult,
+)
 from screen_photo_duplicate_hash import signature
 
 
@@ -29,7 +33,11 @@ def main() -> None:
     candidate = namespace["execute"]
 
     class ObservedEngine(PhotogrammetryEngine):
-        def triangulate_dense_stereo_views(self, *args, **kwargs):
+        last_stereo: PhotogrammetryResult | None = None
+
+        def triangulate_dense_stereo_views(
+            self, *args: Any, **kwargs: Any
+        ) -> PhotogrammetryResult:
             result = super().triangulate_dense_stereo_views(*args, **kwargs)
             self.last_stereo = result
             return result
@@ -57,21 +65,24 @@ def main() -> None:
         request_id="screen", observations=photos, target_regions=[]
     )
     backend = backend_module.PhotogrammetryBackend()
-    backend._engine = ObservedEngine()
+    observed_engine = ObservedEngine()
+    backend._engine = observed_engine
     first = original(backend, request)
     assert first.status == "SUCCESS"
-    assert backend.engine.last_stereo.diagnostics.get("dense") is True
-    count = len(backend.engine.last_stereo.points_3d)
+    assert observed_engine.last_stereo is not None
+    assert observed_engine.last_stereo.diagnostics.get("dense") is True
+    count = len(observed_engine.last_stereo.points_3d)
     assert 0 < count <= 50_000
     expected = signature(first)
-    samples = {"original": [], "candidate": []}
+    samples: dict[str, list[float]] = {"original": [], "candidate": []}
     for i in range(3):
         order = (("original", original), ("candidate", candidate))
         for label, func in order if i % 2 == 0 else reversed(order):
             start = time.perf_counter()
             result = func(backend, request)
             samples[label].append((time.perf_counter() - start) * 1000)
-            assert backend.engine.last_stereo.diagnostics.get("dense") is True
+            assert observed_engine.last_stereo is not None
+            assert observed_engine.last_stereo.diagnostics.get("dense") is True
             assert signature(result) == expected
     evidence = {
         "source_sha256": hashlib.sha256(

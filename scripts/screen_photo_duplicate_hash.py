@@ -12,15 +12,32 @@ import textwrap
 import time
 from enum import Enum
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any, TypeAlias
 
 import numpy as np
+from numpy.typing import NDArray
 
 from scan2cad_recovery.adaptive.backends import photogrammetry_backend as module
 from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest
+from scan2cad_recovery.adaptive.photogrammetry import (
+    PhotogrammetryEngine,
+    PhotogrammetryResult,
+)
 
 
-def signature(value):
+JSONValue: TypeAlias = (
+    None
+    | bool
+    | int
+    | float
+    | str
+    | tuple["JSONValue", ...]
+    | list["JSONValue"]
+    | dict[str, "JSONValue"]
+)
+
+
+def signature(value: object) -> JSONValue:
     if isinstance(value, np.ndarray):
         return (
             value.shape,
@@ -33,16 +50,18 @@ def signature(value):
             for field in dataclasses.fields(value)
         }
     if isinstance(value, Enum):
-        return value.value
+        return signature(value.value)
     if isinstance(value, dict):
-        return {key: signature(item) for key, item in value.items()}
+        return {str(key): signature(item) for key, item in value.items()}
     if isinstance(value, (tuple, list)):
         return [signature(item) for item in value]
     if isinstance(value, set):
-        return sorted(signature(item) for item in value)
+        return sorted((signature(item) for item in value), key=str)
     if isinstance(value, np.generic):
-        return value.item()
-    return value
+        return signature(value.item())
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    raise TypeError(f"Unsupported signature value: {type(value).__name__}")
 
 
 def main() -> None:
@@ -68,16 +87,19 @@ def main() -> None:
     rng = np.random.default_rng(42)
     points = rng.normal(size=(options.points, 3)).astype(np.float32)
 
-    class Engine:
-        def triangulate_dense_stereo_views(self, *args, **kwargs):
-            return SimpleNamespace(
-                status="SUCCESS",
+    class Engine(PhotogrammetryEngine):
+        def triangulate_dense_stereo_views(
+            self, *args: Any, **kwargs: Any
+        ) -> PhotogrammetryResult:
+            return PhotogrammetryResult(
                 points_3d=points,
                 colors=None,
                 reprojection_errors=None,
             )
 
-        def compute_visual_hull(self, *args, **kwargs):
+        def compute_visual_hull(
+            self, *args: Any, **kwargs: Any
+        ) -> NDArray[np.float32]:
             return np.empty((0, 3), dtype=np.float32)
 
     photos = [
@@ -103,8 +125,9 @@ def main() -> None:
     backend._engine = Engine()
     expected = signature(original(backend, request))
     assert signature(candidate(backend, request)) == expected
+    assert isinstance(expected, dict)
     assert expected["status"] == "SUCCESS"
-    samples = {"original": [], "candidate": []}
+    samples: dict[str, list[float]] = {"original": [], "candidate": []}
     for i in range(5):
         order = (("original", original), ("candidate", candidate))
         for label, func in order if i % 2 == 0 else reversed(order):
