@@ -3,9 +3,16 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import numpy as np
+from numpy.typing import NDArray
 
 
-def bracket_points(arm_x=50.0, arm_z=40.0, width=30.0, thickness=5.0, hole_diam=4.0):
+def bracket_points(
+    arm_x: float = 50.0,
+    arm_z: float = 40.0,
+    width: float = 30.0,
+    thickness: float = 5.0,
+    hole_diam: float = 4.0,
+) -> NDArray[np.float64]:
     pts = []
     # 1. Arm X bottom face: Z=0, X in [0, arm_x], Y in [0, width]
     xs = np.linspace(0, arm_x, 35)
@@ -68,7 +75,7 @@ def bracket_points(arm_x=50.0, arm_z=40.0, width=30.0, thickness=5.0, hole_diam=
     return np.array(pts, dtype=np.float64)
 
 
-def save_ply(points, path):
+def save_ply(points: NDArray[np.float64], path: Path) -> Path:
     path = Path(path)
     lines = [
         'ply',

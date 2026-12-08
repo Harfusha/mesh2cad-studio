@@ -6,28 +6,34 @@ Generates:
 3. A geometric regression report; never an independent physical acceptance report
 """
 from __future__ import annotations
+from collections.abc import Callable
 import json
 import sys
 from pathlib import Path
+from typing import TypedDict
 import numpy as np
+from numpy.typing import NDArray
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 EVIDENCE_DIR = ROOT / "evidence" / "synthetic" / "physical_acceptance"
 REPORTS_DIR = ROOT / "reports"
-EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 from scan2cad_recovery.acceptance_validator import (
     validate_physical_acceptance_dataset,
     DEFAULT_TOLERANCES,
 )
-from scan2cad_recovery.geometry import plate_proposal
-from scan2cad_recovery.sleeve_geometry import sleeve_proposal
-from scan2cad_recovery.bracket_geometry import bracket_proposal
 
 
-def save_ply(points: np.ndarray, path: Path) -> Path:
+class Scenario(TypedDict):
+    id: int
+    fam: str
+    desc: str
+    fn: Callable[[], NDArray[np.float64]]
+    nom: dict[str, float]
+
+
+def save_ply(points: NDArray[np.float64], path: Path) -> Path:
     lines = [
         "ply",
         "format ascii 1.0",
@@ -42,8 +48,15 @@ def save_ply(points: np.ndarray, path: Path) -> Path:
     return path
 
 
-def make_plate(l=80.0, w=40.0, t=5.0, px=50.0, py=24.0, d=5.0):
-    surface = []
+def make_plate(
+    l: float = 80.0,
+    w: float = 40.0,
+    t: float = 5.0,
+    px: float = 50.0,
+    py: float = 24.0,
+    d: float = 5.0,
+) -> NDArray[np.float64]:
+    surface: list[list[float]] = []
     centers = [(x, y) for x in (-px / 2, px / 2) for y in (-py / 2, py / 2)]
     nx = max(41, int(l / 1.5))
     ny = max(25, int(w / 1.5))
@@ -59,10 +72,14 @@ def make_plate(l=80.0, w=40.0, t=5.0, px=50.0, py=24.0, d=5.0):
     return np.array(surface, dtype=np.float64)
 
 
-def make_sleeve(outer_radius=15.0, bore_radius=6.0, height=20.0):
+def make_sleeve(
+    outer_radius: float = 15.0,
+    bore_radius: float = 6.0,
+    height: float = 20.0,
+) -> NDArray[np.float64]:
     angles = np.linspace(0.0, 2 * np.pi, 96, endpoint=False)
     zsteps = np.linspace(0, height, 20)
-    data = []
+    data: list[list[float]] = []
     for radius in (bore_radius, outer_radius):
         for z in zsteps:
             data.extend([[radius * np.cos(a), radius * np.sin(a), z] for a in angles])
@@ -72,13 +89,21 @@ def make_sleeve(outer_radius=15.0, bore_radius=6.0, height=20.0):
     return np.array(data, dtype=np.float64)
 
 
-def make_bracket(arm_x=50.0, arm_z=40.0, width=30.0, thickness=5.0, hole_diam=4.0):
+def make_bracket(
+    arm_x: float = 50.0,
+    arm_z: float = 40.0,
+    width: float = 30.0,
+    thickness: float = 5.0,
+    hole_diam: float = 4.0,
+) -> NDArray[np.float64]:
     from fixtures.make_bracket import bracket_points
     return bracket_points(arm_x=arm_x, arm_z=arm_z, width=width, thickness=thickness, hole_diam=hole_diam)
 
 
-def main():
-    scenarios_meta = [
+def main() -> None:
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    scenarios_meta: list[Scenario] = [
         # 1-7: Plates
         {"id": 1, "fam": "PLATE_FOUR_HOLES", "desc": "Nominal 4-hole plate",
          "fn": lambda: make_plate(80.0, 40.0, 5.0, 50.0, 24.0, 5.0),
@@ -129,7 +154,7 @@ def main():
          "nom": {"arm_length_x": 45.0, "arm_length_z": 35.0, "width": 35.0, "thickness": 4.0, "hole_diameter": 4.0}},
     ]
 
-    scenarios_json = []
+    scenarios_json: list[dict[str, object]] = []
 
     for item in scenarios_meta:
         idx = item["id"]
