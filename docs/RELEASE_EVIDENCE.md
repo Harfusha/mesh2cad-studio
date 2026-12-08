@@ -2006,6 +2006,15 @@ On the Windows x64 checkout based on `d3c2519`, the isolated PCVR wrapper now tr
 - `git diff --check -- pcvr/README.md scripts/build_pcvr_windows.ps1 tests/test_pcvr_build_process.py`: **passed**.
 - Tests use fake processes and source-level assertions. The actual Unity editor/build, PCVR player launch, Meta Link and headset/camera were not run at this source revision. The shared scene and ProjectSettings files were already modified by another owner and were left untouched.
 
+## Planar unique-small screen added to strict Mypy — 2026-12-08
+
+On the Windows x64 checkout based on `1a9d756`, `scripts/screen_planar_unique_small.py` needed only an explicit `None` entry-point return annotation to pass strict Mypy; no benchmark behavior changed.
+
+- The exact CI strict Mypy selection passed after inclusion: **247 source files**.
+- Full-repository Ruff and CI YAML parsing passed.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_docs_and_product_polish.py`: **7 passed**, one upstream Starlette/httpx deprecation warning.
+- The embedded benchmark was not run; it requires a specific native wheel and the selected fixture. No performance claim is made.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.

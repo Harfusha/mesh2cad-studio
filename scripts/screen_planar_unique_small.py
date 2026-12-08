@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('wheel', type=Path)
     parser.add_argument('--fixture', choices=('bunny', 'fandisk'), default='fandisk')
