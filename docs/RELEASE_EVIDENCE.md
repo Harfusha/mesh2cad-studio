@@ -3364,3 +3364,14 @@ The paired metadata and vertex HTTP benchmark utilities now pass strict Mypy alo
 - Ruff, Python byte-compilation and scoped `git diff --check`: passed.
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_stereo_lr_grid_screen tests/test_stereo_lr_grid.py tests/test_stereo_lr_rust.py`: **8 passed**, one upstream Starlette/httpx warning.
 - The benchmark was not run because its default output overwrites `docs/superpowers/evidence/stereo-lr-grid-2026-11-29.json`. No new performance or Rust claim is made. Hosted CI was not run because the private Actions quota is exhausted.
+
+## Quest pack benchmark strict typing and measured parity — 2026-12-08 — working tree based on `6b8f08b`
+
+`scripts/benchmark_quest_pack_numpy.py` now passes strict Mypy and has a dedicated CI gate. Its source marker was updated to match the currently annotated `packed` list, fixing a screen failure before either mode ran. The script emits stdout only; no fixture/report file was generated. Production packer code is unchanged.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_quest_pack_numpy.py`, Ruff, byte-compilation and scoped diff-check: passed.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_quest_pack_benchmark tests/test_quest_pack_numbers.py tests/test_quest_workspace.py`: **65 passed**, one upstream Starlette/httpx warning.
+- Bunny fixture: **208,353 vertices**, **69,451 faces**, SHA-256 `f2f563320bfc6f7ee98be952fb84de6f7019c6bd4009c31253db090820117111`. Both modes preserved exact output and passed **10 mutation cases**.
+- `--mode numpy`: seven alternating samples, baseline without the current triplet fast paths median **215.7 ms**, NumPy candidate **225.1 ms**. Crossover values were mixed; no candidate win.
+- `--mode unroll`: seven alternating samples, stripped baseline **221.1 ms**, existing production triplet fast paths **118.5 ms** (about **1.86×** faster in this single host run). This measures existing behavior, not a new product optimization.
+- No further optimization or Rust port was made; this screen does not prove headset or physical performance. Hosted CI was not run because the private Actions quota is exhausted.

@@ -153,6 +153,9 @@ jobs:
       - name: Check strict stereo LR grid screen types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_stereo_lr_grid.py
+      - name: Check strict Quest pack benchmark types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/benchmark_quest_pack_numpy.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command

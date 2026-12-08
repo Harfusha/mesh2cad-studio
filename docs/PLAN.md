@@ -12,6 +12,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Stereo LR grid screen typing (working tree based on `a483126`, 2026-12-08):** strict Mypy and 8/8 focused tests pass. Benchmark was not run because its default output replaces a tracked dated evidence report.
 
+**Quest pack screen typing/profile (working tree based on `6b8f08b`, 2026-12-08):** strict Mypy and 65/65 focused tests pass. Exact parity held for Bunny and 10 mutations. NumPy variant was slower; existing triplet fast paths measured ~1.86× faster than baseline with those paths removed. No additional optimization or Rust port is justified by this screen.
+
 **Desktop→PCVR handoff (current `master` `a9dbb87`):** Tauri source tests pass 13/13; Clippy passes with `-D warnings`. This verifies launch validation, environment handoff and process containment only. Fresh Unity packaging/player execution, Quest runtime and physical acceptance remain open. [Evidence](RELEASE_EVIDENCE.md#tauri-pcvr-handoff-tests-at-master-a9dbb87).
 
 **Geometry Rust core (current `master` `753d66a`):** `cargo fmt --check`, all-target Clippy with warnings denied and the complete 65-test crate suite pass. This is source-level native verification; no new port or performance claim follows. [Evidence](RELEASE_EVIDENCE.md#geometry-rust-core-current-master-753d66a).

@@ -8,19 +8,26 @@ import inspect
 import json
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, Literal, TypeAlias, cast
 
 import numpy as np
 import trimesh
 
 from scan2cad_recovery import quest_workspace_api, viewer_preview
 
+Pack: TypeAlias = Callable[..., dict[str, Any]]
+Outcome: TypeAlias = (
+    tuple[Literal["ok"], dict[str, Any]] | tuple[Literal["error"], str, str]
+)
 
-def main():
+
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("numpy", "unroll"), default="numpy")
     args = parser.parse_args()
-    original = quest_workspace_api.pack_vr_preview
+    original: Pack = quest_workspace_api.pack_vr_preview
     code = inspect.getsource(original)
     fast_start = "            if integers and type(entry) is list:\n"
     fast_end = "            for coord in entry:\n"
@@ -29,10 +36,10 @@ def main():
         before, fast = code.split(fast_start, 1)
         _, after = fast.split(fast_end, 1)
         code = before + fast_end + after
-        namespace = dict(vars(quest_workspace_api))
+        namespace: dict[str, Any] = dict(vars(quest_workspace_api))
         exec(compile(code, quest_workspace_api.__file__, "exec"), namespace)
-        original = namespace["pack_vr_preview"]
-    marker = "        packed = []\n        for entry in data:"
+        original = cast(Pack, namespace["pack_vr_preview"])
+    marker = "        packed: list[int | float] = []\n        for entry in data:"
     branch = """        if len(data) >= 3000:
             import numpy as np
             native_types = (int,) if integers else (int, float)
@@ -74,12 +81,15 @@ def main():
         ),
         namespace,
     )
-    candidate = namespace["pack_vr_preview"]
+    candidate = cast(Pack, namespace["pack_vr_preview"])
     if has_fast_path and args.mode == "unroll":
         candidate = quest_workspace_api.pack_vr_preview
     root = Path(__file__).resolve().parents[1]
     path = root / "fixtures/real_scans/bunny.ply"
-    mesh = trimesh.load(path, process=True)
+    loaded_mesh = trimesh.load(path, process=True)
+    if not isinstance(loaded_mesh, trimesh.Trimesh):
+        raise RuntimeError("Bunny fixture did not load as a triangle mesh")
+    mesh = loaded_mesh
     source = viewer_preview.sample_mesh_for_viewer(
         mesh.vertices,
         mesh.faces,
@@ -91,17 +101,17 @@ def main():
         {"status": "PREVIEW_ONLY", "units": "source_units", "frame_id": "SCAN_SOURCE"}
     )
 
-    def outcome(function, data):
+    def outcome(function: Pack, data: dict[str, Any]) -> Outcome:
         try:
             return ("ok", function(data, model_type="SOURCE_SCAN", model_id="test"))
         except Exception as exc:
-            return (type(exc).__name__, str(exc))
+            return ("error", type(exc).__name__, str(exc))
 
     expected = outcome(original, source)
     if expected[0] != "ok":
         raise RuntimeError("Fixture baseline failed")
     expected_json = json.dumps(expected, separators=(",", ":"), allow_nan=True)
-    samples = {"baseline": [], "candidate": []}
+    samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
     for iteration in range(7):
         for mode, function in (
             (("baseline", original), ("candidate", candidate))
@@ -123,7 +133,7 @@ def main():
         "display_faces": [[0, 0, 0]] * 3000,
         "display_points": [[0.0, 0.0, 0.0]],
     }
-    variants = [
+    variants: list[tuple[str, int, list[object]] | None] = [
         None,
         ("display_vertices", 2999, [True, 0, 0]),
         ("display_vertices", 100, [float("nan"), 0, 0]),
@@ -139,8 +149,12 @@ def main():
         data = dict(base)
         if mutation is not None:
             key, index, value = mutation
-            data[key] = data[key].copy()
-            data[key][index] = value
+            values = data[key]
+            if not isinstance(values, list):
+                raise RuntimeError(f"Expected a list in mutation target {key}")
+            mutated_values = values.copy()
+            mutated_values[index] = value
+            data[key] = mutated_values
         if outcome(original, data) != outcome(candidate, data):
             raise RuntimeError(f"Validation behavior changed for {mutation!r}")
     crossover = {}
@@ -148,7 +162,7 @@ def main():
         for kind, coordinate in (("float", 0.0), ("mixed", 0)):
             data = dict(base, display_vertices=[[coordinate, 0.0, 0.0]] * size,
                         display_faces=[[0, 0, 0]] * (size // 3))
-            timings = {"baseline": [], "candidate": []}
+            timings: dict[str, list[float]] = {"baseline": [], "candidate": []}
             expected_small = outcome(original, data)
             for iteration in range(15):
                 order = (("baseline", original), ("candidate", candidate))
