@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse, hashlib, json, math, os, secrets, sqlite3, sys
 import logging
 from collections.abc import Callable
-from typing import Any, Never, ParamSpec, TypeVar
+from typing import Any, Never, ParamSpec, TypeVar, cast
 import tempfile, subprocess
 from pathlib import Path
 import numpy as np
@@ -4189,7 +4189,7 @@ def workflow_get_status(project_id: str) -> dict[str, Any]:
     if not rows:
         return {"status": "NO_WORKFLOW", "project_id": project_id, "workflows": []}
 
-    def bound_preview(value, parent_key=""):
+    def bound_preview(value: Any, parent_key: str = "") -> Any:
         """Bound coordinate-heavy preview arrays while preserving review metadata."""
         if isinstance(value, dict):
             result = {}
@@ -7044,10 +7044,10 @@ def _fixture_mesh_review(
                 "nonmanifold_edge_count": derived["nonmanifold_edge_count"],
             }
 
-        def sample_centres(indices):
+        def sample_centres(indices: NDArray[np.int64]) -> list[list[float]]:
             if len(indices) > 64:
                 indices = indices[np.linspace(0, len(indices) - 1, 64, dtype=np.int64)]
-            return part_triangles[indices].mean(axis=1).tolist()
+            return cast(list[list[float]], part_triangles[indices].mean(axis=1).tolist())
 
         summary = {
             "status": "REVIEW_ONLY",
@@ -10363,14 +10363,14 @@ def adaptive_workflow_resume(project_id: str, workflow_id: str) -> dict[str, Any
         return {"status": "ERROR", "code": str(exc)}
 
 
-def _prime_scan_runtime():
+def _prime_scan_runtime() -> None:
     # FastMCP runs synchronous tools in AnyIO workers. Load trimesh and its
     # SciPy native extensions on the startup thread before reconstruction can
     # import them inside a worker thread on Windows.
     import trimesh  # noqa: F401
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser(description="Scan2CAD Studio MCP Server")
     p.add_argument("--data-dir", type=Path, default=None)
     p.add_argument("--transport", choices=["stdio", "sse"], default="stdio")
