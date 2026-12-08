@@ -2811,3 +2811,14 @@ On Windows/Python 3.11.9, `smart_cad_engine.py` was brought to strict Mypy with 
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_reconstruction_checkpoints.py tests/test_adaptive_checkpoint_resume.py tests/test_mesh_quality_budget.py tests/test_open_surface_draft.py tests/test_cpu_open_surface_checkpoints.py tests/test_smart_step_validation_worker.py tests/test_smart_step_validation_parity.py tests/test_smart_solid_worker.py --basetemp D:\CodexScratch\scan2cad-smart-engine-strict-99b2fa4-v2`: **80 passed**, one upstream Starlette/httpx deprecation warning, 88.24 s.
 - Ruff passed for the changed engine/test files; `git diff --check` passed for changed files.
 - Retained test scratch `D:\CodexScratch\scan2cad-smart-engine-strict-99b2fa4-v2`: **326 files / 10,848,172 bytes**. It was left untouched.
+
+## Photo checkpoint probes use production schema — dirty snapshot of `369bfb8`
+
+On Windows/Python 3.11 in the existing `master` worktree, the photo checkpoint screen no longer derives a serializer by editing its current implementation's source text. Its candidate helper calls the production v3 serializer and restore function directly. The v2 case is formed from the v3 output by putting referenced photo arrays back into metadata lists, matching the supported v2 read shape. The malformed-payload probe now uses an object-dtype array, which production rejects; numeric `float32` remains valid under the production contract.
+
+- `uv run --locked --no-sync mypy --strict -m scripts.screen_checkpoint_photo_schema3 -m scripts.check_checkpoint_photo_malformed -m scripts.check_checkpoint_photo_reference_swap`: **passed**, three source files.
+- `uv run --locked --no-sync ruff check scripts/screen_checkpoint_photo_schema3.py scripts/check_checkpoint_photo_malformed.py scripts/check_checkpoint_photo_reference_swap.py`: **passed**.
+- `python -m py_compile scripts/screen_checkpoint_photo_schema3.py scripts/check_checkpoint_photo_malformed.py scripts/check_checkpoint_photo_reference_swap.py`: **passed**.
+- The three synthetic probe scripts passed: v2/v3 file-store round trip and collision preservation; seven malformed payload/reference cases; swapped photo references. Reports were written outside the repository under `C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-schema3-369bfb8`.
+- `uv run --locked --no-sync pytest -q --no-testmon --basetemp C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-schema3-369bfb8\pytest C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad\tests\test_adaptive_checkpoint_photo.py`: **14 passed**, one upstream Starlette/httpx deprecation warning.
+- `git diff --check` passed for the four changed source/configuration paths. The full hosted CI and unrelated suites were not run; no physical photogrammetry result is claimed.

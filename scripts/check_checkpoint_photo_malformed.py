@@ -1,4 +1,4 @@
-"""Check prototype rejection of malformed photo references and payloads."""
+"""Check production rejection of malformed photo references and payloads."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def main() -> None:
         elif label == "removed_reference":
             del record["photo_array_refs"]["image_bgr"]
         elif label == "wrong_dtype":
-            altered_arrays[image_key] = altered_arrays[image_key].astype(np.float32)
+            altered_arrays[image_key] = np.full((8, 8, 3), None, dtype=object)
         elif label == "wrong_rank":
             altered_arrays[image_key] = np.zeros(2, dtype=np.uint8)
         elif label == "unknown_field":

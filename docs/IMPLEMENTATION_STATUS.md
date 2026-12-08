@@ -90,6 +90,8 @@
 
 **PCVR backend preflight strict typing (dirty source based on `640b2fe`, 2026-12-08):** `scripts/verify_pcvr_backend.py` now validates JSON objects, project/asset identifiers and geometry array lengths as typed values before use. Strict Mypy and Ruff pass; the verifier tests pass **7/7**, including malformed response-shape rejection. The CI gate now covers **246 source files**. This is a mocked verifier test, not a live Unity/PCVR run.
 
+**Photo checkpoint probes use production schema (dirty source based on `369bfb8`, 2026-12-08):** `screen_checkpoint_photo_schema3.py` now exercises the current v3 serializer and restore API instead of rewriting stale v2 source text. The malformed-reference and reference-swap probes exercise the production reader; strict Mypy now checks all three scripts. Focused local checks passed, with synthetic images only; no complete adaptive workflow or physical photogrammetry claim.
+
 **PCVR build deadline and cancellation (dirty source based on `d3c2519`, 2026-12-08):** The Windows wrapper now enforces one total Unity deadline across scene generation and player build, bounds `taskkill` cleanup, and confirms the launched Unity process identity/exit before reporting cancellation as handled. Process-harness tests pass **18/18**. No Unity build or headset runtime was run at this source revision; shared Unity scene/settings files remain dirty under another owner.
 
 **Planar unique-small screen strict typing (dirty source based on `1a9d756`, 2026-12-08):** `scripts/screen_planar_unique_small.py` now annotates its entry point and joins the strict Mypy CI selection. Its embedded subprocess benchmark remains unrun because it requires a specific wheel and fixture. The CI selection now covers **247 source files**.

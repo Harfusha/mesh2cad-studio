@@ -1,4 +1,4 @@
-"""Probe whether a prototype validates photo-array reference ownership."""
+"""Check production validation of photo-array reference ownership."""
 
 from __future__ import annotations
 
@@ -42,8 +42,8 @@ def main() -> None:
         raise AssertionError("swapped references must be rejected")
     result = {
         "input_pixels": [25, 225],
-        "result": "prototype rejected swapped photo references",
-        "limitations": "deliberately modified in-memory prototype state; not an observed production checkpoint or cryptographic authentication",
+        "result": "production reader rejected swapped photo references",
+        "limitations": "deliberately modified in-memory checkpoint state; not cryptographic authentication",
     }
     Path(
         "docs/superpowers/evidence/checkpoint-photo-reference-swap-rejected-2026-12-01.json"
