@@ -3379,8 +3379,11 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/candidate-changes/{proposal_id}",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def preview_candidate_change(pid: str, proposal_id: str, expected_revision: int):
+    def preview_candidate_change(
+        pid: str, proposal_id: str, expected_revision: int
+    ) -> dict[str, Any]:
         from .candidate_change import CandidateChangeService
 
         return CandidateChangeService(store).preview_change(
@@ -3390,8 +3393,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/parameter-changes/propose",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def propose_candidate_parameter_change(pid: str, candidate_id: str, body: dict):
+    def propose_candidate_parameter_change(
+        pid: str, candidate_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         import math
         import re
 
@@ -3443,8 +3449,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/candidate-changes/{proposal_id}/confirm",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def confirm_candidate_change(pid: str, proposal_id: str, body: dict):
+    def confirm_candidate_change(
+        pid: str, proposal_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .candidate_change import CandidateChangeService
 
         if body.get("confirmed") is not True:
@@ -3476,8 +3485,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/candidate-changes/{proposal_id}/reject",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def reject_candidate_change(pid: str, proposal_id: str, body: dict):
+    def reject_candidate_change(
+        pid: str, proposal_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .candidate_change import CandidateChangeService
 
         expected_revision = body.get("expected_revision")
@@ -3498,8 +3510,11 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/preview",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def candidate_preview(pid: str, candidate_id: str, max_points: int = 2000):
+    def candidate_preview(
+        pid: str, candidate_id: str, max_points: int = 2000
+    ) -> dict[str, Any]:
         with store.connect() as c:
             kinds, docs = candidate_documents(c, pid, candidate_id)
             if "model.stl" not in kinds:
