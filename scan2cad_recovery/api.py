@@ -3624,7 +3624,7 @@ def create_app(
     def start_reconstruction_job(pid: str, wid: str, retry_status: str) -> None:
         nonlocal reconstruction_worker_id
 
-        def run():
+        def run() -> None:
             nonlocal reconstruction_worker_id
             token = None
             try:
@@ -3781,7 +3781,7 @@ def create_app(
                 )
             raise
 
-    def ensure_reconstruction_slot(c) -> None:
+    def ensure_reconstruction_slot(c: sqlite3.Connection) -> None:
         if reconstruction_worker_id is not None or c.execute(
             "SELECT id FROM workflows WHERE type='SMART_GPU_RECONSTRUCTION' "
             "AND status IN ('QUEUED','RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED') LIMIT 1"
@@ -4008,7 +4008,7 @@ def create_app(
             and row["type"].startswith("RECONSTRUCTION_")
         ]
 
-    def ensure_non_adaptive_lifecycle(r):
+    def ensure_non_adaptive_lifecycle(r: sqlite3.Row) -> None:
         if r["type"] == "ADAPTIVE_RECONSTRUCTION":
             adaptive = True
         elif r["type"] != "SMART_GPU_RECONSTRUCTION":
