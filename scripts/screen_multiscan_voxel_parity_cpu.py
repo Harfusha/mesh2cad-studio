@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 from scan2cad_recovery.gpu_pointcloud import GPUPointCloud
 from scan2cad_recovery.rust_geometry import voxel_downsample_rust
@@ -15,9 +15,9 @@ from scan2cad_recovery.rust_geometry import voxel_downsample_rust
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main() -> None:
     rng = np.random.default_rng(20261202)
-    results = []
+    results: list[dict[str, object]] = []
     for offset in (np.zeros(3), np.array([1e8, -1e8, 5e7])):
         cloud = rng.normal(size=(5000, 3)) * [20.0, 8.0, 3.0] + offset
         size = 1.3

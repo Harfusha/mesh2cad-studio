@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy.spatial import ConvexHull, cKDTree
+from scipy.spatial import ConvexHull, cKDTree  # type: ignore[import-untyped]
 
 import cadquery as cq
 import trimesh
@@ -52,7 +52,7 @@ def compute_chamfer_and_hausdorff(pts_a: np.ndarray, pts_b: np.ndarray) -> tuple
     return round(chamfer, 6), round(hausdorff, 6)
 
 
-def evaluate_cadquery_solid(solid_cq) -> dict[str, Any]:
+def evaluate_cadquery_solid(solid_cq: Any) -> dict[str, Any]:
     """Extract truthful topology and geometric metrics from OpenCASCADE B-Rep solid."""
     if hasattr(solid_cq, "val"):
         val = solid_cq.val()
