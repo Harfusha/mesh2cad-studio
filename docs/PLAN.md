@@ -32,6 +32,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Multiscan voxel sampling typing (`6e46d75`, working tree):** hlavní strict Mypy 295/295; multiscan sampling/registration 22 passed. Broad `scripts/` dluh 847/74. CUDA screen neběžel, protože by přepsal verzovaný evidence JSON. [Evidence](RELEASE_EVIDENCE.md#multiscan-voxel-sampling-screen-strict-typing--2026-12-08--6e46d75).
 
+**PLY preview face-capture typing (`4251f08`, working tree):** hlavní strict Mypy 296/296; preview capture testy 2 passed, 20 DLL-podmíněných skip. Broad `scripts/` dluh 838/73. Párový benchmark nebyl spuštěn bez kandidátní DLL. [Evidence](RELEASE_EVIDENCE.md#ply-preview-capture-screen-strict-typing--2026-12-08--4251f08).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

@@ -3236,6 +3236,13 @@ This working-tree slice adds `scripts/benchmark_multiscan_voxel_sampling.py` to 
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**295 source files**). `tests/test_multiscan_sampling_limit.py tests/test_multiscan_registration.py`: **22 passed**, one upstream warning.
 - The CUDA screen was not run because its default output overwrites tracked `docs/superpowers/evidence/multiscan-voxel-cuda-2026-11-29.json`. Whole-scripts strict Mypy reports **847 errors in 74 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## PLY preview capture screen strict typing — 2026-12-08 — `4251f08`
+
+This working-tree slice adds `scripts/benchmark_preview_ply_capture.py` to main strict Mypy. It gives the dynamically patched PLY face loader an explicit callable type and types the captured-face counts and timing samples.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**296 source files**). `tests/test_ply_preview_fast.py`: **2 passed, 20 skipped**, one upstream warning. The skipped tests require a native DLL.
+- The paired preview benchmark was not run without a candidate DLL. Whole-scripts strict Mypy reports **838 errors in 73 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
