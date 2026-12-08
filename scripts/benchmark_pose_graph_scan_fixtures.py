@@ -8,31 +8,39 @@ import math
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import trimesh
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
 import scan2cad_recovery.multiscan_registration as registration
 
 ROOT = Path(__file__).resolve().parents[1]
-ORIGINAL = registration.least_squares
+ORIGINAL: Any = getattr(registration, "least_squares")
 
 
-def dense(fun, x0, **kwargs):
+def dense(fun: Any, x0: np.ndarray, **kwargs: Any) -> Any:
     kwargs["jac"] = "2-point"
     return ORIGINAL(fun, x0, **kwargs)
 
 
-def build_case(path: Path):
-    vertices = np.asarray(trimesh.load(path, process=False).vertices, dtype=np.float64)
+def build_case(
+    path: Path,
+) -> tuple[list[np.ndarray | list[list[float]]], list[dict[str, Any]], int, float]:
+    mesh = trimesh.load(path, process=False)
+    if not isinstance(mesh, trimesh.Trimesh):
+        raise TypeError("Pose graph fixture did not load as a triangle mesh")
+    vertices = np.asarray(mesh.vertices, dtype=np.float64)
     assert vertices.shape[0] > 100 and np.isfinite(vertices).all()
     center = vertices.mean(axis=0)
     extent = np.ptp(vertices, axis=0)
     diagonal = float(np.linalg.norm(extent))
     assert diagonal > 0
     rng = np.random.default_rng(20261201)
-    truth, initial, edges = [], [], []
+    truth: list[np.ndarray] = []
+    initial: list[np.ndarray | list[list[float]]] = []
+    edges: list[dict[str, Any]] = []
     for index in range(8):
         angle = index * 2 * math.pi / 8
         pose = np.eye(4)
@@ -66,16 +74,16 @@ def build_case(path: Path):
     return initial, edges, len(vertices), diagonal
 
 
-def main():
-    records = []
+def main() -> None:
+    records: list[dict[str, object]] = []
     for name in ("bunny.ply", "fandisk.ply", "screwdriver.ply"):
         path = ROOT / "fixtures/real_scans" / name
         poses, edges, vertex_count, diagonal = build_case(path)
-        timings = {"dense": [], "auto": []}
-        results = {}
+        timings: dict[str, list[float]] = {"dense": [], "auto": []}
+        results: dict[str, dict[str, Any]] = {}
         for run in range(7):
             for mode in ("dense", "auto") if run % 2 == 0 else ("auto", "dense"):
-                registration.least_squares = dense if mode == "dense" else ORIGINAL
+                setattr(registration, "least_squares", dense if mode == "dense" else ORIGINAL)
                 try:
                     start = time.perf_counter()
                     result = registration.optimize_pose_graph(
@@ -83,7 +91,7 @@ def main():
                     )
                     timings[mode].append(time.perf_counter() - start)
                 finally:
-                    registration.least_squares = ORIGINAL
+                    setattr(registration, "least_squares", ORIGINAL)
                 if run == 0:
                     results[mode] = result
         a, b = results["dense"], results["auto"]

@@ -10,22 +10,23 @@ import platform
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
 import scan2cad_recovery.multiscan_registration as registration
 from benchmark_pose_graph_residuals import make_case
 
-least_squares = registration.least_squares
+least_squares: Any = getattr(registration, "least_squares")
 
 
-def scalar_state_solver(fun, x0, **kwargs):
+def scalar_state_solver(fun: Any, x0: np.ndarray, **kwargs: Any) -> Any:
     cell = dict(zip(fun.__code__.co_freevars, fun.__closure__))["_state_to_poses"]
     batched = cell.cell_contents
     anchor = inspect.getclosurevars(batched).nonlocals["poses_np"][0]
 
-    def scalar(x):
+    def scalar(x: np.ndarray) -> np.ndarray:
         poses = [anchor.copy()]
         for row in x.reshape(-1, 6):
             mat = np.eye(4)
@@ -41,25 +42,23 @@ def scalar_state_solver(fun, x0, **kwargs):
         cell.cell_contents = batched
 
 
-def main():
-    records = []
+def main() -> None:
+    records: list[dict[str, object]] = []
     for views, rotated in ((3, False), (6, False), (10, False), (6, True)):
         poses, edges = make_case(views, rotated)
-        times = {"scalar": [], "batched": []}
-        results = {}
+        times: dict[str, list[float]] = {"scalar": [], "batched": []}
+        results: dict[str, dict[str, Any]] = {}
         for index in range(11):
             for name in (
                 ("scalar", "batched") if index % 2 == 0 else ("batched", "scalar")
             ):
-                registration.least_squares = (
-                    scalar_state_solver if name == "scalar" else least_squares
-                )
+                setattr(registration, "least_squares", scalar_state_solver if name == "scalar" else least_squares)
                 try:
                     start = time.perf_counter()
                     result = registration.optimize_pose_graph(poses, edges, max_nfev=12)
                     times[name].append(time.perf_counter() - start)
                 finally:
-                    registration.least_squares = least_squares
+                    setattr(registration, "least_squares", least_squares)
                 if index == 0:
                     results[name] = result
         assert results["scalar"]["status"] == results["batched"]["status"]

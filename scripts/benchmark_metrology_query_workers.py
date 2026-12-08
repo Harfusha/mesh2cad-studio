@@ -8,9 +8,10 @@ import statistics
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-import scipy.spatial
+import scipy.spatial  # type: ignore[import-untyped]
 import torch
 
 from benchmark_metrology_cuda_scaling import _grid
@@ -19,19 +20,29 @@ from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run(points, vertices, faces, workers: int):
+def _run(
+    points: np.ndarray, vertices: np.ndarray, faces: np.ndarray, workers: int
+) -> dict[str, Any]:
     base_tree = scipy.spatial.cKDTree
 
     class WorkerTree:
-        def __init__(self, data):
+        def __init__(self, data: np.ndarray) -> None:
             self._tree = base_tree(data)
 
-        def query(self, points, *, k=1, workers=1):
+        def query(
+            self, points: np.ndarray, *, k: int = 1, workers: int = 1
+        ) -> Any:
             return self._tree.query(points, k=k, workers=workers_override)
 
         def query_ball_point(
-            self, points, radius, *, workers=1, return_length=False, return_sorted=None
-        ):
+            self,
+            points: np.ndarray,
+            radius: float,
+            *,
+            workers: int = 1,
+            return_length: bool = False,
+            return_sorted: bool | None = None,
+        ) -> Any:
             return self._tree.query_ball_point(
                 points,
                 radius,
@@ -65,7 +76,7 @@ def main() -> int:
     if args.repeats < 3 or any(side < 3 for side in args.sides):
         parser.error("repeats must be >= 3 and all grid sides >= 3")
 
-    cases = []
+    cases: list[dict[str, object]] = []
     for side in args.sides:
         vertices, faces, points = _grid(side)
         input_hash = hashlib.sha256(
@@ -82,7 +93,7 @@ def main() -> int:
             outputs[-1]["performance_profile"]["exact_triangle_evaluations"]
             == expected_count
         )
-        samples = {1: [], -1: []}
+        samples: dict[int, list[float]] = {1: [], -1: []}
         for repeat in range(args.repeats):
             order = (1, -1) if repeat % 2 == 0 else (-1, 1)
             for workers in order:

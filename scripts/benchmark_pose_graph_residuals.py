@@ -11,22 +11,25 @@ import platform
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable
 
 import numpy as np
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
 import scan2cad_recovery.multiscan_registration as registration
 
 
-def scalar_least_squares(fun, x0, **kwargs):
+def scalar_least_squares(
+    fun: Callable[[np.ndarray], np.ndarray], x0: np.ndarray, **kwargs: Any
+) -> Any:
     scope = inspect.getclosurevars(fun).nonlocals
     state_to_poses = scope["_state_to_poses"]
     sources, targets = scope["edge_sources"], scope["edge_targets"]
     matrices, weights = scope["edge_matrices"], scope["edge_weights"]
 
-    def residuals(x):
+    def residuals(x: np.ndarray) -> np.ndarray:
         poses = state_to_poses(x)
-        output = []
+        output: list[np.ndarray] = []
         for i, j, target, weight in zip(sources, targets, matrices, weights):
             source_pose, target_pose = poses[i], poses[j]
             source_rotation = source_pose[:3, :3]
@@ -48,12 +51,16 @@ def scalar_least_squares(fun, x0, **kwargs):
     return scipy_least_squares(residuals, x0, **kwargs)
 
 
-scipy_least_squares = registration.least_squares
+scipy_least_squares: Any = getattr(registration, "least_squares")
 
 
-def make_case(count, rotated=False):
+def make_case(
+    count: int, rotated: bool = False
+) -> tuple[list[np.ndarray | list[list[float]]], list[dict[str, Any]]]:
     rng = np.random.default_rng(42 + count)
-    poses, edges, truth = [], [], []
+    poses: list[np.ndarray | list[list[float]]] = []
+    edges: list[dict[str, Any]] = []
+    truth: list[np.ndarray] = []
     for i in range(count):
         exact = np.eye(4)
         exact[:3, 3] = [i * 10.0, 0.0, 0.0]
@@ -75,21 +82,25 @@ def make_case(count, rotated=False):
     return poses, edges
 
 
-def run(poses, edges, scalar):
-    registration.least_squares = scalar_least_squares if scalar else scipy_least_squares
+def run(
+    poses: list[np.ndarray | list[list[float]]],
+    edges: list[dict[str, Any]],
+    scalar: bool,
+) -> dict[str, Any]:
+    setattr(registration, "least_squares", scalar_least_squares if scalar else scipy_least_squares)
     try:
         return registration.optimize_pose_graph(poses, edges, max_nfev=12)
     finally:
-        registration.least_squares = scipy_least_squares
+        setattr(registration, "least_squares", scipy_least_squares)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=15)
     args = parser.parse_args()
     if args.runs < 5:
         parser.error("At least five runs are required")
-    results = []
+    results: list[dict[str, object]] = []
     for count, rotated in ((3, False), (6, False), (10, False), (3, True), (6, True)):
         poses, edges = make_case(count, rotated)
         scalar = run(poses, edges, True)
@@ -106,7 +117,7 @@ def main():
                 )
             else:
                 assert scalar[key] == batched[key], key
-        timings = {"scalar": [], "batched": []}
+        timings: dict[str, list[float]] = {"scalar": [], "batched": []}
         for index in range(args.runs):
             for name in (
                 ("scalar", "batched") if index % 2 == 0 else ("batched", "scalar")
