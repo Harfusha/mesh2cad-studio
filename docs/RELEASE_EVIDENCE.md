@@ -2644,6 +2644,16 @@ On Windows with Node `v22.14.0`, a new test in `tests/test_asset_preview_loader.
 - The three Chromium reload passes are recorded separately under the `91db448` snapshot; this test-only change did not modify browser runtime sources. No forced-delay Chromium run is claimed.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Evidence rounding checker added to strict mypy — dirty snapshot of `00599d1`
+
+On the shared Windows checkout based on `00599d1c5198aeca32547ac63a17ba5a5bd61590`, `scripts/check_evidence_dot_rounding.py` was added to the non-browser CI strict Mypy command. The script's arithmetic and output path were not changed.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/check_evidence_dot_rounding.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scripts/check_evidence_dot_rounding.py`: **passed**.
+- The checker was not run because it writes `docs/superpowers/evidence/evidence-dot-rounding-witness-2026-12-01.json`; no report was produced or overwritten.
+- The full CI strict Mypy gate, with this script included, passes **239 source files**.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## Cross-client stage contract recheck — dirty snapshot of `d5dad1a`
 
 On the shared Windows checkout based on `d5dad1ad95085d052ed3afb43801ca73982d7d80`, stage synchronization remained source-level verified across Studio TypeScript, the project stage API and PCVR orchestration. The working tree also had another owner's dirty Unity scene/settings files; no edits were made to them.
