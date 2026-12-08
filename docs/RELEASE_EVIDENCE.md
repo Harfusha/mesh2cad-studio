@@ -2834,3 +2834,13 @@ On Windows/Python 3.11 in the existing `master` worktree, the pipeline checkpoin
 - `check_checkpoint_photo_process_restart.py` passed with a real child-process exit (**71**) and new-process resume (**0**); checkpoint size **1,926,539 bytes**, photo arrays preserved, one stub backend call, `REVIEW_REQUIRED`.
 - `uv run --locked --no-sync pytest -q --no-testmon --basetemp C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-pipeline-e4c0f1a\pytest C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad\tests\test_adaptive_checkpoint_photo.py`: **14 passed**, one upstream Starlette/httpx deprecation warning.
 - Reports and test checkpoints stayed under `C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-pipeline-e4c0f1a`. These checks use synthetic photos and stub decision/backend; no OCP geometry, installed-wheel build, full suite, or physical photogrammetry was exercised.
+
+## Photo checkpoint file-store verifier uses production schema — dirty snapshot of `6eb7cd0`
+
+The stale source-rewriting comparison was removed from `check_checkpoint_photo_file.py`; it now serializes and restores production schema v3 through `ReconstructionCheckpointStore`. The only consumer of `screen_checkpoint_photo_array_storage.py` was this verifier, so the obsolete helper was retired. The output default now points to the OS temporary directory; callers can still select `--output` explicitly.
+
+- `uv run --locked --no-sync mypy --strict scripts/check_checkpoint_photo_file.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scripts/check_checkpoint_photo_file.py` and `python -m py_compile scripts/check_checkpoint_photo_file.py`: **passed**.
+- `uv run --locked --no-sync python scripts/check_checkpoint_photo_file.py`: **passed**, two synthetic 480×640 images and masks round-tripped byte-identically; checkpoint **2,652,604 bytes**, header **2,977 bytes**. Default report path is `C:\Users\Adam\AppData\Local\Temp\checkpoint-photo-file-witness.json`.
+- `uv run --locked --no-sync python scripts/check_checkpoint_photo_file.py --no-mask --output C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-file-nomask-final.json` also passed; checkpoint **2,514,630 bytes**, header **2,857 bytes**. Recorded save/load times are single runs and are not benchmark evidence.
+- The three JSON reports are **287 bytes**, **286 bytes**, and **286 bytes**, outside Git. No full suite, OCP geometry or physical photogrammetry was run.

@@ -1,4 +1,4 @@
-"""Compare current and prototype photo checkpoints using the real file store."""
+"""Verify production photo checkpoint round trips through the real file store."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import struct
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -17,10 +18,6 @@ from scan2cad_recovery.adaptive.contracts import Observation
 from scan2cad_recovery.adaptive.decision.action_ranker import ActionRanker
 from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
 from scan2cad_recovery.reconstruction_checkpoints import ReconstructionCheckpointStore
-from scripts.screen_checkpoint_photo_array_storage import (
-    build_candidate,
-    restore_candidate,
-)
 
 
 def main() -> None:
@@ -29,9 +26,7 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path(
-            "docs/superpowers/evidence/checkpoint-photo-file-witness-2026-12-01.json"
-        ),
+        default=Path(tempfile.gettempdir()) / "checkpoint-photo-file-witness.json",
     )
     options = parser.parse_args()
     rng = np.random.default_rng(42)
@@ -41,6 +36,8 @@ def main() -> None:
         ok, encoded = cv2.imencode(".jpg", raw_image)
         assert ok
         image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+        if image is None:
+            raise RuntimeError("PHOTO_DECODE_FAILED")
         metadata = {"image_bgr": image, "image_bytes": encoded.tobytes()}
         if not options.no_mask:
             metadata["foreground_mask"] = (
@@ -54,64 +51,52 @@ def main() -> None:
                 metadata=metadata,
             )
         )
-    report = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-photo-checkpoint-") as temp_dir:
-        for label, func in (
-            ("original", checkpoint.serialize_pipeline_state),
-            ("candidate", build_candidate()),
-        ):
-            store = ReconstructionCheckpointStore(
-                Path(temp_dir) / label, source_sha256="a" * 64, parameters={}
-            )
-            start = time.perf_counter()
-            arrays, state = func(
-                evidence, [], step=1, action_trace=[], ranker=ActionRanker()
-            )
-            store.save("adaptive_step_000001", arrays, state)
-            save_ms = (time.perf_counter() - start) * 1000
-            path = store.directory / "adaptive_step_000001.s2ccp"
-            size = path.stat().st_size
-            with path.open("rb") as stream:
-                assert stream.read(7) == b"S2CCP1\n"
-                header_bytes = struct.unpack(">I", stream.read(4))[0]
-            start = time.perf_counter()
-            try:
-                loaded = store.load("adaptive_step_000001")
-                assert loaded is not None
-                restored, _, _ = (
-                    checkpoint.restore_pipeline_state
-                    if label == "original"
-                    else restore_candidate
-                )(*loaded)
-                for obs_id, before in evidence.observations.items():
-                    for key in (
-                        ("image_bgr",)
-                        if options.no_mask
-                        else ("image_bgr", "foreground_mask")
-                    ):
-                        assert (
-                            restored.observations[obs_id].metadata[key].tobytes()
-                            == before.metadata[key].tobytes()
-                        )
-            except Exception as exc:
-                report[label] = {
-                    "save_ms": save_ms,
-                    "file_bytes": size,
-                    "header_bytes": header_bytes,
-                    "load_error_type": type(exc).__name__,
-                    "load_error": str(exc),
-                }
-            else:
-                report[label] = {
-                    "save_ms": save_ms,
-                    "file_bytes": size,
-                    "header_bytes": header_bytes,
-                    "load_ms": (time.perf_counter() - start) * 1000,
-                    "restored": "photo arrays byte-identical",
-                }
-    assert report["original"]["header_bytes"] > 1_000_000
-    assert report["original"].get("load_error") == "CHECKPOINT_INVALID"
-    assert report["candidate"].get("restored") == "photo arrays byte-identical"
+        store = ReconstructionCheckpointStore(
+            Path(temp_dir), source_sha256="a" * 64, parameters={}
+        )
+        start = time.perf_counter()
+        arrays, state = checkpoint.serialize_pipeline_state(
+            evidence, [], step=1, action_trace=[], ranker=ActionRanker()
+        )
+        store.save("adaptive_step_000001", arrays, state)
+        save_ms = (time.perf_counter() - start) * 1000
+        path = store.directory / "adaptive_step_000001.s2ccp"
+        with path.open("rb") as stream:
+            assert stream.read(7) == b"S2CCP1\n"
+            header = stream.read(4)
+            if len(header) != 4:
+                raise ValueError("CHECKPOINT_INVALID")
+            header_bytes = struct.unpack(">I", header)[0]
+        start = time.perf_counter()
+        loaded = store.load("adaptive_step_000001")
+        if loaded is None:
+            raise RuntimeError("Saved checkpoint missing")
+        restored, _, _ = checkpoint.restore_pipeline_state(*loaded)
+        photo_keys = ("image_bgr",) if options.no_mask else (
+            "image_bgr",
+            "foreground_mask",
+        )
+        for obs_id, before in evidence.observations.items():
+            after = restored.observations[obs_id]
+            for key in photo_keys:
+                original_array = before.metadata[key]
+                restored_array = after.metadata.get(key)
+                if not isinstance(original_array, np.ndarray) or not isinstance(
+                    restored_array, np.ndarray
+                ):
+                    raise AssertionError(f"{key} did not restore as an array")
+                assert restored_array.dtype == original_array.dtype
+                assert restored_array.tobytes() == original_array.tobytes()
+        report: dict[str, Any] = {
+            "schema_version": state["schema_version"],
+            "file_bytes": path.stat().st_size,
+            "header_bytes": header_bytes,
+            "save_ms": save_ms,
+            "load_ms": (time.perf_counter() - start) * 1000,
+            "photo_arrays": "byte-identical after file-store restore",
+            "limitations": "synthetic images; single-run timings are not a benchmark",
+        }
     options.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
