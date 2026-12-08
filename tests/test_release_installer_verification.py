@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -329,6 +330,41 @@ def test_process_tree_finds_nested_pyinstaller_child():
     ]
 
     assert [row["ProcessId"] for row in receipts._process_descendants(rows, 10)] == [20, 30]
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        '{"ProcessId":"not-an-id","ParentProcessId":1}',
+        '[{"ProcessId":1,"ParentProcessId":"not-a-parent-id"}]',
+    ],
+)
+def test_process_snapshot_rejects_malformed_windows_rows(stdout, monkeypatch):
+    monkeypatch.setattr(receipts, "_process_snapshot_win32", lambda: None)
+    monkeypatch.setattr(
+        receipts.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0, stderr="", stdout=stdout
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="Invalid Windows process snapshot"):
+        receipts._process_snapshot()
+
+
+def test_process_snapshot_accepts_a_single_windows_row(monkeypatch):
+    row = {"ProcessId": 2, "ParentProcessId": 1, "Name": "worker.exe"}
+    monkeypatch.setattr(receipts, "_process_snapshot_win32", lambda: None)
+    monkeypatch.setattr(
+        receipts.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0, stderr="", stdout=json.dumps(row)
+        ),
+    )
+
+    assert receipts._process_snapshot() == [row]
 
 
 def test_process_cleanup_finds_orphan_after_parent_exit(tmp_path, monkeypatch):

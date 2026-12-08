@@ -17,6 +17,10 @@ import signal
 import time
 import urllib.request
 import urllib.error
+from typing import Any, IO, cast
+
+JsonObject = dict[str, Any]
+ProcessRow = JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -38,7 +42,7 @@ def compute_sha256(path: Path) -> str:
     return h.hexdigest().lower()
 
 
-def packaged_runtime_capabilities(version_data: dict) -> dict[str, bool]:
+def packaged_runtime_capabilities(version_data: JsonObject) -> dict[str, bool]:
     capabilities = version_data.get("capabilities")
     if not isinstance(capabilities, dict):
         capabilities = {}
@@ -119,14 +123,14 @@ def cleanup_nsis_installation(install_root: Path, install_dir: Path) -> None:
 
 class NonBlockingLineReader:
     """Non-blocking line reader over a pipe to avoid hanging on slow/incomplete output (§S2C-415)."""
-    def __init__(self, stream):
+    def __init__(self, stream: IO[str]) -> None:
         self._stream = stream
         self._queue: queue.Queue[str] = queue.Queue()
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._read_loop, daemon=True)
         self._thread.start()
 
-    def _read_loop(self):
+    def _read_loop(self) -> None:
         try:
             while not self._stopped.is_set():
                 line = self._stream.readline()
@@ -142,7 +146,7 @@ class NonBlockingLineReader:
         except queue.Empty:
             return None
 
-    def stop(self):
+    def stop(self) -> None:
         self._stopped.set()
 
 
@@ -184,7 +188,9 @@ def inspect_netstat_lines(netstat_output: str, target_pid: int | set[int]) -> tu
     return is_safe, external_conns, reasons
 
 
-def _process_descendants(process_rows: list[dict], root_pid: int) -> list[dict]:
+def _process_descendants(
+    process_rows: list[ProcessRow], root_pid: int
+) -> list[ProcessRow]:
     pending = [int(root_pid)]
     seen = {int(root_pid)}
     descendants = []
@@ -199,7 +205,7 @@ def _process_descendants(process_rows: list[dict], root_pid: int) -> list[dict]:
     return descendants
 
 
-def _process_snapshot_win32() -> list[dict] | None:
+def _process_snapshot_win32() -> list[ProcessRow] | None:
     if os.name != "nt":
         return None
     try:
@@ -226,7 +232,7 @@ def _process_snapshot_win32() -> list[dict] | None:
             return None
         pe = PROCESSENTRY32()
         pe.dwSize = ctypes.sizeof(PROCESSENTRY32)
-        rows: list[dict] = []
+        rows: list[ProcessRow] = []
         buf = ctypes.create_unicode_buffer(1024)
         try:
             if k32.Process32First(h, ctypes.byref(pe)):
@@ -254,7 +260,7 @@ def _process_snapshot_win32() -> list[dict] | None:
         return None
 
 
-def _process_snapshot() -> list[dict]:
+def _process_snapshot() -> list[ProcessRow]:
     win32_rows = _process_snapshot_win32()
     if win32_rows is not None:
         return win32_rows
@@ -268,10 +274,19 @@ def _process_snapshot() -> list[dict]:
     if result.returncode != 0:
         raise RuntimeError(f"Could not inspect Windows process tree: {result.stderr[-1000:]}")
     rows = json.loads(result.stdout or "[]")
-    return [rows] if isinstance(rows, dict) else rows
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list) or not all(
+        isinstance(row, dict)
+        and isinstance(row.get("ProcessId"), int)
+        and isinstance(row.get("ParentProcessId"), int)
+        for row in rows
+    ):
+        raise RuntimeError("Invalid Windows process snapshot")
+    return cast(list[ProcessRow], rows)
 
 
-def _stop_test_descendants(root_pid: int, known_rows: list[dict]) -> bool:
+def _stop_test_descendants(root_pid: int, known_rows: list[ProcessRow]) -> bool:
     known = {int(row["ProcessId"]): row.get("ExecutablePath") for row in known_rows}
     snapshot = _process_snapshot()
     by_pid = {int(row["ProcessId"]): row for row in snapshot}
@@ -305,7 +320,7 @@ def _stop_test_descendants(root_pid: int, known_rows: list[dict]) -> bool:
 
 
 def _finish_process_tree_shutdown(
-    root_pid: int, known_rows: list[dict], *, parent_graceful: bool
+    root_pid: int, known_rows: list[ProcessRow], *, parent_graceful: bool
 ) -> bool:
     try:
         descendants_shutdown = _stop_test_descendants(root_pid, known_rows)
@@ -314,7 +329,11 @@ def _finish_process_tree_shutdown(
     return parent_graceful and descendants_shutdown
 
 
-def _shutdown_test_server(proc, reader, known_processes: list[dict]) -> bool:
+def _shutdown_test_server(
+    proc: subprocess.Popen[str],
+    reader: NonBlockingLineReader,
+    known_processes: list[ProcessRow],
+) -> bool:
     graceful_shutdown = False
     try:
         reader.stop()
@@ -353,7 +372,7 @@ def _studio_window_handles(pid: int) -> list[int]:
     windows = []
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
-    def collect(hwnd, _):
+    def collect(hwnd: int, _lparam: int) -> bool:
         window_pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
         if window_pid.value == pid and user32.IsWindowVisible(hwnd):
@@ -382,7 +401,7 @@ def _request_window_close(pid: int) -> bool:
     return bool(windows) and all(user32.PostMessageW(hwnd, 0x0010, 0, 0) for hwnd in windows)
 
 
-def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
+def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> JsonObject:
     """Verify Tauri starts its installed sidecar and closes the process tree."""
     if not studio_exe.is_file():
         return {"status": "SKIPPED", "desktop_binary_present": False, "reason": "Desktop binary not present in installation directory"}
@@ -390,7 +409,7 @@ def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
     launched = False
     sidecar_pids: set[int] = set()
     visible_window = False
-    known_process_rows: list[dict] = []
+    known_process_rows: list[ProcessRow] = []
     try:
         webview_dir = data_dir / "webview2"
         webview_dir.mkdir(parents=True, exist_ok=True)
@@ -468,13 +487,25 @@ def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
         }
 
 
-def _project_persistence_snapshot(data_dir: Path, project_details: dict) -> dict | None:
+def _project_persistence_snapshot(
+    data_dir: Path, project_details: JsonObject
+) -> JsonObject | None:
     """Return a hash-verified snapshot of the synthetic CAD project or fail closed."""
     project_id = project_details.get("project_id")
     asset_id = project_details.get("asset_id")
     candidate_id = project_details.get("candidate_id")
     expected_step_sha = project_details.get("step_sha256")
-    if not all(isinstance(value, str) and value for value in (project_id, asset_id, candidate_id, expected_step_sha)):
+    if not all(
+        isinstance(value, str) and value
+        for value in (project_id, asset_id, candidate_id, expected_step_sha)
+    ):
+        return None
+    if (
+        not isinstance(project_id, str)
+        or not isinstance(asset_id, str)
+        or not isinstance(candidate_id, str)
+        or not isinstance(expected_step_sha, str)
+    ):
         return None
 
     try:
@@ -541,7 +572,9 @@ def _project_persistence_snapshot(data_dir: Path, project_details: dict) -> dict
         return None
 
 
-def verify_desktop_binary_restart(studio_exe: Path, data_dir: Path, project_details: dict) -> dict:
+def verify_desktop_binary_restart(
+    studio_exe: Path, data_dir: Path, project_details: JsonObject
+) -> JsonObject:
     before = _project_persistence_snapshot(data_dir, project_details)
     if before is None:
         return {
@@ -572,7 +605,9 @@ def verify_desktop_binary_restart(studio_exe: Path, data_dir: Path, project_deta
     }
 
 
-def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, dict]:
+def execute_offline_cad_workflow(
+    port: int, session_token: str
+) -> tuple[bool, JsonObject]:
     """Exercise *real* REST routes, with no invented endpoints or false success.
 
     Uses a synthetic closed cube purely to test plumbing; its result is never
@@ -584,15 +619,20 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
         "Content-Type": "application/json",
         "User-Agent": "Scan2CAD-Release-Verify",
     }
-    details = {"dataset_class": "SYNTHETIC_TEST_FIXTURE", "workflow": []}
+    details: JsonObject = {"dataset_class": "SYNTHETIC_TEST_FIXTURE", "workflow": []}
 
-    def json_request(url: str, body: dict | None, timeout: float = 30.0):
+    def json_request(
+        url: str, body: JsonObject | None, timeout: float = 30.0
+    ) -> JsonObject:
         request = urllib.request.Request(
             url, data=json.dumps(body).encode("utf-8") if body is not None else None,
             headers=headers, method="POST" if body is not None else "GET",
         )
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
+            payload = json.loads(response.read().decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("API response must be a JSON object")
+            return cast(JsonObject, payload)
 
     try:
         project = json_request(base, {"name": "Synthetic Offline Acceptance"})
@@ -706,7 +746,7 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
         return False, details
 
 
-def main():
+def main() -> int:
     installer_path = installer_from_manifest()
     installer_sha256 = compute_sha256(installer_path)
     print(f"Verified installer: {installer_path.name} (SHA-256: {installer_sha256})")
@@ -723,7 +763,7 @@ def main():
     install_test_dir = install_root / "app"
     installation_cleaned = False
 
-    def cleanup_installation():
+    def cleanup_installation() -> None:
         nonlocal installation_cleaned
         if installation_cleaned:
             return
@@ -766,9 +806,11 @@ def main():
         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
     )
 
-    port = None
-    startup_lines = []
-    owned_processes = []
+    port: int | None = None
+    startup_lines: list[str] = []
+    owned_processes: list[ProcessRow] = []
+    if proc.stdout is None:
+        raise RuntimeError("Backend server stdout pipe was not created")
     reader = NonBlockingLineReader(proc.stdout)
     start_time = time.monotonic()
     try:
