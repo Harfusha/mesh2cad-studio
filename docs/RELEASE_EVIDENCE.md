@@ -2365,3 +2365,12 @@ On exact source HEAD `ebfbfbd856b5ea7c7e91848e705d207bda80dab4`, drawing bounds 
 - `uv run --locked --no-sync ruff check scan2cad_recovery/drawing_generator.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,352 errors across 16 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py` edit and is not a clean-tree baseline; the preceding working-tree run reported 1,376 across 17 files at source HEAD `17f546f`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+## Candidate validation service added to strict mypy — 2026-12-08 — `83541a9`
+
+On exact source HEAD `83541a95d04447add1e43a1fd5de19d808bbeb0d`, candidate validation and confirmation now have explicit Store, input, and response types. Assessment fingerprinting accepts the read-only mapping interface; STEP `Workplane.val()` is narrowed to the shape used for solid metrics, and optional volume is checked before finite/positive comparisons. Stored hash, revision, lineage, and confirmation checks remain intact.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/services/candidate_validation_service.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_candidate_validation_truth.py tests/test_tessellated_candidate_validation.py tests/test_cross_dense_support.py tests/test_fixture_mesh_to_step.py`: **29 passed**, one existing Starlette/httpx deprecation warning, 87.88 s.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/services/candidate_validation_service.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,324 errors across 15 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py` edit and is not a clean-tree baseline; the preceding working-tree run reported 1,352 across 16 files at source HEAD `ebfbfbd`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
