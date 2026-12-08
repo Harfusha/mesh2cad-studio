@@ -6,6 +6,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Aktuální pokračování typing (`ba81a77`, 2026-12-08):** hlavní strict Mypy brána prochází 283 souborů; nový photo stereo backend screen má vlastní striktní gate. Širší `scripts/` inventář je 948 diagnostik/86 souborů, nikoli celý repozitář strict. Nový syntetický běh zachoval přesný výstup, ale jeho jediná sada měření nepotvrzuje produkční speedup. [Evidence](RELEASE_EVIDENCE.md#photo-parallel-stereo-backend-screen-strict-typing--2026-12-08--ba81a77).
 
+**Pokračování typing (`5d5ceb6`, 2026-12-08):** hlavní strict brána prochází 284 souborů. ASCII PLY late-fallback benchmark je nově striktně typovaný; cílené regresní testy mají 6 PASS a 9 skipů kvůli chybějící candidate DLL. Širší `scripts/` inventář je 940 diagnostik/85 souborů; benchmark zatím neběžel. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-late-fallback-benchmark-strict-typing--2026-12-08--5d5ceb6).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

@@ -8,12 +8,20 @@ import json
 import statistics
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, TypeAlias
+
+from numpy.typing import NDArray
 
 from scan2cad_recovery import importers, rust_geometry
 
+Outcome: TypeAlias = (
+    tuple[str, str] | tuple[str, str, dict[str, Any]]
+)
 
-def main():
+
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = (
         root
@@ -22,17 +30,19 @@ def main():
     rust_geometry._find_rust_library = lambda: dll
     rust_geometry._RUST_LIB = None
     library = rust_geometry._get_rust_lib()
+    if library is None:
+        raise RuntimeError("Native PLY validator unavailable")
     native = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None)
     if native is None:
         raise RuntimeError("Native PLY validator unavailable")
-    calls = []
+    calls: list[int] = []
 
-    def observe(*args):
-        value = native(*args)
+    def observe(*args: Any) -> int:
+        value = int(native(*args))
         calls.append(value)
         return value
 
-    library.s2c_rust_validate_ascii_ply_triangles = observe
+    setattr(library, "s2c_rust_validate_ascii_ply_triangles", observe)
     rust_geometry._get_rust_lib = lambda: library
     candidate = importers.read_ply_with_metadata
     code = inspect.getsource(candidate)
@@ -44,7 +54,9 @@ def main():
     exec(compile(code.replace(old, new), importers.__file__, "exec"), namespace)
     baseline = namespace["read_ply_with_metadata"]
 
-    def outcome(function, path):
+    def outcome(
+        function: Callable[[Path], tuple[NDArray[Any], dict[str, Any]]], path: Path
+    ) -> Outcome:
         try:
             points, metadata = function(path)
             return ("ok", hashlib.sha256(points.tobytes()).hexdigest(), metadata)
@@ -55,18 +67,18 @@ def main():
         b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
         b"element face 100000\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n"
     )
-    cases = {
+    cases: dict[str, bytes] = {
         "invalid_token": b"3 0 1 x\n",
         "invalid_index": b"3 0 1 3\n",
         "noncanonical_valid": b"03 0 1 2\n",
     }
-    report = {}
+    report: dict[str, object] = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-ply-late-") as temp:
         path = Path(temp) / "late.ply"
         for name, last in cases.items():
             path.write_bytes(header + b"3 0 1 2\n" * 99_999 + last)
-            reference = None
-            samples = {"baseline": [], "candidate": []}
+            reference: Outcome | None = None
+            samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
             for iteration in range(3):
                 for mode, function in (
                     (("baseline", baseline), ("candidate", candidate))

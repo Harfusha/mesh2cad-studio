@@ -3146,3 +3146,11 @@ This working-tree slice adds `scripts/screen_photo_parallel_stereo_backend.py` t
 - The real CPU backend screen ran from an isolated scratch working directory, outside Git, over seeded shifted 640×480 images. It produced **49,920 points** and identical complete result signatures for original and candidate across five paired runs. Medians were **212.87 ms** original and **141.45 ms** candidate in this run. This single synthetic run is noisy and does not establish production or end-to-end speedup; no production algorithm or Rust code changed.
 - Scratch output: `D:\CodexScratch\scan2cad-photo-parallel-stereo-typing-ba81a77\docs\superpowers\evidence\photo-parallel-stereo-backend-2026-12-01.json` (**782 bytes**). It is not a release artifact and is not tracked.
 - Whole-scripts strict Mypy reports **948 errors in 86 files** across 278 checked files. The new screen has two unresolved sibling-import diagnostics only in this broad command's package layout; its dedicated strict gate resolves both imports and passes. Hosted CI was not run because the private Actions quota is exhausted.
+
+## ASCII PLY late-fallback benchmark strict typing — 2026-12-08 — `5d5ceb6`
+
+This working-tree slice adds `scripts/benchmark_ascii_ply_late_fallback.py` to the main strict Mypy CI command. It types its native library boundary, callback results and benchmark samples; the optional `ctypes.CDLL` handle is checked before use. `setattr` keeps the dynamic ABI hook explicit to the type checker.
+
+- On Windows with locked Python 3.11, direct strict Mypy, Ruff, `py_compile`, CI YAML parsing and scoped `git diff --check` passed. The exact main strict Mypy command passed **284 source files**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ascii_ply_faces_rust.py tests/test_importers.py::test_ascii_ply_fast_faces_match_original_parser_on_noncanonical_and_invalid_rows`: **6 passed, 9 skipped**, one existing Starlette/httpx warning. All nine skips state `Candidate DLL not supplied`; no native PLY benchmark ran.
+- Whole-scripts strict Mypy reports **940 errors in 85 files** across 278 checked files; this script no longer reports an error in the broad inventory. This remains partial typing, not a whole-scripts pass. Hosted CI was not run because the private Actions quota is exhausted.
