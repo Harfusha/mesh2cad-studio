@@ -9,13 +9,15 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _load(path: Path):
+def _load(path: Path) -> Any:
     library = ctypes.CDLL(str(path))
     function = library.s2c_rust_point_triangle_distances
     pointer = ctypes.POINTER(ctypes.c_double)
@@ -24,7 +26,11 @@ def _load(path: Path):
     return function
 
 
-def _run(function, points, triangles):
+def _run(
+    function: Any,
+    points: npt.NDArray[np.float64],
+    triangles: npt.NDArray[np.float64],
+) -> npt.NDArray[np.float64]:
     output = np.empty(len(points), dtype=np.float64)
     status = function(
         points.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -38,7 +44,13 @@ def _run(function, points, triangles):
     return output
 
 
-def _run_concurrent(function, pool, points, triangles, count):
+def _run_concurrent(
+    function: Any,
+    pool: ThreadPoolExecutor,
+    points: npt.NDArray[np.float64],
+    triangles: npt.NDArray[np.float64],
+    count: int,
+) -> tuple[float, list[npt.NDArray[np.float64]]]:
     started = time.perf_counter()
     futures = [pool.submit(_run, function, points, triangles) for _ in range(count)]
     outputs = [future.result() for future in futures]
@@ -94,8 +106,8 @@ def main() -> int:
         np.testing.assert_allclose(
             candidate_result, baseline_result, rtol=1e-12, atol=1e-12
         )
-        durations = {"baseline": [], "candidate": []}
-        functions = {"baseline": baseline, "candidate": candidate}
+        durations: dict[str, list[float]] = {"baseline": [], "candidate": []}
+        functions: dict[str, Any] = {"baseline": baseline, "candidate": candidate}
         for repeat in range(args.repeats):
             order = (
                 ("baseline", "candidate")
@@ -109,12 +121,18 @@ def main() -> int:
                 np.testing.assert_allclose(
                     result, baseline_result, rtol=1e-12, atol=1e-12
                 )
-        concurrent_durations = {"baseline": [], "candidate": []}
+        concurrent_durations: dict[str, list[float]] = {
+            "baseline": [],
+            "candidate": [],
+        }
         with (
             ThreadPoolExecutor(max_workers=args.concurrency) as baseline_pool,
             ThreadPoolExecutor(max_workers=args.concurrency) as candidate_pool,
         ):
-            pools = {"baseline": baseline_pool, "candidate": candidate_pool}
+            pools: dict[str, ThreadPoolExecutor] = {
+                "baseline": baseline_pool,
+                "candidate": candidate_pool,
+            }
             for name in ("baseline", "candidate"):
                 _, outputs = _run_concurrent(
                     functions[name], pools[name], points, triangles, args.concurrency
