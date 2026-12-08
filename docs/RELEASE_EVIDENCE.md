@@ -2040,10 +2040,20 @@ The shared TypeScript checkout was revalidated after the frontend lifecycle work
 - Environment: Windows, Node.js `v22.14.0`.
 - `npm run typecheck`: passed (`tsconfig.json` and `tsconfig.tests.json`).
 - `npm run test:typescript`: passed **753/753**, zero failed or skipped; this command first rebuilt ignored `web/dist` and then ran `tests/*.mts` plus `tests/regression/*.mts`.
+
+## Current dirty TypeScript and Chromium reload recheck — 2026-12-08
+
+On Windows/Node.js `v22.14.0`, at source HEAD `a84196de1c459b8dedb38220d8e18307bf5c0762`, `npm run typecheck` passed and `npm run test:typescript` passed **754/754**, zero failed or skipped. That script built ignored `web/dist` before running the TypeScript tests. The working tree had 16 pre-existing dirty paths: `docs/LICENSE_INVENTORY.md`, three `docs/superpowers/evidence/section-segments-*.json` files, `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs.meta`, the PCVR Unity scene and ProjectSettings, `scan2cad_recovery/server.py`, six existing browser test files, `web/types.d.ts` and `web/viewer.ts`. This records a dirty snapshot, not an immutable source commit.
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload`: **1 passed** on each of three separate invocations; each had one upstream Starlette/httpx deprecation warning.
+- Each run left seven files (**551,329 bytes**) under `C:\Users\Adam\AppData\Local\Temp\pytest-of-Adam\pytest-18048\test_chromium_multiscan_review0`, `...\pytest-18049\test_chromium_multiscan_review0` and `...\pytest-18050\test_chromium_multiscan_review0`. They were left untouched.
+- The TypeScript build output is ignored by Git: `web/dist` contains **748 files / 2,749,164 bytes**. It was left in place.
+- The earlier reload error was not reproduced in these three runs. This does not establish its root cause or prove all browser flows, PCVR runtime behavior or headset acceptance.
+- No hosted CI was run; Actions quota remains exhausted.
 - The run included `tests/regression/test_viewer_lifecycle.mts`; the previous missing-`Event` VM failure did not reproduce.
 - `git ls-files '*.js' '*.mjs' '*.cjs'`: no tracked JavaScript-family source files.
 
-This verifies the dirty shared source snapshot, not a clean checkout. It does not verify Chromium browser behavior, current Unity build/runtime, Quest hardware, or hosted CI.
+This verifies the dirty shared source snapshot, not a clean checkout. It does not verify the broader Chromium suite, current Unity build/runtime, Quest hardware, or hosted CI.
 
 ## QEF worker benchmark added to strict mypy — 2026-12-08
 
