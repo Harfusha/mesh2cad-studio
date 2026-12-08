@@ -6951,17 +6951,17 @@ def _crop_box_propose_impl(
 
 
 def _fixture_mesh_review(
-    store,
-    project_id,
-    part,
-    fixture,
-    part_scale,
-    fixture_scale,
-    proposal,
-    excluded_regions=None,
+    store: Store,
+    project_id: str,
+    part: dict[str, Any],
+    fixture: dict[str, Any],
+    part_scale: float,
+    fixture_scale: float,
+    proposal: dict[str, Any],
+    excluded_regions: list[dict[str, Any]] | None = None,
     *,
-    include_geometry=False,
-):
+    include_geometry: bool = False,
+) -> dict[str, Any] | None:
     """Add advisory face-level evidence; this never defines an applied mask."""
     if part["kind"] not in ("stl", "obj") or fixture["kind"] not in ("stl", "obj"):
         return None
@@ -7205,8 +7205,15 @@ def _fixture_removal_propose_impl(
 
 
 def _cross_mesh_review(
-    store, project_id, asset, scale, proposal, exclusions, *, include_geometry=False
-):
+    store: Store,
+    project_id: str,
+    asset: dict[str, Any],
+    scale: float | None,
+    proposal: dict[str, Any],
+    exclusions: list[dict[str, Any]],
+    *,
+    include_geometry: bool = False,
+) -> dict[str, Any] | None:
     """Bind conservative cross or rotational face evidence to a review."""
     if (
         asset["kind"] not in ("stl", "obj")
@@ -7468,8 +7475,15 @@ def _cross_mesh_review(
 
 
 def _mirror_mesh_review(
-    store, project_id, asset, scale, proposal, exclusions, *, include_geometry=False
-):
+    store: Store,
+    project_id: str,
+    asset: dict[str, Any],
+    scale: float | None,
+    proposal: dict[str, Any],
+    exclusions: list[dict[str, Any]],
+    *,
+    include_geometry: bool = False,
+) -> dict[str, Any] | None:
     """Build a bounded review of inferred faces, tied to exact geometry."""
     if (
         asset["kind"] not in ("stl", "obj")
@@ -7863,7 +7877,11 @@ def _symmetry_calibration_review(
 
 
 def _cached_manual_fixture_resume(
-    store, project_id: str, workflow_id: str, expected_revision: int, payload: dict[str, Any]
+    store: Store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    payload: dict[str, Any],
 ) -> dict[str, Any] | None:
     """Reuse an unchanged manual mesh review after cheap source checks."""
     if payload.get("kind") not in ("MANUAL_FIXTURE_CUT", "MANUAL_FIXTURE_REGION"):
@@ -7880,6 +7898,8 @@ def _cached_manual_fixture_resume(
     ):
         return None
     asset_id = payload.get("asset_id")
+    if not isinstance(asset_id, str):
+        return None
     try:
         with store.connect() as c:
             asset = store.row(c, "assets", asset_id, project_id)
@@ -8169,7 +8189,7 @@ def _scan_cleaning_resume_impl(
                 }
             )
         elif payload["kind"] == "MIRROR_PLANE":
-            asset, scale, raw = _cleaning_asset(
+            asset, review_scale, raw = _cleaning_asset(
                 store,
                 project_id,
                 payload["asset_id"],
@@ -8177,7 +8197,7 @@ def _scan_cleaning_resume_impl(
             )
             if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
-            if _symmetry_calibration_changed(payload, scale):
+            if _symmetry_calibration_changed(payload, review_scale):
                 return _symmetry_calibration_review(
                     workflow_id, project_id, expected_revision
                 )
@@ -8195,7 +8215,7 @@ def _scan_cleaning_resume_impl(
             from scan2cad_recovery.scan_cleaning import propose_mirror_completion
 
             proposal = propose_mirror_completion(
-                raw * (scale if scale is not None else 1.0),
+                raw * (review_scale if review_scale is not None else 1.0),
                 plane_point=payload.get("plane_point"),
                 plane_normal=payload.get("plane_normal"),
                 excluded_regions=payload["excluded_regions"],
@@ -8203,7 +8223,7 @@ def _scan_cleaning_resume_impl(
             added = proposal.get("added_points", [])
             proposal.update({"added_points": None, "added_count": len(added)})
             mesh_review = _mirror_mesh_review(
-                store, project_id, asset, scale, proposal, payload["excluded_regions"]
+                store, project_id, asset, review_scale, proposal, payload["excluded_regions"]
             )
             if mesh_review is not None:
                 proposal["mesh_review"] = mesh_review
@@ -8219,12 +8239,12 @@ def _scan_cleaning_resume_impl(
                 }
             )
         elif payload["kind"] == "MIRROR_CROSS":
-            asset, scale, raw = _cleaning_asset(
+            asset, review_scale, raw = _cleaning_asset(
                 store, project_id, payload["asset_id"], require_calibration=False
             )
             if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
-            if _symmetry_calibration_changed(payload, scale):
+            if _symmetry_calibration_changed(payload, review_scale):
                 return _symmetry_calibration_review(
                     workflow_id, project_id, expected_revision
                 )
@@ -8243,14 +8263,14 @@ def _scan_cleaning_resume_impl(
             from scan2cad_recovery.scan_cleaning import propose_mirror_cross
 
             proposal = propose_mirror_cross(
-                raw * (scale if scale is not None else 1.0),
+                raw * (review_scale if review_scale is not None else 1.0),
                 cross_origin=payload["cross_origin"],
                 normal_u=payload["normal_u"],
                 normal_v=payload["normal_v"],
                 excluded_regions=payload["excluded_regions"],
             )
             mesh_review = _cross_mesh_review(
-                store, project_id, asset, scale, proposal, payload["excluded_regions"]
+                store, project_id, asset, review_scale, proposal, payload["excluded_regions"]
             )
             if mesh_review is not None:
                 proposal["mesh_review"] = mesh_review
@@ -8272,7 +8292,7 @@ def _scan_cleaning_resume_impl(
                 }
             )
         else:
-            asset, scale, raw = _cleaning_asset(
+            asset, review_scale, raw = _cleaning_asset(
                 store,
                 project_id,
                 payload["asset_id"],
@@ -8280,7 +8300,7 @@ def _scan_cleaning_resume_impl(
             )
             if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
-            if _symmetry_calibration_changed(payload, scale):
+            if _symmetry_calibration_changed(payload, review_scale):
                 return _symmetry_calibration_review(
                     workflow_id, project_id, expected_revision
                 )
@@ -8296,7 +8316,7 @@ def _scan_cleaning_resume_impl(
             from scan2cad_recovery.scan_cleaning import propose_rotational_symmetry
 
             proposal = propose_rotational_symmetry(
-                raw * (scale if scale is not None else 1.0),
+                raw * (review_scale if review_scale is not None else 1.0),
                 gizmo=payload.get("gizmo", "cross"),
                 axis_origin=payload.get("axis_origin"),
                 axis_direction=payload.get("axis_direction"),
@@ -8304,7 +8324,7 @@ def _scan_cleaning_resume_impl(
                 auto_adjust=False,
             )
             mesh_review = _cross_mesh_review(
-                store, project_id, asset, scale, proposal, payload["excluded_regions"]
+                store, project_id, asset, review_scale, proposal, payload["excluded_regions"]
             )
             if mesh_review is not None:
                 proposal["mesh_review"] = mesh_review
@@ -8385,18 +8405,18 @@ def _scan_cleaning_resume_impl(
 
 
 def _build_reviewed_fixture_mesh_candidate(
-    store,
-    project_id,
-    workflow_id,
-    expected_revision,
-    payload,
-    part,
-    fixture,
-    part_scale,
-    fixture_scale,
-    proposal,
-    mesh_mask_sha256,
-):
+    store: Store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    payload: dict[str, Any],
+    part: dict[str, Any],
+    fixture: dict[str, Any],
+    part_scale: float,
+    fixture_scale: float,
+    proposal: dict[str, Any],
+    mesh_mask_sha256: str,
+) -> dict[str, Any]:
     saved_review = payload.get("mesh_review") or {}
     if (
         not saved_review.get("mask_sha256")
@@ -8447,18 +8467,18 @@ def _build_reviewed_fixture_mesh_candidate(
 
 
 def _build_reviewed_mesh_candidate(
-    store,
-    project_id,
-    workflow_id,
-    expected_revision,
-    payload,
-    proposal,
-    mesh_mask_sha256,
-    derived,
-    operation,
-    source_assets,
-    operation_details,
-):
+    store: Store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    payload: dict[str, Any],
+    proposal: dict[str, Any],
+    mesh_mask_sha256: str,
+    derived: dict[str, Any],
+    operation: str,
+    source_assets: list[dict[str, Any]],
+    operation_details: dict[str, Any],
+) -> dict[str, Any]:
     import trimesh
     from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan
     from scan2cad_recovery.gpu_scheduler import GPUScheduler
@@ -8696,7 +8716,7 @@ def _build_reviewed_mesh_candidate(
 
 
 def _confirm_statistical_outlier_cleaning(
-    store,
+    store: Store,
     project_id: str,
     workflow_id: str,
     expected_revision: int,
