@@ -24,7 +24,7 @@ def main() -> None:
     exec(source[:start] + source[end:], namespace)
     previous = namespace["save"]
     points = np.random.default_rng(42).random((1_000_000, 3), dtype=np.float32)
-    samples = {"previous": [], "current": []}
+    samples: dict[str, list[float]] = {"previous": [], "current": []}
     with tempfile.TemporaryDirectory(prefix="scan2cad-reject-screen-") as temp_dir:
         store = ReconstructionCheckpointStore(
             Path(temp_dir), source_sha256="a" * 64, parameters={}
@@ -32,7 +32,7 @@ def main() -> None:
         for i in range(3):
             order = (("previous", previous), ("current", current))
             for label, func in order if i % 2 == 0 else reversed(order):
-                start = time.perf_counter()
+                started = time.perf_counter()
                 try:
                     func(
                         store,
@@ -44,7 +44,7 @@ def main() -> None:
                     assert str(exc) == "CHECKPOINT_STATE_TOO_LARGE"
                 else:
                     raise AssertionError("oversized state accepted")
-                samples[label].append((time.perf_counter() - start) * 1000)
+                samples[label].append((time.perf_counter() - started) * 1000)
         assert not (Path(temp_dir) / "mesh_prepared.s2ccp").exists()
     result = {
         "workload": "synthetic 1M float32 points and oversized metadata, rejected save",
