@@ -2475,3 +2475,15 @@ On source HEAD `18dc3df6f833fcf8d8d266c6b85a02a406ab03a0` (Windows, Python 3.11)
 - `.github/workflows/ci.yml` parsed successfully with PyYAML; `git diff --check` passed.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **955 errors across 7 of 199 source files** in the shared dirty worktree. It includes another owner's uncommitted `scan2cad_recovery/server.py`; this is not a clean-tree result. `multiscan_workflow.py` is no longer among the failing files. Compared with the preceding recorded dirty-tree inventory (1,045 errors across 8 files), the count is 90 lower and one file fewer; the snapshots are not identical beyond this change.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## CAD worker added to strict mypy — 2026-12-08 — `c8a2bb8`
+
+On source HEAD `c8a2bb89d338198aea3e8bab4b19c268d2cc1612` (Windows, Python 3.11), `cad_worker.py` now has a dedicated strict mypy check in non-browser CI. Public worker contracts have explicit JSON input/output types; CadQuery shape results are narrowed with runtime-neutral casts. CAD generation, validation, canonicalization, and export behavior are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/cad_worker.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/cad_worker.py`: **passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon --tb=short --deselect=tests/test_sleeve_reconstruction.py::test_openapi_contract_and_legacy_default_is_stable tests/test_geometry.py tests/test_sleeve_reconstruction.py tests/test_bracket_reconstruction.py tests/test_acceptance_scans.py tests/test_cad_bridge.py tests/test_cad_compiler.py::test_cad_worker_build_from_script tests/test_general_reconstruction.py::test_cli_general_arbitrary_scan`: **66 passed, 1 deselected**, one Starlette/httpx deprecation warning, 56.92 s.
+- The non-deselected `tests/test_sleeve_reconstruction.py::test_openapi_contract_and_legacy_default_is_stable` failed because runtime `app.openapi()` differs from `contracts/openapi_generated.json`. This mismatch was not diagnosed or attributed to this worker-only change; it remains open.
+- CI workflow YAML parsed successfully with PyYAML; `git diff --check` passed for the two owned source paths.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **788 errors across 5 of 199 source files** in the shared dirty worktree. It includes another owner's dirty `scan2cad_recovery/server.py`, so it is not a clean-tree baseline. Compared with the preceding shared-tree inventory (877 errors across 6 files), this is 89 fewer diagnostics and one fewer failing file. Remaining files: `api.py`, `mcp_server.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
