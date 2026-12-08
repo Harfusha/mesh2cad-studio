@@ -2432,3 +2432,14 @@ On exact source HEAD `783c0dd1514d67397fee6876ca4657b15c5eca5c` (Windows, Python
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
 Inventory qualification: the whole-package strict result above was collected in the shared dirty worktree, which also contained another owner's uncommitted `scan2cad_recovery/server.py` edit. Treat that count as a working-tree diagnostic, not as the clean `774198f` source-tree total.
+
+## Constraint engine added to strict mypy — 2026-12-08 — `74bafb7`
+
+On exact source HEAD `74bafb7d0227d47d3fe6c7728accc601fab8d0f9` (Windows, Python 3.11), the constraint solver now has a dedicated strict mypy check in non-browser CI. Public dictionary annotations are parameterized, method returns are explicit, and CadQuery's dynamic shape/face unions are narrowed at geometry boundaries. Solver behavior and geometric checks are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/constraint_engine.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/constraint_engine.py`: **passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_constraint_engine.py tests/test_constraint_graph_solver.py`: **40 passed**, one Starlette/httpx deprecation warning, 1.26 s. This includes the existing CAD IR and CadQuery through-hole checks.
+- `.github/workflows/ci.yml` parsed successfully with PyYAML; `git diff --check` passed.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,045 errors across 8 of 199 source files** in the shared dirty worktree. This includes another owner's uncommitted `scan2cad_recovery/server.py` and is not a clean-tree baseline. Compared with the immediately preceding inventory at `b06ec85` (1,113 errors across 9 files), this slice removes 68 diagnostics and one file. Remaining files: `api.py`, `cad_worker.py`, `general_reconstruction.py`, `mcp_server.py`, `multiscan_workflow.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.

@@ -73,6 +73,8 @@ This section lists only open work; dated commands, counts and limitations stay i
 
 **Strict typing continuation:** On exact local `master` HEAD `7fc60abd3564001465402e00ea5e0c59c970fb4f`, candidate changes, semantic STEP PMI, local-first network policy, parameter autotuning, design-around API, mesh acceleration, viewer preview, scan routes, GPU point-cloud helpers and SMART solid worker have dedicated strict CI checks. SMART worker regressions pass 5/5; whole-package strict inventory is 1,421 errors across 19/199 Python source files, down 21 errors and one file from `c858222`. See [SMART solid worker evidence](RELEASE_EVIDENCE.md#smart-solid-worker-added-to-strict-mypy--2026-12-08--7fc60ab) and prior entries. Hosted CI remains unavailable due exhausted Actions quota.
 
+**Latest strict typing slice:** Source HEAD `74bafb7d0227d47d3fe6c7728accc601fab8d0f9` adds `constraint_engine.py` to strict mypy and its non-browser CI check. The focused solver suite passes 40/40; the shared dirty-tree whole-package inventory is 1,045 errors across 8/199 files, including another owner's dirty `server.py`. See [constraint engine evidence](RELEASE_EVIDENCE.md#constraint-engine-added-to-strict-mypy--2026-12-08--74bafb7).
+
 ## Doklady
 
 - [Datovaný registr požadavků a evidence](SCAN2CAD_COMPLETION_PLAN.md) zachovává historické řádkové odkazy.
