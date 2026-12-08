@@ -2,6 +2,8 @@
 
 Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevřené úkoly a akceptační mezery. Aktuální produktové požadavky: [specifikace](SCAN2CAD_PRODUCT_SPEC.md); rozsah [implementace](IMPLEMENTATION_STATUS.md); [release evidence](RELEASE_EVIDENCE.md). Dřívější matice a audity jsou datované důkazy, nikoli aktivní backlog.
 
+**Pokračování strict Python typing (checkpoint `63cd0bc`, 2026-12-08):** další benchmark skript `benchmark_voxel_representatives.py` přidán do strict CI gate; gate nyní kontroluje 276 zdrojových souborů. Zbývajících 1,031 diagnostik v 94 skriptech je otevřený typing dluh, nikoli dokončená migrace. Důkaz a omezení: [release evidence](RELEASE_EVIDENCE.md#voxel-representatives-benchmark-added-to-strict-mypy--2026-12-08--63cd0bc).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

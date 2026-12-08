@@ -3062,3 +3062,11 @@ The strict-typing repair for `scripts/benchmark_section_segments_rust.py` adds t
 | 100,000 | 217.290 | 216.376 | 1.00× |
 
 - Rust DLL SHA-256: `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`. Generated JSON is **5,962 bytes** outside Git. This is a synthetic open-strip component benchmark; the large-grid end-to-end speedup is within likely run-to-run noise and does not justify another Rust port.
+## Voxel-representatives benchmark added to strict Mypy — 2026-12-08 — `63cd0bc`
+
+This working-tree slice adds `scripts/benchmark_voxel_representatives.py` to the main strict Mypy command in `.github/workflows/ci.yml`. Benchmark arguments are explicit instead of passed through an untyped heterogeneous keyword dictionary; result and timing containers have concrete types.
+
+- On Windows with the locked Python environment, `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_voxel_representatives.py` passed; Ruff, `py_compile` and `tests/test_pointcloud_octree.py` passed (**16 tests**).
+- The workflow-equivalent strict Mypy command passed **276 source files**. The broader scripts inventory still reports **1,031 errors in 94 files** across 278 checked files; this is not whole-scripts strictness.
+- The voxel benchmark was not run because it writes to a tracked evidence JSON. No runtime or performance claim is made by this typing change.
+- The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
