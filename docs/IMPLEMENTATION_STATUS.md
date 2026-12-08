@@ -1,6 +1,6 @@
 # Scan2CAD Studio — current implementation map
 
-**Source reviewed:** Local `master` HEAD `6eeeb27cda6747496fee94d4fd6f8e784a6186e6`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
+**Source reviewed:** Local `master` HEAD `5c3f06390153a3bf5a491a26309c3b8b9df63325`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
 
 **Strict helper-script checkpoint (worktree based on `19e09a6`, 2026-12-08):** Added ten benchmark/evidence scripts to a dedicated CI Mypy step. Strict Mypy passed **10/10**; the existing strict CI command passed **255 source files**; Ruff passed for the ten files. JSON samples stay typed at the subprocess parsing boundary. No benchmark was executed; runtime behavior is unchanged.
 
@@ -23,6 +23,8 @@
 **Quest heatmap screen typing (worktree based on `a1895ec`, 2026-12-08):** The pick and transform screens pass strict Mypy and are now included in the auxiliary CI gate. Their Unity/Dotnet runs were not executed; those screens write dated evidence and do not establish headset acceptance.
 
 **Quest heatmap parser screen typing (worktree based on `6eeeb27`, 2026-12-08):** Added the missing `main() -> None` annotation and included the parser screen in the auxiliary gate. Strict Mypy, Ruff and `--help` passed. The Dotnet probe was not run and no evidence report was generated.
+
+**Desktop-managed PCVR handoff tests (exact `5c3f063`, Windows):** `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**. Coverage includes validated project/asset/revision handoff, launch environment filtering and child-process containment. This verifies Tauri-side logic only; no Unity build, PCVR player launch or headset run occurred.
 
 **Strict typing and desktop companion checkpoint (`b47c50b05fc7bec958fbe2d315a0e501218f281c`, 2026-12-08):** On the shared Windows checkout, the CI Mypy command passed **207 source files**: the strict `scan2cad_recovery/` package except concurrently owned `server.py` and `smart_cad_engine.py`, plus ten release/workflow scripts. Tauri formatting and all-target Clippy with warnings denied passed; `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**, including desktop-managed PCVR launch, handoff validation and process containment. Independent dirty UI, backend, Unity and evidence files were not included in this checkpoint. Hosted CI, a current Unity build and physical Quest acceptance were not run. A broad diagnostic at the pre-ratchet source `b050bef` found **1,930 strict Mypy errors across 263 of 279 scripts**; ten scripts have since entered the CI gate, but the remaining tooling is still outside it.
 
