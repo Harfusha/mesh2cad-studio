@@ -3192,6 +3192,14 @@ This working-tree slice adds `scripts/benchmark_rust_edge_incidence.py` to main 
 - On Windows with locked Python 3.11, strict Mypy, Ruff, `py_compile`, and the exact main Mypy command passed (**289 source files**). `tests/test_mesh_acceleration.py tests/test_nonmanifold_diagnostics.py`: **13 passed**, one upstream warning.
 - The temporary Rust screen was not run: it overwrites tracked `docs/superpowers/evidence/edge-incidence-rust-screen-2026-12-01.json`. Its synthetic FFI prototype does not establish application speedup or justify a production Rust change. Whole-scripts strict Mypy reports **900 errors in 80 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## RANSAC inlier-selection benchmark strict typing and parity — 2026-12-08 — `597c8e9`
+
+This working-tree slice adds `scripts/benchmark_segmenter_inliers.py` to main strict Mypy. It types dynamically compiled fit variants, timing samples and optional results, checking both outputs before comparing them.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile`, CI YAML parsing and the exact main Mypy command passed (**290 source files**). `tests/test_geometric_segmenter.py tests/test_plane_ransac_dispatch.py tests/regression/test_ransac_fit.py`: **44 passed**, one upstream warning.
+- Seven paired repetitions over synthetic plane/cylinder clouds preserved exact output in all six cases. Observed speedup factors were **1.47×, 1.01×, 1.35×, 1.16×, 1.04× and 0.96×** at 250/1,000/10,000 points. Results are mixed and host-specific; no production optimization is justified from this run.
+- Scratch report: `D:\CodexScratch\scan2cad-segmenter-inliers-597c8e9.json` (**3,499 bytes**), outside Git. Whole-scripts strict Mypy reports **892 errors in 79 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
