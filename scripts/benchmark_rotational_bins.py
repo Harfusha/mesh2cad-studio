@@ -6,8 +6,10 @@ import json
 import statistics
 import time
 from collections import defaultdict
+from typing import Any
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from scan2cad_recovery.scan_cleaning import (
     _basis,
@@ -19,7 +21,13 @@ from scan2cad_recovery.scan_cleaning import (
 )
 
 
-def python_reference(points, *, axis_origin, axis_direction, excluded_regions=None):
+def python_reference(
+    points: ArrayLike,
+    *,
+    axis_origin: ArrayLike,
+    axis_direction: ArrayLike,
+    excluded_regions: Any = None,
+) -> NDArray[np.float64]:
     cloud = _points(points, "scan", minimum=12)
     protected = _validated_protected_regions(excluded_regions)
     eligible = np.ones(len(cloud), dtype=bool)
@@ -39,7 +47,9 @@ def python_reference(points, *, axis_origin, axis_direction, excluded_regions=No
     height_origin = float(np.min(heights[eligible]))
     radius_extent = max(float(radii[eligible].max()), 1e-8)
     h_step, r_step = extent / 160, radius_extent / 120
-    bins = defaultdict(lambda: defaultdict(list))
+    bins: defaultdict[tuple[int, int], defaultdict[int, list[int]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
     for index, (height, radius, angle) in enumerate(zip(heights, radii, angles)):
         if eligible[index]:
             key = (
@@ -47,7 +57,7 @@ def python_reference(points, *, axis_origin, axis_direction, excluded_regions=No
                 int(np.rint(radius / r_step)),
             )
             bins[key][int(angle / (np.pi / 2)) % 4].append(index)
-    generated = []
+    generated: list[NDArray[np.float64]] = []
     for sectors in bins.values():
         if len(sectors) < 3:
             continue
@@ -82,11 +92,14 @@ def main() -> None:
         radius * np.cos(angle), radius * np.sin(angle), height
     ))))
     for workload_name, points in workloads:
-        args = {"axis_origin": [0, 0, 0], "axis_direction": [0, 0, 1]}
+        args: dict[str, ArrayLike] = {
+            "axis_origin": [0, 0, 0],
+            "axis_direction": [0, 0, 1],
+        }
         expected = python_reference(points, **args)
         actual = _rotational_added_points(points, **args)
         np.testing.assert_allclose(actual, expected, rtol=0.0, atol=1e-15)
-        times = {"python_reference": [], "numpy_grouping": []}
+        times: dict[str, list[float]] = {"python_reference": [], "numpy_grouping": []}
         for _ in range(7):
             for method_name, function in (
                 ("python_reference", python_reference),
