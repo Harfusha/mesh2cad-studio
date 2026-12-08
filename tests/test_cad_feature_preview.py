@@ -3,8 +3,16 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.viewer_preview import sample_mesh_for_viewer, tessellate_brep_for_viewer
+from scripts.benchmark_brep_premesh import shape_and_bindings
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("kind", ["plate", "sleeve", "sphere"])
+def test_brep_benchmark_shape_factory_returns_valid_shapes(kind: str) -> None:
+    shape, bindings = shape_and_bindings(kind)
+    assert shape.isValid()
+    assert all(0 <= binding["face_index"] < len(shape.Faces()) for binding in bindings)
 
 
 def test_brep_face_feature_binding_survives_viewer_mesh_sampling():

@@ -6,17 +6,27 @@ import inspect
 import json
 import statistics
 import time
+from collections.abc import Callable
+from typing import Any, cast
 
+import cadquery as cq
 import numpy as np
-from OCP.BRep import BRep_Tool
-from OCP.TopAbs import TopAbs_Orientation
-from OCP.TopLoc import TopLoc_Location
+from OCP.BRep import BRep_Tool  # type: ignore[import-untyped]
+from OCP.TopAbs import TopAbs_Orientation  # type: ignore[import-untyped]
+from OCP.TopLoc import TopLoc_Location  # type: ignore[import-untyped]
 
 from scan2cad_recovery import viewer_preview
 from benchmark_brep_premesh import shape_and_bindings
 
+ViewerTessellation = Callable[
+    [Any, list[dict[str, Any]]],
+    tuple[np.ndarray, np.ndarray, list[dict[str, Any] | None]],
+]
 
-def direct_face(face):
+
+def direct_face(
+    face: cq.Face,
+) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
     face.mesh(0.1, 0.1)
     loc = TopLoc_Location()
     poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
@@ -24,25 +34,26 @@ def direct_face(face):
         return [], []
     transform = loc.Transformation()
     reverse = face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
-    points = []
+    points: list[tuple[float, float, float]] = []
     for i in range(1, poly.NbNodes() + 1):
         point = poly.Node(i).Transformed(transform)
         points.append((point.X(), point.Y(), point.Z()))
-    triangles = []
+    triangles: list[tuple[int, int, int]] = []
     for triangle in poly.Triangles():
         a, b, c = triangle.Value(1) - 1, triangle.Value(2) - 1, triangle.Value(3) - 1
         triangles.append((a, c, b) if reverse else (a, b, c))
     return points, triangles
 
 
-def main():
-    original = viewer_preview.tessellate_brep_for_viewer
+def main() -> None:
+    original: ViewerTessellation = viewer_preview.tessellate_brep_for_viewer
     code = inspect.getsource(original)
+    namespace: dict[str, Any]
     if "face.tessellate(0.1)" in code:
         candidate_code = code.replace("face.tessellate(0.1)", "direct_face(face)").replace("vertex.toTuple()", "vertex")
         namespace = dict(vars(viewer_preview), direct_face=direct_face)
         exec(compile(candidate_code, viewer_preview.__file__, "exec"), namespace)
-        candidate = namespace["tessellate_brep_for_viewer"]
+        candidate = cast(ViewerTessellation, namespace["tessellate_brep_for_viewer"])
     else:
         start = "        face.mesh(0.1, 0.1)\n"
         end = "        offset = len(vertices)\n"
@@ -54,13 +65,13 @@ def main():
         baseline_code = baseline_code.replace("vertices.extend(face_vertices)", "vertices.extend(vertex.toTuple() for vertex in face_vertices)")
         namespace = dict(vars(viewer_preview))
         exec(compile(baseline_code, viewer_preview.__file__, "exec"), namespace)
-        original, candidate = namespace["tessellate_brep_for_viewer"], original
-    report = {}
+        original, candidate = cast(ViewerTessellation, namespace["tessellate_brep_for_viewer"]), original
+    report: dict[str, object] = {}
     for kind in ("plate", "sleeve", "sphere"):
-        samples = {"baseline": [], "candidate": []}
-        cases = []
+        samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
+        cases: list[dict[str, object]] = []
         for iteration in range(7):
-            results = {}
+            results: dict[str, tuple[np.ndarray, np.ndarray, list[dict[str, Any] | None]]] = {}
             order = (("baseline", original), ("candidate", candidate))
             for name, function in (order if iteration % 2 == 0 else reversed(order)):
                 shape, bindings = shape_and_bindings(kind)

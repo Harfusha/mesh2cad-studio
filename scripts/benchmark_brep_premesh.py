@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import statistics
 import time
+from typing import Any
 
 import cadquery as cq
 import numpy as np
@@ -12,13 +13,15 @@ import numpy as np
 from scan2cad_recovery.viewer_preview import tessellate_brep_for_viewer
 
 
-def shape_and_bindings(kind):
+def shape_and_bindings(kind: str) -> tuple[cq.Shape, list[dict[str, Any]]]:
     if kind == "plate":
         shape = cq.Workplane("XY").box(80, 40, 5).faces(">Z").workplane().rarray(50, 24, 2, 2).hole(5).val()
     elif kind == "sleeve":
         shape = cq.Workplane("XY").circle(20).circle(12).extrude(30).val()
     else:
         shape = cq.Workplane("XY").sphere(20).val()
+    if not isinstance(shape, cq.Shape):
+        raise TypeError("Benchmark geometry did not produce a B-Rep shape")
     bindings = [
         {"face_index": index, "feature_id": str(index), "parameter_key": "hole_diameter", "surface_type": "CYLINDER"}
         for index, face in enumerate(shape.Faces()) if face.geomType() == "CYLINDER"
@@ -26,13 +29,13 @@ def shape_and_bindings(kind):
     return shape, bindings
 
 
-def main():
-    report = {}
+def main() -> None:
+    report: dict[str, object] = {}
     for kind in ("plate", "sleeve", "sphere"):
-        samples = {"baseline": [], "premesh": []}
-        cases = []
+        samples: dict[str, list[float]] = {"baseline": [], "premesh": []}
+        cases: list[dict[str, object]] = []
         for iteration in range(7):
-            results = {}
+            results: dict[str, tuple[np.ndarray, np.ndarray, list[dict[str, Any] | None]]] = {}
             order = ("baseline", "premesh") if iteration % 2 == 0 else ("premesh", "baseline")
             for name in order:
                 shape, bindings = shape_and_bindings(kind)
