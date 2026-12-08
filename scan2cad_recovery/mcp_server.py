@@ -4313,7 +4313,10 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
                 "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
                 "project_id": project_id,
             }
-        return {"status": "API_CONTROL_FAILED", **_redact(status_response, token)}
+        return {
+            "status": "API_CONTROL_FAILED",
+            **cast(dict[str, Any], _redact(status_response, token)),
+        }
     status_body = status_response.get("body") if isinstance(status_response, dict) else None
     if not isinstance(status_body, dict):
         return {"status": "PROJECT_OR_WORKFLOW_NOT_FOUND", "project_id": project_id}
@@ -4335,7 +4338,7 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
         return {
             "status": "API_CONTROL_FAILED",
             "project_id": project_id,
-            **_redact(response, token),
+            **cast(dict[str, Any], _redact(response, token)),
         }
     body = response.get("body") if isinstance(response, dict) else None
     if not isinstance(body, dict):
@@ -4343,7 +4346,7 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
     body = cast(dict[str, Any], body)
     if body.get("id") != workflow_id or not body.get("status"):
         return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
-    return {**_redact(body, token), "project_id": project_id}
+    return {**cast(dict[str, Any], _redact(body, token)), "project_id": project_id}
 
 
 def _set_workflow_status(
@@ -5089,11 +5092,11 @@ def _scan_to_cad_impl(
     imported = None
     calibration = None
     multiscan_provenance = None
-    resume_answers = {}
-    resume_answer = None
+    resume_answers: dict[str, dict[str, Any]] = {}
+    resume_answer: dict[str, Any] | None = None
     resume_question_id = ""
-    user_assertions = {}
-    review_constraints = []
+    user_assertions: dict[str, Any] = {}
+    review_constraints: list[dict[str, Any]] = []
     resume_asset_sha256 = ""
     if project_id:
         if expected_revision is None:
@@ -5241,7 +5244,7 @@ def _scan_to_cad_impl(
             }
         imported = scan_import(input_path)
         if imported.get("status") != "IMPORTED":
-            return imported
+            return cast(dict[str, Any], imported)
         project_id = imported["project_id"]
         asset_id = imported["asset_id"]
         expected_revision = imported["revision"]
@@ -5402,10 +5405,8 @@ def _scan_to_cad_impl(
             source_path.write_bytes(verified_source)
             stage = Path(tmp) / "out"
             if resume_answer and resume_answer["intent"] == "INTENTIONAL_OPEN_BOUNDARY":
-                from scan2cad_recovery.general_reconstruction import (
-                    GeneralReconstructionError,
-                    prepare_open_surface_draft,
-                )
+                from scan2cad_recovery.general_reconstruction import prepare_open_surface_draft
+                from scan2cad_recovery.reconstruction.errors import GeneralReconstructionError
 
                 try:
                     open_surface = prepare_open_surface_draft(
@@ -5442,10 +5443,10 @@ def _scan_to_cad_impl(
                 if exc.name != "torch":
                     raise
                 from scan2cad_recovery.general_reconstruction import (
-                    GeneralReconstructionError,
                     prepare_open_surface_draft,
                     reconstruct_arbitrary_scan,
                 )
+                from scan2cad_recovery.reconstruction.errors import GeneralReconstructionError
 
                 stage = Path(tmp) / "cpu-fallback"
                 execution_fallback = {
@@ -5500,10 +5501,8 @@ def _scan_to_cad_impl(
                         "execution": execution_fallback,
                     }
             if result.get("status") == "OPEN_SURFACE":
-                from scan2cad_recovery.general_reconstruction import (
-                    prepare_open_surface_draft,
-                    GeneralReconstructionError,
-                )
+                from scan2cad_recovery.general_reconstruction import prepare_open_surface_draft
+                from scan2cad_recovery.reconstruction.errors import GeneralReconstructionError
 
                 try:
                     stage = Path(tmp) / "open-draft"
@@ -5539,8 +5538,10 @@ def _scan_to_cad_impl(
                     project = c.execute(
                         "SELECT revision FROM projects WHERE id=?", (project_id,)
                     ).fetchone()
-                    current_revision = int(project["revision"]) if project else None
-                if current_revision != expected_revision:
+                    candidate_revision: int | None = (
+                        int(project["revision"]) if project else None
+                    )
+                if candidate_revision != expected_revision:
                     if workflow_id and _attempt_token:
                         _fail_claimed_scan_to_cad_attempt(
                             store,
@@ -5553,7 +5554,7 @@ def _scan_to_cad_impl(
                         "status": "STALE_REVISION",
                         "project_id": project_id,
                         "expected_revision": expected_revision,
-                        "current_revision": current_revision,
+                        "current_revision": candidate_revision,
                     }
                 if result["status"] == "REVIEW_REQUIRED":
                     if workflow_id:
@@ -5573,10 +5574,10 @@ def _scan_to_cad_impl(
                             project_row = c.execute(
                                 "SELECT revision FROM projects WHERE id=?", (project_id,)
                             ).fetchone()
-                            current_revision = (
+                            candidate_revision = (
                                 int(project_row["revision"]) if project_row else None
                             )
-                            if current_revision != expected_revision:
+                            if candidate_revision != expected_revision and _attempt_token is not None:
                                 _fail_claimed_scan_to_cad_attempt(
                                     store,
                                     project_id,
@@ -5589,7 +5590,7 @@ def _scan_to_cad_impl(
                                     "status": "STALE_REVISION",
                                     "project_id": project_id,
                                     "expected_revision": expected_revision,
-                                    "current_revision": current_revision,
+                                    "current_revision": candidate_revision,
                                 }
                             workflow_row = c.execute(
                                 "SELECT payload FROM workflows WHERE id=? AND project_id=? "
@@ -5733,8 +5734,20 @@ def _scan_to_cad_impl(
                     "asset_id": asset_id,
                     "candidate_id": candidate_id,
                 }
-            candidate_validation = json.loads(blobs["validation.json"])
-            candidate_cad_ir = json.loads(blobs["model.cad.json"])
+            validation_blob = blobs["validation.json"]
+            cad_ir_blob = blobs["model.cad.json"]
+            step_blob = blobs["model.step"]
+            if not isinstance(validation_blob, bytes) or not isinstance(
+                cad_ir_blob, bytes
+            ) or not isinstance(step_blob, Path):
+                return {
+                    "status": "BUILD_INCOMPLETE",
+                    "project_id": project_id,
+                    "asset_id": asset_id,
+                    "candidate_id": candidate_id,
+                }
+            candidate_validation = json.loads(validation_blob)
+            candidate_cad_ir = json.loads(cad_ir_blob)
             if user_assertions:
                 candidate_validation["user_assertions"] = user_assertions
             if review_constraints:
@@ -5770,7 +5783,7 @@ def _scan_to_cad_impl(
                 source_asset_id=asset_id,
                 source_sha256=asset["sha256"],
                 candidate_id=candidate_id,
-                candidate_sha256=file_sha256(blobs["model.step"]).hex(),
+                candidate_sha256=file_sha256(step_blob).hex(),
                 reported_surface=reported_surface,
             )
 
@@ -6358,6 +6371,12 @@ def _deduplicate_review_mesh(
     )
 
 
+class _BestEffortMeshReview(ValueError):
+    def __init__(self, result: dict[str, Any]) -> None:
+        super().__init__("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+        self.best_effort = result
+
+
 def _manual_fixture_mesh_review(
     store: Store,
     project_id: str,
@@ -6453,15 +6472,11 @@ def _manual_fixture_mesh_review(
             excluded_regions=payload.get("excluded_regions", []),
         )
         if prepared.get("quality_review"):
-            quality_error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
-            quality_error.best_effort = prepared
-            raise quality_error
+            raise _BestEffortMeshReview(prepared)
     except ValueError as exc:
-        best_effort = getattr(exc, "best_effort", None)
-        if str(exc) != "SIMPLIFICATION_DEVIATION_TOO_HIGH" or not isinstance(
-            best_effort, dict
-        ):
+        if not isinstance(exc, _BestEffortMeshReview):
             raise
+        best_effort = exc.best_effort
         preview_vertices = np.asarray(best_effort.get("vertices"), dtype=np.float64)
         preview_faces = np.asarray(best_effort.get("faces"), dtype=np.int64)
         deviation = best_effort.get("deviation")
