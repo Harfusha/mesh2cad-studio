@@ -20,7 +20,7 @@ import numpy as np
 from scan2cad_recovery import importers
 
 
-def child(path: Path, dll: Path, native: bool):
+def child(path: Path, dll: Path, native: bool) -> None:
     sampler = importers._sample_binary_stl
     if not native:
         source = inspect.getsource(sampler)
@@ -38,7 +38,10 @@ def child(path: Path, dll: Path, native: bool):
         from scan2cad_recovery import rust_geometry
 
         rust_geometry._find_rust_library = lambda: dll
-    points, faces = sampler(path, with_face_indices=True)
+    result = sampler(path, with_face_indices=True)
+    if result is None:
+        raise RuntimeError(f"STL sampler rejected benchmark input: {path}")
+    points, faces = result
     elapsed = time.perf_counter() - start
     if native and not (
         rust_geometry._RUST_LIB
@@ -49,7 +52,7 @@ def child(path: Path, dll: Path, native: bool):
     print(json.dumps({"seconds": elapsed, "digest": digest}))
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--output", type=Path)
@@ -80,8 +83,8 @@ def main():
                 + body * (n // count)
                 + body[: 50 * (n % count)]
             )
-            runs = [[], []]
-            hashes = set()
+            runs: list[list[float]] = [[], []]
+            hashes: set[str] = set()
             for i in range(args.repeats):
                 for j in (0, 1) if i % 2 == 0 else (1, 0):
                     command = [
