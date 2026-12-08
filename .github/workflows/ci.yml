@@ -58,6 +58,9 @@ jobs:
       - name: Check undefined Python names
         if: matrix.suite == 'non-browser'
         run: uv run --locked ruff check . --output-format concise
+      - name: Check strict API orchestration types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scan2cad_recovery/api.py
       - name: Check strict scan unit normalization types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scan2cad_recovery/scan_units.py
