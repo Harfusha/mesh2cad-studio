@@ -8,6 +8,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
 
@@ -35,54 +36,61 @@ def cube_surface(samples: int = 24) -> tuple[np.ndarray, np.ndarray]:
 
 def main() -> None:
     points, normals = cube_surface()
-    native_group = surface_backends.qef_edge_cell_groups_rust
-    native_grouped_qef = surface_backends.qef_cell_grouped_rust
-    native_faces = surface_backends.qef_dual_contouring_faces_rust
+    native_group = getattr(surface_backends, "qef_edge_cell_groups_rust")
+    native_grouped_qef = getattr(surface_backends, "qef_cell_grouped_rust")
+    native_faces = getattr(surface_backends, "qef_dual_contouring_faces_rust")
     edge_count = 0
 
-    def count_edges(coords, axes, resolution):
+    def count_edges(
+        coords: np.ndarray, axes: np.ndarray, resolution: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         nonlocal edge_count
         edge_count = len(coords)
-        return native_group(coords, axes, resolution)
+        return cast(
+            tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+            native_group(coords, axes, resolution),
+        )
 
-    surface_backends.qef_edge_cell_groups_rust = count_edges
+    setattr(surface_backends, "qef_edge_cell_groups_rust", count_edges)
     try:
         native_mesh = surface_backends.run_qef_dual_contouring(points, normals, resolution=32)
     finally:
-        surface_backends.qef_edge_cell_groups_rust = native_group
+        setattr(surface_backends, "qef_edge_cell_groups_rust", native_group)
 
-    surface_backends.qef_edge_cell_groups_rust = lambda *_: None
+    def no_native(*_: Any) -> None:
+        return None
+
+    setattr(surface_backends, "qef_edge_cell_groups_rust", no_native)
     try:
         fallback_mesh = surface_backends.run_qef_dual_contouring(points, normals, resolution=32)
     finally:
-        surface_backends.qef_edge_cell_groups_rust = native_group
+        setattr(surface_backends, "qef_edge_cell_groups_rust", native_group)
     np.testing.assert_array_equal(native_mesh.vertices, fallback_mesh.vertices)
     np.testing.assert_array_equal(native_mesh.faces, fallback_mesh.faces)
 
     modes = {
-        "python_fallback": (lambda *_: None, lambda *_: None, lambda *_: None),
-        "rust_group_python_qef_faces": (native_group, lambda *_: None, lambda *_: None),
-        "rust_group_batch_qef_rust_faces": (native_group, lambda *_: None, native_faces),
+        "python_fallback": (no_native, no_native, no_native),
+        "rust_group_python_qef_faces": (native_group, no_native, no_native),
+        "rust_group_batch_qef_rust_faces": (native_group, no_native, native_faces),
         "rust_full": (native_group, native_grouped_qef, native_faces),
     }
-    timings = {name: [] for name in modes}
+    timings: dict[str, list[float]] = {name: [] for name in modes}
     for run in range(7):
         names = list(modes)
         names = names[run % len(names) :] + names[: run % len(names)]
         for name in names:
-            (
-                surface_backends.qef_edge_cell_groups_rust,
-                surface_backends.qef_cell_grouped_rust,
-                surface_backends.qef_dual_contouring_faces_rust,
-            ) = modes[name]
+            edge_group, grouped_qef, face_emission = modes[name]
+            setattr(surface_backends, "qef_edge_cell_groups_rust", edge_group)
+            setattr(surface_backends, "qef_cell_grouped_rust", grouped_qef)
+            setattr(surface_backends, "qef_dual_contouring_faces_rust", face_emission)
             try:
                 start = time.perf_counter()
                 mesh = surface_backends.run_qef_dual_contouring(points, normals, resolution=32)
                 timings[name].append((time.perf_counter() - start) * 1000)
             finally:
-                surface_backends.qef_edge_cell_groups_rust = native_group
-                surface_backends.qef_cell_grouped_rust = native_grouped_qef
-                surface_backends.qef_dual_contouring_faces_rust = native_faces
+                setattr(surface_backends, "qef_edge_cell_groups_rust", native_group)
+                setattr(surface_backends, "qef_cell_grouped_rust", native_grouped_qef)
+                setattr(surface_backends, "qef_dual_contouring_faces_rust", native_faces)
             np.testing.assert_array_equal(mesh.vertices, native_mesh.vertices)
             np.testing.assert_array_equal(mesh.faces, native_mesh.faces)
 

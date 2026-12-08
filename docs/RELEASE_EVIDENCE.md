@@ -1980,6 +1980,17 @@ On local `master` after `eea3b47`, `scripts/benchmark_qef_grid_workers.py` recei
 
 This is static typing verification only. No timing or optimization result is claimed.
 
+## QEF topology harness added to strict mypy — 2026-12-08
+
+On local `master` after `fb86529`, `scripts/benchmark_qef_edge_grouping_e2e.py` received strict annotations for its geometry helper, callback, and timing samples. Dynamic Rust hooks are fetched with `getattr` and restored with `setattr`, keeping the runtime monkeypatch behavior while making its boundary explicit. The report-writing benchmark was not executed.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/benchmark_qef_edge_grouping_e2e.py`: passed.
+- Exact CI Mypy command: passed **230 source files**, up from 229.
+- `uv run --locked --no-sync ruff check scripts/benchmark_qef_edge_grouping_e2e.py`: passed.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_qef_edge_grouping_rust.py tests/test_qef_grid_workers.py tests/test_qef_topology_validation.py`: **13 passed**, one upstream warning.
+
+These are static typing and existing geometry-regression checks; no timing or optimization result is claimed.
+
 ## General reconstruction added to strict mypy — 2026-12-08 — `d7f55fb`
 
 On source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` (Windows, Python 3.11), `general_reconstruction.py` now has a dedicated strict mypy check in non-browser CI. Dynamic trimesh/CadQuery boundaries and reconstruction callbacks are typed, with runtime guards only where optional checkpoint values require safe narrowing. Geometry and export algorithms remain unchanged. The first focused run exposed an uninitialized per-run planar-patch cache; it was initialized before either fresh-input or checkpoint processing, then the suite was rerun on this source revision.
