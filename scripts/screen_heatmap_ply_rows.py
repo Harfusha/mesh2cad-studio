@@ -9,13 +9,14 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from scan2cad_recovery import heatmap_generator, importers
 
 
-def main():
+def main() -> None:
     code = inspect.getsource(heatmap_generator.HeatmapGenerator.generate_heatmap)
     old = '''            for i in range(n):
                 lines.append(
@@ -36,8 +37,8 @@ def main():
     generator = heatmap_generator.HeatmapGenerator()
     points = importers.load_scan(Path('fixtures/real_scans/bunny.ply'), 'ply')
     reference = points[::20]
-    samples = {'baseline': [], 'candidate': []}
-    expected = None
+    samples: dict[str, list[float]] = {'baseline': [], 'candidate': []}
+    expected: tuple[dict[str, Any], bytes] | None = None
     with tempfile.TemporaryDirectory(prefix='scan2cad-heatmap-ply-') as temp:
         for iteration in range(7):
             for mode in (('baseline', 'candidate') if iteration % 2 == 0 else ('candidate', 'baseline')):
@@ -52,6 +53,8 @@ def main():
                 if expected is not None:
                     assert expected == actual
                 expected = actual
+    if expected is None:
+        raise RuntimeError("No heatmap exports were produced")
     print(json.dumps({'points': len(points), 'ply_sha256': hashlib.sha256(expected[1]).hexdigest(),
                       'parity': True, 'samples_ms': samples,
                       'median_ms': {k: statistics.median(v) for k, v in samples.items()}}, indent=2))
