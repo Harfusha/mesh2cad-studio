@@ -12,6 +12,7 @@ import math
 from typing import Any
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 from scipy.spatial import cKDTree
 from . import rust_geometry
 from .scan_units import normalize_scan_points
@@ -806,7 +807,7 @@ def review_fixture_mesh_faces(
     }
 
 
-def suggest_manual_fixture_cut(points):
+def suggest_manual_fixture_cut(points: ArrayLike) -> dict[str, Any]:
     """Suggest a uniquely supported thickened end; never classify it as fixture."""
     cloud = _points(points, "scan", minimum=200)
     center = cloud.mean(axis=0)
@@ -914,8 +915,15 @@ def suggest_manual_fixture_cut(points):
 
 
 def propose_manual_fixture_cut(
-    vertices, faces, *, point, normal, removed_side, margin=0.0, excluded_regions=None
-):
+    vertices: ArrayLike,
+    faces: ArrayLike,
+    *,
+    point: ArrayLike,
+    normal: ArrayLike,
+    removed_side: str,
+    margin: float = 0.0,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Preview a user-defined half-space cut without classifying it as fixture.
 
     Triangles touching the boundary or a protected region are retained. The
@@ -996,8 +1004,13 @@ def propose_manual_fixture_cut(
 
 
 def apply_fixture_mesh_review(
-    vertices, faces, proposal, *, selected_faces, excluded_regions=None
-):
+    vertices: ArrayLike,
+    faces: ArrayLike,
+    proposal: dict[str, Any],
+    *,
+    selected_faces: ArrayLike,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Return a derived open mesh from explicitly selected review faces.
 
     A face touching a protected sphere is retained as a whole. This operation
@@ -1095,7 +1108,9 @@ def apply_fixture_mesh_review(
     }
 
 
-def protected_mesh_face_mask(triangles, regions):
+def protected_mesh_face_mask(
+    triangles: ArrayLike, regions: Any
+) -> NDArray[np.bool_]:
     """Conservatively protect whole triangles that touch a protected sphere."""
     from trimesh.triangles import closest_point
 
@@ -1212,15 +1227,15 @@ def _closest_surface_distances(
 
 
 def prepare_reviewed_mesh(
-    vertices,
-    faces,
+    vertices: ArrayLike,
+    faces: ArrayLike,
     *,
-    max_faces=25_000,
-    excluded_regions=None,
-    all_vertices_referenced=False,
-    section_planes=None,
-    prefer_gpu_cluster=True,
-):
+    max_faces: int = 25_000,
+    excluded_regions: Any = None,
+    all_vertices_referenced: bool = False,
+    section_planes: Any = None,
+    prefer_gpu_cluster: bool = True,
+) -> dict[str, Any]:
     """Bound CAD complexity without changing protected faces or open boundaries.
 
     Surface distances are sampled estimates, never calibration or certification.
@@ -1605,7 +1620,7 @@ def _validated_protected_regions(regions):
     return result
 
 
-def protected_point_mask(points, regions):
+def protected_point_mask(points: ArrayLike, regions: Any) -> NDArray[np.bool_]:
     """Return points inside bounded user-marked protection spheres."""
     exclusions = _validated_protected_regions(regions)
     cloud = _points(points, "scan")
@@ -1978,16 +1993,16 @@ def propose_mirror_mesh(
 
 
 def validate_mirror_against_original(
-    original_vertices,
-    original_faces,
-    reduced_vertices,
-    reduced_faces,
-    added_triangles,
+    original_vertices: ArrayLike,
+    original_faces: ArrayLike,
+    reduced_vertices: ArrayLike,
+    reduced_faces: ArrayLike,
+    added_triangles: ArrayLike,
     *,
-    plane_point,
-    plane_normal,
-    excluded_regions=None,
-):
+    plane_point: ArrayLike,
+    plane_normal: ArrayLike,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Reject additions overlapping the original and estimate original-surface support.
 
     The support search samples triangle vertices/centres and is not exhaustive;
@@ -2526,15 +2541,15 @@ def propose_cross_consensus(
 
 
 def propose_cross_mesh(
-    vertices,
-    faces,
+    vertices: ArrayLike,
+    faces: ArrayLike,
     *,
-    cross_origin,
-    normal_u,
-    normal_v,
-    tolerance,
-    excluded_regions=None,
-):
+    cross_origin: ArrayLike,
+    normal_u: ArrayLike,
+    normal_v: ArrayLike,
+    tolerance: float,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Preview missing triangles supported by three mutually matching quadrants.
 
     This evidence does not establish a missing surface or create a candidate.
@@ -2686,15 +2701,15 @@ def propose_cross_mesh(
 
 
 def validate_cross_against_original(
-    original_vertices,
-    original_faces,
-    reduced_vertices,
-    reduced_faces,
-    added_triangles,
-    source_face_indices,
+    original_vertices: ArrayLike,
+    original_faces: ArrayLike,
+    reduced_vertices: ArrayLike,
+    reduced_faces: ArrayLike,
+    added_triangles: ArrayLike,
+    source_face_indices: ArrayLike,
     *,
-    excluded_regions=None,
-):
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Reject unsupported sources and possible overlap with the original mesh.
 
     The support check uses a bounded nearest-face search. A miss remains
@@ -2786,8 +2801,14 @@ def validate_cross_against_original(
 
 
 def propose_rotational_mesh(
-    vertices, faces, *, axis_origin, axis_direction, tolerance, excluded_regions=None
-):
+    vertices: ArrayLike,
+    faces: ArrayLike,
+    *,
+    axis_origin: ArrayLike,
+    axis_direction: ArrayLike,
+    tolerance: float,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Find missing faces supported by three rotated, independently matching faces.
 
     This is a conservative preview only; unsupported or ambiguous faces remain unknown.
@@ -3612,7 +3633,9 @@ def propose_curvature_adaptive_downsample(
     }
 
 
-def propose_crop_box(points, *, min_bounds, max_bounds):
+def propose_crop_box(
+    points: ArrayLike, *, min_bounds: ArrayLike, max_bounds: ArrayLike
+) -> dict[str, Any]:
     """Propose bounding box spatial crop for point clouds and meshes."""
     pts = _points(points, "points", minimum=4)
     min_b = np.asarray(min_bounds, dtype=np.float64)

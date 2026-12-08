@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse, hashlib, json, math, os, secrets, sqlite3, sys
 import logging
 from collections.abc import Callable
-from typing import Any, Never, ParamSpec, TypeVar, cast
+from typing import Any, Literal, Never, ParamSpec, TypeVar, cast, overload
 import tempfile, subprocess
 from pathlib import Path
 import numpy as np
@@ -6072,6 +6072,26 @@ def scan_to_cad(
                 _release_scan_to_cad_attempt(store, project_id, workflow_id, token)
         finally:
             lock.release()
+
+
+@overload
+def _cleaning_asset(
+    store: Store,
+    project_id: str,
+    asset_id: str,
+    *,
+    require_calibration: Literal[True] = True,
+) -> tuple[dict[str, Any], float, NDArray[np.float64]]: ...
+
+
+@overload
+def _cleaning_asset(
+    store: Store,
+    project_id: str,
+    asset_id: str,
+    *,
+    require_calibration: Literal[False],
+) -> tuple[dict[str, Any], float | None, NDArray[np.float64]]: ...
 
 
 def _cleaning_asset(
