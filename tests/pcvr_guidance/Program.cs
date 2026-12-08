@@ -66,6 +66,19 @@ Check(QuestGuidedWorkflow.CanControlJob("SMART_GPU_RECONSTRUCTION", "INTERRUPTED
 Check(!QuestGuidedWorkflow.CanControlJob("REVERSE_ENGINEERING", "INTERRUPTED", "resume"), "Generic job resume follows its API contract");
 Check(!QuestGuidedWorkflow.CanControlJob("SMART_GPU_RECONSTRUCTION", "CANCEL_REQUESTED", "cancel"), "Stop requests cannot be sent repeatedly");
 Check(!QuestGuidedWorkflow.CanControlJob("REVERSE_ENGINEERING", null, "cancel"), "Missing jobs are not actionable");
+Check(!QuestGuidedWorkflow.CanControlJob("ADAPTIVE_RECONSTRUCTION", "RUNNING", "pause"), "Adaptive pause is not exposed without an API route");
+Check(QuestGuidedWorkflow.CanControlJob("ADAPTIVE_RECONSTRUCTION", "PAUSED", "resume"), "Adaptive resume is available from the project-scoped route");
+Check(QuestGuidedWorkflow.CanControlJob("ADAPTIVE_RECONSTRUCTION", "INTERRUPTED", "resume"), "Interrupted adaptive workflow can resume from its checkpoint");
+Check(!QuestGuidedWorkflow.CanControlJob("ADAPTIVE_RECONSTRUCTION", "RUNNING", "cancel"), "Adaptive cancel is not exposed without an API route");
+Check(!QuestGuidedWorkflow.CanControlJob("DESIGN_AROUND", "RUNNING", "pause", true), "Mode-selected adaptive jobs hide unsupported pause");
+Check(QuestGuidedWorkflow.WorkflowActionPath("project/1", "wf/1", "DESIGN_AROUND", "resume", true) ==
+    "/api/v1/projects/project%2F1/workflows/wf%2F1/resume", "Adaptive resume is project-scoped and escapes IDs");
+Check(QuestGuidedWorkflow.WorkflowActionPath("project/1", "wf/1", "REVERSE_ENGINEERING", "cancel") ==
+    "/api/v1/workflows/wf%2F1/cancel", "Ordinary workflow lifecycle keeps generic route");
+bool adaptivePauseRejected = false;
+try { QuestGuidedWorkflow.WorkflowActionPath("project", "wf", "DESIGN_AROUND", "pause", true); }
+catch (ArgumentException) { adaptivePauseRejected = true; }
+Check(adaptivePauseRejected, "Unsupported adaptive action cannot create a generic route");
 Check(QuestGuidedWorkflow.JobStatusKey("AN_UNKNOWN_STATE") == "job_unknown", "Unknown job state stays readable without making up progress");
 Check(QuestGuidedWorkflow.JobStatusKey(null) == "job_unknown", "Missing job state stays readable without inventing progress");
 

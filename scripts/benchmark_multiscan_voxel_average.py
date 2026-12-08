@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import inspect
 import json
 import os
@@ -15,10 +16,10 @@ from typing import cast
 import numpy as np
 import scan2cad_recovery.multiscan_workflow as workflow
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
     original_native = cast(
         Callable[[np.ndarray, float], np.ndarray | None],
         getattr(workflow, "voxel_downsample_rust"),
@@ -75,10 +76,15 @@ def main() -> None:
             "Synthetic point clouds on one host, CPU path only; real inputs and CUDA behavior unmeasured."
         ],
     }
-    output = ROOT / "docs/superpowers/evidence/multiscan-voxel-average-2026-11-30.json"
-    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     setattr(workflow, "voxel_downsample_rust", original_native)
-    print(json.dumps(report, indent=2))
+    _emit_report(json.dumps(report, indent=2), args.output)
+
+
+def _emit_report(encoded: str, output: Path | None) -> None:
+    print(encoded)
+    if output is not None:
+        output.write_text(encoded + "\n", encoding="utf-8")
+        print(f"Evidence: {output}")
 
 
 if __name__ == "__main__":

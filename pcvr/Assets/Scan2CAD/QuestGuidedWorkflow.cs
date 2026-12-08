@@ -53,9 +53,11 @@ namespace Scan2CAD.PCVR
         }
 
         // Mirrors the local workflow API; backend validation remains authoritative.
-        public static bool CanControlJob(string type, string? status, string action)
+        public static bool CanControlJob(string type, string? status, string action, bool adaptive = false)
         {
             if (string.IsNullOrEmpty(status)) return false;
+            if (adaptive || type == "ADAPTIVE_RECONSTRUCTION")
+                return action == "resume" && (status is "PAUSED" or "INTERRUPTED");
             if (action == "pause") return status == "RUNNING";
             if (action == "resume") return status == "PAUSED" ||
                 (type == "SMART_GPU_RECONSTRUCTION" && status == "INTERRUPTED");
@@ -63,6 +65,21 @@ namespace Scan2CAD.PCVR
             if (type == "SMART_GPU_RECONSTRUCTION")
                 return status == "QUEUED" || status == "RUNNING" || status == "PAUSE_REQUESTED" || status == "PAUSED" || status == "INTERRUPTED";
             return status != "COMPLETED" && status != "FAILED_TERMINAL" && status != "CANCELLED";
+        }
+
+        public static string WorkflowActionPath(
+            string projectId, string workflowId, string type, string action, bool adaptive = false)
+        {
+            bool isAdaptive = adaptive || type == "ADAPTIVE_RECONSTRUCTION";
+            if (isAdaptive)
+            {
+                if (action != "resume") throw new ArgumentException("Adaptive workflow action is unsupported.", nameof(action));
+                return "/api/v1/projects/" + Uri.EscapeDataString(projectId) +
+                    "/workflows/" + Uri.EscapeDataString(workflowId) + "/resume";
+            }
+            if (action != "pause" && action != "resume" && action != "cancel")
+                throw new ArgumentException("Workflow action is unsupported.", nameof(action));
+            return "/api/v1/workflows/" + Uri.EscapeDataString(workflowId) + "/" + action;
         }
 
         public static string JobStatusKey(string? status) => status switch

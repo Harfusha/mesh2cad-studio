@@ -3459,3 +3459,18 @@ The cKDTree worker screen ran against the tracked Bunny fixture. The query point
 - `uv run --locked python scripts/screen_multiscan_query_workers.py`: **12 paired samples per worker setting**, exact distance and nearest-index parity. Windows/Python 3.11.9, NumPy 2.4.6, SciPy 1.17.1, 16 logical CPUs. Fixture SHA-256 `f2f563320bfc6f7ee98be952fb84de6f7019c6bd4009c31253db090820117111`.
 - Median/p95: one worker **0.852/1.105 ms**; two **1.093/1.806 ms**; four **1.685/3.033 ms**; all workers **6.720/14.648 ms**. Parallel worker counts were slower in this capped workload; retain one worker.
 - Single-host, 1,200-point query screen only. It does not prove full-registration or broader scan performance. No Rust change follows from this measurement.
+
+## PCVR adaptive workflow lifecycle routing — 2026-12-09 — working tree based on `820d37e`
+
+The VR catalog now returns an explicit adaptive flag based on workflow type or persisted `mode`. PCVR disables adaptive pause/cancel, routes paused or interrupted adaptive resume through the project-scoped endpoint, and retains generic lifecycle routes for ordinary workflows. Adaptive pause/cancel remain unsupported by the API.
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_quest_workspace.py tests/test_pcvr_static_contracts.py tests/test_workflow_lifecycle_contract.py::test_rest_lifecycle_rejects_adaptive_workflows_without_mutation tests/test_workflow_lifecycle_contract.py::test_rest_generic_resume_rejects_adaptive_without_mutation`: **103 passed**, one upstream Starlette/httpx warning.
+- `uv run --locked mypy --strict scan2cad_recovery/quest_workspace_api.py`: **passed**. `ruff check` on the changed Python source and tests: **passed**.
+- `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj`: **passed**, 198 production guidance/locale assertions, including adaptive control gating and escaped project-scoped route selection.
+- The broader `uv run --locked mypy --strict scan2cad_recovery` run reports four errors in the separately dirty `scan2cad_recovery/server.py` at lines 17, 27, 86 and 111. This slice did not modify that file. No Unity build, PCVR player, Quest runtime or physical test was run.
+
+## Multiscan voxel-average CPU screen — 2026-12-09 — working tree based on `820d37e`
+
+The paired synthetic CPU screen ran 11 measurements per backend with exact point and metadata parity. Median baseline/optimized times were 71.930/62.614 ms at 10k points per view (1.149×), 454.492/423.868 ms at 50k (1.072×), and 1.019/0.952 s at 100k (1.070×). This is one Windows host and a two-view synthetic workload; it does not establish real-scan or CUDA performance, and does not justify another Rust kernel.
+
+`scripts/benchmark_multiscan_voxel_average.py` now writes the reproducible report to stdout by default; `--output <path>` opts into a file. The run did not create or commit a generated report. The focused output-contract test covers both modes.

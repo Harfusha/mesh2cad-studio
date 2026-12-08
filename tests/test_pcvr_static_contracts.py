@@ -248,6 +248,13 @@ def test_workspace_has_independent_inspection_and_capture_transforms():
     assert "lastCapturedRightTimestampUs" in bridge
 
 
+def test_adaptive_workflow_controls_use_project_scoped_resume_route():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    assert "public bool adaptive;" in workspace
+    assert "SelectedWorkflow.adaptive" in workspace
+    assert "QuestGuidedWorkflow.WorkflowActionPath(" in workspace
+
+
 def test_unity_manifest_and_generated_scene_path_are_consistent():
     manifest = json.loads(
         (ROOT / "pcvr" / "Packages" / "manifest.json").read_text("utf-8")

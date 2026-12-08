@@ -86,6 +86,7 @@ namespace Scan2CAD.PCVR
         [Serializable] private sealed class WorkflowItem
         {
             public string workflow_id, type, status, step, asset_id, result_candidate_id;
+            public bool adaptive;
         }
         [Serializable] private sealed class Catalog
         {
@@ -354,7 +355,8 @@ namespace Scan2CAD.PCVR
             cancelArmedWorkflow == SelectedWorkflow.workflow_id && Time.unscaledTime <= cancelArmedUntil;
         public bool CanControlSelectedJob(string action) => IsInspectionMode && !IsBusy &&
             bridge != null && !bridge.IsGuidedOperationRunning && !Readiness.ReviewPending &&
-            SelectedWorkflow != null && QuestGuidedWorkflow.CanControlJob(SelectedWorkflow.type, SelectedWorkflow.status, action);
+            SelectedWorkflow != null && QuestGuidedWorkflow.CanControlJob(
+                SelectedWorkflow.type, SelectedWorkflow.status, action, SelectedWorkflow.adaptive);
         public string? ModeChangeBlockedReason => QuestGuidedWorkflow.ModeBlockedReason(Readiness);
         public bool CanChangeMode => ModeChangeBlockedReason == null;
         private static bool IsUnfinishedReconstruction(string state) =>
@@ -1320,10 +1322,10 @@ namespace Scan2CAD.PCVR
         private void ChangeWorkflow(string action)
         {
             if (!CanControlSelectedJob(action)) return;
-            string id = catalog.workflows[Mathf.Clamp(
-                selectedWorkflowIndex, 0, catalog.workflows.Length - 1)].workflow_id;
-            StartCoroutine(Post(
-                "/api/v1/workflows/" + Uri.EscapeDataString(id) + "/" + action, "{}"));
+            WorkflowItem selected = SelectedWorkflow;
+            string path = QuestGuidedWorkflow.WorkflowActionPath(
+                bridge.ProjectId, selected.workflow_id, selected.type, action, selected.adaptive);
+            StartCoroutine(Post(path, "{}"));
         }
 
         [Serializable] private sealed class SupplementResult { public string asset_id, status; }

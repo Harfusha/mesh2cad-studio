@@ -296,6 +296,10 @@ def register_quest_workspace_routes(
                     )
             workflow_rows = c.execute(
                 "SELECT id,type,status,current_step, "
+                "CASE WHEN type='ADAPTIVE_RECONSTRUCTION' THEN 1 "
+                "WHEN json_valid(payload) THEN CASE "
+                "WHEN json_extract(payload,'$.mode')='ADAPTIVE_RECONSTRUCTION' THEN 1 ELSE 0 END "
+                "ELSE 0 END AS adaptive, "
                 "CASE WHEN type='SMART_GPU_RECONSTRUCTION' AND json_valid(payload) "
                 "THEN json_extract(payload,'$.asset_id') END AS asset_id, "
                 "CASE WHEN type='SMART_GPU_RECONSTRUCTION' AND status='COMPLETED' AND json_valid(payload) "
@@ -345,6 +349,7 @@ def register_quest_workspace_routes(
                     "type": x["type"][:80],
                     "status": x["status"][:80],
                     "step": (x["current_step"] or "")[:80],
+                    "adaptive": bool(x["adaptive"]),
                     **(
                         {
                             "asset_id": x["asset_id"],

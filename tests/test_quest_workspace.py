@@ -5,12 +5,14 @@ bounded, authenticated, non-mutating workspace operations.
 """
 from __future__ import annotations
 
+import json
 import math
 import numpy as np
 import pytest
 
 from test_quest_capture import _project
 from scan2cad_recovery.quest_workspace_api import pack_vr_preview
+from scan2cad_recovery.store import Store, utc
 
 pytestmark = pytest.mark.integration
 
@@ -117,6 +119,33 @@ def test_vr_catalog_returns_current_sources_workflows_and_revision(fixture_clien
     assert len(result["xyz_vertices"]) == 3 * result["vertex_count"]
     assert len(result["triangle_indices"]) == 3 * result["triangle_count"]
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_vr_catalog_marks_adaptive_workflows_including_mode_selected_types(fixture_client):
+    client, data_dir = fixture_client
+    pid = client.post("/api/v1/projects", json={"name": "Adaptive controls"}).json()["id"]
+    now = utc()
+    rows = (
+        ("wf-adaptive-type", "ADAPTIVE_RECONSTRUCTION", {"mode": "ADAPTIVE_RECONSTRUCTION"}),
+        ("wf-adaptive-mode", "DESIGN_AROUND", {"mode": "ADAPTIVE_RECONSTRUCTION"}),
+        ("wf-ordinary", "REVERSE_ENGINEERING", {"parameters": {}}),
+    )
+    with Store(data_dir).transaction() as connection:
+        for workflow_id, workflow_type, payload in rows:
+            connection.execute(
+                "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (workflow_id, pid, workflow_type, "INTERRUPTED", "RESUME", json.dumps(payload), now, now),
+            )
+
+    response = client.get(f"/api/v1/projects/{pid}/quest/workspace/catalog")
+    assert response.status_code == 200, response.text
+    adaptive = {item["workflow_id"]: item["adaptive"] for item in response.json()["workflows"]}
+    assert adaptive == {
+        "wf-adaptive-type": True,
+        "wf-adaptive-mode": True,
+        "wf-ordinary": False,
+    }
 
 
 def test_vr_symmetry_reviews_and_persists_each_axis_without_moving_source(fixture_client):
