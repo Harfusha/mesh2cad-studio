@@ -2782,3 +2782,12 @@ On the shared Windows checkout based on `d5dad1ad95085d052ed3afb43801ca73982d7d8
 - CI-equivalent C# command with `DOTNET_CLI_TELEMETRY_OPTOUT=1`: `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release` — **190 production guidance/locale assertions passed**, .NET SDK `10.0.404`. The harness compiles linked production helpers with nullable analysis, .NET analyzers and warnings-as-errors; it does not compile Unity UI or run a player.
 - The checks verify shared stage names/indices, project-bound stage hydration, stale-request guards and localized workflow rules. They do not prove a live desktop/VR session or headset behavior.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Real 500k SMART worker cancellation through MCP — 2026-12-08 — dirty snapshot of `f0fe4c3`
+
+On Windows/Python 3.11.9, the live SMART/OCP worker was exercised against a generated closed torus with 500,000 vertices and 1,000,000 triangles. The checkout was at `f0fe4c34d02f2a11d9d666a637637b936a88d89b` with pre-existing dirty changes, including another owner's `scan2cad_recovery/server.py`; this is not a clean-commit receipt.
+
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_large_reconstruction_cancel.py --basetemp D:\CodexScratch\scan2cad-large-cancel-f0fe4c3`: **2 passed**, one upstream Starlette/httpx deprecation warning, 32.74 s.
+- The test observed the live isolated `smart_solid_worker --build-solid`, canceled through the actual MCP stdio → local API path, waited for the owned worker to exit, and verified `CANCELLED`, exactly one cancellation event, no completion/failure/build event, no candidate artifact, and no leftover worker files. The process handle and test server Job Object constrain cleanup to test-owned processes.
+- Retained test scratch `D:\CodexScratch\scan2cad-large-cancel-f0fe4c3`: **149 files / 75,442,309 bytes**. It was left untouched.
+- This uses synthetic geometry. It does not establish physical-scan performance, concurrent reconstructions, recovery after abrupt server/process loss, physical disk exhaustion or headset/CMM accuracy. Hosted CI was not run.
