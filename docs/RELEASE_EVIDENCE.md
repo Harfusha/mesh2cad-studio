@@ -3250,6 +3250,13 @@ This working-tree slice adds `scripts/benchmark_preview_tree_leafsize.py` to mai
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**297 source files**). `tests/test_feature_aware_preview.py`: **23 passed**, one upstream warning.
 - The benchmark was not run because `crates/scan2cad-geometry-core/target/preview-centroid/release/scan2cad_geometry_core.dll` is absent. Whole-scripts strict Mypy reports **830 errors in 72 files** across 278 checked files; this screen no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Pocket facet-cache screen strict typing — 2026-12-08 — `a056db5`
+
+This working-tree slice adds `scripts/benchmark_pocket_facet_cache.py` to main strict Mypy. It types the dynamically loaded baseline detector, synthetic feature fixtures, samples and benchmark result.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**298 source files**). `tests/test_feature_graph_extended.py`: **9 passed**, one upstream warning.
+- The benchmark was not run because it writes over tracked `docs/superpowers/evidence/pocket-facet-cache-benchmark-2026-11-30.json`. Whole-scripts strict Mypy reports **822 errors in 71 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
