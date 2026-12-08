@@ -3229,6 +3229,13 @@ This working-tree slice adds `scripts/benchmark_ascii_ply_vertices_dispatch.py` 
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**294 source files**). `tests/test_ascii_ply_vertices_rust.py tests/regression/test_ply_intake.py`: **20 passed, 10 skipped**, one upstream warning.
 - The paired benchmark was not run because `crates/scan2cad-geometry-core/target/ascii-ply-vertices/release/scan2cad_geometry_core.dll` is absent. Whole-scripts strict Mypy reports **856 errors in 75 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Multiscan voxel-sampling screen strict typing — 2026-12-08 — `6e46d75`
+
+This working-tree slice adds `scripts/benchmark_multiscan_voxel_sampling.py` to main strict Mypy. It types paired CPU/CUDA callables, timing samples and report fields, with the optional CUDA initialization probe behind an explicit callable boundary.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**295 source files**). `tests/test_multiscan_sampling_limit.py tests/test_multiscan_registration.py`: **22 passed**, one upstream warning.
+- The CUDA screen was not run because its default output overwrites tracked `docs/superpowers/evidence/multiscan-voxel-cuda-2026-11-29.json`. Whole-scripts strict Mypy reports **847 errors in 74 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

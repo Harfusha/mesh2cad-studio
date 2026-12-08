@@ -11,7 +11,9 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import torch
@@ -22,17 +24,28 @@ from scan2cad_recovery.multiscan_registration import _voxel_grid_representatives
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def measure_pair(points, minimum, diagonal, cells_per_axis, runs):
-    cpu = lambda: _voxel_grid_representatives(
+def measure_pair(
+    points: np.ndarray,
+    minimum: np.ndarray,
+    diagonal: float,
+    cells_per_axis: int,
+    runs: int,
+) -> tuple[
+    Callable[[], tuple[np.ndarray, str]],
+    Callable[[], tuple[np.ndarray, str]],
+    list[float],
+    list[float],
+]:
+    cpu: Callable[[], tuple[np.ndarray, str]] = lambda: _voxel_grid_representatives(
         points, minimum, diagonal, cells_per_axis, prefer_gpu=False
     )
-    cuda = lambda: _voxel_grid_representatives(
+    cuda: Callable[[], tuple[np.ndarray, str]] = lambda: _voxel_grid_representatives(
         points, minimum, diagonal, cells_per_axis, prefer_gpu=True, min_gpu_points=0
     )
     cpu()
     cuda()
-    cpu_times = []
-    cuda_times = []
+    cpu_times: list[float] = []
+    cuda_times: list[float] = []
     for run in range(runs):
         for sample in (cpu, cuda) if run % 2 == 0 else (cuda, cpu):
             started = time.perf_counter()
@@ -42,7 +55,7 @@ def measure_pair(points, minimum, diagonal, cells_per_axis, runs):
     return cpu, cuda, cpu_times, cuda_times
 
 
-def cold_first_call(point_count: int) -> dict:
+def cold_first_call(point_count: int) -> dict[str, object]:
     rng = np.random.default_rng(20261129 + point_count)
     points = np.ascontiguousarray(
         rng.normal(size=(point_count, 3)) * np.array([70.0, 25.0, 3.0]),
@@ -55,7 +68,8 @@ def cold_first_call(point_count: int) -> dict:
         points, minimum, diagonal, 54, prefer_gpu=False
     )
     cpu_seconds = time.perf_counter() - started
-    cuda_was_uninitialized = not torch.cuda.is_initialized()
+    is_initialized = cast(Callable[[], bool], getattr(torch.cuda, "is_initialized"))
+    cuda_was_uninitialized = not is_initialized()
     started = time.perf_counter()
     production_points, production_backend = _voxel_grid_representatives(
         points, minimum, diagonal, 54, prefer_gpu=True
