@@ -1,6 +1,8 @@
 # Scan2CAD Studio — current implementation map
 
-**Source reviewed:** Local `master` HEAD `753d66a8360ec19f9c43f03effd25334f4c5d4d6`, 2026-12-08. The shared worktree retains independent dirty PCVR, backend, browser/UI and evidence-inventory changes; they are outside this source review.
+**Source review baseline:** Local `master` HEAD `75c6418540665c84ed83fc4200b92255f7c3067d`, 2026-12-08. The shared worktree retains independent dirty PCVR, backend, browser/UI and evidence-inventory changes; they are outside this source review.
+
+**Mesh topology component screen strict typing (working tree based on `75c6418`, 2026-12-08):** `scripts/benchmark_mesh_topology_components.py` now passes strict Mypy and has a dedicated non-browser CI gate. Its source comparison returned exact parity on nine deterministic topology fixtures and 300 randomized cases. This is diagnostic parity, not a production speedup or a reason to add another Rust kernel. [Evidence](RELEASE_EVIDENCE.md#mesh-topology-components-screen-strict-typing--2026-12-08--75c6418).
 
 **ASCII PLY vertex parser screen strict typing (working tree based on `406406f`, 2026-12-08):** `scripts/benchmark_ascii_ply_vertices_rust.py` now passes strict Mypy and has a dedicated non-browser CI gate. Its synthetic outcome comparison retains error type/message parity. Focused CI-contract and PLY regressions pass **21**, with **10** skips because the experimental candidate DLL is absent. The benchmark was not run; this change establishes no performance claim. [Exact evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-parser-screen-strict-typing--2026-12-08--406406f).
 

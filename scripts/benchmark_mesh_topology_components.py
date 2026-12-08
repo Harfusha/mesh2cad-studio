@@ -7,6 +7,7 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
 import trimesh
@@ -14,12 +15,12 @@ import trimesh
 from scan2cad_recovery import smart_cad_engine
 
 
-def main():
+def main() -> None:
     candidate = smart_cad_engine.mesh_surface_topology
     code = inspect.getsource(candidate)
     start = code.index("    if (\n        (boundary_edges or nonmanifold_edges)")
     end = code.index("    closed_component_count = 0", start)
-    namespace = dict(vars(smart_cad_engine))
+    namespace: dict[str, Any] = dict(vars(smart_cad_engine))
     exec(
         compile(
             code[:start]
@@ -30,13 +31,18 @@ def main():
         ),
         namespace,
     )
-    original = namespace["mesh_surface_topology"]
+    original = cast(
+        Callable[[np.ndarray, np.ndarray], dict[str, Any]],
+        namespace["mesh_surface_topology"],
+    )
     sphere = trimesh.creation.icosphere(subdivisions=4)
     open_faces = sphere.faces[sphere.triangles_center[:, 2] < 0.3]
     disconnected_vertices = np.arange(600 * 9, dtype=float).reshape(-1, 3)
     disconnected_faces = np.arange(600 * 3, dtype=np.int64).reshape(-1, 3)
     root = Path(__file__).resolve().parents[1]
-    bunny = trimesh.load(root / "fixtures/real_scans/bunny.ply", process=False)
+    bunny = trimesh.load_mesh(root / "fixtures/real_scans/bunny.ply", process=False)
+    if not isinstance(bunny, trimesh.Trimesh):
+        raise TypeError("Bunny fixture must load as one triangle mesh")
     cases = {
         "closed_sphere": (sphere.vertices, sphere.faces),
         "open_sphere": (sphere.vertices, open_faces),
@@ -66,16 +72,20 @@ def main():
         ),
     }
 
-    def outcome(function, vertices, faces):
+    def outcome(
+        function: Callable[[np.ndarray, np.ndarray], dict[str, Any]],
+        vertices: np.ndarray,
+        faces: np.ndarray,
+    ) -> tuple[str, Any]:
         try:
             return ("ok", function(vertices, faces))
         except Exception as exc:
             return (type(exc).__name__, str(exc))
 
-    report = {}
+    report: dict[str, Any] = {}
     for name, (vertices, faces) in cases.items():
-        samples = {"baseline": [], "candidate": []}
-        reference = None
+        samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
+        reference: tuple[str, Any] | None = None
         parity = True
         for iteration in range(5):
             modes = (("baseline", original), ("candidate", candidate))
@@ -89,6 +99,8 @@ def main():
                     parity = False
                 if reference is None:
                     reference = result
+        if reference is None:
+            raise RuntimeError(f"No topology samples were recorded for {name}")
         report[name] = {
             "vertices": len(vertices),
             "faces": len(faces),
@@ -100,7 +112,7 @@ def main():
             "exact_parity": parity,
         }
     rng = np.random.default_rng(20261201)
-    mismatches = []
+    mismatches: list[dict[str, Any]] = []
     for iteration in range(300):
         count = int(rng.integers(3, 35))
         vertices = rng.normal(size=(count, 3))

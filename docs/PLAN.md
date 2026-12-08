@@ -2,6 +2,8 @@
 
 Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevřené úkoly a akceptační mezery. Aktuální produktové požadavky: [specifikace](SCAN2CAD_PRODUCT_SPEC.md); rozsah [implementace](IMPLEMENTATION_STATUS.md); [release evidence](RELEASE_EVIDENCE.md). Dřívější matice a audity jsou datované důkazy, nikoli aktivní backlog.
 
+**Mesh topology screen typing (working tree based on `75c6418`, 2026-12-08):** the standalone topology screen now has strict Mypy and CI coverage; exact output parity passed on nine deterministic and 300 randomized cases. No production optimization or Rust port was justified. See [evidence](RELEASE_EVIDENCE.md#mesh-topology-components-screen-strict-typing--2026-12-08--75c6418).
+
 **Strict typing checkpoint (working tree based on `406406f`, 2026-12-08):** the experimental ASCII PLY vertex parser screen now passes strict Mypy and has a dedicated CI gate; focused PLY/contract tests pass 21 with 10 candidate-DLL skips. Benchmark and hosted CI were not run. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-parser-screen-strict-typing--2026-12-08--406406f).
 
 **Strict typing follow-up (working tree based on `26fe106`, 2026-12-08):** the ASCII PLY metadata/vertex HTTP screens now join that CI gate. Focused importer/upload/contract checks pass 78, with 11 candidate-DLL skips; no benchmark or hosted CI ran. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-http-screens-strict-typing--2026-12-08--26fe106).

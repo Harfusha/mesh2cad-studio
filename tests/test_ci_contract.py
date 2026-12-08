@@ -62,6 +62,14 @@ def test_ci_strictly_typechecks_benchmarks_and_geometry_helpers():
     ) in ci_text
 
 
+def test_ci_strictly_typechecks_mesh_topology_component_benchmark():
+    ci_text = CI_YML.read_text(encoding="utf-8")
+    assert (
+        "uv run --locked mypy --strict "
+        "scripts/benchmark_mesh_topology_components.py"
+    ) in ci_text
+
+
 def test_ci_strictly_typechecks_feature_and_geometry_screens():
     ci_text = CI_YML.read_text(encoding="utf-8")
     gate = re.search(

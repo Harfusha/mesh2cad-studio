@@ -3384,3 +3384,12 @@ Validation ran in `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan
 - `npm run test:typescript`: TypeScript build passed; Node suite **755 passed, 0 failed, 0 skipped**. Includes `tests/regression/test_javascript_source_policy.mts`, which confirmed no tracked `.js/.jsx/.mjs/.cjs` sources.
 - The build created/updated ignored `web/dist`: **748 files, 2,749,164 bytes**. It was left in place; no generated frontend assets were staged.
 - Browser-marked Python tests, Chromium GUI, Unity player/build, physical Quest and hosted CI were not run in this check. Hosted CI remains unavailable due exhausted private Actions quota.
+
+## Mesh topology component screen strict typing — 2026-12-08 — base `75c6418`
+
+In the master worktree at baseline `75c6418540665c84ed83fc4200b92255f7c3067d`, `scripts/benchmark_mesh_topology_components.py` was annotated for strict Mypy and given a dedicated non-browser CI gate. The source-differential screen still constructs the original implementation by replacing its component-selection block; no production code changed.
+
+- `uv run --locked mypy --strict scripts/benchmark_mesh_topology_components.py`: passed.
+- `uv run --locked --no-sync pytest -q tests/test_ci_contract.py::test_ci_strictly_typechecks_mesh_topology_component_benchmark`: **1 passed**, one upstream Starlette/httpx warning.
+- `uv run --locked python -m scripts.benchmark_mesh_topology_components`: exact parity on **9 deterministic topology fixtures** and **300 randomized cases**, with zero mismatches.
+- Ruff, byte-compilation and diff checks passed. This is diagnostic correctness evidence only; it does not demonstrate a speedup or justify a new Rust implementation. Hosted CI was not run because the private Actions quota is exhausted.
