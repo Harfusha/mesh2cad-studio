@@ -140,8 +140,8 @@ that gate. It includes strict checks for `scan2cad_recovery/api.py`,
 `scan2cad_recovery/mcp_server.py`, `scan2cad_recovery/scan_cleaning.py`, the
 `scripts/migrate_project_store.py`, build/runtime metadata, dependency inventory,
 release SBOM, wheel/Rust export, Windows release receipts, synthetic geometry
-generator, privacy audit, audit-registry
-verification, frozen CLI, and physical-acceptance entry points, plus the full
+generator, privacy audit, audit-registry verification, the checkpoint photo-mask
+preservation verifier, frozen CLI, and physical-acceptance entry points, plus the full
 `scan2cad_recovery/` package except `server.py` and
 `smart_cad_engine.py`, which remain excluded while their concurrent work is
 unreleased; `mypy --strict .` is a different, broader check.
