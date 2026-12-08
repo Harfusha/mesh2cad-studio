@@ -3170,6 +3170,14 @@ This working-tree slice adds `scripts/benchmark_mesh_binding_weights.py` to the 
 - The benchmark used existing `fixtures/real_scans/bunny.ply` (**3,138,646 bytes**): 69,451 faces, 139 bound faces, 10,000 output faces, seven paired runs. Complete output JSON matched exactly. Median sampler time was **171.99 ms** baseline and **50.48 ms** vectorized candidate (**3.41×** on this host/workload). This is a fixture-level preview result, not end-to-end reconstruction or CAD export timing; no production code or Rust kernel changed.
 - The benchmark prints to stdout and writes no report. Whole-scripts strict Mypy reports **924 errors in 83 files** across 278 checked files; this benchmark no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Small-segment distance benchmark strict typing and Rust parity — 2026-12-08 — `e9c6625`
+
+This working-tree slice adds `scripts/benchmark_small_segment_distances.py` to the main strict Mypy CI command. It types the historical baseline callable, captured NumPy arrays, timing samples and report records. The baseline source is loaded from pinned revision `978f88b6710c895d63e57934f5f456deb1887e20`.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff and byte-compilation passed; the exact main Mypy command passed **287 source files**. Focused `tests/test_segment_distance_backends.py tests/test_mesh_sections_exact.py tests/test_mesh_sections_rust_budget.py tests/test_open_surface_draft.py`: **57 passed**, one upstream warning.
+- The benchmark captured **36** calls and compared the three largest. Each had 1,224 points and 16 segments; all returned exact parity (maximum absolute error **0.0**). Python-baseline/Rust-FFI medians were **72.266/0.129 ms**, **66.940/0.121 ms**, and **77.684/0.138 ms** (**558.9×**, **552.31×**, **561.71×**). This uses a generated open icosphere fixture and the already-packaged DLL SHA-256 `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`; it does not prove physical-scan or whole-workflow speedup and introduces no new Rust port.
+- Benchmark output went to stdout; its temporary candidate was deleted by `TemporaryDirectory`. Whole-scripts strict Mypy reports **916 errors in 82 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

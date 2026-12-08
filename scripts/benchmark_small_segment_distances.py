@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import Any, Protocol, cast
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from scan2cad_recovery import mesh_sections, rust_geometry
 
@@ -19,7 +21,16 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE_REVISION = "978f88b6710c895d63e57934f5f456deb1887e20"
 
 
-def _baseline_function():
+class DistanceFunction(Protocol):
+    def __call__(
+        self,
+        points: ArrayLike,
+        segments: ArrayLike,
+        max_pair_evaluations: int,
+    ) -> NDArray[np.float64] | None: ...
+
+
+def _baseline_function() -> DistanceFunction:
     source = subprocess.run(
         ["git", "show", f"{BASELINE_REVISION}:scan2cad_recovery/mesh_sections.py"],
         cwd=ROOT,
@@ -38,11 +49,17 @@ def _baseline_function():
         compile(ast.Module(body=[function], type_ignores=[]), "baseline.py", "exec"),
         namespace,
     )
-    return namespace["_sampled_distances"]
+    return cast(DistanceFunction, namespace["_sampled_distances"])
 
 
-def _median_ms(function, points, segments, budget, repetitions=7):
-    samples = []
+def _median_ms(
+    function: DistanceFunction,
+    points: NDArray[Any],
+    segments: NDArray[Any],
+    budget: int,
+    repetitions: int = 7,
+) -> float:
+    samples: list[float] = []
     for _ in range(repetitions):
         start = time.perf_counter()
         function(points, segments, budget)
@@ -50,7 +67,7 @@ def _median_ms(function, points, segments, budget, repetitions=7):
     return statistics.median(samples)
 
 
-def main():
+def main() -> None:
     candidate_library = (
         ROOT
         / "target"
@@ -70,12 +87,20 @@ def main():
     tests = runpy.run_path(str(ROOT / "tests" / "test_open_surface_draft.py"))
     mesh = tests["open_mesh"]()
     raw = mesh.export(file_type="stl")
-    inputs = []
+    inputs: list[tuple[NDArray[Any], NDArray[Any], int]] = []
     current = mesh_sections._sampled_distances
 
-    def capture(points, segments, budget):
-        inputs.append((np.asarray(points).copy(), np.asarray(segments).copy(), budget))
-        return current(points, segments, budget)
+    def capture(
+        points: ArrayLike, segments: ArrayLike, max_pair_evaluations: int
+    ) -> NDArray[np.float64] | None:
+        inputs.append(
+            (
+                np.asarray(points).copy(),
+                np.asarray(segments).copy(),
+                max_pair_evaluations,
+            )
+        )
+        return current(points, segments, max_pair_evaluations)
 
     mesh_sections._sampled_distances = capture
     try:
@@ -87,7 +112,7 @@ def main():
         mesh_sections._sampled_distances = current
 
     baseline = _baseline_function()
-    cases = []
+    cases: list[dict[str, object]] = []
     for points, segments, budget in sorted(
         inputs, key=lambda item: len(item[0]) * len(item[1]), reverse=True
     )[:3]:
