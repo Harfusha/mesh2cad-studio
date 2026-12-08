@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     code = """
 import sys
@@ -26,10 +26,10 @@ workspace = Path(sys.argv[2])
 raise SystemExit(main(['--source', str(workspace / 'scan.ply'), '--kind', 'ply', '--scale', '1', '--max-points', '2500', '--output', str(workspace / sys.argv[3]), '--workspace-root', str(workspace)]))
 """
     with tempfile.TemporaryDirectory(prefix="scan2cad-lazy-store-") as temp:
-        temp = Path(temp)
-        packages = {}
+        temp_root = Path(temp)
+        packages: dict[str, Path] = {}
         for mode in ("baseline", "candidate"):
-            path = temp / mode
+            path = temp_root / mode
             path.mkdir()
             shutil.copytree(
                 root / "scan2cad_recovery",
@@ -49,7 +49,7 @@ raise SystemExit(main(['--source', str(workspace / 'scan.ply'), '--kind', 'ply',
             failure, "        from .store import Corrupt\n\n" + failure
         )
         module.write_text(source, encoding="utf-8")
-        workspace = temp / "workspace"
+        workspace = temp_root / "workspace"
         workspace.mkdir()
         points = np.random.default_rng(42).normal(size=(60_000, 3)).astype("<f4")
         (workspace / "scan.ply").write_bytes(
@@ -59,8 +59,8 @@ raise SystemExit(main(['--source', str(workspace / 'scan.ply'), '--kind', 'ply',
         )
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
-        times = {"baseline": [], "candidate": []}
-        reference = None
+        times: dict[str, list[float]] = {"baseline": [], "candidate": []}
+        reference: object | None = None
         for iteration in range(7):
             modes = (
                 ("baseline", "candidate")
