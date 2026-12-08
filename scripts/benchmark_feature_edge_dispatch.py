@@ -9,16 +9,24 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 import trimesh
 
 from scan2cad_recovery import feature_extractor, rust_geometry
 from scan2cad_recovery.feature_extractor import FeatureEdgeExtractor
 
 
-def scalar_classify(groups, normals, valid_faces, threshold):
-    crease, boundary = [], []
+def scalar_classify(
+    groups: NDArray[np.int64],
+    normals: NDArray[np.float64],
+    valid_faces: NDArray[np.bool_],
+    threshold: float,
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    crease: list[tuple[int, int]] = []
+    boundary: list[tuple[int, int]] = []
     for i0, i1, f0, f1, count in groups.tolist():
         if count == 1:
             boundary.append((i0, i1))
@@ -28,7 +36,7 @@ def scalar_classify(groups, normals, valid_faces, threshold):
     return crease, boundary
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dll", required=True, type=Path)
     parser.add_argument("--faces", type=int, default=0)
@@ -43,30 +51,35 @@ def main():
     lib.s2c_rust_feature_edge_groups.restype = ctypes.c_int
     path = Path("fixtures/real_scans") / f"{args.fixture}.ply"
     mesh = trimesh.load(path, process=True)
+    if not isinstance(mesh, trimesh.Trimesh):
+        raise TypeError(f"expected triangle mesh, got {type(mesh).__name__}")
     if args.faces < 0 or args.faces > len(mesh.faces):
         parser.error("faces must be zero or no greater than the fixture face count")
-    faces = mesh.faces if not args.faces else mesh.faces[:args.faces]
+    faces = np.asarray(mesh.faces if not args.faces else mesh.faces[:args.faces], dtype=np.int64)
     if not 4096 <= len(faces) <= 250_000:
         parser.error("face count must activate native dispatch")
     extractor = FeatureEdgeExtractor(args.threshold)
     old_get = rust_geometry._get_rust_lib
     old_classifier = feature_extractor._classify_native_edge_groups
     names = ("scalar", "batch") if args.compare_classification else ("fallback", "rust")
-    times = {name: [] for name in names}
-    native = lib.s2c_rust_feature_edge_groups
+    times: dict[str, list[float]] = {name: [] for name in names}
+    native = getattr(lib, "s2c_rust_feature_edge_groups")
     calls = []
 
-    def observe(*args):
-        status = native(*args)
+    def observe(*args: Any) -> int:
+        status = int(native(*args))
         calls.append(status)
         return status
 
-    lib.s2c_rust_feature_edge_groups = observe
-    expected = None
+    setattr(lib, "s2c_rust_feature_edge_groups", observe)
+    expected: str | None = None
     try:
         for i in range(7):
             for name in (names if i % 2 == 0 else names[::-1]):
-                rust_geometry._get_rust_lib = (lambda: lib) if name != "fallback" else (lambda: None)
+                def get_library() -> ctypes.CDLL | None:
+                    return None if name == "fallback" else lib
+
+                setattr(rust_geometry, "_get_rust_lib", get_library)
                 feature_extractor._classify_native_edge_groups = scalar_classify if name == "scalar" else old_classifier
                 calls.clear()
                 start = time.perf_counter()
