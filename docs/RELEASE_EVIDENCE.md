@@ -3178,6 +3178,13 @@ This working-tree slice adds `scripts/benchmark_small_segment_distances.py` to t
 - The benchmark captured **36** calls and compared the three largest. Each had 1,224 points and 16 segments; all returned exact parity (maximum absolute error **0.0**). Python-baseline/Rust-FFI medians were **72.266/0.129 ms**, **66.940/0.121 ms**, and **77.684/0.138 ms** (**558.9×**, **552.31×**, **561.71×**). This uses a generated open icosphere fixture and the already-packaged DLL SHA-256 `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`; it does not prove physical-scan or whole-workflow speedup and introduces no new Rust port.
 - Benchmark output went to stdout; its temporary candidate was deleted by `TemporaryDirectory`. Whole-scripts strict Mypy reports **916 errors in 82 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Preview query-worker benchmark strict typing — 2026-12-08 — `648593f`
+
+This working-tree slice adds `scripts/benchmark_preview_query_workers.py` to main strict Mypy. It types sampled results and workers, and scopes the dynamic SciPy tree access behind a local `Protocol`/`getattr` boundary.
+
+- On Windows with locked Python 3.11, strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**288 source files**). `tests/test_feature_aware_preview.py tests/test_preview_centroid_rust.py`: **55 passed**, one upstream warning.
+- The worker-count benchmark did not run: its required candidate DLL at `crates/scan2cad-geometry-core/target/preview-centroid/release/scan2cad_geometry_core.dll` is absent. No performance claim is made. Whole-scripts strict Mypy reports **908 errors in 81 files** across 278 checked files; this screen no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

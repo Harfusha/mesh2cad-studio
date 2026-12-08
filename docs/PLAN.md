@@ -16,6 +16,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Rust distance profil (`e9c6625`, 2026-12-08):** hlavní Mypy brána kontroluje 287 souborů; 57 focused testů prošlo. Existující Rust FFI vykázalo přesnou paritu a ~553–562× nižší kernel čas proti připnutému Python baseline na generovaném open-surface testu. Žádný nový Rust port; fyzický sken a end-to-end zrychlení zůstávají neověřené. Broad `scripts/` dluh: 916/82. [Evidence](RELEASE_EVIDENCE.md#small-segment-distance-benchmark-strict-typing-and-rust-parity--2026-12-08--e9c6625).
 
+**Preview worker typing (`648593f`, 2026-12-08):** hlavní strict Mypy brána prochází 288 souborů; preview regresní výběr 55/55. Broad `scripts/` inventář: 908 chyb/81 souborů. Worker benchmark čeká na chybějící candidate DLL, bez performance tvrzení. [Evidence](RELEASE_EVIDENCE.md#preview-query-worker-benchmark-strict-typing--2026-12-08--648593f).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.
