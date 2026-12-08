@@ -2024,6 +2024,15 @@ On the Windows x64 checkout based on `3752632`, six planar/Rust and heatmap scre
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_docs_and_product_polish.py`: **7 passed**, one upstream Starlette/httpx deprecation warning.
 - Native-wheel benchmark execution was skipped; no performance result is claimed.
 
+## Installed heatmap verifier added to strict Mypy — 2026-12-08
+
+On the Windows x64 checkout based on `0a1ea82`, `scripts/verify_installed_heatmap.py` needed only an explicit `None` entry-point return annotation to pass strict Mypy; no installed-wheel behavior changed.
+
+- The exact CI strict Mypy selection passed after inclusion: **254 source files**.
+- Full-repository Ruff, CI YAML parsing, and `git diff --check` passed.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_docs_and_product_polish.py`: **7 passed**, one upstream Starlette/httpx deprecation warning.
+- The verifier itself was not run because it requires a built wheel and native artifact. No heatmap performance result is claimed.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.

@@ -70,6 +70,8 @@
 
 **Planar screen strict typing expansion (dirty source based on `3752632`, 2026-12-08):** Six additional planar/Rust and heatmap benchmark screens now annotate their entry points and join strict Mypy. No benchmark implementation or result changed. The CI selection now covers **253 source files**.
 
+**Installed heatmap verifier strict typing (dirty source based on `0a1ea82`, 2026-12-08):** `scripts/verify_installed_heatmap.py` now declares its entry point return type and joins strict Mypy. Its installed-wheel benchmark remains unrun. The CI selection now covers **254 source files**.
+
 **Current QEF benchmark verifier typing (local source after `26de56b`, 2026-12-08):** The CI strict Mypy gate now also includes `scripts/benchmark_current_qef_wheel.py` and `scripts/benchmark_current_qef_fandisk.py`, for **238 source files** total. Both pass strict Mypy and Ruff. Their DLL-backed benchmarks were not run; they write versioned evidence and require a matching local native artifact. No performance result is claimed by this typing-only slice.
 
 **TypeScript and Chromium reload follow-up (dirty working tree based on `91db448`, 2026-12-08):** `npm run typecheck` passed, `npm run test:typescript` passed **753/753**, and the Chromium multiscan reload E2E passed **3/3** consecutive runs. The E2E used the current dirty `web/viewer.ts` and `web/types.d.ts`; it did not reproduce the earlier reload failure. The existing fix at `32ac090` waits for viewer readiness before applying scan previews; its dedicated six-test contract passes. No deliberately delayed-viewer Chromium run was performed. Exact hashes and scope are in [release evidence](RELEASE_EVIDENCE.md#typescript-and-chromium-reload-follow-up--dirty-snapshot-of-91db448).
