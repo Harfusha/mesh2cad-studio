@@ -12,8 +12,6 @@ from pathlib import Path
 from typing import Any, Callable, cast
 from unittest.mock import patch
 
-import numpy as np
-
 from benchmark_photo_projection_raster_rust import _run, _scene
 from scan2cad_recovery import photo_projection, rust_geometry
 
@@ -34,9 +32,7 @@ def main() -> None:
     if args.repeats < 1:
         parser.error("--repeats must be positive")
 
-    make_scene = cast(Callable[[], tuple[np.ndarray, np.ndarray]], _scene)
-    run_projection = cast(Callable[[np.ndarray, np.ndarray], Any], _run)
-    vertices, faces = make_scene()
+    vertices, faces = _scene()
     rust_clip = cast(
         Callable[..., Any], getattr(photo_projection, "clip_polygons_to_image_rust")
     )
@@ -74,14 +70,14 @@ def main() -> None:
         )
         for name, clipper in backends.items():
             clip_patch.side_effect = clipper
-            results[name] = run_projection(vertices, faces)
+            results[name] = _run(vertices, faces)
         calls = 0
         for repeat in range(args.repeats):
             order = tuple(backends)[repeat % 2 :] + tuple(backends)[: repeat % 2]
             for name in order:
                 clip_patch.side_effect = backends[name]
                 start = time.perf_counter()
-                result = run_projection(vertices, faces)
+                result = _run(vertices, faces)
                 times[name].append(time.perf_counter() - start)
                 results[name] = result
 

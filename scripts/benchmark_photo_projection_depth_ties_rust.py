@@ -10,8 +10,6 @@ from pathlib import Path
 from typing import Any, Callable, cast
 from unittest.mock import patch
 
-import numpy as np
-
 from benchmark_photo_projection_raster_rust import _scene, _timed_run
 from scan2cad_recovery import photo_projection, rust_geometry
 
@@ -31,9 +29,7 @@ def main() -> None:
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     dll = args.dll.resolve(strict=True)
-    make_scene = cast(Callable[[], tuple[np.ndarray, np.ndarray]], _scene)
-    timed_run = cast(Callable[[np.ndarray, np.ndarray], tuple[float, Any]], _timed_run)
-    vertices, faces = make_scene()
+    vertices, faces = _scene()
     rust_classifier = cast(
         Callable[..., Any], getattr(photo_projection, "classify_photo_depth_ties_rust")
     )
@@ -54,7 +50,7 @@ def main() -> None:
         )
         for name, classifier in classifiers.items():
             classifier_patch.side_effect = classifier
-            results[name] = timed_run(vertices, faces)[1]
+            results[name] = _timed_run(vertices, faces)[1]
         if results["numpy"] != results["rust"]:
             raise AssertionError("NumPy and Rust warmup results differ")
         for repeat in range(args.repeats):
@@ -63,7 +59,7 @@ def main() -> None:
                 order = order[::-1]
             for name in order:
                 classifier_patch.side_effect = classifiers[name]
-                elapsed, results[name] = timed_run(vertices, faces)
+                elapsed, results[name] = _timed_run(vertices, faces)
                 timings[name].append(elapsed)
     if results["numpy"] != results["rust"]:
         raise AssertionError("NumPy and Rust photo projection results differ")
