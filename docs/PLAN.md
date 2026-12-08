@@ -77,6 +77,8 @@ This section lists only open work; dated commands, counts and limitations stay i
 
 **Latest strict typing slice:** Source HEAD `c8a2bb89d338198aea3e8bab4b19c268d2cc1612` adds `cad_worker.py` to strict mypy and non-browser CI. Focused CAD worker regressions pass 66 tests with the unrelated failing OpenAPI snapshot test deselected; strict mypy and Ruff pass. The shared dirty-tree whole-package inventory is 788 errors across 5/199 files, including another owner's dirty `server.py`; compared with the immediately preceding inventory this is 89 fewer diagnostics and one fewer failing file. See [CAD worker evidence](RELEASE_EVIDENCE.md#cad-worker-added-to-strict-mypy--2026-12-08--c8a2bb8).
 
+**OpenAPI snapshot correction:** The route annotations in `9e09579` changed generated response schemas after the previous OpenAPI refresh. `contracts/openapi_generated.json` now matches the locked runtime schema; the direct parity and route-contract tests pass. See [OpenAPI evidence](RELEASE_EVIDENCE.md#openapi-snapshot-refreshed-after-scan-route-typing--2026-12-08).
+
 ## Doklady
 
 - [Datovaný registr požadavků a evidence](SCAN2CAD_COMPLETION_PLAN.md) zachovává historické řádkové odkazy.

@@ -2487,3 +2487,11 @@ On source HEAD `c8a2bb89d338198aea3e8bab4b19c268d2cc1612` (Windows, Python 3.11)
 - CI workflow YAML parsed successfully with PyYAML; `git diff --check` passed for the two owned source paths.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **788 errors across 5 of 199 source files** in the shared dirty worktree. It includes another owner's dirty `scan2cad_recovery/server.py`, so it is not a clean-tree baseline. Compared with the preceding shared-tree inventory (877 errors across 6 files), this is 89 fewer diagnostics and one fewer failing file. Remaining files: `api.py`, `mcp_server.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## OpenAPI snapshot refreshed after scan route typing — 2026-12-08
+
+The OpenAPI snapshot had drifted after `9e09579` annotated scan route responses, while the schema was last refreshed at ancestor `e733e32`. The locked runtime generated explicit JSON object schemas for 18 response operations (54 schema-field differences); route paths and HTTP behavior did not change. Regenerated the snapshot from `create_app(...).openapi()` using the locked FastAPI dependency (0.162.5), preserving the existing JSON ordering.
+
+- `uv run --locked --no-sync pytest -q -rs --no-testmon --tb=short tests/test_sleeve_reconstruction.py::test_openapi_contract_and_legacy_default_is_stable tests/test_api_route_contract.py`: **2 passed**, one Starlette/httpx deprecation warning, 1.15 s.
+- `git diff --check -- contracts/openapi_generated.json`: **passed**.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.

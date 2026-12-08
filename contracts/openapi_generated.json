@@ -983,7 +983,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Register Frame Api V1 Projects  Pid  Frame Register Post"
+                }
               }
             }
           },
@@ -1029,7 +1033,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Registration Detail Api V1 Projects  Pid  Frame  Asset Id  Get"
+                }
               }
             }
           },
@@ -1075,7 +1083,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Propose Frame Api V1 Projects  Pid  Frame  Asset Id  Propose Post"
+                }
               }
             }
           },
@@ -1124,7 +1136,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Multiscan Propose Api V1 Projects  Pid  Multiscan Propose Post"
+                }
               }
             }
           },
@@ -1161,7 +1177,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Confirmed Multiscan Api V1 Projects  Pid  Multiscan Get"
+                }
               }
             }
           },
@@ -1207,7 +1227,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Multiscan Get Api V1 Projects  Pid  Multiscan  Workflow Id  Get"
+                }
               }
             }
           },
@@ -1263,7 +1287,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Multiscan Preview Get Api V1 Projects  Pid  Multiscan  Workflow Id  Preview Get"
+                }
               }
             }
           },
@@ -1321,7 +1349,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Multiscan Adjust Post Api V1 Projects  Pid  Multiscan  Workflow Id  Adjust Post"
+                }
               }
             }
           },
@@ -1379,7 +1411,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Multiscan Confirm Api V1 Projects  Pid  Multiscan  Workflow Id  Confirm Post"
+                }
               }
             }
           },
@@ -1426,7 +1462,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Calibrate Api V1 Projects  Pid  Calibrate Post"
+                }
               }
             }
           },
@@ -1473,7 +1513,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Calibrate Shared Scale Api V1 Projects  Pid  Calibrate Shared Post"
+                }
               }
             }
           },
@@ -1520,7 +1564,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Calibrate References Api V1 Projects  Pid  Calibrate References Post"
+                }
               }
             }
           },
@@ -1566,7 +1614,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Calibration Detail Api V1 Projects  Pid  Calibration  Asset Id  Get"
+                }
               }
             }
           },
@@ -1623,7 +1675,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Upload Api V1 Projects  Pid  Upload Post"
+                }
               }
             }
           },
@@ -3770,7 +3826,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Design Propose Api V1 Projects  Pid  Design Around Propose Post"
+                }
               }
             }
           },
@@ -3816,7 +3876,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Design Proposals Api V1 Projects  Pid  Design Around Proposals Get"
+                }
               }
             }
           },
@@ -3863,7 +3930,11 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Design Build Api V1 Projects  Pid  Design Around Build Post"
+                }
               }
             }
           },
@@ -3900,7 +3971,14 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Design Candidates Api V1 Projects  Pid  Design Around Candidates Get"
+                }
               }
             }
           },
