@@ -7,18 +7,21 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
-import scipy.spatial
+import scipy.spatial  # type: ignore[import-untyped]
 import trimesh
-import vtk  # noqa: F401
+import vtk  # type: ignore[import-untyped]  # noqa: F401
 
 from benchmark_qef_edge_grouping_e2e import cube_surface
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.adaptive.backends import surface_backends as backends
 
 
-def field_for(points, normals, resolution):
+def field_for(
+    points: np.ndarray, normals: np.ndarray, resolution: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     minimum, maximum = points.min(axis=0), points.max(axis=0)
     extent = np.maximum(maximum - minimum, 1e-3)
     pad = np.maximum(extent * 0.12, 0.25)
@@ -39,7 +42,7 @@ def field_for(points, normals, resolution):
     return sdf.reshape((resolution,) * 3), origin, spacing
 
 
-def crossings(field):
+def crossings(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     inside = field < 0
     coords, axes = [], []
     for axis in range(3):
@@ -52,11 +55,11 @@ def crossings(field):
     return np.concatenate(coords), np.concatenate(axes)
 
 
-def distance_stats(points, mesh):
+def distance_stats(points: np.ndarray, mesh: trimesh.Trimesh) -> dict[str, float | int]:
     selected = points[np.linspace(0, len(points) - 1, min(512, len(points)), dtype=int)]
     distances = []
     for chunk in np.array_split(selected, max(1, (len(selected) + 63) // 64)):
-        _, d, _ = trimesh.proximity.closest_point(mesh, chunk)
+        _, d, _ = trimesh.proximity.closest_point(mesh, chunk)  # type: ignore[no-untyped-call]
         distances.extend(d.tolist())
     return {
         "rms": float(np.sqrt(np.mean(np.square(distances)))),
@@ -65,7 +68,7 @@ def distance_stats(points, mesh):
     }
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = root / "dist/codex-native-source-20261201/release/scan2cad_geometry_core.dll"
     digest = hashlib.sha256(dll.read_bytes()).hexdigest()
@@ -74,7 +77,10 @@ def main():
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     fixture = root / "fixtures/real_scans/fandisk.ply"
-    fandisk = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    fandisk = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     cube_points, cube_normals = cube_surface()
     scenarios = {
         "cube": (cube_points, cube_normals, trimesh.creation.box(extents=[2, 2, 2])),
@@ -89,24 +95,30 @@ def main():
         "qef_cell_grouped_rust",
         "qef_dual_contouring_faces_rust",
     )
-    originals = {name: getattr(backends, name) for name in names}
-    counts = dict.fromkeys(names, 0)
-    output = {}
+    originals: dict[str, Callable[..., Any]] = {
+        name: getattr(backends, name) for name in names
+    }
+    counts: dict[str, int] = dict.fromkeys(names, 0)
+    output: dict[str, dict[str, object]] = {}
     try:
         for label, (points, normals, reference) in scenarios.items():
-            observed = {}
+            observed: dict[str, np.ndarray] = {}
 
-            def groups(coords, axes, resolution):
+            def groups(
+                coords: np.ndarray, axes: np.ndarray, resolution: int
+            ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
                 observed.update(coords=coords.copy(), axes=axes.copy())
                 result = originals[names[0]](coords, axes, resolution)
                 assert result is not None
                 counts[names[0]] += 1
-                return result
+                return cast(
+                    tuple[np.ndarray, np.ndarray, np.ndarray] | None, result
+                )
 
-            backends.qef_edge_cell_groups_rust = groups
+            setattr(backends, "qef_edge_cell_groups_rust", groups)
             for name in names[1:]:
 
-                def observe(*args, _name=name, **kwargs):
+                def observe(*args: Any, _name: str = name, **kwargs: Any) -> Any:
                     result = originals[_name](*args, **kwargs)
                     assert result is not None
                     counts[_name] += 1
@@ -120,7 +132,7 @@ def main():
             np.testing.assert_array_equal(coords, observed["coords"])
             np.testing.assert_array_equal(axes, observed["axes"])
             backends._vtk_marching_cubes(field, origin, spacing)
-            timings = {"qef": [], "vtk": []}
+            timings: dict[str, list[float]] = {"qef": [], "vtk": []}
             for i in range(3):
                 for mode in ("qef", "vtk") if i % 2 == 0 else ("vtk", "qef"):
                     start = time.perf_counter()
@@ -132,7 +144,7 @@ def main():
                         field, origin, spacing = field_for(points, normals, 32)
                         vtk_mesh = backends._vtk_marching_cubes(field, origin, spacing)
                     timings[mode].append((time.perf_counter() - start) * 1000)
-            results = {}
+            results: dict[str, dict[str, object]] = {}
             for name, candidate in (("qef", qef), ("vtk", vtk_mesh)):
                 assert len(candidate.faces) and np.isfinite(candidate.vertices).all()
                 edges = np.sort(candidate.edges, axis=1)

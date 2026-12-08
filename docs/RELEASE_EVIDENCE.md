@@ -1991,6 +1991,17 @@ On local `master` after `fb86529`, `scripts/benchmark_qef_edge_grouping_e2e.py` 
 
 These are static typing and existing geometry-regression checks; no timing or optimization result is claimed.
 
+## QEF/VTK same-field comparison added to strict mypy — 2026-12-08
+
+On local `master` after `d937963`, `scripts/compare_qef_vtk_same_field.py` received strict annotations for field sampling, crossing extraction, mesh-distance summaries, callbacks, and collected results. Trimesh/VTK/SciPy dynamic or untyped boundaries are kept local; no project-wide ignore was added. Runtime comparison and evidence output are unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/compare_qef_vtk_same_field.py`: passed.
+- Exact CI Mypy command: passed **231 source files**, up from 230.
+- `uv run --locked --no-sync ruff check scripts/compare_qef_vtk_same_field.py`: passed.
+- Comparison benchmark was not run; no report or timing is claimed.
+
+This is static typing verification only.
+
 ## General reconstruction added to strict mypy — 2026-12-08 — `d7f55fb`
 
 On source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` (Windows, Python 3.11), `general_reconstruction.py` now has a dedicated strict mypy check in non-browser CI. Dynamic trimesh/CadQuery boundaries and reconstruction callbacks are typed, with runtime guards only where optional checkpoint values require safe narrowing. Geometry and export algorithms remain unchanged. The first focused run exposed an uninitialized per-run planar-patch cache; it was initialized before either fresh-input or checkpoint processing, then the suite was rerun on this source revision.
