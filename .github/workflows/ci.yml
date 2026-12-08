@@ -108,6 +108,9 @@ jobs:
         env:
           MYPYPATH: scripts
         run: uv run --locked mypy --strict scripts/update_registry_w4.py scripts/update_registry_w5.py
+      - name: Check strict planar boundary screen types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/screen_planar_boundary_seen.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command

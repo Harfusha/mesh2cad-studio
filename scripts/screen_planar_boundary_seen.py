@@ -16,7 +16,7 @@ import trimesh
 from scan2cad_recovery import planar_patches
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixture', choices=('bunny', 'fandisk'))
     parser.add_argument('--samples', type=int, default=5)
@@ -34,11 +34,13 @@ def main():
     exec(compile(code, planar_patches.__file__, 'exec'), namespace)
     original = namespace['_boundary_loops']
     candidate = planar_patches._boundary_loops
-    samples = {}
-    cases = []
+    samples: dict[str, dict[str, object]] = {}
+    cases: list[tuple[str, np.ndarray, np.ndarray]] = []
     if args.fixture:
         path = Path(__file__).resolve().parents[1] / 'fixtures/real_scans' / f'{args.fixture}.ply'
         mesh = trimesh.load(path, file_type='ply', force='mesh', process=True)
+        if not isinstance(mesh, trimesh.Trimesh):
+            raise TypeError('Expected a triangular mesh fixture')
         cases.append((args.fixture, np.asarray(mesh.vertices), np.asarray(mesh.faces)))
     else:
         for boundary_count in (200, 2000, 10000):
@@ -47,14 +49,14 @@ def main():
             faces = np.column_stack((np.zeros(boundary_count, dtype=np.int64), np.arange(1, boundary_count + 1), np.roll(np.arange(1, boundary_count + 1), -1)))
             cases.append((str(boundary_count), vertices, faces))
     for label, vertices, faces in cases:
-        times = {'baseline': [], 'candidate': []}
-        expected = None
-        boundary_calls = []
+        times: dict[str, list[float]] = {'baseline': [], 'candidate': []}
+        expected: bytes | None = None
+        boundary_calls: list[list[dict[str, int]]] = []
         for iteration in range(args.samples):
             for mode in (('baseline', 'candidate') if iteration % 2 == 0 else ('candidate', 'baseline')):
                 function = original if mode == 'baseline' else candidate
                 calls = []
-                def observed(faces):
+                def observed(faces: np.ndarray) -> list[list[int]] | None:
                     result = function(faces)
                     calls.append({'faces': len(faces), 'loop_vertices': sum(map(len, result)) if result else 0})
                     return result
@@ -69,6 +71,7 @@ def main():
                 boundary_calls.append(calls)
         planar_patches._boundary_loops = candidate
         assert all(calls == boundary_calls[0] for calls in boundary_calls)
+        assert expected is not None
         samples[label] = {'input_faces': len(faces), 'patch_count': len(value), 'boundary_calls': boundary_calls[0],
                           'samples_ms': times, 'median_ms': {k: statistics.median(v) for k, v in times.items()},
                           'result_sha256': hashlib.sha256(expected).hexdigest(), 'parity': True}
