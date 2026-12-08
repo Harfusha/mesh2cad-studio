@@ -38,7 +38,7 @@ def test_grouped_pose_graph_jacobian_matches_dense(edges):
             ]
         )
 
-    grouped = _grouped_pose_graph_jacobian(residual, 5, np.asarray(edges))
+    grouped, _ = _grouped_pose_graph_jacobian(residual, 5, np.asarray(edges))
     actual = grouped(x)
     expected = np.empty_like(actual)
     base = residual(x)

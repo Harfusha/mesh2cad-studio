@@ -101,7 +101,7 @@
       "dataset_id": "synthetic_physical_acceptance",
       "dataset_class": "synthetic",
       "generator": "scripts/generate_physical_acceptance_dataset.py",
-      "generator_sha256": "1d1d7ef1f52eb9a92800de5396862c3a117a56c60f78afa592359763d5c24501",
+      "generator_sha256": "fe16728b72605d99626fdd63f9eeb58775191c24219d3891f78876f265d625cd",
       "output_directory": "evidence/synthetic/physical_acceptance",
       "provenance": "Generated geometric parameters and point clouds; no CMM inspection or physical measurement.",
       "license_status": "Repository license review pending"

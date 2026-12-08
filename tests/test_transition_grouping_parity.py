@@ -52,12 +52,12 @@ def test_large_disconnected_rounded_mesh_matches_scalar_component_grouping(monke
     for optimized, baseline in replacements.items():
         assert code.count(optimized) == 1
         code = code.replace(optimized, baseline)
-    preparation = "    contact_index = None\n"
+    preparation = "    contact_index: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None\n"
     loop = "    for candidate in candidates.values():\n"
     before, tail = code.split(preparation, 1)
     _, after = tail.split(loop, 1)
     code = before + loop + after
-    before, tail = code.split("        contacts = None\n", 1)
+    before, tail = code.split("        contacts: dict[int, int] | None = None\n", 1)
     end = "        supports = []\n"
     _, after = tail.split(end, 1)
     scalar_contacts = """        contacts = {}

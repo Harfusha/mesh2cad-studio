@@ -2057,6 +2057,18 @@ On Windows/Node.js `v22.14.0`, at source HEAD `a84196de1c459b8dedb38220d8e18307b
 
 This verifies the dirty shared source snapshot, not a clean checkout. It does not verify the broader Chromium suite, current Unity build/runtime, Quest hardware, or hosted CI.
 
+## Non-browser suite and six regression corrections — 2026-12-08
+
+At source HEAD `64cfa8829e8dfdbf9bf2bd5750d94a4af451eb06` on Windows/Python 3.11.9, `uv run --locked --no-sync pytest -q -rs --no-testmon -m "not browser and not distribution"` completed **3,627 passed, 61 skipped, 6 failed, 133 deselected**, 5 warnings and 47 subtests in 1,518.26 seconds. This was the shared dirty snapshot, including the 16 paths listed in the TypeScript/Chromium evidence; it is not a clean-tree result.
+
+All six failures were isolated and corrected in the follow-up working tree:
+
+- `test_dataset_registry_class_coverage_is_explicit_and_fail_closed`: source generator had changed in `f53c1ca`, registry still held its old SHA. Updated registry digest to match current generator file.
+- Four `test_grouped_pose_graph_jacobian_matches_dense[...]` cases: implementation returns `(jacobian, color_count)`, test still treated result as callable. Test now unpacks the tuple.
+- `test_large_disconnected_rounded_mesh_matches_scalar_component_grouping`: source rewriter expected pre-annotation `contact_index = None` / `contacts = None`; updated its two patterns to current typed declarations.
+
+The focused rerun `uv run --locked --no-sync pytest -q --no-testmon tests/test_dataset_registry.py::test_dataset_registry_class_coverage_is_explicit_and_fail_closed tests/test_multiscan_pgo.py::test_grouped_pose_graph_jacobian_matches_dense tests/test_transition_grouping_parity.py` passed **7/7**, and Ruff passed for the two changed test modules. The full suite has not yet been rerun after these corrections.
+
 ## QEF worker benchmark added to strict mypy — 2026-12-08
 
 On local `master` after `eea3b47`, `scripts/benchmark_qef_grid_workers.py` received complete strict annotations and was added to the existing CI Mypy selection. SciPy's installed package has no type metadata, so its import is locally marked `import-untyped`; only the benchmark's deliberate dynamic KDTree subclass is ignored as `misc`. Geometry results are narrowed at the `trimesh.load(..., force="mesh")` boundary and runtime measurement logic is unchanged.
