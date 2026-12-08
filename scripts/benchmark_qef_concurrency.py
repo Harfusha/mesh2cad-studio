@@ -10,16 +10,17 @@ import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
-import scipy.spatial
+import scipy.spatial  # type: ignore[import-untyped]
 import trimesh
 
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.adaptive.backends import surface_backends as backends
 
 
-def affinity_api():
+def affinity_api() -> tuple[int, Callable[[int], None]]:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
     kernel.GetProcessAffinityMask.argtypes = [
@@ -37,14 +38,14 @@ def affinity_api():
     ):
         raise ctypes.WinError(ctypes.get_last_error())
 
-    def apply(mask):
+    def apply(mask: int) -> None:
         if not kernel.SetProcessAffinityMask(process, mask):
             raise ctypes.WinError(ctypes.get_last_error())
 
     return current.value, apply
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = root / "dist/codex-native-source-20261201/release/scan2cad_geometry_core.dll"
     digest = hashlib.sha256(dll.read_bytes()).hexdigest()
@@ -53,18 +54,23 @@ def main():
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     fixture = root / "fixtures/real_scans/fandisk.ply"
-    mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     points, normals = np.asarray(mesh.vertices), np.asarray(mesh.vertex_normals)
     native_names = (
         "qef_edge_cell_groups_rust",
         "qef_cell_grouped_rust",
         "qef_dual_contouring_faces_rust",
     )
-    originals = {name: getattr(backends, name) for name in native_names}
-    calls = dict.fromkeys(native_names, 0)
+    originals: dict[str, Callable[..., Any]] = {
+        name: getattr(backends, name) for name in native_names
+    }
+    calls: dict[str, int] = dict.fromkeys(native_names, 0)
     for name in native_names:
 
-        def observe(*args, _name=name, **kwargs):
+        def observe(*args: Any, _name: str = name, **kwargs: Any) -> Any:
             value = originals[_name](*args, **kwargs)
             assert value is not None
             calls[_name] += 1
@@ -77,8 +83,8 @@ def main():
         1 << i for i in range(original_mask.bit_length()) if original_mask & (1 << i)
     ]
     assert len(selected) >= 2
-    cases = {}
-    reference = None
+    cases: dict[str, dict[str, object]] = {}
+    reference: tuple[np.ndarray, np.ndarray] | None = None
     try:
         for label, mask in (
             ("available_cpus", original_mask),
@@ -86,7 +92,7 @@ def main():
         ):
             set_mask(mask)
             for concurrency in (1, 2, 4):
-                samples = {
+                samples: dict[str, list[float]] = {
                     "serial_grid": [],
                     "two_grid_workers": [],
                     "production_policy": [],
@@ -96,15 +102,17 @@ def main():
                     modes = modes[run % len(modes) :] + modes[: run % len(modes)]
                     for mode in modes:
 
-                        class SelectedTree(tree):
-                            def query(self, x, *args, **kwargs):
+                        class SelectedTree(scipy.spatial.KDTree):  # type: ignore[misc]
+                            def query(
+                                self, x: Any, *args: Any, **kwargs: Any
+                            ) -> Any:
                                 if len(x) == 32**3 and mode != "production_policy":
                                     kwargs["workers"] = (
                                         1 if mode == "serial_grid" else 2
                                     )
                                 return super().query(x, *args, **kwargs)
 
-                        scipy.spatial.KDTree = SelectedTree
+                        setattr(scipy.spatial, "KDTree", SelectedTree)
                         start = time.perf_counter()
                         with ThreadPoolExecutor(max_workers=concurrency) as pool:
                             futures = [
@@ -141,10 +149,11 @@ def main():
                 }
     finally:
         set_mask(original_mask)
-        scipy.spatial.KDTree = tree
+        setattr(scipy.spatial, "KDTree", tree)
         for name, original in originals.items():
             setattr(backends, name, original)
     assert all(value == 168 for value in calls.values())
+    assert reference is not None
     report = {
         "logical_cpu_count": os.cpu_count(),
         "initial_affinity_cpu_count": original_mask.bit_count(),

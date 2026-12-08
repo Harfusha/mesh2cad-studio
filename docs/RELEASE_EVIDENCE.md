@@ -2013,6 +2013,15 @@ On local `master` after `1f74ad8`, `scripts/check_qef_fandisk_topology.py` recei
 
 This verifies static typing only.
 
+## QEF concurrency profiler added to strict mypy — 2026-12-08
+
+On local `master` after `436b383`, `scripts/benchmark_qef_concurrency.py` received strict annotations for Windows affinity access, native callbacks, mesh fixture, concurrent timing samples, and parity state. KDTree replacement now uses the same explicit `setattr` boundary used by the adjacent QEF harnesses. The benchmark was not executed: it changes the current process affinity mask and writes a report.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/benchmark_qef_concurrency.py`: passed.
+- Exact CI Mypy command: passed **234 source files**, up from 233.
+- `uv run --locked --no-sync ruff check scripts/benchmark_qef_concurrency.py`: passed.
+- No concurrency timing or performance claim is made.
+
 ## Fandisk saddle-face inspector added to strict mypy — 2026-12-08
 
 On local `master` after `a7aacba`, `scripts/inspect_qef_saddle_faces.py` received strict types for captured arrays, native hook wrappers, and the loaded triangle mesh. The script's deliberate replacement of the QEF hook and `trimesh.Trimesh` constructor is now performed through `setattr` and restored in `finally`; an explicit list guard narrows serialized crossing records before `len`.
