@@ -4,9 +4,9 @@ Maintain [docs/PLAN.md](docs/PLAN.md) as the single live project plan. In the sa
 
 ## Repository hygiene
 
-- Track source, necessary configuration, lockfiles, documentation and intentionally maintained small fixtures. Keep reproducible build/install/release outputs, downloaded dependencies, model weights, caches, logs, reports and dataset dumps outside Git; pin fetched artifacts by version and SHA-256.
-- Before each commit, inspect staged paths and sizes. Reject generated outputs; investigate any new file over 5 MiB or cumulative binary/generated data over 10 MiB. Keep indispensable source assets and fixtures only with documented justification and explicit operator approval for unusually large additions.
-- Update `.gitignore` for new output paths. Preserve generated frontend files required by the build contract and deliberately versioned source assets; never force-add generated outputs.
+- Git tracks source, necessary configuration and lockfiles, documentation, and intentionally maintained small fixtures. Keep reproducible build/install/release outputs, compiled binaries, downloaded dependencies, model weights, caches, logs, generated reports, backups, and dataset dumps outside Git. Store reproducible outputs in ignored build directories or immutable artifact storage; pin external inputs by version and SHA-256 and preserve rollback and license records.
+- Before every commit, inspect staged paths and sizes. Reject generated outputs; investigate any new file over 5 MiB or cumulative binary/generated data over 10 MiB. Keep larger indispensable source assets or fixtures only with documented justification and explicit approval.
+- Update `.gitignore` for new output paths. Preserve generated frontend files required by the build contract, deliberately versioned source assets, and checked-in Studio JavaScript and fixtures until their replacements are validated. Never force-add generated outputs or add packaged desktop/VR builds or generated benchmark outputs.
 - Preserve existing user work. Do not rewrite history, force-push, or delete unverified branches, worktrees, or an artifact's only copy.
 
 ## Start from the current source

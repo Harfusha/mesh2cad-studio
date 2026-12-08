@@ -1957,6 +1957,17 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Checkpoint photo verifiers added to strict mypy — 2026-12-08
+
+On the shared Windows x64 checkout `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad`, local master `607cb7a641b6af265a426b042d3360757c267155`, Python 3.11.9, and uv 0.11.30, three small checkpoint verifiers were brought under the existing strict Mypy selection. The scripts assert controlled serialized-data behavior; they do not establish physical photogrammetry quality.
+
+- The exact CI strict Mypy command, run locally with `uv run --locked --no-sync`, passed **244 source files**. `uv run --locked --no-sync ruff check . --output-format concise` passed. The workflow YAML parsed successfully.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_checkpoint_photo.py tests/test_docs_and_product_polish.py tests/test_release_evidence_truth.py` passed **30/30** with one upstream Starlette/httpx deprecation warning.
+- `scripts/check_checkpoint_photo_mask.py` verified that supplied zero masks remain unchanged and are not recomputed across checkpoint restore. JSON report: `D:\CodexScratch\scan2cad-checkpoint-photo-mask-408a03a\docs\superpowers\evidence\checkpoint-photo-mask-preservation-2026-12-08.json` (**579 bytes**).
+- `scripts/check_checkpoint_npz_compatibility.py` passed **50 serial and 50 concurrent in-memory NPZ cases**, preserving dtype, shape, contents and Fortran layout. JSON report: `D:\CodexScratch\scan2cad-checkpoint-npz-58795ae\docs\superpowers\evidence\checkpoint-npz-compatibility-screen-2026-12-01.json` (**227 bytes**); no concurrent store writes or forced I/O failures were exercised.
+- `scripts/check_checkpoint_photo_arrays.py` passed both modes, with and without encoded image bytes. Restored photos remained `ndarray` and exactly matched inputs; backend applicability remained true, while execution correctly stopped at missing calibrated camera pose. Combined JSON reports: `D:\CodexScratch\scan2cad-checkpoint-photo-arrays-e01f4c9` (**751 bytes**).
+- Hosted CI was skipped because the private-repository Actions quota is exhausted. No player, headset, calibrated physical photos, or CMM acceptance is claimed.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.
