@@ -10,6 +10,7 @@ import statistics
 import time
 import tracemalloc
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -17,7 +18,7 @@ from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.viewer_preview import sample_point_cloud_feature_aware
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=7)
@@ -32,15 +33,15 @@ def main():
     if lib is None or not hasattr(lib, "s2c_rust_neighbor_centroid_deltas"):
         raise RuntimeError("Native centroid export unavailable")
     native = rust_geometry.neighbor_centroid_deltas_rust
-    calls = []
+    calls: list[bool] = []
 
-    def observe(*items):
-        result = native(*items)
+    def observe(points: np.ndarray, neighbors: np.ndarray) -> np.ndarray | None:
+        result = native(points, neighbors)
         calls.append(result is not None)
         return result
 
     generator = np.random.default_rng(42)
-    cases = {}
+    cases: dict[str, dict[str, Any]] = {}
     for count, extent in (
         (10_000, 0.8),
         (100_000, 0.8),
@@ -49,7 +50,7 @@ def main():
     ):
         points = generator.normal(size=(count, 3))
         roi = {"min": [-extent] * 3, "max": [extent] * 3}
-        timings = [[], []]
+        timings: list[list[float]] = [[], []]
         reference = None
         initial_calls = len(calls)
         for iteration in range(args.repeats):
