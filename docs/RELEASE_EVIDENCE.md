@@ -2633,3 +2633,13 @@ On Windows, with Node `v22.14.0` and locked Python `3.11.9`, the shared checkout
 - Dirty UI inputs: `web/viewer.ts` SHA-256 `340AE0043617A176691B34C3C766D562F4DA253FC9AF8E1F722AD4DC4B5C42DD`; `web/types.d.ts` SHA-256 `DE30A82432B0054A8C308DCFCB92A517BF66CCAB7F8B1E2D0E3BF0044867EE36`. Generated `web/dist/viewer.js` SHA-256 `9FD84F53FFBB6B1783CB7398B2CFFA7C3B76441D1C32FC8525D787732D3DC2A8`; `web/dist/app.js` SHA-256 `3EDDB33EED21CBFCB85E49BDD98DF785B90735C33894BD99F10E53A980C5D6A8`.
 - Ignored build output retained at `web/dist`: **148 files, 807,609 bytes**. Pytest retained temporary stores at `%TEMP%\pytest-of-Adam\pytest-17987\test_chromium_multiscan_review0` and `...\pytest-17988\test_chromium_multiscan_review0`, **551,329 bytes each** at inspection. No cleanup was performed.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Delayed viewer readiness regression test — dirty snapshot of `afce97b`
+
+On Windows with Node `v22.14.0`, a new test in `tests/test_asset_preview_loader.mts` exercises the asynchronous viewer handoff: the scan preview response arrives, the viewer remains pending, no preview is applied, then readiness resolves and the preview is applied once. Production code is unchanged in this slice; the behavior relies on the existing readiness fix at `32ac090`.
+
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_asset_preview_loader.mts`: **8 passed**.
+- `npm run typecheck`: **passed**.
+- `npm run test:typescript`: **754 passed**, 0 failed/skipped; `web/dist` rebuilt.
+- The three Chromium reload passes are recorded separately under the `91db448` snapshot; this test-only change did not modify browser runtime sources. No forced-delay Chromium run is claimed.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.

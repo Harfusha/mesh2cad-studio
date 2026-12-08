@@ -65,6 +65,24 @@ test('requests scan-frame preview without invalidating the active cleaning revie
   ]);
 });
 
+test('waits for viewer readiness before applying the loaded scan preview', async () => {
+  const viewer = deferred<{ setPreview(document: unknown): void }>();
+  const subject = fixture({ waitForViewer: () => viewer.promise });
+  const result = subject.load('asset-a');
+
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(subject.calls, [
+    ['invalidate-cleaning'], ['reset-cleaning-regions'],
+    ['request', '/projects/project-a/assets/asset-a/preview?max_points=3000'],
+  ]);
+
+  viewer.resolve({ setPreview: document => subject.calls.push(['preview', document]) });
+  assert.deepEqual(await result, { points: [1] });
+  assert.deepEqual(subject.calls.slice(-2), [
+    ['preview', { points: [1] }], ['render-cleaning-regions'],
+  ]);
+});
+
 test('does not apply an awaited viewer preview after project selection changes', async () => {
   const viewer = deferred<{ setPreview(document: unknown): void }>();
   const subject = fixture({ waitForViewer: () => viewer.promise });
