@@ -1968,6 +1968,15 @@ On the shared Windows x64 checkout `C:\Users\Adam\.codex\worktrees\scan2cad-pr5-
 - `scripts/check_checkpoint_photo_arrays.py` passed both modes, with and without encoded image bytes. Restored photos remained `ndarray` and exactly matched inputs; backend applicability remained true, while execution correctly stopped at missing calibrated camera pose. Combined JSON reports: `D:\CodexScratch\scan2cad-checkpoint-photo-arrays-e01f4c9` (**751 bytes**).
 - Hosted CI was skipped because the private-repository Actions quota is exhausted. No player, headset, calibrated physical photos, or CMM acceptance is claimed.
 
+## Photo-checkpoint prototype screen stale after schema 3 — 2026-12-08
+
+On the shared Windows checkout based on local master `eecd36bc39c2f74154fb04ffc5346a9cdcbc30f0`, with temporary uncommitted typing annotations in the prototype helper, an attempted run of `scripts/check_checkpoint_photo_file.py` failed before any comparison or timing was produced. Its imported `screen_checkpoint_photo_array_storage.py` asserts that the current serializer source still contains `field.name: _json_value(getattr(obs, field.name), arrays)`; the production schema-3 checkpoint implementation no longer has that fragment. This is stale source-rewriting test tooling, not evidence of a product failure.
+
+- The failed command was `uv run --project C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad --locked --no-sync python C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad\scripts\check_checkpoint_photo_file.py --output D:\CodexScratch\scan2cad-photo-prototype-strict-eecd36b\photo-file.json`; failure: `AssertionError` at `screen_checkpoint_photo_array_storage.py:29` (`source.count(old) == 1`).
+- The related `screen_checkpoint_photo_schema3.py` still asserts that the current serializer emits schema version 2. Its dependent malformed-reference and reference-swap probes were not run. Temporary typing-only edits to these prototype helpers were reverted; no code or CI change was retained from this attempt.
+- Scratch path `D:\CodexScratch\scan2cad-photo-prototype-strict-eecd36b` contains **0 files / 0 bytes**. It was left in place.
+- No production checkpoint behavior or physical photogrammetry result is claimed from this failed probe.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.
