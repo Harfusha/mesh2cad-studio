@@ -3,21 +3,22 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib
 import json
 import platform
 import runpy
 import statistics
 import time
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def legacy_default(value):
+def legacy_default(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         return value.tolist()
     if isinstance(value, np.generic):
@@ -32,11 +33,12 @@ def main() -> None:
     if args.runs < 3:
         parser.error("--runs must be at least 3")
 
-    validation = importlib.import_module("scan2cad_recovery.adaptive.validation")
-    optimized_default = validation._snapshot_json_default
-    arrays = []
+    from scan2cad_recovery.adaptive import validation
 
-    def capture(value):
+    optimized_default = validation._snapshot_json_default
+    arrays: list[np.ndarray] = []
+
+    def capture(value: Any) -> Any:
         if isinstance(value, np.ndarray):
             arrays.append(value)
         return optimized_default(value)
@@ -53,18 +55,20 @@ def main() -> None:
     for array in arrays:
         encoded = json.loads(json.dumps(array, default=optimized_default))
         expected = {
-            "__numpy_array_sha256__": hashlib.sha256(np.ascontiguousarray(array).view(np.uint8)).hexdigest(),
+            "__numpy_array_sha256__": hashlib.sha256(
+                np.ascontiguousarray(array).view(np.uint8).tobytes()
+            ).hexdigest(),
             "dtype": array.dtype.str,
             "shape": list(array.shape),
         }
         if encoded != expected:
             raise AssertionError("Snapshot digest does not bind the source array's bytes and shape")
 
-    def serialize(default) -> int:
+    def serialize(default: Callable[[Any], Any]) -> int:
         return len(json.dumps({"arrays": arrays}, default=default, sort_keys=True, separators=(",", ":")))
 
-    reference_times = []
-    optimized_times = []
+    reference_times: list[float] = []
+    optimized_times: list[float] = []
     reference_bytes = optimized_bytes = 0
     serialize(legacy_default)
     serialize(optimized_default)
