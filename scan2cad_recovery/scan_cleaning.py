@@ -9,18 +9,26 @@ from __future__ import annotations
 from collections import defaultdict
 import logging
 import math
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 from . import rust_geometry
+from .mesh_quality_budget import FaceBudgetExhausted
 from .scan_units import normalize_scan_points
 
 logger = logging.getLogger(__name__)
 
 
-def _points(value, name: str, minimum: int = 6) -> np.ndarray:
+class MeshSectionValidationError(ValueError):
+    def __init__(self, checks: list[dict[str, Any]]) -> None:
+        self.section_checks = checks
+        self.best_effort: dict[str, Any] | None = None
+        super().__init__("SIMPLIFICATION_SECTION_VALIDATION_FAILED")
+
+
+def _points(value: ArrayLike, name: str, minimum: int = 6) -> NDArray[np.float64]:
     result = np.asarray(value, dtype=np.float64)
     if result.ndim != 2 or result.shape[1] != 3 or len(result) < minimum:
         raise ValueError(f"{name.upper()}_POINTS_INVALID")
@@ -29,7 +37,7 @@ def _points(value, name: str, minimum: int = 6) -> np.ndarray:
     return result
 
 
-def _unit(value, name: str) -> np.ndarray:
+def _unit(value: ArrayLike, name: str) -> NDArray[np.float64]:
     vector = np.asarray(value, dtype=np.float64)
     if vector.shape != (3,) or not np.isfinite(vector).all():
         raise ValueError(f"{name.upper()}_INVALID")
@@ -45,7 +53,9 @@ def _deterministic_sample(points: np.ndarray, limit: int = 1200) -> np.ndarray:
     return points[np.linspace(0, len(points) - 1, limit, dtype=np.int64)]
 
 
-def _nearest(query: np.ndarray, target: np.ndarray, chunk: int = 128):
+def _nearest(
+    query: NDArray[np.float64], target: NDArray[np.float64], chunk: int = 128
+) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
     if len(target) == 0:
         raise ValueError("NEAREST_TARGET_EMPTY")
     distances, indices = cKDTree(target).query(query, k=1, workers=1)
@@ -53,13 +63,13 @@ def _nearest(query: np.ndarray, target: np.ndarray, chunk: int = 128):
 
 
 def propose_statistical_outlier_removal(
-    points,
+    points: ArrayLike,
     *,
     nb_neighbors: int = 20,
     std_ratio: float = 2.0,
-    protected_mask=None,
+    protected_mask: ArrayLike | None = None,
     max_removed_fraction: float = 0.2,
-):
+) -> dict[str, Any]:
     """Return review-only statistical outliers; never edit the source cloud."""
     source = _points(points, "scan")
     try:
@@ -199,7 +209,11 @@ def _rigid_fit(source: np.ndarray, target: np.ndarray) -> tuple[np.ndarray, np.n
     return rotation, b - a @ rotation
 
 
-def _icp(source: np.ndarray, target: np.ndarray, initial=None):
+def _icp(
+    source: NDArray[np.float64],
+    target: NDArray[np.float64],
+    initial: tuple[NDArray[np.float64], NDArray[np.float64]] | None = None,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     moving = _deterministic_sample(source)
     fixed = target
     fixed_tree = cKDTree(fixed)
@@ -223,7 +237,9 @@ def _icp(source: np.ndarray, target: np.ndarray, initial=None):
     return rotation, translation, errors
 
 
-def _global_fixture_alignment(source: np.ndarray, target: np.ndarray, tolerance: float):
+def _global_fixture_alignment(
+    source: NDArray[np.float64], target: NDArray[np.float64], tolerance: float
+) -> tuple[tuple[NDArray[np.float64], NDArray[np.float64]] | None, bool]:
     """Find supported rigid matches from local distance signatures, without scaling."""
     k = min(7, len(source), len(target))
     if k < 4:
@@ -250,7 +266,14 @@ def _global_fixture_alignment(source: np.ndarray, target: np.ndarray, tolerance:
         sample, target, source_triplets, target_triplets, tolerance
     )
     candidate_indices = range(len(source_triplets)) if rust_candidates is None else rust_candidates
-    candidates = []
+    candidates: list[
+        tuple[
+            float,
+            NDArray[np.float64],
+            NDArray[np.float64],
+            NDArray[np.float64],
+        ]
+    ] = []
     for attempt in candidate_indices:
         chosen = source_triplets[attempt]
         dest = target_triplets[attempt]
@@ -288,7 +311,7 @@ def _global_fixture_alignment(source: np.ndarray, target: np.ndarray, tolerance:
     return (candidates[0][2], candidates[0][3]), False
 
 
-def _region_bounds(points: np.ndarray) -> dict:
+def _region_bounds(points: NDArray[np.float64]) -> dict[str, Any]:
     low = points.min(axis=0)
     high = points.max(axis=0)
     return {
@@ -299,21 +322,21 @@ def _region_bounds(points: np.ndarray) -> dict:
 
 
 def propose_fixture_removal(
-    part_points,
-    fixture_points,
+    part_points: ArrayLike,
+    fixture_points: ArrayLike,
     *,
     part_scale: float,
     fixture_scale: float,
-    excluded_regions=None,
+    excluded_regions: Any = None,
     part_source_unit: str | None = None,
     fixture_source_unit: str | None = None,
     part_uncertainty_mm: float | None = None,
     fixture_uncertainty_mm: float | None = None,
-    part_calibration_provenance: dict | None = None,
-    fixture_calibration_provenance: dict | None = None,
-    part_calibration_uncertainty: dict | None = None,
-    fixture_calibration_uncertainty: dict | None = None,
-) -> dict:
+    part_calibration_provenance: dict[str, Any] | None = None,
+    fixture_calibration_provenance: dict[str, Any] | None = None,
+    part_calibration_uncertainty: dict[str, Any] | None = None,
+    fixture_calibration_uncertainty: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Register scans rigidly and propose, but never apply, a point-removal mask."""
     part = _points(part_points, "part")
     fixture = _points(fixture_points, "fixture")
@@ -354,6 +377,13 @@ def propose_fixture_removal(
     # after converting both scans; never rescale to force a registration.
     part_mm = normalized_part.canonical_mm_points
     fixture_mm = normalized_fixture.canonical_mm_points
+    if part_mm is None or fixture_mm is None:
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "SCALE_UNKNOWN",
+            "removed_indices": [],
+            "uncertainty": ["Měřítko obou skenů musí být doloženo."],
+        }
     rotation, translation, registration_errors = _icp(fixture_mm, part_mm)
     aligned = fixture_mm @ rotation + translation
     diagonal = max(float(np.linalg.norm(np.ptp(part_mm, axis=0))), 1e-9)
@@ -363,7 +393,7 @@ def propose_fixture_removal(
     # against centroid initialization rather than assuming either is correct.
     identity = _icp(fixture_mm, part_mm, (np.eye(3), np.zeros(3)))
 
-    def fit_quality(errors):
+    def fit_quality(errors: NDArray[np.float64]) -> float:
         overlap = float(np.mean(errors <= max(diagonal * 0.02, tolerance)))
         return overlap * math.exp(
             -float(np.median(errors)) / max(diagonal * 0.01, 1e-9)
@@ -552,14 +582,14 @@ def propose_fixture_removal(
 
 
 def propose_manual_region_mask(
-    part_triangles,
+    part_triangles: ArrayLike,
     *,
-    remove_strokes,
-    keep_strokes,
+    remove_strokes: Any,
+    keep_strokes: Any,
     max_faces: int = 2_000_000,
     max_strokes: int = 128,
     max_faces_per_stroke: int = 250_000,
-) -> dict:
+) -> dict[str, Any]:
     """Create a review-only face mask from user-painted 3D brush strokes.
 
     Coordinates and radii are millimetres. A face is removable only when its
@@ -583,7 +613,9 @@ def propose_manual_region_mask(
     ):
         raise ValueError("INVALID_SELECTION_BUDGET")
 
-    def normalize_strokes(value, name):
+    def normalize_strokes(
+        value: Any, name: str
+    ) -> list[tuple[NDArray[np.float64], float]]:
         if not isinstance(value, (list, tuple)) or len(value) > max_strokes:
             raise ValueError(f"{name.upper()}_STROKES_INVALID")
         result = []
@@ -612,13 +644,15 @@ def propose_manual_region_mask(
     radii = np.linalg.norm(triangles - centers[:, None, :], axis=2).max(axis=1)
     tree = cKDTree(centers)
     max_radius = float(radii.max())
-    removed = set()
-    uncertain = set()
-    protected = set()
-    conflicts = set()
-    unsupported = []
+    removed: set[int] = set()
+    uncertain: set[int] = set()
+    protected: set[int] = set()
+    conflicts: set[int] = set()
+    unsupported: list[dict[str, Any]] = []
 
-    def apply_strokes(strokes, *, removal):
+    def apply_strokes(
+        strokes: list[tuple[NDArray[np.float64], float]], *, removal: bool
+    ) -> str | None:
         nonlocal removed, uncertain, protected, conflicts
         for center, radius in strokes:
             candidates = tree.query_ball_point(center, radius + max_radius, workers=1)
@@ -721,14 +755,14 @@ def propose_manual_region_mask(
 
 
 def review_fixture_mesh_faces(
-    part_triangles,
-    fixture_triangles,
+    part_triangles: ArrayLike,
+    fixture_triangles: ArrayLike,
     *,
     tolerance: float,
     min_normal_alignment: float = 0.9,
     chunk_size: int = 2048,
     respect_orientation: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Suggest mesh faces for review; inputs must already share a coordinate frame.
 
     Four points and normals must agree with the fixture before a face is
@@ -783,7 +817,7 @@ def review_fixture_mesh_faces(
         neighbors = np.asarray(neighbors).reshape(len(queries), k)
         candidates = fixture[neighbors].reshape(-1, 3, 3)
         repeated = np.repeat(queries, k, axis=0)
-        closest = closest_point(candidates, repeated)
+        closest = closest_point(candidates, repeated)  # type: ignore[no-untyped-call]
         distances = np.linalg.norm(closest - repeated, axis=1).reshape(len(queries), k)
         align = np.einsum("ijk,ik->ij", fn[neighbors], np.repeat(normal, 4, axis=0))
         if not respect_orientation:
@@ -815,7 +849,7 @@ def suggest_manual_fixture_cut(points: ArrayLike) -> dict[str, Any]:
     vectors = vectors[:, np.argsort(values)[::-1]]
     local = (cloud - center) @ vectors
 
-    def failure(reason):
+    def failure(reason: str) -> dict[str, Any]:
         return {
             "status": "NEEDS_CLARIFICATION",
             "reason": reason,
@@ -920,7 +954,7 @@ def propose_manual_fixture_cut(
     *,
     point: ArrayLike,
     normal: ArrayLike,
-    removed_side: str,
+    removed_side: int,
     margin: float = 0.0,
     excluded_regions: Any = None,
 ) -> dict[str, Any]:
@@ -1126,7 +1160,9 @@ def protected_mesh_face_mask(
     for start in range(0, len(triangles), 4096):
         subset = triangles[start : start + 4096]
         for center, radius in exclusions:
-            nearest = closest_point(subset, np.broadcast_to(center, (len(subset), 3)))
+            nearest = closest_point(  # type: ignore[no-untyped-call]
+                subset, np.broadcast_to(center, (len(subset), 3))
+            )
             protected[start : start + len(subset)] |= (
                 np.linalg.norm(nearest - center, axis=1) <= radius
             )
@@ -1134,13 +1170,13 @@ def protected_mesh_face_mask(
 
 
 def _closest_surface_distances(
-    points,
-    triangles,
+    points: NDArray[np.float64],
+    triangles: NDArray[np.float64],
     *,
     initial_neighbors: int = 8,
     max_neighbors: int = 2048,
     point_batch_size: int | None = None,
-):
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
     """Return conservative point-to-triangle distances with a bounded exact search.
 
     A centroid k-nearest lookup alone can miss a long triangle whose centroid is
@@ -1320,7 +1356,7 @@ def prepare_reviewed_mesh(
         vertices=reduced_vertices, faces=reduced_faces, process=False
     )
 
-    def triangle_keys(triangles):
+    def triangle_keys(triangles: NDArray[np.float64]) -> NDArray[np.void]:
         triangles = np.asarray(triangles, dtype=np.float64).copy()
         triangles[triangles == 0] = 0.0
         order = np.lexsort(
@@ -1338,7 +1374,9 @@ def prepare_reviewed_mesh(
         if not np.isin(protected_keys, reduced_keys).all():
             raise ValueError("PROTECTED_FACES_CHANGED")
 
-    def boundary_keys(mesh, edges=None):
+    def boundary_keys(
+        mesh: trimesh.Trimesh, edges: NDArray[np.int64] | None = None
+    ) -> NDArray[np.void]:
         if edges is None:
             counts = np.bincount(mesh.edges_unique_inverse)
             edges = mesh.edges_unique[counts == 1]
@@ -1355,9 +1393,9 @@ def prepare_reviewed_mesh(
 
     if not np.array_equal(boundary_keys(source, source_boundary_edges), boundary_keys(reduced)):
         if reduction_backend.endswith("_voxel_cluster"):
-            error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
-            error.rejection_reason = "BOUNDARY_GEOMETRY_CHANGED"
-            raise error
+            raise FaceBudgetExhausted(
+                max_faces, rejection_reason="BOUNDARY_GEOMETRY_CHANGED"
+            )
         raise ValueError("BOUNDARY_GEOMETRY_CHANGED")
     source_component_count = _count_face_components(source)
     reduced_component_count = _count_face_components(reduced)
@@ -1367,12 +1405,12 @@ def prepare_reviewed_mesh(
         or (source.is_watertight and not reduced.is_watertight)
     ):
         if reduction_backend.endswith("_voxel_cluster"):
-            error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
-            error.rejection_reason = "MESH_TOPOLOGY_CHANGED"
-            raise error
+            raise FaceBudgetExhausted(
+                max_faces, rejection_reason="MESH_TOPOLOGY_CHANGED"
+            )
         raise ValueError("MESH_TOPOLOGY_CHANGED")
 
-    def minimum_component_aabb_gap(mesh):
+    def minimum_component_aabb_gap(mesh: trimesh.Trimesh) -> float:
         components = trimesh.graph.connected_components(
             np.asarray(mesh.face_adjacency, dtype=np.int64),
             nodes=np.arange(len(mesh.faces), dtype=np.int64),
@@ -1401,11 +1439,13 @@ def prepare_reviewed_mesh(
         )
         # shortcut: AABB overlap catches fully closed gaps only, upgrade to surface clearance for partial narrowing.
         if source_gap > gap_resolution and candidate_gap <= gap_resolution:
-            error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
-            error.rejection_reason = "COMPONENT_GAP_CLOSED"
-            raise error
+            raise FaceBudgetExhausted(
+                max_faces, rejection_reason="COMPONENT_GAP_CLOSED"
+            )
 
-    def feature_probe_points(mesh, maximum_edges=512):
+    def feature_probe_points(
+        mesh: trimesh.Trimesh, maximum_edges: int = 512
+    ) -> NDArray[np.float64]:
         """Boundedly probe sharp features that area-weighted samples can miss."""
         angles = np.asarray(mesh.face_adjacency_angles, dtype=np.float64)
         edges = np.asarray(mesh.face_adjacency_edges, dtype=np.int64)
@@ -1435,7 +1475,17 @@ def prepare_reviewed_mesh(
     source_feature_points = feature_probe_points(source)
     reduced_feature_points = feature_probe_points(reduced)
 
-    def sampled_error(from_mesh, to_mesh, seed, feature_points):
+    def sampled_error(
+        from_mesh: trimesh.Trimesh,
+        to_mesh: trimesh.Trimesh,
+        seed: int,
+        feature_points: NDArray[np.float64],
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.bool_],
+        NDArray[np.float64],
+    ]:
         count = min(2048, max(256, len(from_mesh.faces)))
         points, face_indices = trimesh.sample.sample_surface(
             from_mesh, count, seed=seed
@@ -1520,14 +1570,16 @@ def prepare_reviewed_mesh(
         "note": "Odhad ze vzorku, nikoli kalibrované měření.",
     }
     if maximum > allowed_deviation:
-        error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
-        error.best_effort = {
-            "vertices": np.asarray(reduced_vertices, dtype=np.float64),
-            "faces": np.asarray(reduced_faces, dtype=np.int64),
-            "deviation": deviation,
-            "reduction_backend": reduction_backend,
-        }
-        raise error
+        raise FaceBudgetExhausted(
+            max_faces,
+            rejection_reason="SIMPLIFICATION_DEVIATION_TOO_HIGH",
+            best_effort={
+                "vertices": np.asarray(reduced_vertices, dtype=np.float64),
+                "faces": np.asarray(reduced_faces, dtype=np.int64),
+                "deviation": deviation,
+                "reduction_backend": reduction_backend,
+            },
+        )
     if section_planes is not None:
         try:
             deviation["section_checks"] = validate_mesh_sections(
@@ -1539,7 +1591,7 @@ def prepare_reviewed_mesh(
                 sample_spacing_mm=sampling_spacing,
                 allowed_deviation_mm=allowed_deviation,
             )
-        except ValueError as error:
+        except MeshSectionValidationError as error:
             if str(error) == "SIMPLIFICATION_SECTION_VALIDATION_FAILED":
                 deviation["section_checks"] = error.section_checks
                 error.best_effort = {
@@ -1558,15 +1610,15 @@ def prepare_reviewed_mesh(
 
 
 def validate_mesh_sections(
-    reference_vertices,
-    reference_faces,
-    candidate_vertices,
-    candidate_faces,
+    reference_vertices: NDArray[np.float64],
+    reference_faces: NDArray[np.int64],
+    candidate_vertices: NDArray[np.float64],
+    candidate_faces: NDArray[np.int64],
     *,
-    section_planes,
-    sample_spacing_mm,
-    allowed_deviation_mm,
-):
+    section_planes: Any,
+    sample_spacing_mm: float,
+    allowed_deviation_mm: float,
+) -> list[dict[str, Any]]:
     """Require every requested cross-section to match within a sampled bound."""
     if not isinstance(section_planes, (list, tuple)) or len(section_planes) > 64:
         raise ValueError("INVALID_SECTION_PLANES")
@@ -1589,9 +1641,7 @@ def validate_mesh_sections(
             )
         )
     if any(result["status"] != "WITHIN_TOLERANCE" for result in results):
-        error = ValueError("SIMPLIFICATION_SECTION_VALIDATION_FAILED")
-        error.section_checks = results
-        raise error
+        raise MeshSectionValidationError(results)
     return results
 
 
@@ -1632,7 +1682,7 @@ def protected_point_mask(points: ArrayLike, regions: Any) -> NDArray[np.bool_]:
     return protected
 
 
-def _excluded(point: np.ndarray, regions) -> bool:
+def _excluded(point: NDArray[np.float64], regions: Any) -> bool:
     for region in regions or ():
         center = np.asarray(region.get("center", ()), dtype=np.float64)
         radius = region.get("radius")
@@ -1643,8 +1693,10 @@ def _excluded(point: np.ndarray, regions) -> bool:
 
 
 def apply_fixture_removal(
-    points, proposal: dict, selected_indices=None
-) -> tuple[np.ndarray, np.ndarray]:
+    points: ArrayLike,
+    proposal: dict[str, Any],
+    selected_indices: ArrayLike | None = None,
+) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
     """Create a derived point cloud from an explicitly reviewed removal mask."""
     cloud = _points(points, "scan")
     if (
@@ -1672,9 +1724,9 @@ def apply_fixture_removal(
 
 
 def _mirror_support_ratio(
-    cloud: np.ndarray,
-    plane_point: np.ndarray,
-    plane_normal: np.ndarray,
+    cloud: NDArray[np.float64],
+    plane_point: NDArray[np.float64],
+    plane_normal: NDArray[np.float64],
     reliable_side: int,
     scale: float,
 ) -> tuple[float, float]:
@@ -1696,29 +1748,31 @@ def _mirror_support_ratio(
 
 
 def propose_mirror_completion(
-    points,
+    points: ArrayLike,
     *,
-    plane_point=None,
-    plane_normal=None,
-    excluded_regions=None,
+    plane_point: ArrayLike | None = None,
+    plane_normal: ArrayLike | None = None,
+    excluded_regions: Any = None,
     reliable_side: int = 1,
-) -> dict:
+) -> dict[str, Any]:
     cloud = _points(points, "scan")
     auto_plane = plane_point is None or plane_normal is None
     if auto_plane:
         centered = cloud - cloud.mean(axis=0)
         _, vectors = np.linalg.eigh(np.cov(centered.T))
-        plane_point = cloud.mean(axis=0)
+        inferred_point = cloud.mean(axis=0)
+        plane_point = inferred_point
         diagonal = max(float(np.linalg.norm(np.ptp(cloud, axis=0))), 1e-9)
-        scored = []
+        scored: list[tuple[float, NDArray[np.float64], float]] = []
         for candidate in vectors.T:
             candidate = _unit(candidate, "plane_normal")
             score, tolerance = _mirror_support_ratio(
-                cloud, plane_point, candidate, reliable_side, diagonal
+                cloud, inferred_point, candidate, reliable_side, diagonal
             )
             scored.append((score, candidate, tolerance))
         scored.sort(key=lambda item: item[0], reverse=True)
-        support, plane_normal, tolerance = scored[0]
+        support, inferred_normal, tolerance = scored[0]
+        plane_normal = inferred_normal
         margin = support - scored[1][0]
         if support < 0.65 or margin < 0.05:
             return {
@@ -1728,8 +1782,8 @@ def propose_mirror_completion(
                 else "MIRROR_PLANE_AMBIGUOUS",
                 "question": "Je navržená rovina správná, nebo má díl záměrně nesouměrné prvky?",
                 "plane": {
-                    "point": plane_point.tolist(),
-                    "normal": plane_normal.tolist(),
+                    "point": inferred_point.tolist(),
+                    "normal": inferred_normal.tolist(),
                     "source": "AUTO_SYMMETRY_CHECK",
                 },
                 "axis_candidates": [
@@ -1747,6 +1801,8 @@ def propose_mirror_completion(
             }
     else:
         diagonal = max(float(np.linalg.norm(np.ptp(cloud, axis=0))), 1e-9)
+    if plane_point is None or plane_normal is None:
+        raise ValueError("MIRROR_PLANE_INVALID")
     point = np.asarray(plane_point, dtype=np.float64)
     normal = _unit(plane_normal, "plane_normal")
     if (
@@ -1838,7 +1894,9 @@ def propose_mirror_completion(
     }
 
 
-def apply_mirror_completion(points, proposal: dict, *, confirmed: bool) -> np.ndarray:
+def apply_mirror_completion(
+    points: ArrayLike, proposal: dict[str, Any], *, confirmed: bool
+) -> NDArray[np.float64]:
     if not confirmed:
         raise ValueError("SYMMETRY_CONFIRMATION_REQUIRED")
     if proposal.get("status") != "REVIEW_REQUIRED":
@@ -1849,14 +1907,14 @@ def apply_mirror_completion(points, proposal: dict, *, confirmed: bool) -> np.nd
 
 
 def propose_mirror_mesh(
-    vertices,
-    faces,
+    vertices: ArrayLike,
+    faces: ArrayLike,
     *,
-    plane_point,
-    plane_normal,
-    excluded_regions=None,
+    plane_point: ArrayLike,
+    plane_normal: ArrayLike,
+    excluded_regions: Any = None,
     reliable_side: int = 1,
-) -> dict:
+) -> dict[str, Any]:
     """Propose reflected source triangles, conservatively refusing ambiguous overlap.
 
     This is geometric evidence for a preview, not proof of design symmetry or
@@ -1953,24 +2011,24 @@ def propose_mirror_mesh(
             overlap_count += 1
             continue
         selected.append(i)
-    selected = np.asarray(selected, dtype=np.int64)
-    support_candidates = np.asarray(support_candidates, dtype=np.int64)
+    selected_indices = np.asarray(selected, dtype=np.int64)
+    support_candidate_indices = np.asarray(support_candidates, dtype=np.int64)
     opposite = np.flatnonzero(np.all(signed < -tolerance, axis=1))
     support_ratio, supported_count = 0.0, 0
-    if len(support_candidates) and len(opposite):
+    if len(support_candidate_indices) and len(opposite):
         comparison = review_fixture_mesh_faces(
-            reflected[support_candidates],
+            reflected[support_candidate_indices],
             triangles[opposite],
             tolerance=max(diagonal * 0.0015, 1e-6),
         )
         supported = comparison["proposed_faces"]
-        source_areas = areas[eligible[support_candidates]]
+        source_areas = areas[eligible[support_candidate_indices]]
         support_ratio = float(source_areas[supported].sum() / source_areas.sum())
         supported_count = len(supported)
     supported = supported_count >= 2 and support_ratio >= 0.7
     status = (
         ("REVIEW_REQUIRED" if supported else "PREVIEW_ONLY")
-        if len(selected)
+        if len(selected_indices)
         else "NEEDS_REVIEW"
     )
     return {
@@ -1978,10 +2036,10 @@ def propose_mirror_mesh(
         "reason": (
             "USER_CONFIRMATION_REQUIRED" if supported else "SYMMETRY_EVIDENCE_REQUIRED"
         )
-        if len(selected)
+        if len(selected_indices)
         else "NO_UNAMBIGUOUS_MISSING_FACES",
-        "source_face_indices": eligible[selected],
-        "added_triangles": reflected[selected],
+        "source_face_indices": eligible[selected_indices],
+        "added_triangles": reflected[selected_indices],
         "overlap_face_count": overlap_count,
         "protected_face_count": protected_count,
         "crossing_face_count": crossing_count,
@@ -2096,8 +2154,13 @@ def validate_mirror_against_original(
 
 
 def propose_mirror_cross(
-    points, *, cross_origin=None, normal_u=None, normal_v=None, excluded_regions=None
-) -> dict:
+    points: ArrayLike,
+    *,
+    cross_origin: ArrayLike | None = None,
+    normal_u: ArrayLike | None = None,
+    normal_v: ArrayLike | None = None,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Compare four quadrants using two perpendicular reflections, not 90° rotation.
 
     This is an advisory alignment and sampled comparison only. It does not
@@ -2114,12 +2177,19 @@ def propose_mirror_cross(
     auto = cross_origin is None and normal_u is None and normal_v is None
     if not auto and (cross_origin is None or normal_u is None or normal_v is None):
         raise ValueError("CROSS_DEFINITION_INCOMPLETE")
+    axis_candidates: list[
+        tuple[
+            NDArray[np.float64],
+            NDArray[np.float64],
+            NDArray[np.float64],
+            tuple[int, int] | None,
+        ]
+    ] = []
     centered = filtered - filtered.mean(axis=0)
     values, vectors = np.linalg.eigh(np.cov(centered.T))
     order = np.argsort(values)[::-1]
     values, vectors = values[order], vectors[:, order]
     if auto:
-        axis_candidates = []
         center = filtered.mean(axis=0)
         for first_index, second_index in ((0, 1), (0, 2), (1, 2)):
             first = _unit(vectors[:, first_index], "normal_u")
@@ -2131,6 +2201,8 @@ def propose_mirror_cross(
                 (candidate_origin, first, second, (first_index, second_index))
             )
     else:
+        if cross_origin is None or normal_u is None or normal_v is None:
+            raise ValueError("CROSS_DEFINITION_INCOMPLETE")
         origin = np.asarray(cross_origin, dtype=np.float64)
         u, v = _unit(normal_u, "normal_u"), _unit(normal_v, "normal_v")
         if (
@@ -2145,12 +2217,16 @@ def propose_mirror_cross(
     diagonal = max(float(np.linalg.norm(np.ptp(filtered, axis=0))), 1e-9)
     tolerance = max(diagonal * 0.004, 1e-8)
 
-    def assess(center, first, second):
+    def assess(
+        center: NDArray[np.float64],
+        first: NDArray[np.float64],
+        second: NDArray[np.float64],
+    ) -> tuple[float, list[int], list[float], float]:
         rel = filtered - center
         x, y = rel @ first, rel @ second
         quadrants = (x >= 0).astype(int) + 2 * (y >= 0).astype(int)
         quadrant_indices = [np.flatnonzero(quadrants == q) for q in range(4)]
-        trees = [
+        trees: list[cKDTree | None] = [
             cKDTree(filtered[indices]) if len(indices) else None
             for indices in quadrant_indices
         ]
@@ -2188,7 +2264,7 @@ def propose_mirror_cross(
         balance = min(counts) / max(counts) if max(counts) else 0.0
         return float(np.mean(scores)), counts, scores, float(balance)
 
-    alternatives = []
+    alternatives: list[dict[str, Any]] = []
     for base_origin, base_u, base_v, axis_indices in axis_candidates:
         initial = assess(base_origin, base_u, base_v)
         best, best_origin, best_u, best_v, best_angle = (
@@ -2280,7 +2356,7 @@ def propose_mirror_cross(
     consensus.pop("supporting_indices")
     consensus.pop("partial_supporting_indices")
     consensus.pop("partial_missing_quadrants")
-    sample = (
+    sample: NDArray[np.int64] = (
         np.linspace(
             0,
             len(consensus_points) - 1,
@@ -2288,15 +2364,15 @@ def propose_mirror_cross(
             dtype=np.int64,
         )
         if len(consensus_points)
-        else []
+        else np.empty(0, dtype=np.int64)
     )
     consensus["preview_points"] = consensus_points[sample].tolist()
-    partial_sample = (
+    partial_sample: NDArray[np.int64] = (
         np.linspace(
             0, len(partial_points) - 1, min(len(partial_points), 128), dtype=np.int64
         )
         if len(partial_points)
-        else []
+        else np.empty(0, dtype=np.int64)
     )
     consensus["partial_preview_points"] = partial_points[partial_sample].tolist()
     return {
@@ -2340,8 +2416,14 @@ def propose_mirror_cross(
 
 
 def propose_cross_consensus(
-    points, *, cross_origin, normal_u, normal_v, tolerance, excluded_regions=None
-) -> dict:
+    points: ArrayLike,
+    *,
+    cross_origin: ArrayLike,
+    normal_u: ArrayLike,
+    normal_v: ArrayLike,
+    tolerance: float,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     """Find unambiguous four-way point correspondences for an advisory preview.
 
     Only mutually nearest samples from all four reflected quadrants contribute.
@@ -2368,17 +2450,22 @@ def propose_cross_consensus(
         cloud - 2 * np.minimum(x, 0)[:, None] * u - 2 * np.minimum(y, 0)[:, None] * v
     )
     indices = [np.flatnonzero(eligible & (quadrants == q)) for q in range(4)]
-    trees = [cKDTree(folded[ids]) if len(ids) else None for ids in indices]
+    trees: list[cKDTree | None] = [
+        cKDTree(folded[ids]) if len(ids) else None for ids in indices
+    ]
     basis = np.column_stack((u, v, np.cross(u, v)))
-    groups, centers, protected = [], [], set()
+    groups: list[list[int]] = []
+    centers: list[NDArray[np.float64]] = []
+    protected: set[int] = set()
     if all(tree is not None for tree in trees):
+        populated_trees = [tree for tree in trees if tree is not None]
         anchors = indices[0]
         strict_candidates = np.full((len(anchors), 3), -1, dtype=np.int64)
         active_positions = np.arange(len(anchors), dtype=np.int64)
         for q in range(1, 4):
             if not len(active_positions):
                 break
-            distances, nearest = trees[q].query(
+            distances, nearest = populated_trees[q].query(
                 folded[anchors[active_positions]],
                 k=2,
                 distance_upper_bound=tolerance,
@@ -2392,7 +2479,7 @@ def propose_cross_consensus(
                 break
 
             candidates = indices[q][nearest[forward_rows, 0]]
-            back_distances, back = trees[0].query(
+            back_distances, back = populated_trees[0].query(
                 folded[candidates], k=2, distance_upper_bound=tolerance
             )
             back_rows = np.flatnonzero(np.isfinite(back_distances[:, 0]))
@@ -2442,16 +2529,17 @@ def propose_cross_consensus(
     matches = {}
     for src in range(4):
         for dst in range(4):
-            if src == dst or trees[dst] is None or not len(indices[src]):
+            target_tree = trees[dst]
+            if src == dst or target_tree is None or not len(indices[src]):
                 continue
-            distances, nearest = trees[dst].query(
+            distances, nearest = target_tree.query(
                 folded[indices[src]], k=2, distance_upper_bound=tolerance
             )
             matches[src, dst] = (distances, nearest)
     partial_groups, inferred, missing_quadrants = [], [], []
     for src in range(4):
         for pos, anchor in enumerate(indices[src]):
-            group = {src: (pos, int(anchor))}
+            partial_group = {src: (pos, int(anchor))}
             ambiguous = False
             for dst in range(4):
                 if dst == src or (src, dst) not in matches:
@@ -2472,17 +2560,17 @@ def propose_cross_consensus(
                 ):
                     ambiguous = True
                     break
-                group[dst] = (dst_pos, int(indices[dst][dst_pos]))
-            if ambiguous or len(group) != 3 or src != min(group):
+                partial_group[dst] = (dst_pos, int(indices[dst][dst_pos]))
+            if ambiguous or len(partial_group) != 3 or src != min(partial_group):
                 continue
             # All three observations must be mutually unique, not merely
             # independently close to the chosen anchor.
-            for left in group:
-                for right in group:
+            for left in partial_group:
+                for right in partial_group:
                     if left == right:
                         continue
                     distances, nearest = matches[left, right]
-                    lp, rp = group[left][0], group[right][0]
+                    lp, rp = partial_group[left][0], partial_group[right][0]
                     if (
                         not np.isfinite(distances[lp, 0])
                         or int(nearest[lp, 0]) != rp
@@ -2491,7 +2579,7 @@ def propose_cross_consensus(
                         ambiguous = True
             if ambiguous:
                 continue
-            source_indices = [item[1] for item in group.values()]
+            source_indices = [item[1] for item in partial_group.values()]
             median = (
                 origin
                 + np.median((folded[source_indices] - origin) @ basis, axis=0) @ basis.T
@@ -2500,7 +2588,7 @@ def propose_cross_consensus(
                 np.linalg.norm(folded[source_indices] - median, axis=1) > tolerance
             ):
                 continue
-            missing = next(q for q in range(4) if q not in group)
+            missing = next(q for q in range(4) if q not in partial_group)
             mx, my = (median - origin) @ u, (median - origin) @ v
             target = (
                 median
@@ -2662,12 +2750,14 @@ def propose_cross_mesh(
         if np.any(np.linalg.norm(np.asarray(aligned) - canonical, axis=2) > tolerance):
             continue
 
-        def reflect(tri, q):
+        def reflect(
+            tri: NDArray[np.float64], quadrant: int
+        ) -> NDArray[np.float64]:
             x, y = (tri - origin) @ u, (tri - origin) @ v
             return (
                 tri
-                - (0 if q & 1 else 2) * x[:, None] * u
-                - (0 if q & 2 else 2) * y[:, None] * v
+                - (0 if quadrant & 1 else 2) * x[:, None] * u
+                - (0 if quadrant & 2 else 2) * y[:, None] * v
             )
 
         all_quadrants = np.asarray([reflect(canonical, q) for q in range(4)])
@@ -2760,9 +2850,9 @@ def validate_cross_against_original(
         tolerance=max(diagonal * 0.0015, 1e-6),
         respect_orientation=True,
     )
-    supported = np.zeros(len(added) * 3, dtype=bool)
-    supported[support["proposed_faces"]] = True
-    supported = supported.reshape(-1, 3).all(axis=1)
+    supported_mask = np.zeros(len(added) * 3, dtype=bool)
+    supported_mask[support["proposed_faces"]] = True
+    supported = supported_mask.reshape(-1, 3).all(axis=1)
     protected = protected_mesh_face_mask(
         source.reshape(-1, 3, 3), excluded_regions
     ).reshape(-1, 3).any(axis=1) | protected_mesh_face_mask(added, excluded_regions)
@@ -2830,7 +2920,7 @@ def propose_rotational_mesh(
         raise ValueError("INVALID_MESH_FACES")
     if len(indices) > 20_000:
         raise ValueError("MESH_REVIEW_TOO_COMPLEX")
-    origin = np.asarray(axis_origin, dtype=np.float64)
+    origin: NDArray[np.float64] = np.asarray(axis_origin, dtype=np.float64)
     axis = _unit(axis_direction, "axis_direction")
     if (
         origin.shape != (3,)
@@ -2854,13 +2944,16 @@ def propose_rotational_mesh(
     eligible = np.all(sectors == sectors[:, :1], axis=1)
     sector = sectors[:, 0]
 
-    def rotate(tri, angle):
+    def rotate(
+        tri: NDArray[np.float64], angle: float
+    ) -> NDArray[np.float64]:
         rel = tri - origin
-        return (
+        return cast(
+            NDArray[np.float64],
             origin
             + rel * np.cos(angle)
             + np.cross(axis, rel) * np.sin(angle)
-            + np.outer(rel @ axis, axis) * (1 - np.cos(angle))
+            + np.outer(rel @ axis, axis) * (1 - np.cos(angle)),
         )
 
     canonical = np.empty_like(triangles)
@@ -2871,7 +2964,9 @@ def propose_rotational_mesh(
                 triangles[selected].reshape(-1, 3), -q * np.pi / 2
             ).reshape(-1, 3, 3)
     ids = [np.flatnonzero(eligible & (sector == q)) for q in range(4)]
-    trees = [cKDTree(canonical[x].mean(axis=1)) if len(x) else None for x in ids]
+    trees: list[cKDTree | None] = [
+        cKDTree(canonical[x].mean(axis=1)) if len(x) else None for x in ids
+    ]
     original_lower, original_upper = triangles.min(axis=1), triangles.max(axis=1)
     box_centers = (original_lower + original_upper) * 0.5
     box_radii = np.linalg.norm((original_upper - original_lower) * 0.5, axis=1)
@@ -2886,11 +2981,8 @@ def propose_rotational_mesh(
         matches = []
         ambiguous = False
         for q in range(4):
-            local = (
-                trees[q].query_ball_point(center, tolerance)
-                if trees[q] is not None
-                else []
-            )
+            tree = trees[q]
+            local = tree.query_ball_point(center, tolerance) if tree is not None else []
             if len(local) > 1:
                 ambiguous = True
                 break
@@ -2899,19 +2991,18 @@ def propose_rotational_mesh(
         if ambiguous or len(matches) != 3 or int(sector[anchor]) != matches[0][0]:
             continue
         face_ids = [entry[1] for entry in matches]
-        if any(
-            any(
-                trees[q] is not None
-                and len(
-                    trees[q].query_ball_point(
-                        canonical[face_id].mean(axis=0), tolerance
-                    )
-                )
-                > 1
-                for q in range(4)
-            )
-            for face_id in face_ids
-        ):
+        duplicate_match = False
+        for face_id in face_ids:
+            for q in range(4):
+                tree = trees[q]
+                if tree is not None and len(
+                    tree.query_ball_point(canonical[face_id].mean(axis=0), tolerance)
+                ) > 1:
+                    duplicate_match = True
+                    break
+            if duplicate_match:
+                break
+        if duplicate_match:
             continue
         folded = canonical[face_ids]
         folded_normals = np.cross(
@@ -2965,10 +3056,13 @@ def propose_rotational_mesh(
 
     # Recognize exact, complete subdivisions. The identity of
     # every supporting face matters, so this path is not valid after reduction.
-    def exact_face(expected, q):
-        if trees[q] is None:
+    def exact_face(
+        expected: NDArray[np.float64], quadrant: int
+    ) -> list[int] | None:
+        tree = trees[quadrant]
+        if tree is None:
             return []
-        nearby = trees[q].query_ball_point(expected.mean(axis=0), tolerance)
+        nearby = tree.query_ball_point(expected.mean(axis=0), tolerance)
         if len(nearby) > 64:
             return None
         if not nearby and normals_safe:
@@ -3027,13 +3121,20 @@ def propose_rotational_mesh(
             if whole is None or any(item is None for split in splits for item in split):
                 ambiguous = True
                 break
+            valid_splits = [
+                [item for item in split if item is not None] for split in splits
+            ]
             if len(whole) > 1 or any(
-                len(item) > 1 for split in splits for item in split
+                len(item) > 1 for split in valid_splits for item in split
             ):
                 ambiguous = True
                 break
-            found = {item[0] for split in splits for item in split if item}
-            complete = [[item[0] for item in split] for split in splits if all(split)]
+            found = {item[0] for split in valid_splits for item in split if item}
+            complete = [
+                [item[0] for item in split]
+                for split in valid_splits
+                if all(split)
+            ]
             complete = [item for item in complete if len(set(item)) == len(item)]
             if (whole and found) or len(complete) > 1:
                 ambiguous = True
@@ -3093,14 +3194,18 @@ def propose_rotational_mesh(
 
 
 def _rotational_added_points(
-    points, *, axis_origin, axis_direction, excluded_regions=None
-) -> np.ndarray:
+    points: ArrayLike,
+    *,
+    axis_origin: ArrayLike,
+    axis_direction: ArrayLike,
+    excluded_regions: Any = None,
+) -> NDArray[np.float64]:
     cloud = _points(points, "scan", minimum=12)
     protected_regions = _validated_protected_regions(excluded_regions)
     eligible = np.ones(len(cloud), dtype=bool)
     for center, radius in protected_regions:
         eligible &= np.linalg.norm(cloud - center, axis=1) > radius
-    origin = np.asarray(axis_origin, dtype=np.float64)
+    origin: NDArray[np.float64] = np.asarray(axis_origin, dtype=np.float64)
     axis = _unit(axis_direction, "axis_direction")
     if origin.shape != (3,) or not np.isfinite(origin).all():
         raise ValueError("AXIS_ORIGIN_INVALID")
@@ -3133,7 +3238,9 @@ def _rotational_added_points(
     sector_ids = (angles[source_indices] / (np.pi / 2)).astype(np.int64) % 4
     point_group_sector = ordered_group_ids[bin_ids] * 4 + sector_ids
 
-    def grouped_medians(keys: np.ndarray, values: np.ndarray):
+    def grouped_medians(
+        keys: NDArray[np.int64], values: NDArray[np.float64]
+    ) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
         if not len(keys):
             return keys, values
         order = np.lexsort((values, keys))
@@ -3176,12 +3283,17 @@ def _rotational_added_points(
     keep = np.ones(len(generated), dtype=bool)
     for center, protected_radius in protected_regions:
         keep &= np.linalg.norm(generated - center, axis=1) > protected_radius
-    return generated[keep].reshape((-1, 3))
+    return cast(NDArray[np.float64], generated[keep].reshape((-1, 3)))
 
 
 def apply_rotational_completion(
-    points, *, axis_origin, axis_direction, excluded_regions=None, confirmed: bool
-) -> tuple[np.ndarray, int]:
+    points: ArrayLike,
+    *,
+    axis_origin: ArrayLike,
+    axis_direction: ArrayLike,
+    excluded_regions: Any = None,
+    confirmed: bool,
+) -> tuple[NDArray[np.float64], int]:
     """Revolve only source-supported radius/height bins around a confirmed axis."""
     if not confirmed:
         raise ValueError("SYMMETRY_CONFIRMATION_REQUIRED")
@@ -3197,7 +3309,9 @@ def apply_rotational_completion(
     return np.vstack((cloud, generated)), len(generated)
 
 
-def _basis(axis: np.ndarray):
+def _basis(
+    axis: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     helper = (
         np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.8 else np.array([0.0, 1.0, 0.0])
     )
@@ -3247,7 +3361,9 @@ def _sector_cost(
     return min(max(cost, 0.0), 1.0), occupied, sector_counts, similarities
 
 
-def _rotate_axis_euler(axis: np.ndarray, angles_degrees) -> np.ndarray:
+def _rotate_axis_euler(
+    axis: NDArray[np.float64], angles_degrees: ArrayLike
+) -> NDArray[np.float64]:
     rx, ry, rz = np.radians(np.asarray(angles_degrees, dtype=np.float64))
     x_rotation = np.array(
         [[1, 0, 0], [0, np.cos(rx), -np.sin(rx)], [0, np.sin(rx), np.cos(rx)]]
@@ -3262,14 +3378,14 @@ def _rotate_axis_euler(axis: np.ndarray, angles_degrees) -> np.ndarray:
 
 
 def propose_rotational_symmetry(
-    points,
+    points: ArrayLike,
     *,
     gizmo: str = "cross",
-    axis_origin=None,
-    axis_direction=None,
-    excluded_regions=None,
+    axis_origin: ArrayLike | None = None,
+    axis_direction: ArrayLike | None = None,
+    excluded_regions: Any = None,
     auto_adjust: bool = True,
-) -> dict:
+) -> dict[str, Any]:
     protected_regions = _validated_protected_regions(excluded_regions)
     original_cloud = _points(points, "scan", minimum=6)
     eligible = np.ones(len(original_cloud), dtype=bool)
@@ -3524,7 +3640,7 @@ def propose_rotational_symmetry(
 
 
 def propose_curvature_adaptive_downsample(
-    points,
+    points: ArrayLike,
     *,
     base_voxel_size: float = 0.5,
     curvature_threshold: float = 0.04,
