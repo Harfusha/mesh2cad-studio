@@ -15,6 +15,7 @@ from scripts.run_large_scale_metrology_benchmark import (
     evaluate_single_model,
     run_benchmark_suite,
 )
+from scripts import run_large_scale_metrology_benchmark as benchmark_runner
 from scripts.large_benchmark_dataset import verify_registered_assets
 
 pytestmark = pytest.mark.unit
@@ -22,6 +23,63 @@ pytestmark = pytest.mark.unit
 ROOT_DIR = Path(__file__).resolve().parents[1]
 LARGE_REGISTRY_PATH = ROOT_DIR / "fixtures" / "large_benchmark_registry.json"
 DATASET_REGISTRY_PATH = ROOT_DIR / "fixtures" / "dataset_registry.json"
+
+
+def test_large_benchmark_rejects_ground_truth_scene_without_vertices(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "ground.step").touch()
+    (tmp_path / "scan.ply").touch()
+    monkeypatch.setattr(benchmark_runner, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(
+        benchmark_runner.trimesh,
+        "load",
+        lambda *_args, **_kwargs: benchmark_runner.trimesh.Scene(),
+    )
+
+    with pytest.raises(ValueError, match="no vertex geometry"):
+        evaluate_single_model(
+            {
+                "model_id": "empty-scene",
+                "name": "empty scene",
+                "category": "curved_organic",
+                "quality_tier": "tier_3_rough_noisy_scanner",
+                "defect_type": "none",
+                "ground_truth_path": "ground.step",
+                "scan_path": "scan.ply",
+            }
+        )
+
+
+def test_large_benchmark_rejects_scan_scene_without_vertices(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ground_path = tmp_path / "ground.step"
+    scan_path = tmp_path / "scan.ply"
+    ground_path.touch()
+    scan_path.touch()
+    monkeypatch.setattr(benchmark_runner, "ROOT_DIR", tmp_path)
+
+    def load(path: str, **_kwargs: object) -> object:
+        return (
+            benchmark_runner.trimesh.creation.box()
+            if path == str(ground_path)
+            else benchmark_runner.trimesh.Scene()
+        )
+
+    monkeypatch.setattr(benchmark_runner.trimesh, "load", load)
+    with pytest.raises(ValueError, match="Scan asset has no vertex geometry"):
+        evaluate_single_model(
+            {
+                "model_id": "empty-scan",
+                "name": "empty scan",
+                "category": "curved_organic",
+                "quality_tier": "tier_3_rough_noisy_scanner",
+                "defect_type": "none",
+                "ground_truth_path": "ground.step",
+                "scan_path": "scan.ply",
+            }
+        )
 
 
 def test_large_benchmark_registry_integrity():

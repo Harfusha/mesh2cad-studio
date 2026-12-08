@@ -21,7 +21,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import trimesh
@@ -63,27 +63,48 @@ def evaluate_single_model(model_meta: dict[str, Any]) -> dict[str, Any]:
     gt_ply_file = ROOT_DIR / gt_ply_rel if gt_ply_rel else None
 
     if gt_ply_file and gt_ply_file.is_file():
-        gt_pts = np.asarray(trimesh.load(str(gt_ply_file)).vertices, dtype=np.float64)
+        loaded_ply = trimesh.load(str(gt_ply_file))
+        vertices = getattr(loaded_ply, "vertices", None)
+        if vertices is None:
+            raise ValueError(f"Ground truth PLY has no vertex geometry: {gt_ply_file}")
+        gt_pts = np.asarray(vertices, dtype=np.float64)
     else:
         loaded_gt = trimesh.load(str(gt_file), skip_materials=True)
         if isinstance(loaded_gt, trimesh.Scene):
-            geoms = [g for g in loaded_gt.geometry.values() if hasattr(g, "vertices") and len(g.vertices) > 0]
-            gt_mesh = trimesh.util.concatenate(geoms) if geoms else loaded_gt
+            geoms: list[Any] = []
+            for geometry in loaded_gt.geometry.values():
+                vertices = getattr(geometry, "vertices", None)
+                if vertices is not None and len(vertices) > 0:
+                    geoms.append(geometry)
+            if not geoms:
+                raise ValueError(
+                    f"Ground truth scene has no vertex geometry: {gt_file}"
+                )
+            gt_mesh = trimesh.util.concatenate(geoms)
         else:
             gt_mesh = loaded_gt
 
-        if hasattr(gt_mesh, "faces") and len(gt_mesh.faces) > 0:
-            sampled, _ = trimesh.sample.sample_surface(gt_mesh, 2000, seed=42)
+        faces = getattr(gt_mesh, "faces", None)
+        if faces is not None and len(faces) > 0:
+            sampled, _ = trimesh.sample.sample_surface(
+                cast(trimesh.Trimesh, gt_mesh), 2000, seed=42
+            )
             gt_pts = np.asarray(sampled, dtype=np.float64)
         else:
-            gt_pts = np.asarray(gt_mesh.vertices, dtype=np.float64)
+            vertices = getattr(gt_mesh, "vertices", None)
+            if vertices is None:
+                raise ValueError(f"Ground truth asset has no vertex geometry: {gt_file}")
+            gt_pts = np.asarray(vertices, dtype=np.float64)
             if len(gt_pts) > 2000:
                 idx = np.random.default_rng(42).choice(len(gt_pts), size=2000, replace=False)
                 gt_pts = gt_pts[idx]
 
     # 2. Load raw scan points
     scan_mesh = trimesh.load(str(scan_file))
-    raw_pts = np.asarray(scan_mesh.vertices, dtype=np.float64)
+    scan_vertices = getattr(scan_mesh, "vertices", None)
+    if scan_vertices is None:
+        raise ValueError(f"Scan asset has no vertex geometry: {scan_file}")
+    raw_pts = np.asarray(scan_vertices, dtype=np.float64)
 
     extents = gt_pts.max(axis=0) - gt_pts.min(axis=0)
     max_extent = float(np.max(extents))
@@ -163,8 +184,8 @@ def run_benchmark_suite(
     if not registry_path.is_file():
         raise FileNotFoundError(f"Registry not found: {registry_path}")
 
-    with open(registry_path, encoding="utf-8") as f:
-        reg_data = json.load(f)
+    with open(registry_path, encoding="utf-8") as registry_file:
+        reg_data = json.load(registry_file)
 
     models = reg_data["models"]
     if category_filter:
@@ -182,9 +203,9 @@ def run_benchmark_suite(
     if workers > 1 and len(models) > 1:
         with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(evaluate_single_model, m) for m in models]
-            for i, f in enumerate(concurrent.futures.as_completed(futures), 1):
+            for i, future in enumerate(concurrent.futures.as_completed(futures), 1):
                 try:
-                    res = f.result()
+                    res = future.result()
                     results.append(res)
                     if i % 10 == 0 or i == len(models):
                         logger.info("Progress: %d / %d completed", i, len(models))
