@@ -38,6 +38,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Pocket facet-cache typing (`a056db5`, working tree):** hlavní strict Mypy 298/298; feature-graph 9 passed. Broad `scripts/` dluh 822/71. Benchmark nebyl spuštěn, protože přepisuje verzovaný evidence JSON. [Evidence](RELEASE_EVIDENCE.md#pocket-facet-cache-screen-strict-typing--2026-12-08--a056db5).
 
+**Pocket-pair Rust screen typing (`f653469`, working tree):** hlavní strict Mypy 299/299; feature-graph 9 passed. Broad `scripts/` dluh 814/70. Benchmark nebyl spuštěn, protože přepisuje verzovaný evidence JSON. [Evidence](RELEASE_EVIDENCE.md#pocket-pair-rust-screen-strict-typing--2026-12-08--f653469).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

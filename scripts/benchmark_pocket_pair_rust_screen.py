@@ -6,13 +6,22 @@ import json
 from pathlib import Path
 import statistics
 import time
+from collections.abc import Callable
+from typing import Any, cast
 
 import numpy as np
 
 from scan2cad_recovery.reconstruction import geometric_evidence
 
 
-def _features(count: int, active: int) -> tuple[list[dict], np.ndarray]:
+Feature = dict[str, Any]
+PocketPairCandidates = Callable[
+    [np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+    list[tuple[int, int, float]] | None,
+]
+
+
+def _features(count: int, active: int) -> tuple[list[Feature], np.ndarray]:
     features = [
         {
             "feature_id": f"plane_{index}",
@@ -25,17 +34,20 @@ def _features(count: int, active: int) -> tuple[list[dict], np.ndarray]:
     return features, np.tile([0.0, 0.0, 1.0], (active, 1))
 
 
-def _same(left: list[dict], right: list[dict]) -> None:
+def _same(left: list[Feature], right: list[Feature]) -> None:
     assert left == right
 
 
-def _run(features: list[dict], normals: np.ndarray) -> list[dict]:
+def _run(features: list[Feature], normals: np.ndarray) -> list[Feature]:
     return geometric_evidence._detect_pockets_evidence(features, normals)
 
 
-def benchmark(repeats: int = 9) -> dict:
-    native = geometric_evidence.pocket_pair_candidates_rust
-    cases = []
+def benchmark(repeats: int = 9) -> dict[str, Any]:
+    native = cast(
+        PocketPairCandidates,
+        getattr(geometric_evidence, "pocket_pair_candidates_rust"),
+    )
+    cases: list[dict[str, Any]] = []
     try:
         for count in (8, 16, 31, 32, 64, 128, 256):
             for active in sorted(
@@ -50,9 +62,13 @@ def benchmark(repeats: int = 9) -> dict:
                         if repeat % 2 == 0
                         else ((None, fallback_times), (native, native_times))
                     )
-                    outputs = []
+                    outputs: list[list[Feature]] = []
                     for implementation, samples in order:
-                        geometric_evidence.pocket_pair_candidates_rust = implementation
+                        setattr(
+                            geometric_evidence,
+                            "pocket_pair_candidates_rust",
+                            implementation,
+                        )
                         start = time.perf_counter()
                         outputs.append(_run(features, normals))
                         samples.append(time.perf_counter() - start)
@@ -73,7 +89,7 @@ def benchmark(repeats: int = 9) -> dict:
                     }
                 )
     finally:
-        geometric_evidence.pocket_pair_candidates_rust = native
+        setattr(geometric_evidence, "pocket_pair_candidates_rust", native)
     return {"repeats": repeats, "cases": cases}
 
 

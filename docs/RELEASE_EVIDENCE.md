@@ -3257,6 +3257,13 @@ This working-tree slice adds `scripts/benchmark_pocket_facet_cache.py` to main s
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**298 source files**). `tests/test_feature_graph_extended.py`: **9 passed**, one upstream warning.
 - The benchmark was not run because it writes over tracked `docs/superpowers/evidence/pocket-facet-cache-benchmark-2026-11-30.json`. Whole-scripts strict Mypy reports **822 errors in 71 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Pocket-pair Rust screen strict typing — 2026-12-08 — `f653469`
+
+This working-tree slice adds `scripts/benchmark_pocket_pair_rust_screen.py` to main strict Mypy. It types synthetic feature fixtures and Rust candidate callables, and patches the optional native function through an explicit boundary.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**299 source files**). `tests/test_feature_graph_extended.py`: **9 passed**, one upstream warning.
+- The benchmark was not run because it writes over tracked `docs/superpowers/evidence/pocket-pair-rust-screen-2026-11-30.json`. Whole-scripts strict Mypy reports **814 errors in 70 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
