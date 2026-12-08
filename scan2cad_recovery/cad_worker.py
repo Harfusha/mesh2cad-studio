@@ -3,15 +3,17 @@
 from __future__ import annotations
 import argparse, json, math
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 import cadquery as cq
+
+JsonObject = dict[str, Any]
 
 
 class BuildError(ValueError):
     pass
 
 
-def check(p):
+def check(p: JsonObject) -> None:
     for k in ("length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"):
         v = p.get(k)
         if (
@@ -33,7 +35,7 @@ def check(p):
         raise BuildError("INVALID_THICKNESS")
 
 
-def build(p: dict, directory: Path):
+def build(p: JsonObject, directory: Path) -> JsonObject:
     check(p)
     directory.mkdir(parents=True, exist_ok=False)
     l, w, t, d, px, py = (
@@ -43,7 +45,7 @@ def build(p: dict, directory: Path):
     holes = [(x, y) for x in (-px / 2, px / 2) for y in (-py / 2, py / 2)]
     body = cq.Workplane("XY").box(l, w, t, centered=(True, True, False))
     body = body.faces(">Z").workplane().pushPoints(holes).hole(d)
-    shape = body.val()
+    shape = cast(cq.Shape, body.val())
     if not shape.isValid() or len(shape.Solids()) != 1:
         raise BuildError("INVALID_BREP")
     expected = l * w * t - 4 * math.pi * (d / 2) ** 2 * t
@@ -54,7 +56,7 @@ def build(p: dict, directory: Path):
 
     canonicalize_step(directory / "model.step")
     cq.exporters.export(body, str(directory / "model.stl"))
-    imported = cq.importers.importStep(str(directory / "model.step")).val()
+    imported = cast(cq.Shape, cq.importers.importStep(str(directory / "model.step")).val())
     if (
         not imported.isValid()
         or len(imported.Solids()) != 1
@@ -122,7 +124,7 @@ model=model.faces('>Z').workplane().pushPoints(points).hole(hole_diameter)
     return report
 
 
-def check_sleeve(p):
+def check_sleeve(p: JsonObject) -> None:
     from .contracts import validate_sleeve_dimensions
 
     try:
@@ -131,7 +133,7 @@ def check_sleeve(p):
         raise BuildError(str(exc)) from exc
 
 
-def build_sleeve(p, directory: Path):
+def build_sleeve(p: JsonObject, directory: Path) -> JsonObject:
     """Native parametrically editable concentric annulus with through bore."""
     check_sleeve(p)
     directory.mkdir(parents=True, exist_ok=False)
@@ -142,7 +144,7 @@ def build_sleeve(p, directory: Path):
         .close()
         .revolve(360, (0, 0), (0, 1))
     )
-    shape = body.val()
+    shape = cast(cq.Shape, body.val())
     volume = math.pi * (outer * outer - inner * inner) * height
     if (
         not shape.isValid()
@@ -155,7 +157,7 @@ def build_sleeve(p, directory: Path):
 
     canonicalize_step(directory / "model.step")
     cq.exporters.export(body, str(directory / "model.stl"))
-    imported = cq.importers.importStep(str(directory / "model.step")).val()
+    imported = cast(cq.Shape, cq.importers.importStep(str(directory / "model.step")).val())
     if (
         not imported.isValid()
         or len(imported.Solids()) != 1
@@ -209,7 +211,7 @@ def build_sleeve(p, directory: Path):
     return report
 
 
-def build_bracket(p: dict, directory: Path):
+def build_bracket(p: JsonObject, directory: Path) -> JsonObject:
     from .contracts import validate_bracket_dimensions
 
     try:
@@ -237,7 +239,7 @@ def build_bracket(p: dict, directory: Path):
         .extrude(t + 2)
     )
     body = body.cut(h1).cut(h2)
-    shape = body.val()
+    shape = cast(cq.Shape, body.val())
     if not shape.isValid() or len(shape.Solids()) != 1:
         raise BuildError("BRACKET_BREP_INVALID")
     expected = (lx + lz - t) * w * t - 2 * math.pi * (d / 2) ** 2 * t
@@ -248,7 +250,7 @@ def build_bracket(p: dict, directory: Path):
 
     canonicalize_step(directory / "model.step")
     cq.exporters.export(body, str(directory / "model.stl"))
-    imported = cq.importers.importStep(str(directory / "model.step")).val()
+    imported = cast(cq.Shape, cq.importers.importStep(str(directory / "model.step")).val())
     if (
         not imported.isValid()
         or len(imported.Solids()) != 1
@@ -311,7 +313,7 @@ def build_bracket(p: dict, directory: Path):
     return report
 
 
-def build_spline_profile(p: dict, directory: Path):
+def build_spline_profile(p: JsonObject, directory: Path) -> JsonObject:
     from .cad_compiler import CadCompiler
 
     cad_ir = p.get("cad_ir")
@@ -354,7 +356,7 @@ def build_spline_profile(p: dict, directory: Path):
     return val_report
 
 
-def build_general_arbitrary(p: dict, directory: Path):
+def build_general_arbitrary(p: JsonObject, directory: Path) -> JsonObject:
     from .contracts import require_explicit_cad_ir
 
     try:
@@ -379,7 +381,7 @@ def build_general_arbitrary(p: dict, directory: Path):
     return val_report
 
 
-def build_flange(p: dict, directory: Path) -> dict:
+def build_flange(p: JsonObject, directory: Path) -> JsonObject:
     from .cad_compiler import CadCompiler
 
     cad_ir = p.get("cad_ir")
@@ -470,7 +472,7 @@ def build_flange(p: dict, directory: Path) -> dict:
     return compiler.export_all(directory)
 
 
-def build_pipe_elbow(p: dict, directory: Path) -> dict:
+def build_pipe_elbow(p: JsonObject, directory: Path) -> JsonObject:
     from .cad_compiler import CadCompiler
 
     cad_ir = p.get("cad_ir")
@@ -501,7 +503,7 @@ def build_pipe_elbow(p: dict, directory: Path) -> dict:
     return compiler.export_all(directory)
 
 
-def build_from_script(script_path: Path, directory: Path) -> dict:
+def build_from_script(script_path: Path, directory: Path) -> JsonObject:
     import cadquery as cq
 
     directory.mkdir(parents=True, exist_ok=False)
@@ -516,9 +518,9 @@ def build_from_script(script_path: Path, directory: Path) -> dict:
     if model is None:
         raise BuildError("SCRIPT_MISSING_MODEL_VARIABLE")
     if hasattr(model, "val"):
-        shape = model.val()
+        shape = cast(cq.Shape, model.val())
     else:
-        shape = model
+        shape = cast(cq.Shape, model)
         model = cq.Workplane().newObject([shape])
 
     if not shape.isValid() or len(shape.Solids()) < 1:
@@ -536,7 +538,7 @@ def build_from_script(script_path: Path, directory: Path) -> dict:
     # Re-import published canonical STEP bytes and verify topology, shape validity and volume match
     step_roundtrip_ok = False
     try:
-        reimported = cq.importers.importStep(str(step_file)).val()
+        reimported = cast(cq.Shape, cq.importers.importStep(str(step_file)).val())
         if (
             reimported is not None
             and reimported.isValid()
