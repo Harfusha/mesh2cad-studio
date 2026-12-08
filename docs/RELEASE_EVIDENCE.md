@@ -2,6 +2,10 @@
 
 > **Evidence scope:** This is a cumulative record of dated runs, not a live release manifest. Each status, test count, installer hash and reference to a “current” build applies to its recorded revision and environment. The [implementation map](IMPLEMENTATION_STATUS.md) describes current source boundaries; the [documentation index](README.md) points to current operating instructions. Evaluate a new binary against its own manifest and receipts instead of inheriting an older PASS.
 
+## Viewer polygon-index profiler strict typing — 2026-12-08 (`3d38708`)
+
+- On the Windows master worktree based on `3d3870824ca003bbd159e6ced4aa8db4154a8910`, `scripts/measure_viewer_polygon_index_memory.py` passed `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/measure_viewer_polygon_index_memory.py` with no diagnostics. CI's existing standalone strict-script gate now includes this file; `tests/test_ci_contract.py::test_ci_strictly_typechecks_viewer_polygon_index_profile` passed **1/1**, and Ruff plus `python scripts/measure_viewer_polygon_index_memory.py --help` passed. The measurement itself was not run.
+
 ## Windows PCVR build and manifest — 2026-12-06 (`fe38999`, local working tree)
 
 - On Windows x64 with Unity `6000.5.4f1`, a successful run of `uv run --locked --no-sync powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1 -UnityEditorPath 'C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe' -UnityTimeoutMinutes 30 -SkipBackendSmoke` completed both scene generation and player build with exit code 0. Source HEAD was `fe3899960c92b3941ede6102995afb31474e5a0f`; the worktree was dirty, so the manifest does not bind this artifact to a clean commit.
