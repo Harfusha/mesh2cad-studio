@@ -3393,3 +3393,12 @@ In the master worktree at baseline `75c6418540665c84ed83fc4200b92255f7c3067d`, `
 - `uv run --locked --no-sync pytest -q tests/test_ci_contract.py::test_ci_strictly_typechecks_mesh_topology_component_benchmark`: **1 passed**, one upstream Starlette/httpx warning.
 - `uv run --locked python -m scripts.benchmark_mesh_topology_components`: exact parity on **9 deterministic topology fixtures** and **300 randomized cases**, with zero mismatches.
 - Ruff, byte-compilation and diff checks passed. This is diagnostic correctness evidence only; it does not demonstrate a speedup or justify a new Rust implementation. Hosted CI was not run because the private Actions quota is exhausted.
+
+## STL upload screen strict typing and paired profile — 2026-12-08 — base `e428ad2`
+
+In the master worktree at baseline `e428ad2`, the standalone 100k STL upload benchmark gained strict annotations and a dedicated non-browser CI gate. The temporary route/store/native hooks now use scoped mock patches, which restore the originals on both success and failure. Product code is unchanged.
+
+- `uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_stl_upload_rust.py`: passed.
+- Ruff, byte-compilation, the dedicated CI contract and `git diff --check`: passed.
+- `uv run --locked python -m scripts.benchmark_stl_upload_rust --dll scan2cad_recovery/scan2cad_geometry_core.dll --repeats 5`: five paired **100,000-triangle** local HTTP uploads. The input is a synthetic repetition of the small `featuretype.stl` fixture; NumPy median **157.246 ms**, Rust median **135.677 ms**, median ratio **1.159×**. Both routes returned matching source SHA-256 `45a66e30f8e5677cc2546cba010d17044468449ea63a6b4d4f81c50284320e3a` and point SHA-256 `7277ae448c41482dea2d8ef79022893265c326d9829e71fd5e323d88fb530857`; DLL SHA-256 `f1958f1f87ff2784a3bb893877409689bee61ab06af02368e8a99068876a4a5f`.
+- This single Windows/Python host run measures ASGI TestClient upload flow with a repeated synthetic mesh, not network throughput, arbitrary scans, release-package parity or physical device performance. It supports the existing native path; it does not justify a further Rust rewrite. Hosted CI was not run because the private Actions quota is exhausted.

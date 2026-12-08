@@ -13,8 +13,12 @@ import statistics
 import struct
 import tempfile
 import time
+import sqlite3
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from contextlib import contextmanager
+from typing import Any
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -25,7 +29,7 @@ from scan2cad_recovery.routes import scans
 from scan2cad_recovery.store import Store
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=7)
@@ -54,10 +58,11 @@ def main():
         + body * (count // original_count)
         + body[: 50 * (count % original_count)]
     )
-    saved_load, saved_get = scans.load_scan, rust_geometry._get_rust_lib
+    saved_load = getattr(scans, "load_scan")
     saved_calculate = rust_geometry.binary_stl_areas_rust
-    point_hashes, statuses = [], []
-    stage_times = {}
+    point_hashes: list[str] = []
+    statuses: list[int | None] = []
+    stage_times: dict[str, float] = {}
     hooks = [
         (scans, "scan_intake_metadata"),
         (PointCloudOctreeBuilder, "build"),
@@ -66,11 +71,15 @@ def main():
         (os, "link"),
         (shutil, "copytree"),
     ]
-    originals = [(owner, name, getattr(owner, name)) for owner, name in hooks]
+    originals: list[tuple[Any, str, Any]] = [
+        (owner, name, getattr(owner, name)) for owner, name in hooks
+    ]
     saved_transaction = Store.transaction
 
     @contextmanager
-    def observe_transaction(*args, **kwargs):
+    def observe_transaction(
+        *args: Any, **kwargs: Any
+    ) -> Generator[sqlite3.Connection, None, None]:
         start = time.perf_counter()
         try:
             with saved_transaction(*args, **kwargs) as connection:
@@ -78,8 +87,8 @@ def main():
         finally:
             stage_times["transaction"] = (time.perf_counter() - start) * 1000
 
-    def timed(name, fn):
-        def wrapper(*args, **kwargs):
+    def timed(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             start = time.perf_counter()
             try:
                 return fn(*args, **kwargs)
@@ -90,25 +99,28 @@ def main():
 
         return wrapper
 
-    def observe_load(*args, **kwargs):
+    def observe_load(*args: Any, **kwargs: Any) -> Any:
         result = timed("load_scan", saved_load)(*args, **kwargs)
         point_hashes.append(hashlib.sha256(result.tobytes()).hexdigest())
         return result
 
-    def observe_native(*args, **kwargs):
+    def observe_native(*args: Any, **kwargs: Any) -> int | None:
         status = saved_calculate(*args, **kwargs)
         statuses.append(status)
         return status
 
-    scans.load_scan = observe_load
-    rust_geometry.binary_stl_areas_rust = observe_native
-    for owner, name, original in originals:
-        setattr(owner, name, timed(name, original))
-    Store.transaction = observe_transaction
-    samples = [[], []]
-    stages = [[], []]
-    reference = None
-    try:
+    samples: list[list[float]] = [[], []]
+    stages: list[list[dict[str, float]]] = [[], []]
+    reference: tuple[str, str, int, dict[str, Any]] | None = None
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(scans, "load_scan", observe_load))
+        stack.enter_context(
+            patch.object(rust_geometry, "binary_stl_areas_rust", observe_native)
+        )
+        stack.enter_context(patch.object(Store, "transaction", observe_transaction))
+        rust_get_patch = stack.enter_context(patch.object(rust_geometry, "_get_rust_lib"))
+        for owner, name, original in originals:
+            stack.enter_context(patch.object(owner, name, timed(name, original)))
         with tempfile.TemporaryDirectory(prefix="stl-http-benchmark-") as temp:
             app = create_app(Path(temp) / "workspace", token="T" * 48)
             with TestClient(
@@ -118,9 +130,7 @@ def main():
             ) as client:
                 for iteration in range(args.repeats + 1):
                     for index in (0, 1) if iteration % 2 == 0 else (1, 0):
-                        rust_geometry._get_rust_lib = (
-                            (lambda: None) if index == 0 else (lambda: lib)
-                        )
+                        rust_get_patch.return_value = None if index == 0 else lib
                         project = client.post(
                             "/api/v1/projects",
                             json={"name": f"STL bench {iteration}-{index}"},
@@ -153,13 +163,8 @@ def main():
                         if iteration:
                             samples[index].append(elapsed * 1000)
                             stages[index].append(stage_times.copy())
-    finally:
-        scans.load_scan = saved_load
-        rust_geometry._get_rust_lib = saved_get
-        rust_geometry.binary_stl_areas_rust = saved_calculate
-        for owner, name, original in originals:
-            setattr(owner, name, original)
-        Store.transaction = saved_transaction
+    if reference is None:
+        raise RuntimeError("No upload evidence was recorded")
     baseline, candidate = map(statistics.median, samples)
     report = {
         "platform": platform.platform(),
