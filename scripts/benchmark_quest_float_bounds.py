@@ -7,13 +7,14 @@ import inspect
 import json
 import statistics
 import time
+from typing import Any, cast
 
 import trimesh
 
 from scan2cad_recovery import quest_workspace_api, viewer_preview
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("float", "index", "bindings"), default="float")
     parser.add_argument("--binding-stride", type=int, choices=(1, 4), default=1)
@@ -34,11 +35,14 @@ def main():
         current, previous = code[start:end], ""
     if code.count(current) != 1:
         raise RuntimeError("Unexpected validation source")
-    namespace = dict(vars(quest_workspace_api))
+    namespace: dict[str, Any] = dict(vars(quest_workspace_api))
     exec(compile(code.replace(current, previous), quest_workspace_api.__file__, "exec"), namespace)
     baseline = namespace["pack_vr_preview"]
     candidate = quest_workspace_api.pack_vr_preview
-    mesh = trimesh.load("fixtures/real_scans/bunny.ply", process=True)
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load("fixtures/real_scans/bunny.ply", process=True),
+    )
     source = viewer_preview.sample_mesh_for_viewer(
         mesh.vertices, mesh.faces, seed=42, max_display_faces=150_000, max_display_points=120
     )
@@ -52,13 +56,13 @@ def main():
             for i in range(len(source["display_faces"]))
         ]
     expected = baseline(source, model_type=model_type, model_id="test")
-    samples = {"baseline": [], "candidate": []}
+    samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
     for iteration in range(7):
         variants = (("baseline", baseline), ("candidate", candidate))
         for name, function in (variants if iteration % 2 == 0 else variants[::-1]):
-            start = time.perf_counter()
+            started = time.perf_counter()
             result = function(source, model_type=model_type, model_id="test")
-            samples[name].append((time.perf_counter() - start) * 1000)
+            samples[name].append((time.perf_counter() - started) * 1000)
             assert result == expected
     print(json.dumps({
         "mode": mode,
