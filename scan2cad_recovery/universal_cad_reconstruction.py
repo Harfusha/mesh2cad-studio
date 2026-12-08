@@ -17,7 +17,8 @@ import logging
 import math
 import tempfile
 from pathlib import Path
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import cadquery as cq
 import numpy as np
@@ -28,6 +29,7 @@ from .auto_surfacing import fit_auto_surface_solid
 from .general_reconstruction import reconstruct_arbitrary_scan
 from .generic_brep_reconstruction import reconstruct_generic_brep
 from .geometric_segmenter import GeometricPointSegmenter
+from .mesh_acceleration import mesh_edge_incidence
 
 logger = logging.getLogger("universal_cad")
 
@@ -36,6 +38,13 @@ class UniversalReconstructionError(ValueError):
     """Raised when universal CAD reconstruction fails."""
 
     pass
+
+
+_MeshInput = trimesh.Trimesh | trimesh.points.PointCloud
+
+
+def _cadquery_shape(value: cq.Workplane | cq.Shape) -> cq.Shape:
+    return cast(cq.Shape, value.val() if isinstance(value, cq.Workplane) else value)
 
 
 def detect_geometry_topology_class(
@@ -231,12 +240,14 @@ def fit_prismatic_solid_from_points(
                     .translate((axis_pt[0], axis_pt[1], axis_pt[2] - cyl_len * 0.5))
                 )
                 attempt = solid.cut(cutter)
-                if attempt.val().isValid() and attempt.val().Volume() > 0:
+                attempt_shape = _cadquery_shape(attempt)
+                if attempt_shape.isValid() and attempt_shape.Volume() > 0:
                     solid = attempt
             except Exception:
                 continue
 
-    if not solid.val().isValid() or solid.val().Volume() <= 0:
+    solid_shape = _cadquery_shape(solid)
+    if not solid_shape.isValid() or solid_shape.Volume() <= 0:
         raise UniversalReconstructionError("Invalid extruded solid")
     return solid
 
@@ -260,8 +271,6 @@ def heal_and_sanitize_mesh(
         needs_meshlab = True
     else:
         try:
-            from .general_reconstruction import mesh_edge_incidence
-
             _, counts, _ = mesh_edge_incidence(m.faces, vertex_count=len(m.vertices))
             if np.any(counts > 2):
                 needs_meshlab = True
@@ -343,18 +352,18 @@ def thicken_open_sheet_to_solid(
     unique_edges, counts = np.unique(edges, axis=0, return_counts=True)
     boundary_edges = unique_edges[counts == 1]
 
-    edge_dir = {}
+    edge_dir: dict[tuple[int, int], tuple[int, int]] = {}
     for face in m.faces:
         for i in range(3):
-            e = (int(face[i]), int(face[(i + 1) % 3]))
-            edge_dir[tuple(sorted(e))] = e
+            directed = (int(face[i]), int(face[(i + 1) % 3]))
+            edge_dir[(min(directed), max(directed))] = directed
 
     side_faces = []
     for be in boundary_edges:
-        e = edge_dir.get(tuple(be))
-        if e is None:
+        boundary_direction = edge_dir.get((int(be[0]), int(be[1])))
+        if boundary_direction is None:
             continue
-        v1, v2 = e
+        v1, v2 = boundary_direction
         v1_bot, v2_bot = v1 + n_v, v2 + n_v
         side_faces.append([v1, v2_bot, v2])
         side_faces.append([v1, v1_bot, v2_bot])
@@ -413,7 +422,14 @@ def evaluate_solid_points_fidelity(
             eval_pts = pts[idx]
         else:
             eval_pts = pts
-        _, dists, _ = trimesh.proximity.closest_point_naive(cad_mesh, eval_pts)
+        closest_point_naive = cast(
+            Callable[
+                [trimesh.Trimesh, np.ndarray],
+                tuple[np.ndarray, np.ndarray, np.ndarray],
+            ],
+            trimesh.proximity.closest_point_naive,
+        )
+        _, dists, _ = closest_point_naive(cad_mesh, eval_pts)
         mean_dev = float(np.mean(dists))
         p95_dev = float(np.percentile(dists, 95))
         is_faithful = p95_dev <= max(0.20, tolerance_mm * 2.5) and mean_dev <= max(
@@ -440,7 +456,7 @@ def reconstruct_universal_cad(
     OpenCASCADE TopoDS_Solid (STEP/STL) without part-family templates.
     """
     input_path = None
-    input_mesh = None
+    input_mesh: _MeshInput | None = None
 
     if isinstance(input_geometry, (str, Path)):
         p = Path(input_geometry)
@@ -452,12 +468,21 @@ def reconstruct_universal_cad(
             geoms = [
                 g
                 for g in loaded.geometry.values()
-                if hasattr(g, "vertices") and len(g.vertices) > 0
+                if isinstance(g, (trimesh.Trimesh, trimesh.points.PointCloud))
+                and len(g.vertices) > 0
             ]
-            input_mesh = trimesh.util.concatenate(geoms) if geoms else loaded
+            if not geoms:
+                raise UniversalReconstructionError(
+                    "Input scene does not contain a mesh or point cloud"
+                )
+            input_mesh = cast(_MeshInput, trimesh.util.concatenate(geoms))
         else:
+            if not isinstance(loaded, (trimesh.Trimesh, trimesh.points.PointCloud)):
+                raise UniversalReconstructionError(
+                    "Input file does not contain a mesh or point cloud"
+                )
             input_mesh = loaded
-        if hasattr(input_mesh, "faces") and len(input_mesh.faces) > 0:
+        if isinstance(input_mesh, trimesh.Trimesh) and len(input_mesh.faces) > 0:
             if thicken_open_shells and not input_mesh.is_watertight:
                 input_mesh = thicken_open_sheet_to_solid(
                     input_mesh, thickness_mm=sheet_thickness_mm
@@ -510,7 +535,7 @@ def reconstruct_universal_cad(
     )
     strategy = topology["strategy"]
 
-    solid_cq: cq.Workplane | None = None
+    solid_cq: cq.Workplane | cq.Shape | None = None
     applied_strategy = strategy
 
     # Phase 1: Analytical CAD Feature Prioritization (Feature Tree Generation)
@@ -525,17 +550,17 @@ def reconstruct_universal_cad(
                 if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER")
                 or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
             ]
-            cand_solid = fit_prismatic_solid_from_points(
+            prismatic_candidate = fit_prismatic_solid_from_points(
                 pts,
                 extrusion_axis=ext_axis,
                 tolerance_mm=tolerance_mm,
                 internal_cylinders=cyls,
             )
             faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(
-                cand_solid, pts, tolerance_mm=tolerance_mm
+                prismatic_candidate, pts, tolerance_mm=tolerance_mm
             )
             if faithful:
-                shp = cq.Shape(cand_solid.val().wrapped)
+                shp = _cadquery_shape(prismatic_candidate)
                 if unify_same_domain:
                     shp = unify_brep_same_domain(shp)
                 stl_file = out_path / "model.stl"
@@ -569,17 +594,17 @@ def reconstruct_universal_cad(
                 ],
                 key=lambda c: len(c.get("inliers", [])),
             )
-            cand_solid = fit_revolute_solid_from_points(
+            revolute_candidate = fit_revolute_solid_from_points(
                 pts,
                 axis_origin=main_cyl.get("axis_origin", [0, 0, 0]),
                 axis_direction=main_cyl.get("axis_direction", [0, 0, 1]),
                 radius_mm=float(main_cyl.get("radius_mm", 10.0)),
             )
             faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(
-                cand_solid, pts, tolerance_mm=tolerance_mm
+                revolute_candidate, pts, tolerance_mm=tolerance_mm
             )
             if faithful:
-                shp = cq.Shape(cand_solid.wrapped)
+                shp = _cadquery_shape(revolute_candidate)
                 if unify_same_domain:
                     shp = unify_brep_same_domain(shp)
                 stl_file = out_path / "model.stl"
@@ -616,7 +641,7 @@ def reconstruct_universal_cad(
                 )
                 if faithful:
                     stl_file = out_path / "model.stl"
-                    shp = loaded_step.val()
+                    shp = _cadquery_shape(loaded_step)
                     if unify_same_domain:
                         shp = unify_brep_same_domain(shp)
                         shp.exportStep(str(step_file))
@@ -639,11 +664,7 @@ def reconstruct_universal_cad(
 
     # Phase 2: High-Fidelity Surface B-Rep Mesh Sewing
     # Executed when analytical candidate fails fidelity gate or geometry is non-analytical / organic
-    if (
-        input_mesh is not None
-        and hasattr(input_mesh, "faces")
-        and len(input_mesh.faces) > 0
-    ):
+    if isinstance(input_mesh, trimesh.Trimesh) and len(input_mesh.faces) > 0:
         try:
             actual_input_path = (
                 input_path
@@ -804,7 +825,10 @@ def reconstruct_universal_cad(
                 f"All universal CAD reconstruction routes failed: {exc}"
             ) from exc
 
-    if solid_cq is None or not solid_cq.val().isValid():
+    if solid_cq is None:
+        raise UniversalReconstructionError("Failed to build valid TopoDS_Solid")
+    solid_shape = _cadquery_shape(solid_cq)
+    if not solid_shape.isValid():
         raise UniversalReconstructionError("Failed to build valid TopoDS_Solid")
 
     # Export production STEP & STL
@@ -813,7 +837,7 @@ def reconstruct_universal_cad(
     cq.exporters.export(solid_cq, str(step_file), "STEP")
     cq.exporters.export(solid_cq, str(stl_file), "STL")
 
-    vol = float(solid_cq.val().Volume())
+    vol = float(solid_shape.Volume())
 
     return {
         "status": "SUCCESS",

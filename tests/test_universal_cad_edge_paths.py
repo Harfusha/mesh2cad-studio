@@ -66,7 +66,7 @@ def test_mesh_sanitizer_keeps_mesh_when_meshlab_repair_throws(monkeypatch) -> No
     )
     original_faces = mesh.faces.copy()
     monkeypatch.setattr(
-        general_reconstruction,
+        universal,
         "mesh_edge_incidence",
         lambda *_args, **_kwargs: (np.array([[0, 1]]), np.array([3]), np.empty((0, 2))),
     )
@@ -164,6 +164,18 @@ def test_path_input_uses_mesh_fallback_when_analytical_routes_fail(
     assert result["step_path"] == str(output / "model.step")
     assert result["stl_path"] == str(output / "model.stl")
     assert calls == [source, source]
+
+
+def test_path_input_rejects_scene_without_mesh_geometry(tmp_path, monkeypatch) -> None:
+    source = tmp_path / "empty-scene.glb"
+    source.touch()
+    monkeypatch.setattr(universal.trimesh, "load", lambda *_args, **_kwargs: trimesh.Scene())
+
+    with pytest.raises(
+        universal.UniversalReconstructionError,
+        match="Input scene does not contain a mesh or point cloud",
+    ):
+        universal.reconstruct_universal_cad(source)
 
 
 def test_mesh_reconstruction_returns_surface_brep_when_phase_two_exports_files(
