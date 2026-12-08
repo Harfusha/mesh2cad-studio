@@ -9,7 +9,9 @@ import json
 import statistics
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from fastapi.testclient import TestClient
@@ -20,7 +22,10 @@ from scan2cad_recovery.api import create_app
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def original_functions():
+def original_functions() -> tuple[
+    Callable[..., tuple[np.ndarray, dict[str, Any]]],
+    Callable[..., tuple[int | None, int | None]],
+]:
     vertex_and_faces = inspect.getsource(importers.read_ply_with_metadata)
     for marker in (
         'and element.get("name") == "vertex"',
@@ -30,10 +35,10 @@ def original_functions():
         assert vertex_and_faces.count(marker) == 1
         vertex_and_faces = vertex_and_faces.replace(marker, "and False " + marker, 1)
     counts = inspect.getsource(importers._ply_intake_counts)
-    marker = 'if len(face_element["properties"]) == 1:'
+    marker = "if len(list_properties) == 1:"
     assert counts.count(marker) == 1
     counts = counts.replace(
-        marker, 'if False and len(face_element["properties"]) == 1:', 1
+        marker, "if False and len(list_properties) == 1:", 1
     )
     namespace = dict(vars(importers))
     exec(
@@ -42,7 +47,7 @@ def original_functions():
     return namespace["read_ply_with_metadata"], namespace["_ply_intake_counts"]
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument(
@@ -73,7 +78,7 @@ def main():
                 path = ROOT / "fixtures/real_scans" / name
                 payload = path.read_bytes()
                 digest = hashlib.sha256(payload).hexdigest()
-                timings = {"baseline": [], "fast": []}
+                timings: dict[str, list[float]] = {"baseline": [], "fast": []}
                 outputs = {}
                 try:
                     for index in range(args.runs + 1):
@@ -87,10 +92,9 @@ def main():
                                 json={"name": f"{name} {mode} {index}"},
                             )
                             assert project.status_code == 201, project.text
-                            (
-                                importers.read_ply_with_metadata,
-                                importers._ply_intake_counts,
-                            ) = baseline if mode == "baseline" else fast
+                            selected = baseline if mode == "baseline" else fast
+                            setattr(importers, "read_ply_with_metadata", selected[0])
+                            setattr(importers, "_ply_intake_counts", selected[1])
                             start = time.perf_counter()
                             response = client.post(
                                 f"/api/v1/projects/{project.json()['id']}/upload?expected_revision=0&filename={name}",
@@ -114,9 +118,8 @@ def main():
                                 timings[mode].append(elapsed)
                     assert outputs["baseline"] == outputs["fast"]
                 finally:
-                    importers.read_ply_with_metadata, importers._ply_intake_counts = (
-                        fast
-                    )
+                    setattr(importers, "read_ply_with_metadata", fast[0])
+                    setattr(importers, "_ply_intake_counts", fast[1])
                 old, new = (
                     statistics.median(timings[mode]) for mode in ("baseline", "fast")
                 )
