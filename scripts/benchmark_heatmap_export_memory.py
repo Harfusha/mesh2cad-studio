@@ -10,9 +10,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--points', type=int, default=500_000)
     parser.add_argument('--samples', type=int, default=3)
@@ -64,8 +65,8 @@ path=Path(sys.argv[3]); start=time.perf_counter(); result=run(points,reference,p
 with path.open('rb') as handle: digest=hashlib.file_digest(handle,'sha256').hexdigest()
 print(json.dumps({'ms':elapsed,'peak_working_set_bytes':memory(),'sha256':digest,'point_count':result['point_count']}))
 """
-    observations = {'baseline': [], 'candidate': []}
-    expected = None
+    observations: dict[str, list[dict[str, Any]]] = {'baseline': [], 'candidate': []}
+    expected: str | None = None
     env = {**os.environ, 'PYTHONPATH': str(root), 'CUDA_VISIBLE_DEVICES': '-1'}
     with tempfile.TemporaryDirectory(prefix='scan2cad-heatmap-memory-') as temp:
         for iteration in range(args.samples):
