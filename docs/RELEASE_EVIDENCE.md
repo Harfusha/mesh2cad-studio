@@ -1957,8 +1957,6 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
-Inventory qualification: the whole-package strict result above was collected in the shared dirty worktree, which also contained another owner's uncommitted `scan2cad_recovery/server.py` edit. Treat that count as a working-tree diagnostic, not as the clean `774198f` source-tree total.
-
 ## Generic B-rep reconstruction added to strict mypy — 2026-12-08 — `774198f`
 
 On exact source HEAD `774198fee0ffd3296aad46a97d68541d8cfb3716`, generic B-rep reconstruction now passes a dedicated `mypy --strict` CI check. CadQuery result values are narrowed to `cq.Shape` at extrusion, boolean-cut and final metric boundaries; `typing.cast` is runtime-neutral. `import-untyped` is disabled only for this module because the installed OCP and SciPy dependencies do not ship stubs. Reconstruction and export behavior are unchanged.
@@ -2412,3 +2410,15 @@ On exact source HEAD `5862ddc3f66973b1f764f8a7bb4aa06f5daa0e6a` (Windows, Python
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_mesh_sections.py tests/test_mesh_sections.py tests/test_mesh_sections_oblique.py tests/test_mesh_sections_exact.py tests/test_mesh_sections_rust_budget.py tests/test_section_segments_rust.py tests/test_segment_distance_backends.py tests/test_mesh_section_acceptance.py tests/test_mesh_sections_perf.py`: **46 passed**, one Starlette/httpx deprecation warning, 4.51 s.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,196 errors across 11 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py`; it is not a clean-tree baseline. Compared with the immediately preceding dirty-tree inventory at `a53a618` (1,233 errors across 12 files), this strict slice removes 37 diagnostics and one file from the remaining set. Remaining files: `adaptive/photogrammetry.py`, `api.py`, `cad_worker.py`, `constraint_engine.py`, `design_worker.py`, `general_reconstruction.py`, `mcp_server.py`, `multiscan_workflow.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Photogrammetry added to strict mypy — 2026-12-08 — `0bb7c00`
+
+On exact source HEAD `0bb7c00ebb39405e1ba1424d4d029b305b1b7894` (Windows, Python 3.11), photogrammetry now has a dedicated strict mypy CI step. The grouped bundle Jacobian, camera-array contracts, OpenCV helper and result conversions are typed at their dynamic library boundaries. Numerical code paths and GPU admission remain unchanged; SciPy's unavailable stubs are the only ignored mypy category for this module.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/adaptive/photogrammetry.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/adaptive/photogrammetry.py`: **passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_sfm_grouped_jacobian.py tests/test_stereo_lr_grid.py tests/test_stereo_lr_rust.py tests/test_visual_hull_cuda.py tests/test_box_silhouette_rendering.py tests/test_w2_reconstruction_algorithms.py tests/test_adaptive_reconstruction_e2e.py::test_t01_scan_plus_four_photos_auto_registration tests/test_adaptive_reconstruction_e2e.py::test_t02_smooth_textureless_object_fails_sfm_without_fake_triangulation tests/test_adaptive_reconstruction_e2e.py::test_local_model_client_and_dense_mvs`: **74 passed**, one Starlette/httpx deprecation warning, 18.89 s.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,156 errors across 10 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py`; it is not a clean-tree baseline. Compared with the immediately preceding dirty-tree inventory at `5862ddc` (1,196 errors across 11 files), this strict slice removes 40 diagnostics and one file from the remaining set. Remaining files: `api.py`, `cad_worker.py`, `constraint_engine.py`, `design_worker.py`, `general_reconstruction.py`, `mcp_server.py`, `multiscan_workflow.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+Inventory qualification: the whole-package strict result above was collected in the shared dirty worktree, which also contained another owner's uncommitted `scan2cad_recovery/server.py` edit. Treat that count as a working-tree diagnostic, not as the clean `774198f` source-tree total.
