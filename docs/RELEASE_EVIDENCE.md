@@ -1957,6 +1957,18 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## TypeScript suite rerun — 2026-12-08 `e59076e`
+
+The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.
+
+- Environment: Windows, Node.js `v22.14.0`.
+- `npm run typecheck`: passed (`tsconfig.json` and `tsconfig.tests.json`).
+- `npm run test:typescript`: passed **753/753**, zero failed or skipped; this command first rebuilt ignored `web/dist` and then ran `tests/*.mts` plus `tests/regression/*.mts`.
+- The run included `tests/regression/test_viewer_lifecycle.mts`; the previous missing-`Event` VM failure did not reproduce.
+- `git ls-files '*.js' '*.mjs' '*.cjs'`: no tracked JavaScript-family source files.
+
+This verifies the dirty shared source snapshot, not a clean checkout. It does not verify Chromium browser behavior, current Unity build/runtime, Quest hardware, or hosted CI.
+
 ## General reconstruction added to strict mypy — 2026-12-08 — `d7f55fb`
 
 On source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` (Windows, Python 3.11), `general_reconstruction.py` now has a dedicated strict mypy check in non-browser CI. Dynamic trimesh/CadQuery boundaries and reconstruction callbacks are typed, with runtime guards only where optional checkpoint values require safe narrowing. Geometry and export algorithms remain unchanged. The first focused run exposed an uninitialized per-run planar-patch cache; it was initialized before either fresh-input or checkpoint processing, then the suite was rerun on this source revision.
