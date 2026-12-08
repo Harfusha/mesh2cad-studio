@@ -12,9 +12,10 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     code = """
 import json, sys
@@ -38,14 +39,14 @@ raise SystemExit(status)
 """
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
-    results = {}
+    results: dict[str, dict[str, Any]] = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-preview-fixtures-") as temp:
         workspace = Path(temp)
         for name in ("bunny.ply", "fandisk.ply", "featuretype.stl"):
             source = root / "fixtures/real_scans" / name
             shutil.copy2(source, workspace / name)
-            samples = {"1": [], "4": []}
-            reference = None
+            samples: dict[str, list[float]] = {"1": [], "4": []}
+            reference: dict[str, Any] | None = None
             for iteration in range(5):
                 for workers in (1, 4) if iteration % 2 == 0 else (4, 1):
                     output = f"{name}-{workers}-{iteration}.json"
@@ -76,6 +77,8 @@ raise SystemExit(status)
                     if reference is not None and result != reference:
                         raise RuntimeError(f"Preview output changed for {name}")
                     reference = result
+            if reference is None:
+                raise RuntimeError(f"No preview output collected for {name}")
             results[name] = {
                 "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
                 "points": reference["total_sampled_surface_points"],
