@@ -2654,6 +2654,16 @@ On the shared Windows checkout based on `00599d1c5198aeca32547ac63a17ba5a5bd6159
 - The full CI strict Mypy gate, with this script included, passes **239 source files**.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Checkpoint and projection checkers added to strict mypy — dirty snapshot of `3734c25`
+
+On the shared Windows checkout based on `3734c25e29ca73377d433b7324a8a698b39d80f5`, the legacy-checkpoint ambiguity and hull-projection parity checkers were added to the non-browser strict Mypy command. Script behavior is unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/check_checkpoint_legacy_array_ambiguity.py scripts/check_hull_projection_subset_parity.py`: **passed**, two files.
+- `uv run --locked --no-sync ruff check scripts/check_checkpoint_legacy_array_ambiguity.py scripts/check_hull_projection_subset_parity.py`: **passed**.
+- Neither checker was executed; each writes a tracked JSON evidence file. No new checkpoint or numerical report was produced.
+- Full CI strict Mypy gate with both checkers included: **241 source files passed**.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## Cross-client stage contract recheck — dirty snapshot of `d5dad1a`
 
 On the shared Windows checkout based on `d5dad1ad95085d052ed3afb43801ca73982d7d80`, stage synchronization remained source-level verified across Studio TypeScript, the project stage API and PCVR orchestration. The working tree also had another owner's dirty Unity scene/settings files; no edits were made to them.
