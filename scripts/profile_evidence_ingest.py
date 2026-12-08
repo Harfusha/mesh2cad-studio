@@ -26,13 +26,15 @@ def main() -> None:
     options = parser.parse_args()
     source = Path("fixtures/real_scans/fandisk.ply")
     mesh = trimesh.load(source, file_type="ply", force="mesh", process=True)
+    if not isinstance(mesh, trimesh.Trimesh):
+        raise TypeError("Expected a triangle mesh fixture")
     points = np.asarray(mesh.vertices * options.scale, dtype=np.float32)
     if options.copies < 1:
         parser.error("--copies must be positive")
     points = np.tile(points, (options.copies, 1))
     assert len(points) > 0 and np.isfinite(points).all()
 
-    def run():
+    def run() -> tuple[float, int, str]:
         evidence = EvidenceMap(voxel_size_mm=2.0)
         observation = Observation(
             id="fixture",
