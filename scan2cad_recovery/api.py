@@ -2438,7 +2438,7 @@ def create_app(
         return run_cad(pid, body.expected_revision, updated, lineage)
 
     @app.get("/api/v1/projects/{pid}/artifacts/{aid}", dependencies=[Depends(auth)])
-    def artifact(pid: str, aid: str):
+    def artifact(pid: str, aid: str) -> Response:
         with store.connect() as c:
             row = store.row(c, "artifacts", aid, pid)
         content = store.read_checked(pid, row["relative_path"], row["sha256"])
@@ -2460,7 +2460,7 @@ def create_app(
         )
 
     @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/artifacts/{kind}", dependencies=[Depends(auth)])
-    def candidate_artifact(pid: str, cid: str, kind: str):
+    def candidate_artifact(pid: str, cid: str, kind: str) -> Response:
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
@@ -2481,7 +2481,7 @@ def create_app(
         )
 
     @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/dxf", dependencies=[Depends(auth)])
-    def export_candidate_dxf(pid: str, cid: str):
+    def export_candidate_dxf(pid: str, cid: str) -> Response:
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
@@ -2528,8 +2528,12 @@ def create_app(
             },
         )
 
-    @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/drawing", dependencies=[Depends(auth)])
-    def get_candidate_technical_drawing(pid: str, cid: str):
+    @app.get(
+        "/api/v1/projects/{pid}/cad/candidates/{cid}/drawing",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def get_candidate_technical_drawing(pid: str, cid: str) -> dict[str, Any]:
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
@@ -2577,7 +2581,7 @@ def create_app(
         }
 
     @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/drawing.svg", dependencies=[Depends(auth)])
-    def export_candidate_drawing_svg(pid: str, cid: str):
+    def export_candidate_drawing_svg(pid: str, cid: str) -> Response:
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
