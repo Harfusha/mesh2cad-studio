@@ -2620,3 +2620,16 @@ On the shared Windows checkout based on HEAD `26de56b`, the two benchmark script
 - Full CI strict Mypy gate, including the two new scripts: **238 source files passed**.
 - Benchmark execution was intentionally omitted because both scripts write evidence output and require the repository's pinned local DLL; this record claims no runtime or performance verification.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## TypeScript and Chromium reload follow-up — dirty snapshot of `91db448`
+
+On Windows, with Node `v22.14.0` and locked Python `3.11.9`, the shared checkout was based on `91db4485728ac1b8d614f4506a69ee57e3a63c52`. The browser run used dirty `web/viewer.ts` and `web/types.d.ts`; no source commit for those edits is claimed here.
+
+- `npm run typecheck`: **passed**.
+- `npm run test:typescript`: **753 passed**, 0 failed/skipped. This command builds `web/dist` first.
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_viewer_readiness.mts`: **6 passed**. The tests cover the existing-viewer case, readiness event, scan/candidate preview integration, malformed readiness and timeout.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_browser_gui.py::test_chromium_multiscan_review_reopens_after_page_reload`: **1 passed** on each of three consecutive runs (15.38 s, 13.27 s, 13.09 s); each run had one upstream Starlette/httpx deprecation warning.
+- The E2E reloads a saved project, opens its scan, creates/reopens a persisted multiscan review, cancels it and reloads again. The earlier failure did not reproduce. The existing fix at `32ac090` makes scan asset preview await `waitForViewer`; that helper checks for an existing API or waits for `scan2cad:viewer-ready`, and the loader rejects stale generations before applying its response. The six focused tests exercise the readiness contract. No deliberately delayed-viewer Chromium run was performed, so no claim is made for all timing conditions.
+- Dirty UI inputs: `web/viewer.ts` SHA-256 `340AE0043617A176691B34C3C766D562F4DA253FC9AF8E1F722AD4DC4B5C42DD`; `web/types.d.ts` SHA-256 `DE30A82432B0054A8C308DCFCB92A517BF66CCAB7F8B1E2D0E3BF0044867EE36`. Generated `web/dist/viewer.js` SHA-256 `9FD84F53FFBB6B1783CB7398B2CFFA7C3B76441D1C32FC8525D787732D3DC2A8`; `web/dist/app.js` SHA-256 `3EDDB33EED21CBFCB85E49BDD98DF785B90735C33894BD99F10E53A980C5D6A8`.
+- Ignored build output retained at `web/dist`: **148 files, 807,609 bytes**. Pytest retained temporary stores at `%TEMP%\pytest-of-Adam\pytest-17987\test_chromium_multiscan_review0` and `...\pytest-17988\test_chromium_multiscan_review0`, **551,329 bytes each** at inspection. No cleanup was performed.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
