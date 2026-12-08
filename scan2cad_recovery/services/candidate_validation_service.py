@@ -7,13 +7,14 @@ import json
 import math
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, cast
 
 from ..compiler_candidate import (
     COMPILER_ENGINES,
     checked_compiler_lineage_from_store,
     compiler_origin_recorded,
 )
+from ..contracts import ReconstructionAssessmentPayload
 from ..result_quality import (
     build_reconstruction_assessment_from_validation,
     confirm_reconstruction_assessment,
@@ -22,14 +23,14 @@ from ..store import Conflict, Store
 
 
 def candidate_validation_response(
-    store,
+    store: Store,
     project_id: str,
     candidate_id: str,
-    validation: dict,
+    validation: dict[str, Any],
     *,
     candidate_sha256: str | None = None,
-    lineage: dict | None = None,
-) -> dict:
+    lineage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Bind a fresh geometry check to the exact stored candidate and source."""
     if not isinstance(validation, dict):
         validation = {"status": "INVALID", "reason": "INVALID_CANDIDATE_VALIDATION"}
@@ -106,6 +107,7 @@ def candidate_validation_response(
         and len(source_sha256) == 64
         and isinstance(candidate_sha256, str)
         and len(candidate_sha256) == 64
+        and isinstance(lineage, dict)
         and (lineage.get("candidate_id") in (None, candidate_id))
     ):
         try:
@@ -152,7 +154,9 @@ def candidate_validation_response(
     }
 
 
-def _candidate_assessment_fingerprint(validation: dict, assessment: dict) -> str:
+def _candidate_assessment_fingerprint(
+    validation: Mapping[str, Any], assessment: Mapping[str, Any]
+) -> str:
     """Hash geometry truth and validator identity, excluding user confirmation."""
     validator_identity = {
         key: validation.get(key)
@@ -178,14 +182,14 @@ def _candidate_assessment_fingerprint(validation: dict, assessment: dict) -> str
 
 
 def confirm_candidate(
-    store,
+    store: Store,
     project_id: str,
     candidate_id: str,
     *,
     expected_revision: int,
     candidate_sha256: str,
-    validation: dict | None = None,
-) -> dict:
+    validation: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Persist consent for the exact current candidate and validated solid state."""
     if type(expected_revision) is not int or expected_revision < 0:
         raise Conflict("INVALID_PROJECT_REVISION")
@@ -430,7 +434,7 @@ def validate_candidate_geometry(
     with tempfile.TemporaryDirectory(prefix="scan2cad-validate-") as tmp:
         checked = Path(tmp) / "checked.step"
         checked.write_bytes(raw)
-        shape = cq.importers.importStep(str(checked)).val()
+        shape = cast(cq.Shape, cq.importers.importStep(str(checked)).val())
         valid = bool(shape.isValid())
         solid_shapes = shape.Solids()
         solids = len(solid_shapes)
@@ -439,6 +443,7 @@ def validate_candidate_geometry(
             valid
             and solids == 1
             and len(shape.Faces()) == len(solid_shapes[0].Faces())
+            and volume is not None
             and math.isfinite(volume)
             and volume > 0
         )
