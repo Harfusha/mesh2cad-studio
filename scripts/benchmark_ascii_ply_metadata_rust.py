@@ -9,11 +9,12 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from scan2cad_recovery import importers, rust_geometry
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = (
         root
@@ -25,9 +26,9 @@ def main():
     native_abi = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None)
     if native_abi is None:
         raise RuntimeError("Native validator unavailable")
-    calls = []
+    calls: list[Any] = []
 
-    def native(*args):
+    def native(*args: Any) -> Any:
         value = native_abi(*args)
         calls.append(value)
         return value
@@ -100,7 +101,7 @@ def main():
                 )
     path = root / "fixtures/real_scans/bunny.ply"
     expected = baseline(path)
-    samples = {"baseline": [], "rust": []}
+    samples: dict[str, list[float]] = {"baseline": [], "rust": []}
     before = len(calls)
     for iteration in range(7):
         for mode, function in (
