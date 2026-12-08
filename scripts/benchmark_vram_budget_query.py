@@ -39,10 +39,10 @@ def main() -> None:
     if nvml_values is None:
         raise SystemExit("NVML unavailable; benchmark not run")
 
-    baseline_times = []
-    fastpath_times = []
-    baseline_values = []
-    fastpath_values = []
+    baseline_times: list[float] = []
+    fastpath_times: list[float] = []
+    baseline_values: list[tuple[int, int, str]] = []
+    fastpath_values: list[tuple[int, int, str]] = []
     for index in range(samples):
         queries = (
             (
