@@ -14,6 +14,7 @@ import platform
 import sys
 import time
 from pathlib import Path
+from typing import Any
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,7 +73,7 @@ def get_vram_peak_bytes() -> int:
     return 0
 
 
-def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
+def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict[str, Any]:
     if sizes is None:
         sizes = [1_000, 10_000, 50_000, 100_000, 500_000, 2_000_000]
 
@@ -125,7 +126,7 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
 
         # Cached kNN
         cached_knn_times = []
-        stats_cached = {}
+        stats_cached: dict[str, Any] = {}
         for _ in range(runs):
             t0 = time.perf_counter()
             dists_cached, idxs_cached = gpu_knn(pts_torch, k, algorithm="kdtree_cached", stats=stats_cached)
@@ -207,7 +208,7 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
                 max_tiled_comparisons=max_comparisons,
             )  # Warmup
             tiled_knn_times = []
-            stats_tiled = {}
+            stats_tiled: dict[str, Any] = {}
             for _ in range(runs):
                 torch.cuda.synchronize()
                 t0 = time.perf_counter()
@@ -276,7 +277,7 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
     return report
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Scan2CAD Performance Benchmark")
     parser.add_argument("--output", type=Path, default=ROOT / "reports" / "benchmark_performance_report.json")
     parser.add_argument("--runs", type=int, default=3)
