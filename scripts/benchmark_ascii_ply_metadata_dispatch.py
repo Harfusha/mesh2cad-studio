@@ -7,11 +7,12 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 from scan2cad_recovery import importers, rust_geometry
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = (
         root
@@ -20,20 +21,22 @@ def main():
     rust_geometry._find_rust_library = lambda: dll
     rust_geometry._RUST_LIB = None
     library = rust_geometry._get_rust_lib()
+    if library is None:
+        raise RuntimeError("Native Rust library unavailable")
     native = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None)
     if native is None:
         raise RuntimeError("Native validator unavailable")
-    calls = []
+    calls: list[Any] = []
 
-    def observe(*args):
+    def observe(*args: Any) -> Any:
         result = native(*args)
         calls.append(result)
         return result
 
-    library.s2c_rust_validate_ascii_ply_triangles = observe
+    setattr(library, "s2c_rust_validate_ascii_ply_triangles", observe)
     path = root / "fixtures/real_scans/bunny.ply"
-    samples = {"baseline": [], "rust": []}
-    reference = None
+    samples: dict[str, list[float]] = {"baseline": [], "rust": []}
+    reference: tuple[int | None, int | None] | None = None
     for iteration in range(7):
         for mode in (
             ("baseline", "rust") if iteration % 2 == 0 else ("rust", "baseline")
