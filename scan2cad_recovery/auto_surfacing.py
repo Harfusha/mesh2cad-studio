@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, cast
 
 import cadquery as cq
 import numpy as np
@@ -27,6 +27,13 @@ from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
 from OCP.TopoDS import TopoDS
 
 from .geometric_segmenter import GeometricPointSegmenter
+
+
+class _CubeFace(TypedDict):
+    axis: int
+    sign: float
+    u_axis: int
+    v_axis: int
 
 
 class AutoSurfacingError(ValueError):
@@ -159,11 +166,11 @@ def generate_closed_quad_layout_patches(
         if weights.sum() > 1e-6:
             weights /= weights.sum()
             local_r = np.dot(dists[top_k], weights)
-            return center + norm_d * local_r
+        return cast(np.ndarray, center + norm_d * local_r)
         return default_pt
 
     # Define the 6 cube chart faces (+X, -X, +Y, -Y, +Z, -Z)
-    cube_faces = [
+    cube_faces: list[_CubeFace] = [
         # (+X): Y is U, Z is V
         {"axis": 0, "sign": 1.0, "u_axis": 1, "v_axis": 2},
         # (-X): -Y is U, Z is V
@@ -411,7 +418,7 @@ def fit_auto_surface_solid(
     if (
         cq_result is None
         or len(cq_result.objects) == 0
-        or len(cq_result.val().Faces()) == 0
+        or len(cast(cq.Shape, cq_result.val()).Faces()) == 0
     ):
         # Fallback: make compound from all valid individual B-Spline faces
         comp = cq.Compound.makeCompound([cq.Shape.cast(f) for f in built_faces])
@@ -436,14 +443,14 @@ def fit_auto_surface_solid(
                     )
                     # Test cut
                     cut_test = cq_result.cut(cyl)
-                    if cut_test.val().isValid():
+                    if cast(cq.Shape, cut_test.val()).isValid():
                         cq_result = cut_test
                         hybrid_applied = True
             except Exception:
                 continue
 
     # Compute residual metrics against input points
-    val = cq_result.val()
+    val = cast(cq.Shape, cq_result.val())
     try:
         bb = val.BoundingBox()
         reconstructed_extents = np.array([bb.xlen, bb.ylen, bb.zlen])
