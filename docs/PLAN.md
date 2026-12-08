@@ -6,6 +6,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **STL upload screen typing/profile (working tree based on `e428ad2`, 2026-12-08):** strict Mypy and a CI gate cover the HTTP benchmark. Five synthetic 100k upload pairs were byte-hash identical; Rust median 135.7 ms, NumPy 157.2 ms (1.16×) on this host. See [receipt](RELEASE_EVIDENCE.md#stl-upload-screen-strict-typing-and-paired-profile--2026-12-08--e428ad2).
 
+**Photo projection clip screen (working tree based on `262e748`, 2026-12-08):** strict Mypy/CI and three exact-parity pairs pass; local Rust clip median 1.428 s vs Python 1.743 s on the 12k-face synthetic scene. No broader speed claim. See [receipt](RELEASE_EVIDENCE.md#photo-projection-clip-screen-strict-typing-and-parity--2026-12-08--262e748).
+
 **Strict typing checkpoint (working tree based on `406406f`, 2026-12-08):** the experimental ASCII PLY vertex parser screen now passes strict Mypy and has a dedicated CI gate; focused PLY/contract tests pass 21 with 10 candidate-DLL skips. Benchmark and hosted CI were not run. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-parser-screen-strict-typing--2026-12-08--406406f).
 
 **Strict typing follow-up (working tree based on `26fe106`, 2026-12-08):** the ASCII PLY metadata/vertex HTTP screens now join that CI gate. Focused importer/upload/contract checks pass 78, with 11 candidate-DLL skips; no benchmark or hosted CI ran. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-http-screens-strict-typing--2026-12-08--26fe106).
