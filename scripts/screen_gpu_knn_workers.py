@@ -11,6 +11,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -21,8 +22,8 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 
 import numpy as np
-import scipy
-import scipy.spatial
+import scipy  # type: ignore[import-untyped]
+import scipy.spatial  # type: ignore[import-untyped]
 import torch
 
 from scan2cad_recovery.gpu_pointcloud import gpu_knn
@@ -34,17 +35,19 @@ WORKER_COUNTS = (1, 2, 4, 8, -1)
 MEASURED_ROUNDS = 6
 
 
-def _run(points: torch.Tensor, query_indices: torch.Tensor, workers: int):
+def _run(
+    points: torch.Tensor, query_indices: torch.Tensor, workers: int
+) -> tuple[torch.Tensor, torch.Tensor]:
     tree_type = scipy.spatial.cKDTree
 
     class WorkerTree:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             self._tree = tree_type(*args, **kwargs)
 
-        def query(self, *args, **kwargs):
+        def query(self, *args: Any, **kwargs: Any) -> Any:
             return self._tree.query(*args, workers=workers, **kwargs)
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
             return getattr(self._tree, name)
 
     scipy.spatial.cKDTree = WorkerTree
@@ -60,7 +63,11 @@ def _run(points: torch.Tensor, query_indices: torch.Tensor, workers: int):
         scipy.spatial.cKDTree = tree_type
 
 
-def _assert_exact(actual, expected, workers: int) -> None:
+def _assert_exact(
+    actual: tuple[torch.Tensor, torch.Tensor],
+    expected: tuple[torch.Tensor, torch.Tensor],
+    workers: int,
+) -> None:
     distances, indices = actual
     expected_distances, expected_indices = expected
     if not torch.equal(indices, expected_indices):
@@ -69,7 +76,7 @@ def _assert_exact(actual, expected, workers: int) -> None:
         raise AssertionError(f"workers={workers}: nearest-neighbor distances differ")
 
 
-def run(output: Path) -> dict:
+def run(output: Path) -> dict[str, object]:
     torch.set_num_threads(1)
     rng = np.random.default_rng(20261201)
     point_array = rng.uniform(-100.0, 100.0, size=(POINT_COUNT, 3)).astype(np.float32)
@@ -88,7 +95,7 @@ def run(output: Path) -> dict:
     for workers in WORKER_COUNTS:
         _assert_exact(_run(points, query_indices, workers), baseline, workers)
 
-    samples_ms = {workers: [] for workers in WORKER_COUNTS}
+    samples_ms: dict[int, list[float]] = {workers: [] for workers in WORKER_COUNTS}
     for round_index in range(MEASURED_ROUNDS):
         shift = round_index % len(WORKER_COUNTS)
         order = WORKER_COUNTS[shift:] + WORKER_COUNTS[:shift]
@@ -99,7 +106,7 @@ def run(output: Path) -> dict:
             _assert_exact(actual, baseline, workers)
 
     baseline_median = statistics.median(samples_ms[1])
-    results = []
+    results: list[dict[str, object]] = []
     for workers in WORKER_COUNTS:
         values = samples_ms[workers]
         median_ms = statistics.median(values)
