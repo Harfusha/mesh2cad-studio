@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 
-def archive(arrays, level):
+def archive(arrays: dict[str, np.ndarray], level: int) -> bytes:
     result = io.BytesIO()
     with zipfile.ZipFile(
         result,
@@ -29,12 +29,14 @@ def archive(arrays, level):
 
 def main() -> None:
     rng = np.random.default_rng(42)
-    arrays = {
+    arrays: dict[str, np.ndarray] = {
         "points": rng.uniform(-5, 5, (300_000, 3)).astype(np.float32),
         "image": rng.integers(0, 256, (720, 1280, 3), dtype=np.uint8),
         "mask": (rng.random((720, 1280)) > 0.5).astype(np.uint8) * 255,
     }
-    runs = {str(level): [] for level in (1, 6, 9)}
+    runs: dict[str, list[dict[str, float | int]]] = {
+        str(level): [] for level in (1, 6, 9)
+    }
     for iteration in range(3):
         for level in (1, 6, 9) if iteration % 2 == 0 else (9, 6, 1):
             start = time.perf_counter()
