@@ -7,13 +7,14 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from scan2cad_recovery import importers, rust_geometry
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     rust_geometry._find_rust_library = lambda: (
         root
@@ -21,18 +22,20 @@ def main():
     )
     rust_geometry._RUST_LIB = None
     library = rust_geometry._get_rust_lib()
+    if library is None:
+        raise RuntimeError("Native Rust library unavailable")
     native = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None)
     if native is None:
         raise RuntimeError("Native validator unavailable")
-    calls = []
+    calls: list[Any] = []
 
-    def observe(*args):
+    def observe(*args: Any) -> Any:
         result = native(*args)
         calls.append(result)
         return result
 
-    library.s2c_rust_validate_ascii_ply_triangles = observe
-    results = {}
+    setattr(library, "s2c_rust_validate_ascii_ply_triangles", observe)
+    results: dict[str, dict[str, object]] = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-ply-cross-") as temp:
         path = Path(temp) / "scan.ply"
         for count in (9_999, 10_000, 20_000, 50_000):
@@ -43,8 +46,8 @@ def main():
                 ).encode()
                 + b"3 0 1 2\n" * count
             )
-            samples = {"baseline": [], "rust": []}
-            reference = None
+            samples: dict[str, list[float]] = {"baseline": [], "rust": []}
+            reference: tuple[np.ndarray, dict[str, Any]] | None = None
             for iteration in range(7):
                 for mode in (
                     ("baseline", "rust") if iteration % 2 == 0 else ("rust", "baseline")
