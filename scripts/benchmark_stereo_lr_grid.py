@@ -8,6 +8,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -19,15 +20,26 @@ import scan2cad_recovery.adaptive.photogrammetry as photogrammetry
 from scan2cad_recovery.adaptive.photogrammetry import (
     CameraParameters,
     PhotogrammetryEngine,
+    PhotogrammetryResult,
 )
+
+StereoLRResult = tuple[
+    np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray
+]
 
 
 def meshgrid_reference(
-    gray1, gray2, *, num_disparities=64, block_size=7, lr_tolerance=2.0, min_disp=1.0
-):
+    gray1: np.ndarray,
+    gray2: np.ndarray,
+    *,
+    num_disparities: int = 64,
+    block_size: int = 7,
+    lr_tolerance: float = 2.0,
+    min_disp: float = 1.0,
+) -> StereoLRResult:
     h, w = gray1.shape[:2]
     n_disp = max(16, (int(num_disparities) // 16) * 16)
-    matcher = cv2.StereoSGBM_create(
+    matcher = getattr(cv2, "StereoSGBM_create")(
         minDisparity=0,
         numDisparities=n_disp,
         blockSize=int(block_size),
@@ -64,13 +76,19 @@ def meshgrid_reference(
 
 
 def cuda_lr_reference(
-    gray1, gray2, *, num_disparities=64, block_size=7, lr_tolerance=2.0, min_disp=1.0
-):
+    gray1: np.ndarray,
+    gray2: np.ndarray,
+    *,
+    num_disparities: int = 64,
+    block_size: int = 7,
+    lr_tolerance: float = 2.0,
+    min_disp: float = 1.0,
+) -> StereoLRResult:
     import torch
 
     h, w = gray1.shape
     n_disp = max(16, (int(num_disparities) // 16) * 16)
-    matcher = cv2.StereoSGBM_create(
+    matcher = getattr(cv2, "StereoSGBM_create")(
         minDisparity=0,
         numDisparities=n_disp,
         blockSize=int(block_size),
@@ -118,7 +136,9 @@ def cuda_lr_reference(
     )
 
 
-def make_case(height: int, width: int):
+def make_case(
+    height: int, width: int
+) -> tuple[np.ndarray, np.ndarray, CameraParameters, CameraParameters]:
     rng = np.random.default_rng(77)
     left = rng.integers(0, 256, (height, width, 3), dtype=np.uint8)
     right = np.zeros_like(left)
@@ -135,7 +155,7 @@ def make_case(height: int, width: int):
     return left, right, camera1, camera2
 
 
-def same_result(a, b) -> bool:
+def same_result(a: PhotogrammetryResult, b: PhotogrammetryResult) -> bool:
     if (a.status, a.diagnostics) != (b.status, b.diagnostics):
         return False
     for name in ("points_3d", "colors", "confidence", "reprojection_errors"):
@@ -151,9 +171,10 @@ def same_result(a, b) -> bool:
 def main() -> None:
     candidate_lr = photogrammetry.compute_stereo_disparity_with_lr_check
     engine = PhotogrammetryEngine()
-    report = {
+    runs_after_warmup = 6
+    report: dict[str, Any] = {
         "method": "alternating full dense stereo runs after exact output comparison",
-        "runs_after_warmup": 6,
+        "runs_after_warmup": runs_after_warmup,
         "platform": platform.platform(),
         "python": sys.version.split()[0],
         "numpy": np.__version__,
@@ -161,7 +182,7 @@ def main() -> None:
         "cuda_cases": [],
         "cases": [],
     }
-    torch_module = None
+    torch_module: Any = None
     try:
         import torch
 
@@ -201,10 +222,10 @@ def main() -> None:
             else:
                 cuda_peak_mib = None
 
-            samples = {"meshgrid": [], "broadcast": []}
+            samples: dict[str, list[float]] = {"meshgrid": [], "broadcast": []}
             if use_cuda:
                 samples["cuda"] = []
-            for run in range(report["runs_after_warmup"]):
+            for run in range(runs_after_warmup):
                 names = list(samples)
                 offset = run % len(names)
                 order = names[offset:] + names[:offset]

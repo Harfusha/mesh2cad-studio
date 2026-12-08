@@ -10,6 +10,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Stereo LR screen typing (working tree based on `69a488a`, 2026-12-08):** strict Mypy and 7/7 focused Rust parity tests pass. The CUDA/Rust timing screen was not run; earlier native evidence remains revision-specific.
 
+**Stereo LR grid screen typing (working tree based on `a483126`, 2026-12-08):** strict Mypy and 8/8 focused tests pass. Benchmark was not run because its default output replaces a tracked dated evidence report.
+
 **Desktop→PCVR handoff (current `master` `a9dbb87`):** Tauri source tests pass 13/13; Clippy passes with `-D warnings`. This verifies launch validation, environment handoff and process containment only. Fresh Unity packaging/player execution, Quest runtime and physical acceptance remain open. [Evidence](RELEASE_EVIDENCE.md#tauri-pcvr-handoff-tests-at-master-a9dbb87).
 
 **Geometry Rust core (current `master` `753d66a`):** `cargo fmt --check`, all-target Clippy with warnings denied and the complete 65-test crate suite pass. This is source-level native verification; no new port or performance claim follows. [Evidence](RELEASE_EVIDENCE.md#geometry-rust-core-current-master-753d66a).

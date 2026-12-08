@@ -3355,3 +3355,12 @@ The paired metadata and vertex HTTP benchmark utilities now pass strict Mypy alo
 - Ruff, Python byte-compilation and scoped `git diff --check`: passed.
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_stereo_lr_backend_benchmark tests/test_stereo_lr_rust.py`: **7 passed**, one upstream Starlette/httpx warning.
 - The benchmark was not run; no new performance result or Rust change is claimed. Hosted CI was not run because the private Actions quota is exhausted.
+
+## Stereo LR grid screen strict typing — 2026-12-08 — working tree based on `a483126`
+
+`scripts/benchmark_stereo_lr_grid.py` now passes strict Mypy and has a dedicated non-browser CI gate. OpenCV factory lookup and optional Torch use are explicit dynamic boundaries; result tuple, camera fixture, parity function and sample records are typed. Runtime stereo code is unchanged.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_stereo_lr_grid.py scripts/benchmark_stereo_lr_backends.py`: passed, two files.
+- Ruff, Python byte-compilation and scoped `git diff --check`: passed.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_stereo_lr_grid_screen tests/test_stereo_lr_grid.py tests/test_stereo_lr_rust.py`: **8 passed**, one upstream Starlette/httpx warning.
+- The benchmark was not run because its default output overwrites `docs/superpowers/evidence/stereo-lr-grid-2026-11-29.json`. No new performance or Rust claim is made. Hosted CI was not run because the private Actions quota is exhausted.
