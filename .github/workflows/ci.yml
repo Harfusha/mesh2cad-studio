@@ -143,7 +143,7 @@ jobs:
         run: uv run --locked mypy --strict scripts/benchmark_ply_intake_counts.py
       - name: Check strict ASCII PLY vertex parser screen types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_vertices_rust.py
+        run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_vertices_rust.py scripts/benchmark_ascii_ply_metadata_http.py scripts/benchmark_ascii_ply_vertices_http.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command

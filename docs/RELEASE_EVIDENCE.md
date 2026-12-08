@@ -3327,3 +3327,12 @@ The experimental `scripts/benchmark_ascii_ply_vertices_rust.py` now has strict f
 - `uv run --locked --no-sync ruff check scripts/benchmark_ascii_ply_vertices_rust.py tests/test_ci_contract.py` and `python -m py_compile scripts/benchmark_ascii_ply_vertices_rust.py tests/test_ci_contract.py`: passed.
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_ascii_ply_vertex_parser_screen tests/test_ascii_ply_vertices_rust.py tests/regression/test_ply_intake.py`: **21 passed, 10 skipped**, one upstream Starlette/httpx warning. All skips require the absent experimental candidate DLL.
 - The paired screen was not run because its candidate DLL is absent. No performance claim is made. Hosted CI was not run because the private Actions quota is exhausted.
+
+## ASCII PLY HTTP screens strict typing — 2026-12-08 — working tree based on `26fe106`
+
+The paired metadata and vertex HTTP benchmark utilities now pass strict Mypy alongside `benchmark_ascii_ply_vertices_rust.py`. ctypes exports, temporary loader proxies, upload callbacks, parity evidence and samples have explicit boundary types; production importer behavior is unchanged.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_ascii_ply_vertices_rust.py scripts/benchmark_ascii_ply_metadata_http.py scripts/benchmark_ascii_ply_vertices_http.py`: passed, three source files.
+- Ruff, Python byte-compilation and scoped `git diff --check`: passed.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_ascii_ply_vertex_parser_screen tests/test_ply_rust_upload.py tests/test_ascii_ply_vertices_rust.py tests/test_importers.py tests/regression/test_ply_intake.py`: **78 passed, 11 skipped**, three warnings. Skips require the absent experimental candidate DLL; warnings are one upstream Starlette/httpx deprecation and two existing NumPy overflow-cast warnings from importer mutation tests.
+- The HTTP benchmarks were not run because their pinned candidate DLL is absent. No performance result is claimed. Hosted CI was not run because the private Actions quota is exhausted.

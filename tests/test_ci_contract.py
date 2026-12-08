@@ -82,7 +82,9 @@ def test_ci_strictly_typechecks_ascii_ply_vertex_parser_screen():
     ci_text = CI_YML.read_text(encoding="utf-8")
     assert (
         "uv run --locked mypy --strict "
-        "scripts/benchmark_ascii_ply_vertices_rust.py"
+        "scripts/benchmark_ascii_ply_vertices_rust.py "
+        "scripts/benchmark_ascii_ply_metadata_http.py "
+        "scripts/benchmark_ascii_ply_vertices_http.py"
     ) in ci_text
 
 
