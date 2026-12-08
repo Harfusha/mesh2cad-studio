@@ -1460,7 +1460,7 @@ def create_app(
                                 },
                             )
 
-                            def report_progress(event):
+                            def report_progress(event: dict[str, Any]) -> None:
                                 stop_now = None
                                 with store.transaction() as progress_connection:
                                     workflow = progress_connection.execute(
@@ -1548,7 +1548,7 @@ def create_app(
                                 if stop_now == "CANCELLED":
                                     raise ReconstructionCancelRequested()
 
-                            def control_callback():
+                            def control_callback() -> None:
                                 with store.connect() as control_connection:
                                     workflow = control_connection.execute(
                                         "SELECT status FROM workflows WHERE id=? AND project_id=?",
@@ -1691,7 +1691,7 @@ def create_app(
                                 },
                             )
 
-                        def report_cpu_progress(event):
+                        def report_cpu_progress(event: dict[str, Any]) -> None:
                             stop_now = None
                             with store.transaction() as progress_connection:
                                 workflow = progress_connection.execute(
