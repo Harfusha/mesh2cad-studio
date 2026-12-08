@@ -3185,6 +3185,13 @@ This working-tree slice adds `scripts/benchmark_preview_query_workers.py` to mai
 - On Windows with locked Python 3.11, strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**288 source files**). `tests/test_feature_aware_preview.py tests/test_preview_centroid_rust.py`: **55 passed**, one upstream warning.
 - The worker-count benchmark did not run: its required candidate DLL at `crates/scan2cad-geometry-core/target/preview-centroid/release/scan2cad_geometry_core.dll` is absent. No performance claim is made. Whole-scripts strict Mypy reports **908 errors in 81 files** across 278 checked files; this screen no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Temporary Rust edge-incidence screen strict typing — 2026-12-08 — `b5d5a16`
+
+This working-tree slice adds `scripts/benchmark_rust_edge_incidence.py` to main strict Mypy. Trimesh fixture outputs are narrowed to `Trimesh`, cases and timing samples are typed, and the optional result pair is checked before indexing.
+
+- On Windows with locked Python 3.11, strict Mypy, Ruff, `py_compile`, and the exact main Mypy command passed (**289 source files**). `tests/test_mesh_acceleration.py tests/test_nonmanifold_diagnostics.py`: **13 passed**, one upstream warning.
+- The temporary Rust screen was not run: it overwrites tracked `docs/superpowers/evidence/edge-incidence-rust-screen-2026-12-01.json`. Its synthetic FFI prototype does not establish application speedup or justify a production Rust change. Whole-scripts strict Mypy reports **900 errors in 80 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

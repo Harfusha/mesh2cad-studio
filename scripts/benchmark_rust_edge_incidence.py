@@ -12,8 +12,10 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 import trimesh
 
 
@@ -42,7 +44,7 @@ pub unsafe extern "C" fn edge_counts(faces: *const i64, count: usize, vertex_cou
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
     fixtures = root / "fixtures/real_scans"
-    results = {}
+    results: dict[str, object] = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-edge-screen-") as temp:
         tmp = Path(temp)
         source = tmp / "edge.rs"
@@ -70,11 +72,15 @@ def main() -> None:
             bunny = trimesh.load(
                 fixtures / "bunny.ply", file_type="ply", force="mesh", process=True
             )
+            if not isinstance(fandisk, trimesh.Trimesh) or not isinstance(
+                bunny, trimesh.Trimesh
+            ):
+                raise TypeError("Edge-incidence fixtures must load as triangle meshes")
             dense = bunny.subdivide()
             rng = np.random.default_rng(42)
             random_vertices = rng.random((300, 3))
             random_faces = rng.integers(0, 300, size=(1000, 3), dtype=np.int64)
-            cases = [
+            cases: list[tuple[str, NDArray[Any], NDArray[Any]]] = [
                 (
                     "fandisk",
                     fandisk.vertices,
@@ -90,8 +96,8 @@ def main() -> None:
             ]
             for label, vertices, faces in cases:
                 faces = np.ascontiguousarray(faces, dtype=np.int64)
-                samples = {"numpy": [], "rust": []}
-                expected = None
+                samples: dict[str, list[float]] = {"numpy": [], "rust": []}
+                expected: tuple[int, int] | None = None
                 for run in range(6):
                     for mode in (
                         ("numpy", "rust") if run % 2 == 0 else ("rust", "numpy")
@@ -123,6 +129,8 @@ def main() -> None:
                         assert observed == expected, (label, mode, observed, expected)
                         if run:
                             samples[mode].append(elapsed)
+                if expected is None:
+                    raise RuntimeError(f"No edge-incidence result produced: {label}")
                 results[label] = {
                     "vertices": len(vertices),
                     "faces": len(faces),
