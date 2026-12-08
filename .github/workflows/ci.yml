@@ -60,7 +60,7 @@ jobs:
         run: uv run --locked ruff check . --output-format concise
       - name: Check strict Python types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict scan2cad_recovery scripts/migrate_project_store.py scripts/generate_build_metadata.py scripts/generate_dependency_manifest.py scripts/verify_wheel_feature_edges.py scripts/verify_rust_source_exports.py scripts/run_cli.py scripts/run_acceptance_validation.py scripts/build_audit_registry.py --exclude '(^|/)(server|smart_cad_engine)\.py$'
+        run: uv run --locked mypy --strict scan2cad_recovery scripts/migrate_project_store.py scripts/generate_build_metadata.py scripts/generate_dependency_manifest.py scripts/build_runtime_inventory.py scripts/enrich_release_sbom.py scripts/verify_wheel_feature_edges.py scripts/verify_rust_source_exports.py scripts/run_cli.py scripts/run_acceptance_validation.py scripts/build_audit_registry.py --exclude '(^|/)(server|smart_cad_engine)\.py$'
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command

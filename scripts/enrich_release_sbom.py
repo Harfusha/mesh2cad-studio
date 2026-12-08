@@ -72,7 +72,7 @@ def _merge_cargo_graph(bom: dict[str, Any], manifest_name: str, metadata: dict[s
 
     scope_by_id: dict[str, set[str]] = {root_id: {"runtime"}}
     pending = [(root_id, frozenset({"runtime"}))]
-    visited: set[tuple[str, str]] = set()
+    visited: set[tuple[str, frozenset[str]]] = set()
     while pending:
         node_id, inherited_scope = pending.pop()
         if (node_id, inherited_scope) in visited:
@@ -143,10 +143,12 @@ def _merge_cargo_graph(bom: dict[str, Any], manifest_name: str, metadata: dict[s
             existing_dependencies.append(item)
             dependencies_by_ref[item["ref"]] = item
         else:
-            child_refs = current.get("dependsOn")
-            if not isinstance(child_refs, list):
-                child_refs = []
-            current["dependsOn"] = sorted(set(child_refs) | set(item["dependsOn"]))
+            existing_child_refs = current.get("dependsOn")
+            if not isinstance(existing_child_refs, list):
+                existing_child_refs = []
+            current["dependsOn"] = sorted(
+                set(existing_child_refs) | set(item["dependsOn"])
+            )
     return _cargo_ref(package_by_id[root_id])
 
 

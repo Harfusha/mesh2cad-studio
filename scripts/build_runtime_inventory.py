@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPENSIVE = re.compile(
@@ -44,7 +45,9 @@ class FunctionMetrics(ast.NodeVisitor):
         super().visit(node)
 
 
-def python_functions(paths: list[Path], test_names: Counter[str]) -> list[dict]:
+def python_functions(
+    paths: list[Path], test_names: Counter[str]
+) -> list[dict[str, Any]]:
     records = []
 
     def walk(node: ast.AST, path: Path, scope: tuple[str, ...]) -> None:
@@ -106,7 +109,7 @@ def python_call_sites(paths: list[Path]) -> dict[str, list[str]]:
     return {name: sorted(set(locations)) for name, locations in sites.items()}
 
 
-def csharp_inventory(paths: list[Path]) -> list[dict]:
+def csharp_inventory(paths: list[Path]) -> list[dict[str, Any]]:
     classes = re.compile(r"\bclass\s+(\w+)")
     noncode = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|@"(?:[^"]|"")*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
     declaration = re.compile(
@@ -183,7 +186,9 @@ def csharp_inventory(paths: list[Path]) -> list[dict]:
     return records
 
 
-def regex_inventory(paths: list[Path], language: str, patterns: list[re.Pattern]) -> list[dict]:
+def regex_inventory(
+    paths: list[Path], language: str, patterns: list[re.Pattern[str]]
+) -> list[dict[str, Any]]:
     records = []
     for path in paths:
         text = path.read_text(encoding="utf-8", errors="ignore")
@@ -207,7 +212,7 @@ def git_head() -> str:
     ).stdout.strip()
 
 
-def build(output: Path) -> dict:
+def build(output: Path) -> dict[str, Any]:
     python_paths = [
         *ROOT.joinpath("scan2cad_recovery").rglob("*.py"),
         *ROOT.joinpath("scripts").rglob("*.py"),
@@ -256,7 +261,7 @@ def build(output: Path) -> dict:
         "web": len(web_paths),
         "shader": len(shader_paths),
     }
-    result = {
+    result: dict[str, Any] = {
         "head": git_head(),
         "working_tree_note": "Inventory reflects the working tree; many files were already modified before this task.",
         "files": files,
