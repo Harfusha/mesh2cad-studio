@@ -1969,6 +1969,17 @@ The shared TypeScript checkout was revalidated after the frontend lifecycle work
 
 This verifies the dirty shared source snapshot, not a clean checkout. It does not verify Chromium browser behavior, current Unity build/runtime, Quest hardware, or hosted CI.
 
+## QEF worker benchmark added to strict mypy — 2026-12-08
+
+On local `master` after `eea3b47`, `scripts/benchmark_qef_grid_workers.py` received complete strict annotations and was added to the existing CI Mypy selection. SciPy's installed package has no type metadata, so its import is locally marked `import-untyped`; only the benchmark's deliberate dynamic KDTree subclass is ignored as `misc`. Geometry results are narrowed at the `trimesh.load(..., force="mesh")` boundary and runtime measurement logic is unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/benchmark_qef_grid_workers.py`: passed.
+- Exact CI Mypy command: passed **229 source files**, up from 228.
+- `uv run --locked --no-sync ruff check scripts/benchmark_qef_grid_workers.py`: passed.
+- Benchmark and its evidence-writing entry point were not executed; no report was produced.
+
+This is static typing verification only. No timing or optimization result is claimed.
+
 ## General reconstruction added to strict mypy — 2026-12-08 — `d7f55fb`
 
 On source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` (Windows, Python 3.11), `general_reconstruction.py` now has a dedicated strict mypy check in non-browser CI. Dynamic trimesh/CadQuery boundaries and reconstruction callbacks are typed, with runtime guards only where optional checkpoint values require safe narrowing. Geometry and export algorithms remain unchanged. The first focused run exposed an uninitialized per-run planar-patch cache; it was initialized before either fresh-input or checkpoint processing, then the suite was rerun on this source revision.

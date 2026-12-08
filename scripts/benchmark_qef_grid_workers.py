@@ -8,9 +8,10 @@ import os
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
-import scipy.spatial
+import scipy.spatial  # type: ignore[import-untyped]
 import trimesh
 
 from benchmark_qef_edge_grouping_e2e import cube_surface
@@ -27,7 +28,10 @@ def main() -> None:
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     fixture = root / "fixtures/real_scans/fandisk.ply"
-    mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     cube_points, cube_normals = cube_surface()
     scenarios = [
         ("cube_28", cube_points, cube_normals, 28),
@@ -44,31 +48,35 @@ def main() -> None:
         "qef_cell_grouped_rust",
         "qef_dual_contouring_faces_rust",
     )
-    originals = {name: getattr(backends, name) for name in names}
-    native_calls = dict.fromkeys(names, 0)
+    originals: dict[str, Callable[..., Any]] = {
+        name: getattr(backends, name) for name in names
+    }
+    native_calls: dict[str, int] = dict.fromkeys(names, 0)
     for name in names:
 
-        def observe(*args, _name=name, **kwargs):
+        def observe(*args: Any, _name: str = name, **kwargs: Any) -> Any:
             value = originals[_name](*args, **kwargs)
             assert value is not None
             native_calls[_name] += 1
             return value
 
         setattr(backends, name, observe)
-    results = {}
+    results: dict[str, dict[str, object]] = {}
     try:
         for label, points, normals, resolution in scenarios:
             workers = [1, 2, 4, 8]
-            samples = {str(n): [] for n in workers}
-            query_calls = {str(n): 0 for n in workers}
-            reference = None
+            samples: dict[str, list[float]] = {str(n): [] for n in workers}
+            query_calls: dict[str, int] = {str(n): 0 for n in workers}
+            reference: tuple[np.ndarray, np.ndarray] | None = None
             for run in range(6):
                 for count in (
                     workers[run % len(workers) :] + workers[: run % len(workers)]
                 ):
 
-                    class SelectedTree(original_tree):
-                        def query(self, x, *args, **kwargs):
+                    class SelectedTree(scipy.spatial.KDTree):  # type: ignore[misc]
+                        def query(
+                            self, x: Any, *args: Any, **kwargs: Any
+                        ) -> Any:
                             if len(x) == resolution**3:
                                 kwargs["workers"] = count
                                 query_calls[str(count)] += 1
@@ -92,6 +100,7 @@ def main() -> None:
                     if run:
                         samples[str(count)].append(elapsed)
             assert all(value == 6 for value in query_calls.values())
+            assert reference is not None
             results[label] = {
                 "query_points": resolution**3,
                 "query_calls": query_calls,
