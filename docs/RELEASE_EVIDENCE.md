@@ -2888,3 +2888,24 @@ The private metrology `_measure` helper now declares the inspector, NumPy inputs
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_multiscan_voxel_backend_parity.py`: **2 passed**, one upstream Starlette/httpx warning.
 - `uv run --locked --no-sync python scripts/benchmark_multiscan_voxel_rust.py --runs 11 --output D:\CodexScratch\scan2cad-multiscan-voxel-rust-841b742.json`: **passed**, exact points and metadata parity at all sizes. On Windows 10 build 26300, Python 3.11.9, NumPy 2.4.6 and 16 logical CPUs, NumPy vs Rust medians were **43.318 vs 6.997 ms** for 10,000 points/view (**6.19×**), **263.959 vs 47.319 ms** for 50,000 (**5.58×**), and **547.508 vs 101.394 ms** for 100,000 (**5.40×**), two views each. Each mode had one warmup and 11 measured runs.
 - Rust DLL SHA-256: `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`. Generated JSON is **1,516 bytes** outside Git. Synthetic clouds on one host do not establish real-scan, CUDA or end-to-end speedup.
+
+## Shell face-component benchmark repair and remeasure — 2026-12-08 — working tree based on `66c462b`
+
+The original benchmark extracted `_edge_connected_face_components` from `HEAD` with `exec`, but omitted its imported `connected_face_components` dependency. A targeted test on 512 faces reproduced `NameError: connected_face_components is not defined`. The benchmark now compares the same production function with the Rust loader disabled and enabled, restores the loader in `finally`, and takes an explicit `--output` path. No production geometry code changed.
+
+- `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_shell_face_components_rust.py`: **passed**, one source file. Workflow-equivalent strict CI command: **passed**, 261 source files. Ruff passed.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_indexed_shell_components.py tests/test_mesh_components.py`: **18 passed**, one upstream Starlette/httpx warning. The new large-mesh fallback parity test covers the regression and loader restoration.
+- `uv run --locked --no-sync python scripts/benchmark_shell_face_components_rust.py --output D:\CodexScratch\scan2cad-shell-face-rust-66c462b.json`: **passed**, five paired runs with exact component-order parity at all sizes. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust medians were:
+
+| Faces | Python CPU (ms) | Rust dispatch (ms) | Speedup |
+|---:|---:|---:|---:|
+| 64 | 0.340 | 0.349 | 0.97× |
+| 128 | 0.666 | 0.663 | 1.01× |
+| 256 | 0.771 | 0.539 | 1.43× |
+| 512 | 1.104 | 0.941 | 1.17× |
+| 2,000 | 3.580 | 2.971 | 1.20× |
+| 10,000 | 19.356 | 17.874 | 1.08× |
+| 40,000 | 85.627 | 79.665 | 1.07× |
+| 100,000 | 217.290 | 216.376 | 1.00× |
+
+- Rust DLL SHA-256: `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`. Generated JSON is **5,962 bytes** outside Git. This is a synthetic open-strip component benchmark; the large-grid end-to-end speedup is within likely run-to-run noise and does not justify another Rust port.

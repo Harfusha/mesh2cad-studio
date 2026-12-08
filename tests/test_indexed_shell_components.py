@@ -5,8 +5,21 @@ from scan2cad_recovery.general_reconstruction import (
     GeneralReconstructionError,
     _edge_connected_face_components,
 )
+from scripts.benchmark_shell_face_components_rust import (
+    cpu_fallback_components,
+    strip_mesh,
+)
+from scan2cad_recovery import rust_geometry
 
 pytestmark = pytest.mark.unit
+
+
+def test_shell_face_component_benchmark_cpu_fallback_matches_rust_and_restores_loader():
+    faces = strip_mesh(512)
+    original_loader = rust_geometry._get_rust_lib
+
+    assert cpu_fallback_components(faces) == _edge_connected_face_components(faces)
+    assert rust_geometry._get_rust_lib is original_loader
 
 
 def test_indexed_shell_components_group_shared_edges_but_not_point_contacts():

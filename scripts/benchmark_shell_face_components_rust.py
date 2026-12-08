@@ -2,39 +2,32 @@
 
 from __future__ import annotations
 
-import json
-import ast
+import argparse
 import hashlib
+import json
+import os
 import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
-from scan2cad_recovery.general_reconstruction import (
-    GeneralReconstructionError,
-    _edge_connected_face_components,
-)
 from scan2cad_recovery import rust_geometry
+from scan2cad_recovery.general_reconstruction import _edge_connected_face_components
+
+ComponentExtractor = Callable[[np.ndarray], list[list[int]]]
 
 
-def head_implementation():
-    path = "scan2cad_recovery/general_reconstruction.py"
-    source = subprocess.check_output(
-        ["git", "show", f"HEAD:{path}"], text=True, encoding="utf-8"
-    )
-    module = ast.parse(source)
-    function = next(
-        node
-        for node in module.body
-        if isinstance(node, ast.FunctionDef)
-        and node.name == "_edge_connected_face_components"
-    )
-    namespace = {"np": np, "GeneralReconstructionError": GeneralReconstructionError}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), path, "exec"), namespace)
-    return namespace[function.name]
+def cpu_fallback_components(faces: np.ndarray) -> list[list[int]]:
+    original_loader = rust_geometry._get_rust_lib
+    setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    try:
+        return _edge_connected_face_components(faces)
+    finally:
+        setattr(rust_geometry, "_get_rust_lib", original_loader)
 
 
 def strip_mesh(face_count: int) -> np.ndarray:
@@ -52,6 +45,13 @@ def strip_mesh(face_count: int) -> np.ndarray:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("docs/superpowers/evidence/shell-face-components-rust-2026-11-30.json"),
+    )
+    args = parser.parse_args()
     lib = rust_geometry._get_rust_lib()
     native_available = bool(lib and hasattr(lib, "s2c_rust_face_components"))
     library_path = Path(lib._name) if lib and getattr(lib, "_name", None) else None
@@ -59,57 +59,60 @@ def main() -> None:
     if library_path and library_path.is_file():
         with library_path.open("rb") as native_file:
             library_sha256 = hashlib.file_digest(native_file, "sha256").hexdigest()
-    baseline = head_implementation()
-    results = {
-        "native_rust_export_available": native_available,
-        "rust_library_path": str(library_path) if library_path else None,
-        "rust_library_sha256": library_sha256,
-        "python": sys.version,
-        "cpu_count": __import__("os").cpu_count(),
-        "baseline_revision": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True, encoding="utf-8"
-        ).strip(),
-        "repeats": 5,
-        "cases": [],
-    }
+    source_revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True, encoding="utf-8"
+    ).strip()
+    cases: list[dict[str, object]] = []
     for face_count in (64, 128, 256, 512, 2_000, 10_000, 40_000, 100_000):
         faces = strip_mesh(face_count)
-        old_samples, new_samples = [], []
-        expected = None
+        python_samples: list[float] = []
+        rust_samples: list[float] = []
+        expected: list[list[int]] | None = None
+        variants: tuple[tuple[str, ComponentExtractor, list[float]], ...] = (
+            ("python", cpu_fallback_components, python_samples),
+            ("rust", _edge_connected_face_components, rust_samples),
+        )
         for repeat in range(5):
-            variants = (
-                (baseline, old_samples),
-                (_edge_connected_face_components, new_samples),
-            )
-            if repeat % 2:
-                variants = variants[::-1]
-            outputs = {}
-            for function, samples in variants:
+            outputs: dict[str, list[list[int]]] = {}
+            run_order = variants[::-1] if repeat % 2 else variants
+            for mode, function, samples in run_order:
                 start = time.perf_counter()
                 output = function(faces)
                 samples.append(time.perf_counter() - start)
-                outputs[function] = output
+                outputs[mode] = output
             if expected is None:
-                expected = outputs[baseline]
-            assert outputs[baseline] == outputs[_edge_connected_face_components]
-            assert outputs[baseline] == expected
-        old_median = statistics.median(old_samples)
-        new_median = statistics.median(new_samples)
-        results["cases"].append(
+                expected = outputs["python"]
+            assert outputs["python"] == outputs["rust"]
+            assert outputs["python"] == expected
+        assert expected is not None
+        python_median = statistics.median(python_samples)
+        rust_median = statistics.median(rust_samples)
+        cases.append(
             {
                 "faces": len(faces),
                 "component_count": len(expected),
                 "exact_component_order_parity": True,
-                "python_median_seconds": old_median,
-                "candidate_median_seconds": new_median,
-                "speedup": old_median / new_median,
-                "python_samples_seconds": old_samples,
-                "candidate_samples_seconds": new_samples,
+                "python_median_seconds": python_median,
+                "rust_median_seconds": rust_median,
+                "speedup": python_median / rust_median,
+                "python_samples_seconds": python_samples,
+                "rust_samples_seconds": rust_samples,
             }
         )
-
-    path = Path("docs/superpowers/evidence/shell-face-components-rust-2026-11-30.json")
-    path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    results: dict[str, object] = {
+        "native_rust_export_available": native_available,
+        "rust_library_path": str(library_path) if library_path else None,
+        "rust_library_sha256": library_sha256,
+        "python": sys.version,
+        "cpu_count": os.cpu_count(),
+        "source_revision": source_revision,
+        "repeats": 5,
+        "cases": cases,
+        "baseline": "same production code with the native library disabled",
+        "candidate": "same production code with the Rust dispatch enabled",
+        "limitations": ["Synthetic open strips on one host; real scan behavior unmeasured."],
+    }
+    args.output.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(results, indent=2))
 
 
