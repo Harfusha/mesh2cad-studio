@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from scan2cad_recovery.api import create_app
+from scripts.generate_metrology_calibration_jig import build_metrology_calibration_jig
 from scan2cad_recovery.metrology_jig_calibration import (
     NOMINAL_JIG_SEATS_MM,
     NOMINAL_SPAN_X_MM,
@@ -179,3 +180,10 @@ def test_physical_jig_cad_artifacts_exist():
     content = step_path.read_text(encoding="latin-1")[:500]
     assert "ISO-10303-21;" in content
     assert "HEADER;" in content
+
+
+def test_calibration_jig_generator_builds_one_valid_solid():
+    shape = build_metrology_calibration_jig().val()
+    assert shape.isValid()
+    assert len(shape.Solids()) == 1
+    assert shape.Volume() > 100_000.0

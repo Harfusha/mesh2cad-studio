@@ -94,6 +94,8 @@ def main() -> None:
     jig = build_metrology_calibration_jig()
 
     val = jig.val()
+    if not isinstance(val, cq.Shape):
+        raise TypeError("Calibration jig workplane did not produce a B-Rep shape")
     vol = val.Volume()
     solids_count = len(val.Solids())
 
