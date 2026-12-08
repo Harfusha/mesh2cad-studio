@@ -7,13 +7,20 @@ import platform
 import statistics
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
+from collections.abc import Callable
+from typing import Any, cast
+from unittest.mock import patch
+
+import numpy as np
+import trimesh
 
 from benchmark_photo_projection_raster_rust import _run, _scene
 from scan2cad_recovery import photo_projection, rust_geometry
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--dll",
@@ -34,25 +41,18 @@ def main():
     if args.fixture and args.large_grid:
         parser.error("choose a fixture or the large grid")
 
-    rust_geometry._RUST_LIB = None
-    rust_geometry._find_rust_library = lambda: dll
-    lib = rust_geometry._get_rust_lib()
-    if lib is None or not hasattr(lib, "s2c_rust_classify_triangle_visibility_batch"):
-        raise RuntimeError(f"DLL does not expose visibility batch: {dll}")
-
+    vertices: np.ndarray
+    faces: np.ndarray
     if args.fixture:
-        import numpy as np
-        import trimesh
-
-        mesh = trimesh.load(args.fixture, file_type="ply", force="mesh", process=True)
+        mesh = trimesh.load_mesh(args.fixture, file_type="ply", process=True)
+        if not isinstance(mesh, trimesh.Trimesh):
+            raise TypeError("Visibility benchmark fixture must load as one triangle mesh")
         vertices = np.asarray(mesh.vertices, dtype=np.float64)
         vertices = (vertices - (vertices.min(axis=0) + vertices.max(axis=0)) / 2) * (
             0.5 / np.ptp(vertices, axis=0).max()
         ) + np.array([1.0, 1.0, 2.0])
         faces = np.asarray(mesh.faces, dtype=np.int64)
     elif args.large_grid:
-        import numpy as np
-
         nx, ny = 276, 201
         x, y = np.meshgrid(np.linspace(0.45, 1.55, nx), np.linspace(0.45, 1.55, ny))
         vertices = np.column_stack((x.ravel(), y.ravel(), np.full(nx * ny, 2.0)))
@@ -63,50 +63,60 @@ def main():
     else:
         vertices, faces = _scene()
     if args.face_copies > 1:
-        import numpy as np
-
         points_per_copy = len(vertices)
         faces = np.concatenate([faces + i * points_per_copy for i in range(args.face_copies)])
         vertices = np.concatenate([vertices + [0.0, 0.0, 0.1 * i] for i in range(args.face_copies)])
-    classify = photo_projection.classify_triangle_visibility_batch_rust
-    calls = []
+    classify = cast(
+        Callable[..., Any],
+        getattr(photo_projection, "classify_triangle_visibility_batch_rust"),
+    )
+    calls: list[int] = []
 
-    def require_batch(*values):
+    def require_batch(*values: Any) -> Any:
         result = classify(*values)
         if result is None:
             raise RuntimeError("Batched visibility unexpectedly fell back")
         calls.append(len(values[0]))
         return result
 
-    backends = {
+    backends: dict[str, bool] = {
         "per_triangle_rust": False,
         "batch_rust": True,
     }
-    timings = {name: [] for name in backends}
-    results = {}
+    timings: dict[str, list[float]] = {name: [] for name in backends}
+    results: dict[str, Any] = {}
 
-    def select(enabled):
-        photo_projection.triangle_visibility_batch_rust_available = lambda: enabled
-        photo_projection.classify_triangle_visibility_batch_rust = require_batch
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(rust_geometry, "_RUST_LIB", None))
+        stack.enter_context(patch.object(rust_geometry, "_find_rust_library", lambda: dll))
+        lib = rust_geometry._get_rust_lib()
+        if lib is None or not hasattr(lib, "s2c_rust_classify_triangle_visibility_batch"):
+            raise RuntimeError(f"DLL does not expose visibility batch: {dll}")
+        availability_patch = stack.enter_context(
+            patch.object(photo_projection, "triangle_visibility_batch_rust_available")
+        )
+        classifier_patch = stack.enter_context(
+            patch.object(photo_projection, "classify_triangle_visibility_batch_rust")
+        )
 
-    for name, enabled in backends.items():
-        select(enabled)
-        results[name] = _run(vertices, faces)
-    calls.clear()
+        def select(enabled: bool) -> None:
+            availability_patch.return_value = enabled
+            classifier_patch.side_effect = require_batch
 
-    for repeat in range(args.repeats):
-        names = tuple(backends)
-        order = names[repeat % 2 :] + names[: repeat % 2]
-        for name in order:
-            select(backends[name])
-            start = time.perf_counter()
-            result = _run(vertices, faces)
-            timings[name].append(time.perf_counter() - start)
-            results[name] = result
-    photo_projection.classify_triangle_visibility_batch_rust = classify
-    photo_projection.triangle_visibility_batch_rust_available = (
-        rust_geometry.triangle_visibility_batch_rust_available
-    )
+        for name, enabled in backends.items():
+            select(enabled)
+            results[name] = _run(vertices, faces)
+        calls.clear()
+
+        for repeat in range(args.repeats):
+            names = tuple(backends)
+            order = names[repeat % 2 :] + names[: repeat % 2]
+            for name in order:
+                select(backends[name])
+                start = time.perf_counter()
+                result = _run(vertices, faces)
+                timings[name].append(time.perf_counter() - start)
+                results[name] = result
 
     if results["per_triangle_rust"] != results["batch_rust"]:
         raise AssertionError("Batched visibility changed photo projection output")
