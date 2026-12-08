@@ -2392,3 +2392,13 @@ On exact source HEAD `d5674ac34d196e90c38340ab8c9819a4d8d12020`, PLY elements/pr
 - `uv run --locked --no-sync ruff check scan2cad_recovery/importers.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,267 errors across 13 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py` edit and is not a clean-tree baseline; the preceding working-tree run reported 1,296 across 14 files at source HEAD `320426c`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Universal CAD reconstruction added to strict mypy — 2026-12-08 — `a53a618`
+
+On exact source HEAD `a53a618864e4216a411802a0488b73ef3a39f9b9` (Windows, Python 3.11), universal CAD reconstruction now has a dedicated strict mypy CI step. CadQuery result unions and trimesh mesh/point-cloud inputs are narrowed at their library boundaries; missing third-party stubs remain the only ignored mypy category for this module. Empty imported scenes now raise `UniversalReconstructionError` instead of falling through to an invalid `.vertices` access.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/universal_cad_reconstruction.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/universal_cad_reconstruction.py tests/test_universal_cad_edge_paths.py`: **passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_universal_cad_reconstruction.py tests/test_universal_cad_edge_paths.py tests/test_generic_brep_reconstruction.py tests/test_auto_surfacing.py`: **37 passed**, one Starlette/httpx deprecation warning, 1.83 s.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,233 errors across 12 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py`; it is not a clean-tree baseline. Compared with the immediately preceding dirty-tree inventory at `d5674ac` (1,267 errors across 13 files), this strict slice removes 34 diagnostics and one file from the remaining set. Remaining files: `adaptive/photogrammetry.py`, `api.py`, `cad_worker.py`, `constraint_engine.py`, `design_worker.py`, `general_reconstruction.py`, `mcp_server.py`, `mesh_sections.py`, `multiscan_workflow.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
