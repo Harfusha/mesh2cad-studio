@@ -12,13 +12,20 @@ import textwrap
 import time
 import zipfile
 from pathlib import Path
+from collections.abc import Callable, Mapping
+from typing import BinaryIO, TypeAlias, cast
 
 import numpy as np
 
 from scan2cad_recovery.reconstruction_checkpoints import ReconstructionCheckpointStore
 
+ArrayMap: TypeAlias = Mapping[str, np.ndarray]
+SaveFunction: TypeAlias = Callable[
+    [ReconstructionCheckpointStore, str, ArrayMap, dict[str, object]], None
+]
 
-def level_one(file, **arrays):
+
+def level_one(file: BinaryIO, **arrays: np.ndarray) -> None:
     with zipfile.ZipFile(
         file, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True
     ) as output:
@@ -33,7 +40,7 @@ def main() -> None:
     parser.add_argument("--fixture", choices=("bunny", "fandisk"))
     options = parser.parse_args()
     rng = np.random.default_rng(42)
-    arrays = {
+    arrays: dict[str, np.ndarray] = {
         "points": rng.uniform(-5, 5, (300_000, 3)).astype(np.float32),
         "image": rng.integers(0, 256, (720, 1280, 3), dtype=np.uint8),
         "mask": (rng.random((720, 1280)) > 0.5).astype(np.uint8) * 255,
@@ -51,24 +58,31 @@ def main() -> None:
             / f"{options.fixture}.ply"
         )
         fixture_sha = hashlib.sha256(source.read_bytes()).hexdigest()
-        mesh = trimesh.load(source, file_type="ply", force="mesh", process=True)
+        mesh = cast(
+            trimesh.Trimesh,
+            trimesh.load(source, file_type="ply", force="mesh", process=True),
+        )
         arrays = {
             "vertices": np.asarray(mesh.vertices),
             "faces": np.asarray(mesh.faces),
         }
     current = ReconstructionCheckpointStore.save
     source_code = textwrap.dedent(inspect.getsource(current))
-    start = source_code.index("    with zipfile.ZipFile(")
-    end = source_code.index("    payload_bytes = payload.getvalue()", start)
+    source_start = source_code.index("    with zipfile.ZipFile(")
+    source_end = source_code.index("    payload_bytes = payload.getvalue()", source_start)
     namespace = dict(current.__globals__)
     exec(
-        source_code[:start]
+        source_code[:source_start]
         + "    np.savez_compressed(payload, **clean_arrays)\n"
-        + source_code[end:],
+        + source_code[source_end:],
         namespace,
     )
-    previous = namespace["save"]
-    samples = {"default": [], "level_one": []}
+    previous = cast(SaveFunction, namespace["save"])
+    current_save = cast(SaveFunction, current)
+    samples: dict[str, list[dict[str, float | int]]] = {
+        "default": [],
+        "level_one": [],
+    }
     with tempfile.TemporaryDirectory(
         prefix="scan2cad-checkpoint-compress-"
     ) as temp_dir:
@@ -76,14 +90,19 @@ def main() -> None:
             Path(temp_dir), source_sha256="a" * 64, parameters={}
         )
         for i in range(3):
-            order = (("default", previous), ("level_one", current))
+            order: tuple[tuple[str, SaveFunction], ...] = (
+                ("default", previous),
+                ("level_one", current_save),
+            )
             for label, func in order if i % 2 == 0 else reversed(order):
-                start = time.perf_counter()
+                started = time.perf_counter()
                 func(store, "mesh_prepared", arrays, {"step": 1})
-                elapsed = (time.perf_counter() - start) * 1000
+                elapsed = (time.perf_counter() - started) * 1000
                 path = Path(temp_dir) / "mesh_prepared.s2ccp"
                 size = path.stat().st_size
-                loaded, state = store.load("mesh_prepared")
+                restored = store.load("mesh_prepared")
+                assert restored is not None
+                loaded, state = restored
                 assert state == {"step": 1}
                 for key in arrays:
                     assert loaded[key].dtype == arrays[key].dtype
