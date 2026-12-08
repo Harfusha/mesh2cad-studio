@@ -24,6 +24,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **ASCII PLY upload benchmark typing (`27485f1`, working tree):** hlavní strict Mypy 291/291; upload/intake regresní testy 21 passed, 9 kandidátní DLL případů skip. Broad `scripts/` dluh 882/78. Párový benchmark nebyl spuštěn. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-upload-benchmark-strict-typing--2026-12-08--27485f1).
 
+**Preview identity-array typing/perfil (`3551e2b`, working tree):** hlavní strict Mypy 292/292; preview regrese 55 passed. Sedm syntetických běhů zachovalo přesné JSON bajty; aktuální přímé NumPy zaokrouhlení bylo při 200k bodech 75,3 ms proti 170,4 ms variantě přes Python list. Měření je host-specific, bez produkčního přepisu. [Evidence](RELEASE_EVIDENCE.md#preview-identity-array-screen-strict-typing-and-parity--2026-12-08--3551e2b).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

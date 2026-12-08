@@ -3207,6 +3207,14 @@ This working-tree slice adds `scripts/benchmark_ascii_ply_upload_rust.py` to the
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile`, the exact main Mypy command and `git diff --check` passed (**291 source files**). `tests/test_ascii_ply_faces_rust.py tests/regression/test_ply_intake.py`: **21 passed, 9 skipped**, one upstream warning. The skips require a candidate Rust DLL and do not establish candidate-DLL behavior.
 - The paired HTTP upload benchmark was not run. Whole-scripts strict Mypy reports **882 errors in 78 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Preview identity-array screen strict typing and parity — 2026-12-08 — `3551e2b`
+
+This working-tree slice adds `scripts/benchmark_preview_identity_array.py` to main strict Mypy. It types the dynamically compiled preview callable, patches the module loader through an explicit boundary, and narrows the optional encoded reference before hashing.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**292 source files**). `tests/test_feature_aware_preview.py tests/test_preview_centroid_rust.py`: **55 passed**, one upstream warning.
+- Seven paired synthetic runs at 2,000 and 200,000 points preserved exact JSON bytes. At 200,000 points, medians were **170.4 ms** for the Python-list conversion candidate and **75.3 ms** for the existing direct NumPy rounding. This host-specific screen rejects the conversion as a production optimization; no runtime product code changed. Output was stdout only.
+- Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
