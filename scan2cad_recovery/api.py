@@ -788,6 +788,7 @@ def create_app(
         point_cloud_surface = (
             smart_gpu_validation.get("point_cloud_surface_reconstruction") or {}
         )
+        boundary_edge_count = point_cloud_surface.get("boundary_edge_count")
         geometry_evidence = smart_gpu_validation.get("geometry_evidence") or {}
         point_cloud_assessment = lineage.get("result_assessment") or {}
         smart_gpu_open_surface_review = (
@@ -815,8 +816,8 @@ def create_app(
             and smart_gpu_validation.get("solid_count") == 0
             and point_cloud_surface.get("algorithm") == "ball_pivoting"
             and point_cloud_surface.get("requires_review") is True
-            and type(point_cloud_surface.get("boundary_edge_count")) is int
-            and point_cloud_surface.get("boundary_edge_count") > 0
+            and type(boundary_edge_count) is int
+            and boundary_edge_count > 0
             and point_cloud_surface.get("nonmanifold_edge_count") == 0
             and any(
                 item.get("kind") == "POINT_CLOUD_SURFACE"
@@ -914,7 +915,13 @@ def create_app(
             raise Corrupt("CANDIDATE_PROVENANCE_MISMATCH")
         return kinds, docs
 
-    def run_cad(pid, expected_revision, params, lineage, cad_ir=None):
+    def run_cad(
+        pid: str,
+        expected_revision: int,
+        params: dict[str, Any],
+        lineage: dict[str, Any],
+        cad_ir: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         # Run native CAD only in a separate bounded subprocess. Every
         # authorization and DB reference has been checked by the caller.
         candidate_id = ident("cad")
