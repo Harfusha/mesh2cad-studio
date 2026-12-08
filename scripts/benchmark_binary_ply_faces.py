@@ -16,7 +16,7 @@ from scan2cad_recovery import importers
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main() -> None:
     source = inspect.getsource(importers.read_ply_with_metadata)
     marker = 'and element["name"] == "face"'
     assert source.count(marker) == 1
@@ -30,7 +30,7 @@ def main():
     actual_points, actual_metadata = candidate(path)
     np.testing.assert_array_equal(actual_points, expected_points)
     assert actual_metadata == expected_metadata
-    timings = {"baseline": [], "batched": []}
+    timings: dict[str, list[float]] = {"baseline": [], "batched": []}
     for index in range(15):
         order = (("baseline", baseline), ("batched", candidate))
         if index % 2:
