@@ -4,8 +4,18 @@ import numpy as np
 import pytest
 
 import scan2cad_recovery.geometric_segmenter as module
+from scripts.benchmark_cylinder_batch_probe import _same_segmentation
 
 pytestmark = pytest.mark.unit
+
+
+def test_cylinder_probe_compares_numpy_labels_by_value():
+    reference = {"labels": np.array([0, 1, 1]), "primitives": [{"radius": 10.0}]}
+    matching = {"labels": np.array([0, 1, 1]), "primitives": [{"radius": 10.0}]}
+    different = {"labels": np.array([0, 1, 2]), "primitives": [{"radius": 10.0}]}
+
+    assert _same_segmentation(reference, matching)
+    assert not _same_segmentation(reference, different)
 
 
 @pytest.mark.parametrize("count", [4, 250, 500])

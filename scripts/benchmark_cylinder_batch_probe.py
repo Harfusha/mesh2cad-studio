@@ -10,6 +10,7 @@ import statistics
 import time
 import types
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -18,7 +19,11 @@ from scan2cad_recovery.geometric_segmenter import GeometricPointSegmenter
 from scan2cad_recovery.importers import load_scan
 
 
-def batch(segmenter, points, rng):
+def batch(
+    segmenter: GeometricPointSegmenter,
+    points: np.ndarray,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, dict[str, Any]]:
     n = len(points)
     best = np.array([], dtype=int)
     params = {"radius": 0.0, "axis": [0, 0, 1], "center": [0, 0, 0]}
@@ -67,7 +72,22 @@ def batch(segmenter, points, rng):
     return best, params
 
 
-def main():
+def _same_segmentation(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    if left.keys() != right.keys():
+        return False
+    for key, value in left.items():
+        other = right[key]
+        if isinstance(value, np.ndarray) or isinstance(other, np.ndarray):
+            if not isinstance(value, np.ndarray) or not isinstance(other, np.ndarray):
+                return False
+            if not np.array_equal(value, other):
+                return False
+        elif value != other:
+            return False
+    return True
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=21)
     parser.add_argument("--output", type=Path)
@@ -75,7 +95,7 @@ def main():
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     gen = np.random.default_rng(42)
-    cases = {}
+    cases: dict[str, dict[str, object]] = {}
     for kind in ("cylinder", "random"):
         for n in (250, 500, 1000):
             if kind == "cylinder":
@@ -86,8 +106,8 @@ def main():
             else:
                 points = gen.normal(size=(n, 3)) * 10
             worker = GeometricPointSegmenter(distance_threshold_mm=0.05, min_inliers=20)
-            samples = [[], []]
-            reference = None
+            samples: list[list[float]] = [[], []]
+            reference: dict[str, Any] | None = None
             for i in range(args.repeats):
                 for j in (0, 1) if i % 2 == 0 else (1, 0):
                     segmenter_module._CYLINDER_BATCH_MAX_POINTS = 0 if j == 0 else 500
@@ -96,7 +116,7 @@ def main():
                     samples[j].append((time.perf_counter() - start) * 1000)
                     if reference is None:
                         reference = result
-                    if result != reference:
+                    if not _same_segmentation(result, reference):
                         raise AssertionError(f"Segmentation differs: {kind}, {n}")
             a, b = map(statistics.median, samples)
             cases[f"{kind}-{n}"] = {
@@ -113,29 +133,37 @@ def main():
             points = cloud[np.linspace(0, len(cloud) - 1, n, dtype=int)]
             worker = GeometricPointSegmenter(distance_threshold_mm=0.05, min_inliers=20)
             native_batch = worker._fit_cylinder_ransac_batched
-            invoked = []
+            invoked: list[int] = []
 
-            def counted(self, pts, state):
+            def counted(
+                self: GeometricPointSegmenter,
+                pts: np.ndarray,
+                state: np.random.Generator,
+            ) -> tuple[np.ndarray, dict[str, Any]]:
                 invoked.append(len(pts))
                 return native_batch(pts, state)
 
-            worker._fit_cylinder_ransac_batched = types.MethodType(counted, worker)
-            samples = [[], []]
-            reference = None
+            setattr(
+                worker,
+                "_fit_cylinder_ransac_batched",
+                types.MethodType(counted, worker),
+            )
+            native_samples: list[list[float]] = [[], []]
+            native_reference: dict[str, Any] | None = None
             for i in range(args.repeats):
                 for j in (0, 1) if i % 2 == 0 else (1, 0):
                     segmenter_module._CYLINDER_BATCH_MAX_POINTS = 0 if j == 0 else 500
                     start = time.perf_counter()
                     result = worker.segment(points)
-                    samples[j].append((time.perf_counter() - start) * 1000)
-                    if reference is None:
-                        reference = result
-                    if result != reference:
+                    native_samples[j].append((time.perf_counter() - start) * 1000)
+                    if native_reference is None:
+                        native_reference = result
+                    if not _same_segmentation(result, native_reference):
                         raise AssertionError(f"Segmentation differs: {name}, {n}")
-            a, b = map(statistics.median, samples)
+            a, b = map(statistics.median, native_samples)
             cases[f"{name}-{n}"] = {
-                "baseline_ms": samples[0],
-                "candidate_ms": samples[1],
+                "baseline_ms": native_samples[0],
+                "candidate_ms": native_samples[1],
                 "median_speedup": a / b,
                 "candidate_calls": len(invoked),
                 "exact_parity": True,
