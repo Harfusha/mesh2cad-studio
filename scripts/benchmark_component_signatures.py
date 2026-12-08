@@ -7,13 +7,16 @@ import inspect
 import json
 import statistics
 import time
+from collections.abc import Callable
 
 import numpy as np
 
 from scan2cad_recovery import mesh_components
 
+Signature = Callable[[np.ndarray, np.ndarray], tuple[int, ...]]
 
-def main():
+
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("grouped", "bulk", "boundary"), default="grouped")
     mode = parser.parse_args().mode
@@ -104,7 +107,7 @@ def main():
             exec(compile(before + new + end + after, mesh_components.__file__, "exec"), namespace)
             original, candidate = baseline, namespace["component_euler_signature"]
     rng = np.random.default_rng(42)
-    report = {}
+    report: dict[str, dict[str, object]] = {}
     for count in (100, 1000, 5000, 20_000):
         base = np.arange(count, dtype=np.int64)[:, None] * 4
         faces = np.vstack((base + [0, 1, 2], base + [0, 2, 3]))
@@ -112,13 +115,23 @@ def main():
         order = rng.permutation(len(faces))
         faces, labels = faces[order], labels[order]
         report[str(count)] = run_case(original, candidate, faces, labels)
-    faces = np.arange(60_000, dtype=np.int64).reshape(-1, 3)
-    report["one_component"] = run_case(original, candidate, faces, np.zeros(len(faces), dtype=np.int64))
+    single_component_faces = np.arange(60_000, dtype=np.int64).reshape(-1, 3)
+    report["one_component"] = run_case(
+        original,
+        candidate,
+        single_component_faces,
+        np.zeros(len(single_component_faces), dtype=np.int64),
+    )
     print(json.dumps(report, indent=2))
 
 
-def run_case(original, candidate, faces, labels):
-    samples = {"baseline": [], "candidate": []}
+def run_case(
+    original: Signature,
+    candidate: Signature,
+    faces: np.ndarray,
+    labels: np.ndarray,
+) -> dict[str, object]:
+    samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
     reference = original(faces, labels)
     for iteration in range(5):
         order = (("baseline", original), ("candidate", candidate))
