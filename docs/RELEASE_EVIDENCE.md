@@ -2868,3 +2868,13 @@ The private metrology `_measure` helper now declares the inspector, NumPy inputs
 - `uv run --locked --no-sync mypy --strict scripts/screen_ply_metadata_scalars.py`: **passed**, one source file; Ruff and `py_compile` passed.
 - `uv run --locked --no-sync python scripts/screen_ply_metadata_scalars.py`: **passed**, SHA-256 `d10f336ff4c4ca7f2c262b1fd880a2ac2bbe1ea60c072951f3f5003986481e5a`, exact counts **21,384 vertices / 43,368 face records**.
 - Seven alternating timings: baseline median **330.135 ms**, production branch median **0.367 ms**. This measures only `_ply_intake_counts` on one Windows fixture; it does not measure full import, cold storage or other PLY layouts. No Rust rewrite or broader speedup claim follows.
+
+## Rust mesh-boundary benchmark typing and remeasure — 2026-12-08 — working tree based on `7e27d20`
+
+`scripts/benchmark_mesh_boundary_rust.py` now has strict function and nested-result annotations and is included in the main strict CI Mypy command. The corrected result shape reflects that `find_mesh_boundary_loops` returns a list of loops, each loop a list of vertex indices. The benchmark implementation and production geometry were not changed.
+
+- `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_mesh_boundary_rust.py`: **passed**, one source file.
+- Workflow-equivalent strict CI command: **passed**, 259 source files. `ruff check scripts/benchmark_mesh_boundary_rust.py` passed.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_mesh_boundary_rust.py`: **2 passed**, one upstream Starlette/httpx warning.
+- `uv run --locked --no-sync python scripts/benchmark_mesh_boundary_rust.py --runs 5 --output D:\CodexScratch\scan2cad-mesh-boundary-rust-b002706.json`: **passed**, exact parity on all three synthetic open planar grids. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust-dispatch medians were **1.611 vs 0.291 ms** (22 cells/side, 968 faces, 5.54×), **19.549 vs 2.028 ms** (71 cells/side, 10,082 faces, 9.64×), and **213.205 vs 27.523 ms** (224 cells/side, 100,352 faces, 7.75×).
+- Rust DLL SHA-256: `F1958F1F87FF2784A3BB893877409689BEE61AB06AF02368E8A99068876A4A5F`. Generated JSON is **2,676 bytes** outside Git. This is a single-host synthetic kernel benchmark, not real-scan or end-to-end workflow evidence.
