@@ -1,6 +1,6 @@
 # Scan2CAD Studio — current implementation map
 
-**Source reviewed:** Local `master` HEAD `3b2424eb745136dd35450573088fe441e0dd2a09`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
+**Source reviewed:** Local `master` HEAD `a1895ecf5c81a5541473da321c5dd1d07354cc31`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
 
 **Strict helper-script checkpoint (worktree based on `19e09a6`, 2026-12-08):** Added ten benchmark/evidence scripts to a dedicated CI Mypy step. Strict Mypy passed **10/10**; the existing strict CI command passed **255 source files**; Ruff passed for the ten files. JSON samples stay typed at the subprocess parsing boundary. No benchmark was executed; runtime behavior is unchanged.
 
@@ -19,6 +19,8 @@
 **Installed candidate verifier typing (worktree based on `d2b3db2`, 2026-12-08):** The offline wheel verifier now keeps its temporary root as a `Path`, narrows the generated geometry to a triangle mesh and declares its no-result entry point. Its test-fixture import has a narrow `import-not-found` suppression because the verifier explicitly adds `tests/` to `sys.path`. Focused Mypy/Ruff and `--help` passed; wheel installation/runtime was not run.
 
 **Quest short-label screen typing (worktree based on `3b2424e`, 2026-12-08):** The synthetic C# label-screen driver already passes strict Mypy and is now covered by the auxiliary CI gate. Its Dotnet/Unity fuzz run was not repeated because it writes a dated evidence file.
+
+**Quest heatmap screen typing (worktree based on `a1895ec`, 2026-12-08):** The pick and transform screens pass strict Mypy and are now included in the auxiliary CI gate. Their Unity/Dotnet runs were not executed; those screens write dated evidence and do not establish headset acceptance.
 
 **Strict typing and desktop companion checkpoint (`b47c50b05fc7bec958fbe2d315a0e501218f281c`, 2026-12-08):** On the shared Windows checkout, the CI Mypy command passed **207 source files**: the strict `scan2cad_recovery/` package except concurrently owned `server.py` and `smart_cad_engine.py`, plus ten release/workflow scripts. Tauri formatting and all-target Clippy with warnings denied passed; `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**, including desktop-managed PCVR launch, handoff validation and process containment. Independent dirty UI, backend, Unity and evidence files were not included in this checkpoint. Hosted CI, a current Unity build and physical Quest acceptance were not run. A broad diagnostic at the pre-ratchet source `b050bef` found **1,930 strict Mypy errors across 263 of 279 scripts**; ten scripts have since entered the CI gate, but the remaining tooling is still outside it.
 
