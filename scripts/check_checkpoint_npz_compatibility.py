@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import numpy as np
 from scripts.screen_checkpoint_compression_store import level_one
 
 
-def run_case(seed):
+def run_case(seed: int) -> bool:
     rng = np.random.default_rng(seed)
     base = rng.integers(0, 100, (13, 17), dtype=np.int16)
     arrays = {
@@ -24,7 +25,8 @@ def run_case(seed):
         "sliced": base[::-2, ::3],
         "floats": np.array([0.0, -0.0, np.inf, -np.inf, np.nan], dtype=np.float64),
     }
-    for writer in (np.savez_compressed, level_one):
+    writers: tuple[Callable[..., object], ...] = (np.savez_compressed, level_one)
+    for writer in writers:
         stream = io.BytesIO()
         writer(stream, **arrays)
         with np.load(io.BytesIO(stream.getvalue()), allow_pickle=False) as archive:
