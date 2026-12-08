@@ -9,6 +9,7 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -33,7 +34,7 @@ def _digest(path: Path) -> str:
 
 def benchmark(
     baseline_path: Path, candidate_path: Path, sides: list[int], repeats: int
-) -> dict:
+) -> dict[str, Any]:
     libraries = {
         "packaged": ctypes.CDLL(str(baseline_path)),
         "parallel_candidate": ctypes.CDLL(str(candidate_path)),
@@ -43,7 +44,7 @@ def benchmark(
     try:
         for side in sides:
             vertices, faces, points = _grid(side)
-            durations = {name: [] for name in libraries}
+            durations: dict[str, list[float]] = {name: [] for name in libraries}
             expected = None
             exact_evaluations = None
             for run in range(repeats + 1):
@@ -53,7 +54,10 @@ def benchmark(
                     else ("parallel_candidate", "packaged")
                 )
                 for name in order:
-                    rust_geometry._get_rust_lib = lambda name=name: libraries[name]
+                    def get_selected_library(selected: str = name) -> ctypes.CDLL:
+                        return libraries[selected]
+
+                    rust_geometry._get_rust_lib = get_selected_library
                     started = time.perf_counter()
                     actual = GPUMetrologyInspector(
                         device=torch.device("cpu")
