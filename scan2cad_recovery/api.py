@@ -5131,8 +5131,12 @@ def create_app(
             store.event(c, pid, "SCAN_CLEANING_REJECTED", {"workflow_id": workflow_id})
         return {"status": "DISMISSED", "workflow_id": workflow_id, "revision": revision}
 
-    @app.get("/api/v1/projects/{pid}/studio/stage", dependencies=[Depends(auth)])
-    def get_studio_stage(pid: str):
+    @app.get(
+        "/api/v1/projects/{pid}/studio/stage",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def get_studio_stage(pid: str) -> dict[str, Any]:
         with store.connect() as c:
             proj = c.execute(
                 "SELECT id, name FROM projects WHERE id=?", (pid,)
@@ -5202,8 +5206,12 @@ def create_app(
             "pipeline": pipeline,
         }
 
-    @app.post("/api/v1/projects/{pid}/studio/stage", dependencies=[Depends(auth)])
-    def set_studio_stage(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/studio/stage",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def set_studio_stage(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(body, dict):
             raise HTTPException(422, detail={"code": "INVALID_STAGE_PAYLOAD"})
         stage = body.get("stage", "scan").lower()
@@ -5228,8 +5236,12 @@ def create_app(
 
         return get_studio_stage(pid)
 
-    @app.post("/api/v1/projects/{pid}/clean", dependencies=[Depends(auth)])
-    def clean_scan_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/clean",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def clean_scan_api(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .auto_cleaning import auto_clean_hobby_scan, AutoCleaningError
 
         pts = np.asarray(body.get("points", []), dtype=np.float64)
@@ -5265,8 +5277,12 @@ def create_app(
         except AutoCleaningError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
-    @app.post("/api/v1/projects/{pid}/sketch/slice", dependencies=[Depends(auth)])
-    def sketch_slice_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/sketch/slice",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def sketch_slice_api(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .cad_sketcher import slice_point_cloud_plane
 
         try:
@@ -5292,8 +5308,12 @@ def create_app(
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, detail={"code": "INVALID_INPUT"}) from exc
 
-    @app.post("/api/v1/projects/{pid}/sketch/fit", dependencies=[Depends(auth)])
-    def sketch_fit_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/sketch/fit",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def sketch_fit_api(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .cad_sketcher import (
             fit_slice_line,
             fit_slice_circle,
@@ -5316,8 +5336,12 @@ def create_app(
             )
             raise HTTPException(422, detail={"code": detail_code}) from exc
 
-    @app.post("/api/v1/projects/{pid}/sketch/compile", dependencies=[Depends(auth)])
-    def sketch_compile_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/sketch/compile",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def sketch_compile_api(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .cad_sketcher import compile_sketch_to_cadquery, SketcherError
 
         try:
@@ -5338,8 +5362,12 @@ def create_app(
             )
             raise HTTPException(422, detail={"code": detail_code}) from exc
 
-    @app.post("/api/v1/projects/{pid}/cad/auto-surface", dependencies=[Depends(auth)])
-    def cad_auto_surface_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/cad/auto-surface",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def cad_auto_surface_api(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .auto_surfacing import fit_auto_surface_solid, AutoSurfacingError
 
         try:
@@ -5368,8 +5396,12 @@ def create_app(
             )
             raise HTTPException(422, detail={"code": detail_code}) from exc
 
-    @app.post("/api/v1/projects/{pid}/cad/generic-brep", dependencies=[Depends(auth)])
-    def cad_generic_brep_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/cad/generic-brep",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def cad_generic_brep_api(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .generic_brep_reconstruction import (
             reconstruct_generic_brep,
             GenericBRepError,
@@ -5393,8 +5425,12 @@ def create_app(
             )
             raise HTTPException(422, detail={"code": detail_code}) from exc
 
-    @app.post("/api/v1/projects/{pid}/slicer/open", dependencies=[Depends(auth)])
-    def slicer_open_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/slicer/open",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def slicer_open_api(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         from .slicer_integration import open_in_slicer, SlicerIntegrationError
 
         with store.connect() as c:
@@ -5409,8 +5445,12 @@ def create_app(
         except SlicerIntegrationError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
-    @app.post("/api/v1/projects/{pid}/export/3mf", dependencies=[Depends(auth)])
-    def export_3mf_api(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/export/3mf",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def export_3mf_api(pid: str, body: dict[str, Any]) -> Response:
         import io
         from urllib.parse import quote
         import trimesh
@@ -5479,8 +5519,12 @@ def create_app(
         except (ThreeMfExportError, ValueError, TypeError, OSError) as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
-    @app.get("/api/v1/projects/{pid}/octree/meta", dependencies=[Depends(auth)])
-    def octree_meta_api(pid: str):
+    @app.get(
+        "/api/v1/projects/{pid}/octree/meta",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def octree_meta_api(pid: str) -> dict[str, Any]:
         oct_dir = store.root / "project_files" / pid / "octree"
         meta_file = oct_dir / "octree.json"
         if not meta_file.is_file():
@@ -5488,9 +5532,11 @@ def create_app(
         return json.loads(meta_file.read_text(encoding="utf-8"))
 
     @app.get(
-        "/api/v1/projects/{pid}/octree/node/{node_id}", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/octree/node/{node_id}",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def octree_node_api(pid: str, node_id: str):
+    def octree_node_api(pid: str, node_id: str) -> Response:
         from .pointcloud_octree import PointCloudOctreeBuilder, OctreeError
 
         oct_dir = store.root / "project_files" / pid / "octree"
@@ -5508,7 +5554,7 @@ def create_app(
         app, store, auth, scan_viewer_preview, candidate_preview
     )
 
-    def studio_entry(request: Request):
+    def studio_entry(request: Request) -> FileResponse:
         response = FileResponse(studio_web_root / "index.html", media_type="text/html")
         response.headers["Cache-Control"] = "no-store"
         response.set_cookie(
