@@ -10,6 +10,7 @@ import statistics
 import textwrap
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import trimesh
@@ -39,20 +40,22 @@ def main() -> None:
     candidate = namespace["partition_regions"]
     fixture = Path("fixtures/real_scans/fandisk.ply")
     mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    if not isinstance(mesh, trimesh.Trimesh):
+        raise TypeError("Expected a triangle mesh fixture")
     rng = np.random.default_rng(42)
     datasets = {
         "fandisk_scaled": np.asarray(mesh.vertices * 100, dtype=np.float32),
         "synthetic_50k": rng.uniform(-150, 150, (50000, 3)).astype(np.float32),
     }
-    results = {}
+    results: dict[str, dict[str, Any]] = {}
     try:
         for label, points in datasets.items():
-            samples = {"original": [], "candidate": []}
+            samples: dict[str, list[float]] = {"original": [], "candidate": []}
             signatures = {}
             for i in range(3):
                 order = (("original", original), ("candidate", candidate))
                 for mode, func in order if i % 2 == 0 else reversed(order):
-                    EvidenceMap.partition_regions = func
+                    setattr(EvidenceMap, "partition_regions", func)
                     evidence = EvidenceMap(voxel_size_mm=2.0)
                     observation = Observation(
                         id="fixture",
@@ -91,7 +94,7 @@ def main() -> None:
                 "signature_sha256": signatures["original"],
             }
     finally:
-        EvidenceMap.partition_regions = original
+        setattr(EvidenceMap, "partition_regions", original)
     report = {
         "source_sha256": hashlib.sha256(
             Path(inspect.getfile(original)).read_bytes()
