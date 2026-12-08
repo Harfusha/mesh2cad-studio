@@ -57,7 +57,12 @@ namespace Scan2CAD.PCVR
         {
             if (string.IsNullOrEmpty(status)) return false;
             if (adaptive || type == "ADAPTIVE_RECONSTRUCTION")
-                return action == "resume" && (status is "PAUSED" or "INTERRUPTED");
+            {
+                if (action == "pause") return status == "RUNNING";
+                if (action == "resume") return status is "PAUSED" or "INTERRUPTED";
+                return action == "cancel" && (status is "QUEUED" or "RUNNING" or
+                    "PAUSE_REQUESTED" or "PAUSED" or "INTERRUPTED" or "WAITING_FOR_INPUT" or "REVIEW_REQUIRED");
+            }
             if (action == "pause") return status == "RUNNING";
             if (action == "resume") return status == "PAUSED" ||
                 (type == "SMART_GPU_RECONSTRUCTION" && status == "INTERRUPTED");
@@ -73,9 +78,10 @@ namespace Scan2CAD.PCVR
             bool isAdaptive = adaptive || type == "ADAPTIVE_RECONSTRUCTION";
             if (isAdaptive)
             {
-                if (action != "resume") throw new ArgumentException("Adaptive workflow action is unsupported.", nameof(action));
+                if (action != "pause" && action != "resume" && action != "cancel")
+                    throw new ArgumentException("Adaptive workflow action is unsupported.", nameof(action));
                 return "/api/v1/projects/" + Uri.EscapeDataString(projectId) +
-                    "/workflows/" + Uri.EscapeDataString(workflowId) + "/resume";
+                    "/workflows/" + Uri.EscapeDataString(workflowId) + "/" + action;
             }
             if (action != "pause" && action != "resume" && action != "cancel")
                 throw new ArgumentException("Workflow action is unsupported.", nameof(action));

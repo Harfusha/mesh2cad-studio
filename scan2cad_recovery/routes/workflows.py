@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends
 
 from ..adaptive.workflow_service import (
     get_adaptive_workflow_status,
+    request_adaptive_cancel,
+    request_adaptive_pause,
     resume_adaptive_workflow,
     start_adaptive_workflow,
 )
@@ -62,6 +64,20 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
             reconstruction_threads=context.reconstruction_threads,
             run_async=True,
         )
+
+    @router.post(
+        "/api/v1/projects/{pid}/workflows/{wid}/pause",
+        dependencies=[Depends(context.auth)],
+    )
+    def pause_workflow_route(pid: str, wid: str) -> dict[str, object]:
+        return request_adaptive_pause(store, pid, wid)
+
+    @router.post(
+        "/api/v1/projects/{pid}/workflows/{wid}/cancel",
+        dependencies=[Depends(context.auth)],
+    )
+    def cancel_workflow_route(pid: str, wid: str) -> dict[str, object]:
+        return request_adaptive_cancel(store, pid, wid)
 
     @router.post(
         "/api/v1/projects/{pid}/workflows",

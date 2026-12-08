@@ -457,6 +457,171 @@ def test_adaptive_resume_failure_clears_pending_mode_and_fails_workflow(
     assert status["resume_mode"] is None
 
 
+@pytest.mark.parametrize(
+    "action,requested_status,settled_status",
+    [
+        ("pause", "PAUSE_REQUESTED", "PAUSED"),
+        ("cancel", "CANCEL_REQUESTED", "CANCELLED"),
+    ],
+)
+def test_project_scoped_adaptive_control_stops_worker_at_checkpoint(
+    fixture_client, monkeypatch, action, requested_status, settled_status
+):
+    from test_quest_capture import _project
+
+    from scan2cad_recovery.adaptive.pipeline import AdaptivePipelineResult
+
+    client, _ = fixture_client
+    _, project_id, _ = _project(fixture_client)
+    entered_pipeline = threading.Event()
+    release_pipeline = threading.Event()
+    resume_values: list[bool] = []
+
+    def controlled_run(_pipeline, **kwargs):
+        resume_values.append(kwargs["resume_from_checkpoint"])
+        if not kwargs["resume_from_checkpoint"]:
+            entered_pipeline.set()
+            assert release_pipeline.wait(5)
+            kwargs["on_step_checkpoint"](1, "TEST_CHECKPOINT", [], None)
+            raise AssertionError("checkpoint callback should stop the worker")
+        return AdaptivePipelineResult(
+            status="REVIEW_REQUIRED",
+            action_trace=["TEST_RESUMED"],
+            diagnostics={"checkpoint_resumed": True},
+        )
+
+    monkeypatch.setattr(AdaptiveReconstructionPipeline, "run", controlled_run)
+    created = client.post(
+        f"/api/v1/projects/{project_id}/workflows",
+        json={"workflow_type": "ADAPTIVE_RECONSTRUCTION", "parameters": {}},
+    )
+    assert created.status_code == 201, created.text
+    workflow_id = created.json()["id"]
+    assert entered_pipeline.wait(5)
+    try:
+        response = client.post(
+            f"/api/v1/projects/{project_id}/workflows/{workflow_id}/{action}"
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == requested_status
+    finally:
+        release_pipeline.set()
+
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        status = client.get(
+            f"/api/v1/projects/{project_id}/workflows/{workflow_id}"
+        ).json()["status"]
+        if status == settled_status:
+            break
+        time.sleep(0.01)
+    assert status == settled_status
+    candidates = client.get(
+        f"/api/v1/projects/{project_id}/cad/candidates"
+    ).json()
+    assert candidates == []
+
+    if action == "pause":
+        response = client.post(
+            f"/api/v1/projects/{project_id}/workflows/{workflow_id}/resume"
+        )
+        assert response.status_code == 200, response.text
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            status = client.get(
+                f"/api/v1/projects/{project_id}/workflows/{workflow_id}"
+            ).json()["status"]
+            if status == "REVIEW_REQUIRED":
+                break
+            time.sleep(0.01)
+        assert status == "REVIEW_REQUIRED"
+        assert resume_values == [False, True]
+
+
+def test_adaptive_resume_waits_for_previous_checkpoint_worker_to_exit(tmp_path, monkeypatch):
+    now = utc()
+    store = Store(tmp_path / "resume_after_pause")
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            ("project-paused", "Paused", 1, now),
+        )
+        connection.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (
+                "workflow-paused", "project-paused", "ADAPTIVE_RECONSTRUCTION",
+                "PAUSED", "PAUSED_AT_CHECKPOINT", '{"mode":"ADAPTIVE_RECONSTRUCTION"}', now, now,
+            ),
+        )
+    worker_stopped = threading.Event()
+    previous_worker = threading.Thread(
+        target=lambda: (time.sleep(0.1), worker_stopped.set())
+    )
+    previous_worker.start()
+    worker_observations: list[bool] = []
+
+    def run_worker(*_args, **_kwargs):
+        worker_observations.append(previous_worker.is_alive())
+        return {"workflow_id": "workflow-paused", "status": "REVIEW_REQUIRED"}
+
+    monkeypatch.setattr(workflow_service, "run_adaptive_workflow_worker", run_worker)
+
+    result = workflow_service.resume_adaptive_workflow(
+        store,
+        "project-paused",
+        "workflow-paused",
+        reconstruction_threads={"workflow-paused": previous_worker},
+        run_async=False,
+    )
+
+    assert worker_stopped.is_set()
+    assert worker_observations == [False]
+    assert result["status"] == "REVIEW_REQUIRED"
+
+
+@pytest.mark.parametrize(
+    "requested_status,expected_status",
+    [("PAUSE_REQUESTED", "PAUSED"), ("CANCEL_REQUESTED", "CANCELLED")],
+)
+def test_adaptive_worker_failure_settles_pending_stop_request(
+    tmp_path, requested_status, expected_status
+):
+    now = utc()
+    store = Store(tmp_path / "stop_failure")
+    payload = {
+        "mode": "ADAPTIVE_RECONSTRUCTION",
+        "pause_requested": requested_status == "PAUSE_REQUESTED",
+        "cancel_requested": requested_status == "CANCEL_REQUESTED",
+    }
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            ("project-stop", "Stop", 1, now),
+        )
+        connection.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (
+                "workflow-stop", "project-stop", "ADAPTIVE_RECONSTRUCTION",
+                requested_status, "EXECUTE_ADAPTIVE_PIPELINE",
+                json.dumps(payload), now, now,
+            ),
+        )
+
+    workflow_service._record_adaptive_worker_failure(
+        store, "project-stop", "workflow-stop", RuntimeError("failed step")
+    )
+
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", ("workflow-stop",)
+        ).fetchone()
+    assert row["status"] == expected_status
+    assert "pause_requested" not in json.loads(row["payload"])
+    assert "cancel_requested" not in json.loads(row["payload"])
+
+
 def test_adaptive_workflow_does_not_publish_after_project_revision_changes(
     tmp_path, monkeypatch, adaptive_reconstruction_ram
 ):

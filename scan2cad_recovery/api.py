@@ -133,7 +133,7 @@ async def _api_lifespan(app: FastAPI) -> AsyncIterator[None]:
         recover_scan_uploads(store)
         with store.transaction() as c:
             rows = c.execute(
-                "SELECT id,project_id,payload FROM workflows WHERE type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
+                "SELECT id,project_id,payload FROM workflows WHERE (type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') OR CASE WHEN json_valid(payload) THEN json_extract(payload,'$.mode')='ADAPTIVE_RECONSTRUCTION' ELSE 0 END) AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
             ).fetchall()
             for row in rows:
                 payload = json.loads(row["payload"])

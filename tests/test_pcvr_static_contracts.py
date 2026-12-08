@@ -248,7 +248,7 @@ def test_workspace_has_independent_inspection_and_capture_transforms():
     assert "lastCapturedRightTimestampUs" in bridge
 
 
-def test_adaptive_workflow_controls_use_project_scoped_resume_route():
+def test_adaptive_workflow_controls_use_project_scoped_routes():
     workspace = _cs_source("QuestVrWorkspace.cs")
     assert "public bool adaptive;" in workspace
     assert "SelectedWorkflow.adaptive" in workspace

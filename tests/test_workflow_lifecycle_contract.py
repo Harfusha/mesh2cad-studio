@@ -18,8 +18,162 @@ def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path):
     assert "/api/v1/workflows/{wid}/resume" in paths
     assert "/api/v1/workflows/{wid}/cancel" in paths
     assert "/api/v1/projects/{pid}/workflows/{wid}/resume" in paths
-    assert "/api/v1/projects/{pid}/workflows/{wid}/pause" not in paths
-    assert "/api/v1/projects/{pid}/workflows/{wid}/cancel" not in paths
+    assert "/api/v1/projects/{pid}/workflows/{wid}/pause" in paths
+    assert "/api/v1/projects/{pid}/workflows/{wid}/cancel" in paths
+
+
+@pytest.mark.parametrize(
+    "action,expected_status,flag",
+    [
+        ("pause", "PAUSE_REQUESTED", "pause_requested"),
+        ("cancel", "CANCEL_REQUESTED", "cancel_requested"),
+    ],
+)
+@pytest.mark.parametrize(
+    "workflow_id,workflow_type,payload",
+    [
+        ("wf-adaptive", "ADAPTIVE_RECONSTRUCTION", '{"mode":"ADAPTIVE_RECONSTRUCTION"}'),
+        ("wf-adaptive-mode", "DESIGN_AROUND", '{"mode":"ADAPTIVE_RECONSTRUCTION"}'),
+    ],
+)
+def test_project_scoped_adaptive_pause_and_cancel_request_safe_checkpoint(
+    tmp_path, workflow_id, workflow_type, payload, action, expected_status, flag
+):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET type=?,payload=? WHERE id=?",
+            (workflow_type, payload, workflow_id),
+        )
+    token = "lifecycle-contract-token-0123456789abcdef"
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{project_id}/workflows/{workflow_id}/{action}"
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == expected_status
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+    assert row["status"] == expected_status
+    assert json.loads(row["payload"])[flag] is True
+    assert _lifecycle_state(store, project_id)[1][-1][0] == f"WORKFLOW_{action.upper()}_REQUESTED"
+
+
+def test_project_scoped_adaptive_lifecycle_checks_project_and_family(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    token = "lifecycle-contract-token-0123456789abcdef"
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    wrong_project = client.post(
+        "/api/v1/projects/other-project/workflows/wf-adaptive/pause"
+    )
+    wrong_family = client.post(
+        f"/api/v1/projects/{project_id}/workflows/wf-guided/cancel"
+    )
+
+    assert wrong_project.status_code == 404
+    assert wrong_family.status_code == 409
+    assert wrong_family.json()["error"]["code"] == "WORKFLOW_NOT_ADAPTIVE"
+    assert _lifecycle_state(store, project_id)[1] == []
+
+
+def test_project_scoped_adaptive_cancel_completes_paused_workflow(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET status='PAUSED' WHERE id=?", ("wf-adaptive",)
+        )
+    token = "lifecycle-contract-token-0123456789abcdef"
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{project_id}/workflows/wf-adaptive/cancel"
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "CANCELLED"
+    assert _lifecycle_state(store, project_id) == (
+        {
+            "wf-guided": "RUNNING",
+            "wf-adaptive": "CANCELLED",
+            "wf-adaptive-mode": "RUNNING",
+            "wf-smart": "RUNNING",
+            "wf-cleaning": "REVIEW_REQUIRED",
+        },
+        [("WORKFLOW_CANCELLED", {"workflow_id": "wf-adaptive"})],
+    )
+
+def test_app_startup_interrupts_mode_selected_adaptive_workflow(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    payload = {
+        "mode": "ADAPTIVE_RECONSTRUCTION",
+        "pause_requested": True,
+        "cancel_requested": True,
+    }
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET type='DESIGN_AROUND',status='CANCEL_REQUESTED',payload=? WHERE id=?",
+            (json.dumps(payload), "wf-adaptive-mode"),
+        )
+
+    with TestClient(
+        create_app(data_dir, "lifecycle-contract-token-0123456789abcdef")
+    ):
+        pass
+
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id=?", ("wf-adaptive-mode",)
+        ).fetchone()
+    assert row["status"] == "INTERRUPTED"
+    recovered = json.loads(row["payload"])
+    assert recovered["mode"] == "ADAPTIVE_RECONSTRUCTION"
+    assert "pause_requested" not in recovered
+    assert "cancel_requested" not in recovered
+    assert (
+        "RECONSTRUCTION_INTERRUPTED",
+        {
+            "workflow_id": "wf-adaptive-mode",
+            "reason": "SERVER_RESTARTED",
+            "last_saved_stage": None,
+        },
+    ) in _lifecycle_state(store, project_id)[1]
 
 
 @pytest.mark.parametrize(

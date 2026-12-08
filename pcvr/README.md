@@ -165,6 +165,11 @@ When desktop Studio and PCVR use the same project and local backend, stage
 selection is shared. Each client reads remote stage changes within about two
 seconds; this shares workflow position, not every native control or capability.
 
+Adaptive workflow controls use the project-scoped REST routes. Pause and cancel
+are graceful requests that settle after the active pipeline reaches a checkpoint;
+resume loads a matching checkpoint when available and otherwise restarts from
+source. The live Unity client still needs build and headset validation.
+
 ### First model
 
 1. Create/open a project and import PLY, OBJ or STL in desktop Studio, then select

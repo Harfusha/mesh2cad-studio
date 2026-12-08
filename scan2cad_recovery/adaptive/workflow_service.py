@@ -32,6 +32,10 @@ from .contracts import (
 logger = logging.getLogger(__name__)
 
 
+class _AdaptiveStopRequested(Exception):
+    pass
+
+
 def _adaptive_pipeline_identity() -> str:
     from ..runtime_identity import _build_metadata
 
@@ -926,33 +930,58 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         telemetry_dir=job_dir / "telemetry",
         checkpoint_dir=job_dir,
     )
-    res = pipeline.run(
-        scan_points=pts,
-        reference_photos=ref_photos or None,
-        scale_receipt=scale_receipt,
-        profile=profile,
-        max_steps=max_steps,
-        project_id=pid,
-        workflow_id=wid,
-        project_revision=int(project["revision"]),
-        sensor_calibration_id=ref_id,
-        primary_transform_to_part=primary_transform,
-        primary_source_sha256=str(primary_row["sha256"]),
-        registration_workflow_id=registration["workflow_id"]
-        if registration is not None
-        else None,
-        extra_scan_clouds=extra_clouds or None,
-        extra_scan_calibration_ids=extra_calibration_ids[: len(extra_clouds)] or None,
-        extra_scan_source_hashes=extra_source_hashes[: len(extra_clouds)] or None,
-        extra_scan_scale_mm=extra_scale_mm[: len(extra_clouds)] or None,
-        extra_scan_transforms=extra_transforms[: len(extra_clouds)] or None,
-        dimension_constraints=active_dimension_constraints,
-        quest_observations=quest_clouds or None,
-        existing_candidates=seed_candidates or None,
-        resolved_inputs=resolved_inputs,
-        checkpoint_store=ckpt_store,
-        resume_from_checkpoint=resume_requested,
-    )
+
+    def stop_after_checkpoint(
+        _step: int, _action: str, _candidates: Any, _evidence: Any
+    ) -> None:
+        with store.connect() as connection:
+            state = connection.execute(
+                "SELECT status FROM workflows WHERE id=? AND project_id=?",
+                (wid, pid),
+            ).fetchone()
+        if state and state["status"] in ("PAUSE_REQUESTED", "CANCEL_REQUESTED"):
+            raise _AdaptiveStopRequested
+
+    try:
+        res = pipeline.run(
+            scan_points=pts,
+            reference_photos=ref_photos or None,
+            scale_receipt=scale_receipt,
+            profile=profile,
+            max_steps=max_steps,
+            project_id=pid,
+            workflow_id=wid,
+            project_revision=int(project["revision"]),
+            sensor_calibration_id=ref_id,
+            primary_transform_to_part=primary_transform,
+            primary_source_sha256=str(primary_row["sha256"]),
+            registration_workflow_id=registration["workflow_id"]
+            if registration is not None
+            else None,
+            extra_scan_clouds=extra_clouds or None,
+            extra_scan_calibration_ids=extra_calibration_ids[: len(extra_clouds)] or None,
+            extra_scan_source_hashes=extra_source_hashes[: len(extra_clouds)] or None,
+            extra_scan_scale_mm=extra_scale_mm[: len(extra_clouds)] or None,
+            extra_scan_transforms=extra_transforms[: len(extra_clouds)] or None,
+            dimension_constraints=active_dimension_constraints,
+            quest_observations=quest_clouds or None,
+            existing_candidates=seed_candidates or None,
+            resolved_inputs=resolved_inputs,
+            checkpoint_store=ckpt_store,
+            resume_from_checkpoint=resume_requested,
+            on_step_checkpoint=stop_after_checkpoint,
+        )
+    except _AdaptiveStopRequested:
+        with store.transaction() as connection:
+            stopped = _settle_adaptive_stop_request(connection, store, pid, wid)
+        if stopped is not None:
+            return stopped
+        raise
+
+    with store.transaction() as connection:
+        stopped = _settle_adaptive_stop_request(connection, store, pid, wid)
+    if stopped is not None:
+        return stopped
     if unregistered_asset_ids:
         res.diagnostics["supplemental_scans_not_registered"] = unregistered_asset_ids
     resume_mode = (
@@ -1024,8 +1053,15 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 with store.transaction() as c:
                     store.check(c, pid, int(project["revision"]))
                     current = c.execute("SELECT status FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone()
-                    if not current or current["status"] != "RUNNING":
-                        return {"workflow_id": wid, "project_id": pid, "status": current["status"] if current else "CANCELLED"}
+                    if not current:
+                        return {"workflow_id": wid, "project_id": pid, "status": "CANCELLED"}
+                    if current["status"] != "RUNNING":
+                        stopped = _settle_adaptive_stop_request(c, store, pid, wid)
+                        return stopped or {
+                            "workflow_id": wid,
+                            "project_id": pid,
+                            "status": current["status"],
+                        }
                     now = utc()
                     for kind_name, src_path in file_map.items():
                         rel = f"cad/{new_cid}/{kind_name}"
@@ -1065,8 +1101,15 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     new_qid: str | None = None
     with store.transaction() as c:
         current = c.execute("SELECT status FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone()
-        if not current or current["status"] != "RUNNING":
-            return {"workflow_id": wid, "project_id": pid, "status": current["status"] if current else "CANCELLED"}
+        if not current:
+            return {"workflow_id": wid, "project_id": pid, "status": "CANCELLED"}
+        if current["status"] != "RUNNING":
+            stopped = _settle_adaptive_stop_request(c, store, pid, wid)
+            return stopped or {
+                "workflow_id": wid,
+                "project_id": pid,
+                "status": current["status"],
+            }
         store.check(c, pid, int(project["revision"]))
         cur_proj = store.project(c, pid)
         wf_status = (
@@ -1240,20 +1283,7 @@ def start_adaptive_workflow(
                 run_adaptive_workflow_worker(store, pid, wid)
             except Exception as exc:
                 logger.exception("Adaptive workflow worker failed for %s: %s", wid, exc)
-                try:
-                    with store.transaction() as c:
-                        c.execute(
-                            "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=? AND status='RUNNING'",
-                            (utc(), wid, pid),
-                        )
-                        store.event(
-                            c,
-                            pid,
-                            "WORKFLOW_FAILED",
-                            {"workflow_id": wid, "error": type(exc).__name__},
-                        )
-                except Exception:
-                    pass
+                _record_adaptive_worker_failure(store, pid, wid, exc)
             finally:
                 if reconstruction_threads is not None:
                     reconstruction_threads.pop(wid, None)
@@ -1477,20 +1507,7 @@ def resolve_adaptive_question(
                 run_adaptive_workflow_worker(store, pid, wid)
             except Exception as exc:
                 logger.exception("Adaptive resume failed for %s: %s", wid, exc)
-                try:
-                    with store.transaction() as c_err:
-                        c_err.execute(
-                            "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=? AND status='RUNNING'",
-                            (utc(), wid, pid),
-                        )
-                        store.event(
-                            c_err,
-                            pid,
-                            "WORKFLOW_FAILED",
-                            {"workflow_id": wid, "error": type(exc).__name__},
-                        )
-                except Exception:
-                    pass
+                _record_adaptive_worker_failure(store, pid, wid, exc)
             finally:
                 if reconstruction_threads is not None:
                     reconstruction_threads.pop(wid, None)
@@ -1555,6 +1572,98 @@ def get_adaptive_workflow_status(store: Store, pid: str, wid: str) -> dict[str, 
     }
 
 
+def _adaptive_payload(row: Any) -> dict[str, Any]:
+    payload = json.loads(row["payload"]) if row["payload"] else {}
+    if not isinstance(payload, dict):
+        raise Conflict("WORKFLOW_PAYLOAD_INVALID")
+    if row["type"] != "ADAPTIVE_RECONSTRUCTION" and payload.get(
+        "mode"
+    ) != "ADAPTIVE_RECONSTRUCTION":
+        raise Conflict("WORKFLOW_NOT_ADAPTIVE")
+    return payload
+
+
+def request_adaptive_pause(store: Store, pid: str, wid: str) -> dict[str, Any]:
+    with store.transaction() as connection:
+        store.project(connection, pid)
+        row = connection.execute(
+            "SELECT type,status,payload FROM workflows WHERE id=? AND project_id=?",
+            (wid, pid),
+        ).fetchone()
+        if not row:
+            raise KeyError("WORKFLOW_NOT_FOUND")
+        payload = _adaptive_payload(row)
+        if row["status"] == "PAUSE_REQUESTED":
+            return {"workflow_id": wid, "status": "PAUSE_REQUESTED"}
+        if row["status"] != "RUNNING":
+            raise Conflict("WORKFLOW_NOT_PAUSABLE")
+        payload.pop("cancel_requested", None)
+        payload["pause_requested"] = True
+        connection.execute(
+            "UPDATE workflows SET status='PAUSE_REQUESTED',payload=?,updated_at=? WHERE id=? AND project_id=?",
+            (json.dumps(payload, sort_keys=True), utc(), wid, pid),
+        )
+        store.event(connection, pid, "WORKFLOW_PAUSE_REQUESTED", {"workflow_id": wid})
+    return {"workflow_id": wid, "status": "PAUSE_REQUESTED"}
+
+
+def request_adaptive_cancel(store: Store, pid: str, wid: str) -> dict[str, Any]:
+    with store.transaction() as connection:
+        store.project(connection, pid)
+        row = connection.execute(
+            "SELECT type,status,payload FROM workflows WHERE id=? AND project_id=?",
+            (wid, pid),
+        ).fetchone()
+        if not row:
+            raise KeyError("WORKFLOW_NOT_FOUND")
+        payload = _adaptive_payload(row)
+        current_status = str(row["status"])
+        if current_status == "CANCEL_REQUESTED":
+            return {"workflow_id": wid, "status": current_status}
+        if current_status in ("COMPLETED", "FAILED_TERMINAL", "CANCELLED"):
+            raise Conflict("WORKFLOW_ALREADY_TERMINAL")
+        if current_status in ("RUNNING", "PAUSE_REQUESTED"):
+            payload.pop("pause_requested", None)
+            payload["cancel_requested"] = True
+            current_status = "CANCEL_REQUESTED"
+            event_type = "WORKFLOW_CANCEL_REQUESTED"
+        else:
+            payload.pop("pause_requested", None)
+            payload.pop("cancel_requested", None)
+            current_status = "CANCELLED"
+            event_type = "WORKFLOW_CANCELLED"
+        connection.execute(
+            "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=? AND project_id=?",
+            (current_status, json.dumps(payload, sort_keys=True), utc(), wid, pid),
+        )
+        store.event(connection, pid, event_type, {"workflow_id": wid})
+    return {"workflow_id": wid, "status": current_status}
+
+
+def _settle_adaptive_stop_request(
+    connection: Any, store: Store, pid: str, wid: str
+) -> dict[str, Any] | None:
+    row = connection.execute(
+        "SELECT status,payload FROM workflows WHERE id=? AND project_id=?",
+        (wid, pid),
+    ).fetchone()
+    if not row or row["status"] not in ("PAUSE_REQUESTED", "CANCEL_REQUESTED"):
+        return None
+    requested_status = str(row["status"])
+    status = "PAUSED" if requested_status == "PAUSE_REQUESTED" else "CANCELLED"
+    current_step = "PAUSED_AT_CHECKPOINT" if status == "PAUSED" else "CANCELLED_AT_CHECKPOINT"
+    payload = json.loads(row["payload"]) if row["payload"] else {}
+    payload.pop("pause_requested", None)
+    payload.pop("cancel_requested", None)
+    connection.execute(
+        "UPDATE workflows SET status=?,current_step=?,payload=?,updated_at=? WHERE id=? AND project_id=?",
+        (status, current_step, json.dumps(payload, sort_keys=True), utc(), wid, pid),
+    )
+    event_type = "WORKFLOW_PAUSED" if status == "PAUSED" else "WORKFLOW_CANCELLED"
+    store.event(connection, pid, event_type, {"workflow_id": wid})
+    return {"workflow_id": wid, "project_id": pid, "status": status, "current_step": current_step}
+
+
 def resume_adaptive_workflow(
     store: Store,
     pid: str,
@@ -1564,6 +1673,22 @@ def resume_adaptive_workflow(
     run_async: bool = True,
 ) -> dict[str, Any]:
     """Resume an interrupted adaptive job from its latest valid checkpoint when available."""
+    with store.connect() as connection:
+        current = connection.execute(
+            "SELECT status FROM workflows WHERE id=? AND project_id=?", (wid, pid)
+        ).fetchone()
+    if current and current["status"] in ("COMPLETED", "CANCELLED"):
+        raise Conflict("WORKFLOW_ALREADY_TERMINAL")
+    if current and current["status"] == "RUNNING":
+        raise Conflict("WORKFLOW_ALREADY_RUNNING")
+    current_thread = (
+        reconstruction_threads.get(wid) if reconstruction_threads is not None else None
+    )
+    if current_thread is not None and current_thread.is_alive():
+        current_thread.join(timeout=2)
+        if current_thread.is_alive():
+            raise Conflict("WORKFLOW_STOPPING")
+
     with store.transaction() as c:
         store.project(c, pid)
         wf = c.execute(
@@ -1582,11 +1707,7 @@ def resume_adaptive_workflow(
             raise Conflict("WORKFLOW_NOT_ADAPTIVE")
         if wf["status"] in ("COMPLETED", "CANCELLED"):
             raise Conflict("WORKFLOW_ALREADY_TERMINAL")
-        if wf["status"] == "RUNNING" or (
-            reconstruction_threads is not None
-            and wid in reconstruction_threads
-            and reconstruction_threads[wid].is_alive()
-        ):
+        if wf["status"] == "RUNNING":
             raise Conflict("WORKFLOW_ALREADY_RUNNING")
         wf_payload["resume_mode"] = "PENDING"
         c.execute(
@@ -1605,7 +1726,7 @@ def resume_adaptive_workflow(
                 run_adaptive_workflow_worker(store, pid, wid)
             except Exception as exc:
                 logger.exception("Adaptive resume failed for %s", wid)
-                _record_adaptive_resume_failure(store, pid, wid, exc)
+                _record_adaptive_worker_failure(store, pid, wid, exc)
             finally:
                 if reconstruction_threads is not None:
                     reconstruction_threads.pop(wid, None)
@@ -1627,12 +1748,15 @@ def resume_adaptive_workflow(
     try:
         return run_adaptive_workflow_worker(store, pid, wid)
     except Exception as exc:
-        _record_adaptive_resume_failure(store, pid, wid, exc)
+        _record_adaptive_worker_failure(store, pid, wid, exc)
         raise
 
 
-def _record_adaptive_resume_failure(store: Store, pid: str, wid: str, exc: Exception) -> None:
+def _record_adaptive_worker_failure(store: Store, pid: str, wid: str, exc: Exception) -> None:
     with store.transaction() as c:
+        stopped = _settle_adaptive_stop_request(c, store, pid, wid)
+        if stopped is not None:
+            return
         wf = c.execute(
             "SELECT status,payload FROM workflows WHERE id=? AND project_id=?", (wid, pid)
         ).fetchone()
