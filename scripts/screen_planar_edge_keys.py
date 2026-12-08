@@ -9,6 +9,7 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import trimesh
@@ -41,12 +42,14 @@ def main() -> None:
         faces = rng.integers(-5, 25, size=(int(rng.integers(1, 128)), 3), dtype=np.int64)
         if baseline(faces) != candidate(faces):
             raise AssertionError(f"Boundary mismatch: {faces.tolist()}")
-    results = {}
+    results: dict[str, dict[str, Any]] = {}
     for fixture in ("fandisk", "bunny"):
         path = Path("fixtures/real_scans") / f"{fixture}.ply"
         mesh = trimesh.load(path, file_type="ply", force="mesh", process=True)
-        samples = {"baseline": [], "candidate": []}
-        expected = None
+        if not isinstance(mesh, trimesh.Trimesh):
+            raise TypeError(f"Expected a triangle mesh: {fixture}")
+        samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
+        expected: bytes | None = None
         for iteration in range(7):
             for mode in (("baseline", "candidate") if iteration % 2 == 0 else ("candidate", "baseline")):
                 planar_patches._boundary_loops = baseline if mode == "baseline" else candidate
@@ -59,6 +62,8 @@ def main() -> None:
                 if expected is not None and encoded != expected:
                     raise AssertionError(f"Grouping mismatch: {fixture}")
                 expected = encoded
+        if expected is None:
+            raise RuntimeError(f"No grouping result produced: {fixture}")
         results[fixture] = {
             "fixture_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "patches": len(patches),
