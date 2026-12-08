@@ -3271,6 +3271,13 @@ This working-tree slice adds `scripts/benchmark_validation_edge_counts.py` to ma
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**300 source files**). `tests/test_mesh_acceleration.py tests/test_nonmanifold_diagnostics.py`: **13 passed**, one upstream warning.
 - The benchmark was not run because it uses a withdrawn experimental DLL and writes over tracked `docs/superpowers/evidence/edge-incidence-stage-rescreen-2026-12-01.json`. Whole-scripts strict Mypy reports **806 errors in 69 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Rotational-mesh profile screen strict typing — 2026-12-08 — `235e9c9`
+
+This working-tree slice adds `scripts/profile_rotational_mesh.py` to main strict Mypy. It separates typed vertex/face rows from NumPy arrays, passes typed keyword arguments directly, and bounds the dynamic `pstats.Stats.stats` surface.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**301 source files**). `tests/test_scan_cleaning.py -k rotational`: **12 passed, 27 deselected**, one upstream warning.
+- The profile was not run because it writes over tracked `docs/superpowers/evidence/rotational-mesh-profile-2026-12-01.json`. Whole-scripts strict Mypy reports **798 errors in 68 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

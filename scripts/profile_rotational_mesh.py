@@ -8,6 +8,7 @@ import json
 import pstats
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 
@@ -15,27 +16,38 @@ from scan2cad_recovery.scan_cleaning import propose_rotational_mesh
 
 
 def main() -> None:
-    vertices = []
-    faces = []
+    vertex_rows: list[list[float]] = []
+    face_rows: list[list[int]] = []
     for z in np.arange(1000) * 0.1:
         base = np.array([[2.0, 0.3, z], [2.1, 0.4, z], [2.0, 0.4, z + 0.02]])
         for sector in range(4):
             angle = sector * np.pi / 2
             rotation = np.array([[np.cos(angle), -np.sin(angle), 0],
                                  [np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
-            faces.append([len(vertices), len(vertices) + 1, len(vertices) + 2])
-            vertices.extend(base @ rotation.T)
-    vertices = np.asarray(vertices)
-    faces = np.asarray(faces, dtype=np.int64)
-    kwargs = {"axis_origin": [0, 0, 0], "axis_direction": [0, 0, 1], "tolerance": 0.001}
+            face_rows.append(
+                [len(vertex_rows), len(vertex_rows) + 1, len(vertex_rows) + 2]
+            )
+            vertex_rows.extend((base @ rotation.T).tolist())
+    vertices = np.asarray(vertex_rows)
+    faces = np.asarray(face_rows, dtype=np.int64)
     profile = cProfile.Profile()
     start = time.perf_counter()
     profile.enable()
-    result = propose_rotational_mesh(vertices, faces, **kwargs)
+    result = propose_rotational_mesh(
+        vertices,
+        faces,
+        axis_origin=[0, 0, 0],
+        axis_direction=[0, 0, 1],
+        tolerance=0.001,
+    )
     profile.disable()
     elapsed = time.perf_counter() - start
-    rows = sorted(pstats.Stats(profile).stats.items(), key=lambda row: row[1][3], reverse=True)
-    payload = {
+    stats: dict[
+        tuple[str, int, str],
+        tuple[int, int, float, float, dict[tuple[str, int, str], Any]],
+    ] = cast(dict[Any, Any], getattr(pstats.Stats(profile), "stats"))
+    rows = sorted(stats.items(), key=lambda row: row[1][3], reverse=True)
+    payload: dict[str, Any] = {
         "faces": len(faces), "profiled_wall_ms": elapsed * 1000,
         "status": result.get("status"),
         "result_sha256": hashlib.sha256(
