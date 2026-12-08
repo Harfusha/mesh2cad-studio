@@ -2453,3 +2453,14 @@ On source HEAD `20d516cc076f6ef9f5c29debc684d742a6bbc815` (Windows, Python 3.11)
 - `uv run --locked --no-sync ruff check --select F821 tests/test_browser_gui.py`: **passed**.
 - The corrected test passed three repeated focused runs before commit and also passed in the full 130-test run at the exact source HEAD above.
 - The suite does not verify desktop/Unity runtime stage synchronization, Meta Link, a physical headset, or CAD geometry acceptance. Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Multiscan workflow added to strict mypy — 2026-12-08 — `18dc3df`
+
+On source HEAD `18dc3df6f833fcf8d8d266c6b85a02a406ab03a0` (Windows, Python 3.11), `multiscan_workflow.py` now passes a dedicated strict mypy check in non-browser CI. Dynamic persisted JSON has explicit object types, geometry helpers and SQLite boundaries are annotated, and a canonical point cloud paired with a missing calibration scale now fails closed before applying that scale. The registration algorithm and serialized workflow contract are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/multiscan_workflow.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/multiscan_workflow.py tests/test_multiscan_workflow.py`: **passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_multiscan_workflow.py tests/test_multiscan_surface_equivalence.py tests/test_multiscan_sampling_limit.py tests/test_multiscan_voxel_backend_parity.py tests/test_multiscan_registration.py`: **85 passed**, one Starlette/httpx deprecation warning, 52.19 s.
+- `.github/workflows/ci.yml` parsed successfully with PyYAML; `git diff --check` passed.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **955 errors across 7 of 199 source files** in the shared dirty worktree. It includes another owner's uncommitted `scan2cad_recovery/server.py`; this is not a clean-tree result. `multiscan_workflow.py` is no longer among the failing files. Compared with the preceding recorded dirty-tree inventory (1,045 errors across 8 files), the count is 90 lower and one file fewer; the snapshots are not identical beyond this change.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
