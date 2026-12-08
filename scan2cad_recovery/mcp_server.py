@@ -5,9 +5,10 @@ to inspect scans, fit primitives, parameterize CAD, and run validated rebuilds.
 """
 
 from __future__ import annotations
-import argparse, hashlib, json, math, os, secrets, sys
+import argparse, hashlib, json, math, os, secrets, sqlite3, sys
 import logging
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Never, ParamSpec, TypeVar
 import tempfile, subprocess
 from pathlib import Path
 import numpy as np
@@ -25,6 +26,9 @@ from scan2cad_recovery.cleaning_proposal import (
     cleaning_proposal_sha256,
     validate_cleaning_confirmation,
 )
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 from scan2cad_recovery.importers import (
     MAX_BYTES,
@@ -80,7 +84,7 @@ except ModuleNotFoundError as exc:
     class BuildError(RuntimeError):
         pass
 
-    def _cadquery_unavailable(*_args, **_kwargs):
+    def _cadquery_unavailable(*_args: Any, **_kwargs: Any) -> Never:
         raise BuildError("CADQUERY_UNAVAILABLE")
 
     build = build_sleeve = _cadquery_unavailable
@@ -219,7 +223,7 @@ _MCP_CAPABILITY_TOOLSETS = {
 
 
 @mcp.tool()
-def scan2cad_server_status() -> dict:
+def scan2cad_server_status() -> dict[str, Any]:
     """Report MCP build identity and release manifest so clients can detect stale server processes."""
     from scan2cad_recovery.release_manifest import get_release_manifest
 
@@ -242,13 +246,15 @@ def scan2cad_server_status() -> dict:
     }
 
 
-def _new_smart_gpu_engine():
+def _new_smart_gpu_engine() -> Any:
     from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
 
     return SmartGPUEngine()
 
 
-def _with_gpu_admission(operation, *args, **kwargs):
+def _with_gpu_admission(
+    operation: Callable[_P, _R], *args: _P.args, **kwargs: _P.kwargs
+) -> _R:
     from scan2cad_recovery.gpu_scheduler import GPUScheduler
 
     with GPUScheduler.lease_vram(required_vram_mb=2048):
@@ -271,7 +277,7 @@ def _stored_path(store: Store, project_id: str, relative_path: str) -> Path:
 
 
 def _approved_local_path(path: str | Path, *, must_exist: bool = True) -> Path | None:
-    roots = [_data_dir]
+    roots: list[str | Path] = [_data_dir]
     roots.extend(
         Path(item)
         for item in os.environ.get("SCAN2CAD_ALLOWED_FILE_ROOTS", "").split(os.pathsep)
@@ -333,7 +339,7 @@ def _stage_approved_scan(source: Path, destination: Path) -> int:
 
 
 @mcp.tool()
-def scan_import(input_path: str, project_name: str = "") -> dict:
+def scan_import(input_path: str, project_name: str = "") -> dict[str, Any]:
     """Import a local PLY, OBJ or STL scan into a new project and report detected scan bounds."""
     source = _approved_local_path(input_path)
     if source is None:
@@ -443,7 +449,9 @@ def scan_import(input_path: str, project_name: str = "") -> dict:
 
 
 @mcp.tool()
-def project_add_scan(project_id: str, input_path: str, expected_revision: int) -> dict:
+def project_add_scan(
+    project_id: str, input_path: str, expected_revision: int
+) -> dict[str, Any]:
     """Add another local scan to an existing project using revision-checked storage."""
     source = _approved_local_path(input_path)
     if source is None:
@@ -561,7 +569,7 @@ def project_add_scan(project_id: str, input_path: str, expected_revision: int) -
 @mcp.tool()
 def multiscan_propose(
     project_id: str, asset_ids: list[str], expected_revision: int
-) -> dict:
+) -> dict[str, Any]:
     """Align several independent scans and persist a reviewable proposal only."""
     try:
         return propose_multiscan(get_store(), project_id, expected_revision, asset_ids)
@@ -569,7 +577,9 @@ def multiscan_propose(
         return {"status": "REFUSED", "error": str(exc), "candidate_created": False}
 
 
-def _bound_multiscan_preview(result: dict, limit: int = 128) -> dict:
+def _bound_multiscan_preview(
+    result: dict[str, Any], limit: int = 128
+) -> dict[str, Any]:
     """Keep MCP previews inspectable without dumping thousands of coordinates."""
     bounded = dict(result)
     preview = bounded.get("preview")
@@ -589,7 +599,7 @@ def _bound_multiscan_preview(result: dict, limit: int = 128) -> dict:
 
 
 @mcp.tool()
-def multiscan_status(project_id: str, workflow_id: str) -> dict:
+def multiscan_status(project_id: str, workflow_id: str) -> dict[str, Any]:
     """Inspect a project-bound proposal with a bounded preview for review."""
     try:
         store = get_store()
@@ -606,7 +616,9 @@ def multiscan_status(project_id: str, workflow_id: str) -> dict:
 
 
 @mcp.tool()
-def multiscan_preview(project_id: str, workflow_id: str, mode: str = "current") -> dict:
+def multiscan_preview(
+    project_id: str, workflow_id: str, mode: str = "current"
+) -> dict[str, Any]:
     """Return the current, source-verified bounded point preview for a pending alignment."""
     try:
         return _bound_multiscan_preview(
@@ -625,7 +637,7 @@ def multiscan_adjust(
     rotation_delta_deg: list[float] | None = None,
     translation_delta: list[float] | None = None,
     reset_to_proposal: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Apply a user-directed rigid correction to one scan in a pending multi-scan alignment."""
     try:
         result = _multiscan_adjust(
@@ -646,7 +658,7 @@ def multiscan_adjust(
 @mcp.tool()
 def multiscan_confirm(
     project_id: str, workflow_id: str, expected_revision: int, confirmed: bool
-) -> dict:
+) -> dict[str, Any]:
     """Create a new observed-points scan only after explicit confirmation."""
     store = get_store()
     try:
@@ -665,7 +677,7 @@ def multiscan_confirm(
 @mcp.tool()
 def project_add_reference_photo(
     project_id: str, input_path: str, expected_revision: int
-) -> dict:
+) -> dict[str, Any]:
     """Attach a bounded JPEG, PNG, or WebP as visual reference; it never calibrates scale."""
     source = _approved_local_path(input_path)
     if source is None:
@@ -1804,7 +1816,12 @@ def frame_get(project_id: str, asset_id: str) -> dict:
         }
 
 
-def _select_asset(store: Store, connection, project_id: str, asset_id: str) -> dict:
+def _select_asset(
+    store: Store,
+    connection: sqlite3.Connection,
+    project_id: str,
+    asset_id: str,
+) -> dict[str, Any]:
     store.project(connection, project_id)
     if asset_id:
         return store.row(connection, "assets", asset_id, project_id)
@@ -1817,13 +1834,15 @@ def _select_asset(store: Store, connection, project_id: str, asset_id: str) -> d
     return dict(row)
 
 
-def _checked_asset_bytes(store: Store, project_id: str, asset: dict) -> bytes:
+def _checked_asset_bytes(
+    store: Store, project_id: str, asset: dict[str, Any]
+) -> bytes:
     return store.read_checked(project_id, asset["relative_path"], asset["sha256"])
 
 
 def _get_project_asset(
     store: Store, project_id: str, asset_id: str = ""
-) -> tuple[dict, Path, float]:
+) -> tuple[dict[str, Any], Path, float]:
     with store.connect() as c:
         proj = c.execute(
             "SELECT * FROM projects WHERE id = ?", (project_id,)
@@ -2897,7 +2916,7 @@ def cad_export_metrology_report(project_id: str, candidate_id: str) -> dict:
 
 def _candidate_export_inputs(
     store: Store, project_id: str, candidate_id: str, *, include_rows: bool = False
-):
+) -> tuple[dict[str, Any], dict[str, Any]]:
     import re
 
     if not re.fullmatch(r"cad-[a-f0-9]{24}", candidate_id):
@@ -3580,8 +3599,11 @@ def cad_validate(project_id: str, candidate_id: str = "") -> dict:
 
 
 def _cad_candidate_unknown_regions(
-    store, project_id: str, candidate_id: str, fallback_regions=None
-) -> dict:
+    store: Store,
+    project_id: str,
+    candidate_id: str,
+    fallback_regions: Any = None,
+) -> dict[str, Any]:
     reason = "LINEAGE_UNAVAILABLE"
     try:
         with store.connect() as c:
@@ -4767,9 +4789,12 @@ def _scan_to_cad_fingerprint(
 
 
 def _find_reusable_scan_to_cad_candidate(
-    store, project_id: str, fingerprint: str, connection=None
-):
-    def find(c):
+    store: Store,
+    project_id: str,
+    fingerprint: str,
+    connection: sqlite3.Connection | None = None,
+) -> dict[str, Any] | None:
+    def find(c: sqlite3.Connection) -> dict[str, Any] | None:
         candidates = c.execute(
             "SELECT id,candidate_id,kind,relative_path,sha256 FROM artifacts "
             "WHERE project_id=? AND kind='lineage.json' ORDER BY created_at DESC",
@@ -4853,7 +4878,9 @@ def _find_reusable_scan_to_cad_candidate(
 
 
 class _ReusableScanCandidateFound(Exception):
-    def __init__(self, candidate):
+    candidate: dict[str, Any]
+
+    def __init__(self, candidate: dict[str, Any]) -> None:
         self.candidate = candidate
 
 
@@ -4887,7 +4914,9 @@ def _scan_to_cad_reuse_response(
     }
 
 
-def _scan_to_cad_claim_matches(payload: dict, token: str | None) -> bool:
+def _scan_to_cad_claim_matches(
+    payload: dict[str, Any], token: str | None
+) -> bool:
     claim = payload.get("_scan_to_cad_claim")
     return bool(
         token
@@ -4897,7 +4926,9 @@ def _scan_to_cad_claim_matches(payload: dict, token: str | None) -> bool:
     )
 
 
-def _claim_scan_to_cad_attempt(store, project_id: str, workflow_id: str) -> str | None:
+def _claim_scan_to_cad_attempt(
+    store: Store, project_id: str, workflow_id: str
+) -> str | None:
     token = secrets.token_urlsafe(24)
     with store.transaction() as c:
         row = c.execute(
@@ -4923,7 +4954,9 @@ def _claim_scan_to_cad_attempt(store, project_id: str, workflow_id: str) -> str 
         return token if updated.rowcount == 1 else None
 
 
-def _release_scan_to_cad_attempt(store, project_id: str, workflow_id: str, token: str) -> None:
+def _release_scan_to_cad_attempt(
+    store: Store, project_id: str, workflow_id: str, token: str
+) -> None:
     with store.transaction() as c:
         row = c.execute(
             "SELECT payload FROM workflows WHERE id=? AND project_id=?",
@@ -4945,14 +4978,14 @@ def _release_scan_to_cad_attempt(store, project_id: str, workflow_id: str, token
 
 
 def _fail_claimed_scan_to_cad_attempt(
-    store,
+    store: Store,
     project_id: str,
     workflow_id: str,
     token: str,
-    failure: dict,
-    connection=None,
+    failure: dict[str, Any],
+    connection: sqlite3.Connection | None = None,
 ) -> bool:
-    def fail(c):
+    def fail(c: sqlite3.Connection) -> bool:
         row = c.execute(
             "SELECT payload FROM workflows WHERE id=? AND project_id=? "
             "AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
