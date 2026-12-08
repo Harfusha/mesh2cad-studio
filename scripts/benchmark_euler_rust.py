@@ -9,12 +9,15 @@ import statistics
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
 import numpy as np
 
 from scan2cad_recovery import mesh_components
+
+EulerKernel = Callable[[np.ndarray, np.ndarray, np.ndarray], tuple[int, ...]]
 
 RUST = r"""
 use std::collections::HashSet;
@@ -45,24 +48,24 @@ pub unsafe extern "C" fn euler(faces: *const u64, owners: *const u64, n: usize, 
 """
 
 
-def main():
+def main() -> None:
     rng = np.random.default_rng(42)
-    fixtures = {}
+    fixtures: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for count in (100, 1000, 5000, 20_000):
         base = np.arange(count, dtype=np.int64)[:, None] * 4
         faces = np.vstack((base + [0, 1, 2], base + [0, 2, 3]))
         labels = np.tile(np.arange(count, dtype=np.int64) * 7 + 3, 2)
-        order = rng.permutation(len(faces))
-        fixtures[str(count)] = (faces[order], labels[order])
+        permutation = rng.permutation(len(faces))
+        fixtures[str(count)] = (faces[permutation], labels[permutation])
     count = 2500
-    base = np.arange(count, dtype=np.uint64) * 4 + np.uint64(2**63)
+    large_base = np.arange(count, dtype=np.uint64) * 4 + np.uint64(2**63)
     zeros = np.zeros(count, dtype=np.uint64)
-    faces = np.vstack((np.column_stack((zeros, base + 1, base + 2)),
-                       np.column_stack((zeros, base + 2, base + 3))))
-    labels = np.tile(np.arange(count, dtype=np.uint64) + np.uint64(2**63), 2)
-    faces[::13, 1] = faces[::13, 0]
-    fixtures["shared_degenerate_u64"] = (faces, labels)
-    report = {}
+    large_faces = np.vstack((np.column_stack((zeros, large_base + 1, large_base + 2)),
+                             np.column_stack((zeros, large_base + 2, large_base + 3))))
+    large_labels = np.tile(np.arange(count, dtype=np.uint64) + np.uint64(2**63), 2)
+    large_faces[::13, 1] = large_faces[::13, 0]
+    fixtures["shared_degenerate_u64"] = (large_faces, large_labels)
+    report: dict[str, dict[str, object]] = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-euler-rust-") as temp, ExitStack() as handles:
         source, path = Path(temp) / "euler.rs", Path(temp) / "euler.dll"
         source.write_text(RUST, encoding="utf-8")
@@ -72,25 +75,32 @@ def main():
         dll.euler.restype = None
         original = mesh_components._component_euler_batched
         handles.callback(setattr, mesh_components, "_component_euler_batched", original)
-        def candidate(faces, owners, face_counts):
+        def candidate(
+            faces: np.ndarray, owners: np.ndarray, face_counts: np.ndarray
+        ) -> tuple[int, ...]:
             f = np.ascontiguousarray(faces, dtype=np.uint64)
             c = np.ascontiguousarray(owners, dtype=np.uint64)
             output = np.empty(len(face_counts), dtype=np.int64)
             dll.euler(f.ctypes.data, c.ctypes.data, len(faces), len(output), output.ctypes.data)
             return tuple(sorted(map(int, output)))
         for name, (faces, labels) in fixtures.items():
-            samples = {"baseline": [], "rust": []}
-            reference = None
+            samples: dict[str, list[float]] = {"baseline": [], "rust": []}
+            reference: tuple[int, ...] | None = None
             for iteration in range(5):
                 order = ("baseline", "rust") if iteration % 2 == 0 else ("rust", "baseline")
                 for mode in order:
-                    mesh_components._component_euler_batched = original if mode == "baseline" else candidate
+                    setattr(
+                        mesh_components,
+                        "_component_euler_batched",
+                        original if mode == "baseline" else candidate,
+                    )
                     started = time.perf_counter(); result = mesh_components.component_euler_signature(faces, labels)
                     samples[mode].append((time.perf_counter() - started) * 1000)
                     if reference is None:
                         reference = result
                     if result != reference:
                         raise RuntimeError(f"Euler signature differs: {name}")
+            assert reference is not None
             report[name] = {"faces": len(faces), "components": len(reference), "samples_ms": samples,
                             "median_ms": {key: statistics.median(values) for key, values in samples.items()}, "exact_parity": True}
     print(json.dumps({"cases": report, "limitations": "Temporary trusted-input prototype; no production ABI or GPU."}, indent=2))
