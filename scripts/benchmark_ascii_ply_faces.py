@@ -15,7 +15,7 @@ from scan2cad_recovery import importers
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main() -> None:
     code = inspect.getsource(importers.read_ply_with_metadata)
     marker = 'and element.get("name") == "face"'
     assert code.count(marker) == 1
@@ -35,7 +35,7 @@ def main():
     right, right_meta = candidate(path)
     np.testing.assert_array_equal(left, right)
     assert left_meta == right_meta
-    times = {"baseline": [], "fast": []}
+    times: dict[str, list[float]] = {"baseline": [], "fast": []}
     for index in range(9):
         order = (("baseline", baseline), ("fast", candidate))
         for name, function in order if index % 2 == 0 else reversed(order):
