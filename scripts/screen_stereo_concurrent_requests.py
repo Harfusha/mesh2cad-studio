@@ -8,23 +8,24 @@ import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
 from scan2cad_recovery.adaptive import photogrammetry as module
-from scripts.screen_stereo_parallel_matchers import build_candidate
+from scripts.screen_stereo_parallel_matchers import StereoFunction, StereoResult, build_candidate
 
 
 def main() -> None:
     original = module.compute_stereo_disparity_with_lr_check
     candidate = build_candidate()
     rng = np.random.default_rng(42)
-    pairs = []
+    pairs: list[tuple[np.ndarray, np.ndarray]] = []
     for shift in (8, 12):
         left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
         pairs.append((left, np.roll(left, -shift, axis=1)))
     saved = module._stereo_lr_consistency_cuda
-    samples = {"original": [], "parallel": []}
+    samples: dict[str, list[float]] = {"original": [], "parallel": []}
     try:
         module._stereo_lr_consistency_cuda = lambda *args, **kwargs: None
         expected = [[part.tobytes() for part in original(*pair)] for pair in pairs]
@@ -33,7 +34,9 @@ def main() -> None:
             for label, func in order if i % 2 == 0 else reversed(order):
                 start = time.perf_counter()
                 with ThreadPoolExecutor(max_workers=2) as pool:
-                    futures = [pool.submit(func, *pair) for pair in pairs]
+                    invoke: Callable[[StereoFunction, tuple[np.ndarray, np.ndarray]], StereoResult]
+                    invoke = lambda function, request: function(*request)
+                    futures = [pool.submit(invoke, func, pair) for pair in pairs]
                     actual = [future.result() for future in futures]
                 samples[label].append((time.perf_counter() - start) * 1000)
                 assert [

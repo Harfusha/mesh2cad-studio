@@ -10,13 +10,18 @@ import statistics
 import textwrap
 import time
 from pathlib import Path
+from typing import Callable, cast
 
 import numpy as np
 
 from scan2cad_recovery.adaptive import photogrammetry as module
 
 
-def build_candidate():
+StereoResult = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+StereoFunction = Callable[[np.ndarray, np.ndarray], StereoResult]
+
+
+def build_candidate() -> StereoFunction:
     original = module.compute_stereo_disparity_with_lr_check
     source = textwrap.dedent(inspect.getsource(original))
     start = source.index("    sgbm = cv2.StereoSGBM_create(")
@@ -41,14 +46,14 @@ def build_candidate():
     namespace = dict(original.__globals__)
     namespace["_stereo_lr_consistency_cuda"] = lambda *args, **kwargs: None
     exec(source[:start] + factory + parallel + source[end:], namespace)
-    return namespace[original.__name__]
+    return cast(StereoFunction, namespace[original.__name__])
 
 
 def main() -> None:
     original = module.compute_stereo_disparity_with_lr_check
     candidate = build_candidate()
     rng = np.random.default_rng(42)
-    results = {}
+    results: dict[str, object] = {}
     saved = module._stereo_lr_consistency_cuda
     try:
         module._stereo_lr_consistency_cuda = lambda *args, **kwargs: None
@@ -57,7 +62,7 @@ def main() -> None:
             right = np.roll(left, -8, axis=1)
             expected = original(left, right)
             expected_bytes = [array.tobytes() for array in expected]
-            samples = {"original": [], "parallel": []}
+            samples: dict[str, list[float]] = {"original": [], "parallel": []}
             for i in range(3):
                 order = (("original", original), ("parallel", candidate))
                 for label, func in order if i % 2 == 0 else reversed(order):
