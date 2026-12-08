@@ -1,6 +1,6 @@
 # Scan2CAD Studio — current implementation map
 
-**Source reviewed:** Local `master` HEAD `38996bd12957a5c36428903050752652e889e6bc`, 2026-12-08, plus the owned temporary boundary benchmark typing and measurement described below. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
+**Source reviewed:** Local `master` HEAD `a9dbb87a98635a8633d7a08b743a050466a6c44d`, 2026-12-08. The shared worktree retains independent dirty PCVR, backend, browser/UI and evidence-inventory changes; they are outside this source review.
 
 **Latest strict-typing slice:** Working tree based on `ba81a778fb28d7d6cfb58cda0cf40c8cb4cfb1d2` gives the photo parallel stereo screen a dedicated strict Mypy gate and exact matcher signature. The main gate passes 283 files; the screen and related helper each pass their focused strict command. Its isolated synthetic CPU screen returned exact signatures; one five-pair run measured 212.87 ms original versus 141.45 ms candidate, insufficient to claim production speedup. Whole-scripts Mypy remains at 948 errors across 86 files. See [the full receipt](RELEASE_EVIDENCE.md#photo-parallel-stereo-backend-screen-strict-typing--2026-12-08--ba81a77).
 

@@ -3291,3 +3291,7 @@ The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or
 
 - On Windows with Node **22.14.0**, `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/regression/test_javascript_source_policy.mts` passed **1/1**. Direct strict TypeScript compilation of that test also passed.
 - Browser runtime JavaScript remains compiler output from TypeScript, excluded from Git; this guard covers tracked handwritten source. Full frontend typecheck/suite was not rerun because another owner has active dirty viewer and browser-test files in the shared checkout.
+
+## Tauri PCVR handoff tests at master `a9dbb87`
+
+On Windows, `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**, and `cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` passed. These checks cover Tauri-side sidecar lifecycle, validated project/asset/revision handoff, environment filtering and child-process containment. They do not prove a fresh Tauri package, Unity build/player launch, headset runtime or physical acceptance. The worktree had independent dirty Unity/browser paths; those were not edited by this verification.
