@@ -1650,7 +1650,7 @@ def create_app(
                 from .general_reconstruction import reconstruct_arbitrary_scan
 
                 stage = Path(tmp) / "cpu-reconstruction"
-                from .general_reconstruction import GeneralReconstructionError
+                from .reconstruction.errors import GeneralReconstructionError
 
                 execution_fallback = {
                     "mode": "CPU_GENERAL_RECONSTRUCTION",
@@ -1828,13 +1828,11 @@ def create_app(
                                     asset["kind"],
                                     scale,
                                     open_draft_stage,
-                                    **(
-                                        {
-                                            "checkpoint_store": cpu_checkpoint_store,
-                                            "progress_callback": report_cpu_progress,
-                                        }
-                                        if job_context
-                                        else {}
+                                    checkpoint_store=(
+                                        cpu_checkpoint_store if job_context else None
+                                    ),
+                                    progress_callback=(
+                                        report_cpu_progress if job_context else None
                                     ),
                                 )
                         except GeneralReconstructionError as preflight_error:
@@ -1883,13 +1881,11 @@ def create_app(
                                 asset_path,
                                 stage,
                                 scale_mm=scale,
-                                **(
-                                    {
-                                        "checkpoint_store": cpu_general_checkpoint_store,
-                                        "progress_callback": report_cpu_progress,
-                                    }
-                                    if job_context
-                                    else {}
+                                checkpoint_store=(
+                                    cpu_general_checkpoint_store if job_context else None
+                                ),
+                                progress_callback=(
+                                    report_cpu_progress if job_context else None
                                 ),
                             )
                     except GeneralReconstructionError as exc:
@@ -2065,8 +2061,8 @@ def create_app(
             if res.get("status") in {"OPEN_SURFACE", "INVALID_GEOMETRY"}:
                 from .general_reconstruction import (
                     prepare_open_surface_draft,
-                    GeneralReconstructionError,
                 )
+                from .reconstruction.errors import GeneralReconstructionError
 
                 try:
                     stage = Path(tmp) / "open-draft"
@@ -3292,9 +3288,10 @@ def create_app(
                 raise HTTPException(
                     422, detail={"code": "TRIANGLE_MESH_MISSING_FOR_SECTION"}
                 )
+            triangle_mesh: trimesh.Trimesh = mesh
             scale = float(asset_row["scale"] or 1.0)
             if scale != 1.0:
-                mesh.apply_scale(scale)  # type: ignore[no-untyped-call]
+                triangle_mesh.apply_scale(scale)  # type: ignore[no-untyped-call]
         else:
             raise HTTPException(
                 404, detail={"code": "TRIANGLE_MESH_MISSING_FOR_SECTION"}
@@ -3307,8 +3304,8 @@ def create_app(
         )
 
         seg2d, u_ax, v_ax = slice_mesh_with_plane(
-            mesh.vertices,
-            mesh.faces,
+            triangle_mesh.vertices,
+            triangle_mesh.faces,
             normal=normal,
             offset_d=offset_d,
             plane_tolerance_mm=tol,
@@ -3617,10 +3614,13 @@ def create_app(
             try:
                 from .cad_compiler import CadCompiler
                 from .viewer_preview import tessellate_brep_for_viewer
+                import cadquery as cq
                 import numpy as np
 
                 compiler = CadCompiler(docs["model.cad.json"])
                 brep = compiler.compile_geometry().val()
+                if not isinstance(brep, cq.Shape):
+                    raise TypeError("CAD preview did not produce a B-Rep shape")
                 bindings = compiler.feature_face_bindings(brep)
                 if bindings:
                     feature_vertices, feature_faces, triangle_bindings = (
@@ -3917,16 +3917,20 @@ def create_app(
                 ).fetchone()
                 if row is None:
                     return None
+                workflow_id = row["id"]
+                project_id = row["project_id"]
+                if not isinstance(workflow_id, str) or not isinstance(project_id, str):
+                    raise RuntimeError("Queued reconstruction row has invalid identifiers")
                 c.execute(
                     "UPDATE workflows SET status='RUNNING',updated_at=? WHERE id=?",
-                    (utc(), row["id"]),
+                    (utc(), workflow_id),
                 )
             try:
-                start_reconstruction_job(row["project_id"], row["id"], "QUEUED")
+                start_reconstruction_job(project_id, workflow_id, "QUEUED")
             except RuntimeError:
-                logger.exception("Could not start queued reconstruction %s", row["id"])
+                logger.exception("Could not start queued reconstruction %s", workflow_id)
                 return None
-            return row["id"]
+            return workflow_id
 
     def start_reconstruction_queue() -> None:
         nonlocal reconstruction_queue_stopping
@@ -5614,7 +5618,10 @@ def create_app(
         meta_file = oct_dir / "octree.json"
         if not meta_file.is_file():
             raise HTTPException(404, detail={"code": "OCTREE_NOT_BUILT"})
-        return json.loads(meta_file.read_text(encoding="utf-8"))
+        metadata = json.loads(meta_file.read_text(encoding="utf-8"))
+        if not isinstance(metadata, dict):
+            raise HTTPException(500, detail={"code": "OCTREE_METADATA_INVALID"})
+        return metadata
 
     @app.get(
         "/api/v1/projects/{pid}/octree/node/{node_id}",

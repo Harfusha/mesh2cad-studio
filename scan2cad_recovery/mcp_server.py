@@ -6614,7 +6614,9 @@ def _manual_fixture_region_mesh_review(
     return review
 
 
-def _manual_fixture_cut_suggest_impl(store, project_id, asset_id, expected_revision):
+def _manual_fixture_cut_suggest_impl(
+    store: Store, project_id: str, asset_id: str, expected_revision: int
+) -> dict[str, Any]:
     try:
         from scan2cad_recovery.scan_cleaning import suggest_manual_fixture_cut
 
@@ -6642,16 +6644,16 @@ def _manual_fixture_cut_suggest_impl(store, project_id, asset_id, expected_revis
 
 
 def _manual_fixture_cut_propose_impl(
-    store,
-    project_id,
-    asset_id,
-    expected_revision,
-    point,
-    normal,
-    removed_side,
-    margin=0.0,
-    excluded_regions=None,
-):
+    store: Store,
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    point: Any,
+    normal: Any,
+    removed_side: Any,
+    margin: Any = 0.0,
+    excluded_regions: Any = None,
+) -> dict[str, Any]:
     try:
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
@@ -6713,9 +6715,15 @@ def _manual_fixture_cut_propose_impl(
 
 
 def _manual_fixture_region_propose_impl(
-    store, project_id, asset_id, expected_revision, remove_strokes, keep_strokes=None,
-    coordinate_frame_id="SCAN_CALIBRATED", source_sha256=None,
-):
+    store: Store,
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    remove_strokes: Any,
+    keep_strokes: Any = None,
+    coordinate_frame_id: str = "SCAN_CALIBRATED",
+    source_sha256: str | None = None,
+) -> dict[str, Any]:
     try:
         if coordinate_frame_id != "SCAN_CALIBRATED":
             return {
@@ -6785,8 +6793,12 @@ def _manual_fixture_region_propose_impl(
 
 
 def _crop_box_propose_impl(
-    store, project_id: str, asset_id: str, expected_revision: int, bounds: dict
-):
+    store: Store,
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    bounds: dict[str, Any],
+) -> dict[str, Any]:
     try:
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
@@ -7005,13 +7017,13 @@ def _fixture_mesh_review(
 
 
 def _fixture_removal_propose_impl(
-    store,
+    store: Store,
     project_id: str,
     part_asset_id: str,
     fixture_asset_id: str,
     expected_revision: int,
-    excluded_regions: list[dict] | None = None,
-) -> dict:
+    excluded_regions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     try:
         from scan2cad_recovery.scan_cleaning import propose_fixture_removal
 
@@ -7545,7 +7557,7 @@ def _mirror_mesh_review(
 
 
 def _symmetry_repair_propose_impl(
-    store,
+    store: Store,
     project_id: str,
     asset_id: str,
     mode: str,
@@ -7555,11 +7567,11 @@ def _symmetry_repair_propose_impl(
     plane_normal: list[float] | None = None,
     axis_origin: list[float] | None = None,
     axis_direction: list[float] | None = None,
-    excluded_regions: list[dict] | None = None,
+    excluded_regions: list[dict[str, Any]] | None = None,
     cross_origin: list[float] | None = None,
     normal_u: list[float] | None = None,
     normal_v: list[float] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     try:
         from scan2cad_recovery.scan_cleaning import (
             propose_mirror_completion,
@@ -7711,7 +7723,9 @@ def _symmetry_repair_propose_impl(
         }
 
 
-def _scan_cleaning_status_impl(store, project_id: str, workflow_id: str) -> dict:
+def _scan_cleaning_status_impl(
+    store: Store, project_id: str, workflow_id: str
+) -> dict[str, Any]:
     with store.connect() as c:
         project = c.execute(
             "SELECT revision FROM projects WHERE id=?", (project_id,)
@@ -7847,7 +7861,7 @@ def _cached_manual_fixture_resume(
 
 
 def _scan_cleaning_resume_impl(
-    store,
+    store: Store,
     project_id: str,
     workflow_id: str,
     expected_revision: int,
@@ -7855,14 +7869,14 @@ def _scan_cleaning_resume_impl(
     plane_normal: list[float] | None = None,
     axis_origin: list[float] | None = None,
     axis_direction: list[float] | None = None,
-    excluded_regions: list[dict] | None = None,
+    excluded_regions: list[dict[str, Any]] | None = None,
     cross_origin: list[float] | None = None,
     normal_u: list[float] | None = None,
     normal_v: list[float] | None = None,
     clarification_answer: str | None = None,
-    remove_strokes: list[dict] | None = None,
-    keep_strokes: list[dict] | None = None,
-) -> dict:
+    remove_strokes: list[dict[str, Any]] | None = None,
+    keep_strokes: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     with store.connect() as c:
         store.check(c, project_id, expected_revision)
         row = c.execute(
@@ -8887,7 +8901,7 @@ def _confirm_statistical_outlier_cleaning(
 
 
 def _scan_cleaning_confirm_impl(
-    store,
+    store: Store,
     project_id: str,
     workflow_id: str,
     expected_revision: int,
@@ -8897,7 +8911,7 @@ def _scan_cleaning_confirm_impl(
     axis_direction: list[float] | None = None,
     mesh_mask_sha256: str | None = None,
     proposal_sha256: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     if not confirmed:
         return {
             "status": "NEEDS_CONFIRMATION",
@@ -9834,15 +9848,15 @@ def symmetry_repair_propose(
 
 
 def _statistical_outlier_preview_impl(
-    store,
+    store: Store,
     project_id: str,
     asset_id: str,
     expected_revision: int,
     nb_neighbors: int = 20,
     std_ratio: float = 2.0,
     protected_indices: list[int] | None = None,
-    protected_regions: list[dict] | None = None,
-) -> dict:
+    protected_regions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     try:
         with store.connect() as c:
             project = store.check(c, project_id, expected_revision)
