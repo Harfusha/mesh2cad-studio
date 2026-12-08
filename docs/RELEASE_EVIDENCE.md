@@ -2013,6 +2013,17 @@ On local `master` after `1f74ad8`, `scripts/check_qef_fandisk_topology.py` recei
 
 This verifies static typing only.
 
+## Fandisk saddle-face inspector added to strict mypy — 2026-12-08
+
+On local `master` after `a7aacba`, `scripts/inspect_qef_saddle_faces.py` received strict types for captured arrays, native hook wrappers, and the loaded triangle mesh. The script's deliberate replacement of the QEF hook and `trimesh.Trimesh` constructor is now performed through `setattr` and restored in `finally`; an explicit list guard narrows serialized crossing records before `len`.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/inspect_qef_saddle_faces.py`: passed.
+- Exact CI Mypy command: passed **233 source files**, up from 232.
+- `uv run --locked --no-sync ruff check scripts/inspect_qef_saddle_faces.py`: passed.
+- Inspector was not run; no Fandisk report or topology claim is made.
+
+This verifies static typing only.
+
 ## General reconstruction added to strict mypy — 2026-12-08 — `d7f55fb`
 
 On source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` (Windows, Python 3.11), `general_reconstruction.py` now has a dedicated strict mypy check in non-browser CI. Dynamic trimesh/CadQuery boundaries and reconstruction callbacks are typed, with runtime guards only where optional checkpoint values require safe narrowing. Geometry and export algorithms remain unchanged. The first focused run exposed an uninitialized per-run planar-patch cache; it was initialized before either fresh-input or checkpoint processing, then the suite was rerun on this source revision.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
 import trimesh
@@ -21,31 +22,40 @@ def main() -> None:
     assert rust_geometry._RUST_LIB is None
     rust_geometry._find_rust_library = lambda: dll
     fixture = root / "fixtures/real_scans/fandisk.ply"
-    mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
-    original_groups = surface_backends.qef_edge_cell_groups_rust
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
+    original_groups: Callable[..., Any] = getattr(
+        surface_backends, "qef_edge_cell_groups_rust"
+    )
     original_mesh = trimesh.Trimesh
-    captured = {}
+    captured: dict[str, np.ndarray] = {}
 
-    def groups(coords, axes, resolution):
+    def groups(
+        coords: np.ndarray, axes: np.ndarray, resolution: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         value = original_groups(coords, axes, resolution)
         assert value is not None
         captured.update(coords=coords.copy(), axes=axes.copy(), keys=value[0].copy())
-        return value
+        return cast(
+            tuple[np.ndarray, np.ndarray, np.ndarray] | None, value
+        )
 
-    def construct(*args, **kwargs):
+    def construct(*args: Any, **kwargs: Any) -> trimesh.Trimesh:
         captured["raw_faces"] = np.asarray(kwargs["faces"]).copy()
         captured["raw_vertices"] = np.asarray(kwargs["vertices"]).copy()
         return original_mesh(*args, **kwargs)
 
-    surface_backends.qef_edge_cell_groups_rust = groups
-    trimesh.Trimesh = construct
+    setattr(surface_backends, "qef_edge_cell_groups_rust", groups)
+    setattr(trimesh, "Trimesh", construct)
     try:
         result = surface_backends.run_qef_dual_contouring(
             np.asarray(mesh.vertices), np.asarray(mesh.vertex_normals), resolution=32
         )
     finally:
-        surface_backends.qef_edge_cell_groups_rust = original_groups
-        trimesh.Trimesh = original_mesh
+        setattr(surface_backends, "qef_edge_cell_groups_rust", original_groups)
+        setattr(trimesh, "Trimesh", original_mesh)
     np.testing.assert_array_equal(result.vertices, captured["raw_vertices"])
     np.testing.assert_array_equal(result.faces, captured["raw_faces"])
     faces = captured["raw_faces"]
@@ -58,7 +68,7 @@ def main() -> None:
         (int(axis), *map(int, coord))
         for axis, coord in zip(captured["axes"], captured["coords"])
     }
-    records = []
+    records: list[dict[str, object]] = []
     for pair, count in zip(unique[incidence > 2], incidence[incidence > 2]):
         cells = []
         for key in captured["keys"][pair]:
@@ -87,7 +97,10 @@ def main() -> None:
         )
     assert len(records) == 3
     assert all(
-        r["incidence"] == 4 and len(r["crossing_grid_edges"]) == 4 for r in records
+        r["incidence"] == 4
+        and isinstance(r["crossing_grid_edges"], list)
+        and len(r["crossing_grid_edges"]) == 4
+        for r in records
     )
     report = {
         "dll_sha256": digest,
