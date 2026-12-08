@@ -2893,6 +2893,16 @@ The private metrology `_measure` helper now declares the inspector, NumPy inputs
 
 The original benchmark extracted `_edge_connected_face_components` from `HEAD` with `exec`, but omitted its imported `connected_face_components` dependency. A targeted test on 512 faces reproduced `NameError: connected_face_components is not defined`. The benchmark now compares the same production function with the Rust loader disabled and enabled, restores the loader in `finally`, and takes an explicit `--output` path. No production geometry code changed.
 
+## Octree storage slices strict typing and parity — 2026-12-08 — `0409009`
+
+The strict baseline gate now includes `scripts/benchmark_octree_stored_slices.py`. The extracted old implementation previously indexed `node_pts[keep_mask]` before creating `keep_mask`, so the benchmark crashed before measurement. The baseline now creates the same every-`step` mask before gathering point and color rows. A 60,000-point regression test compares metadata and every output tile byte-for-byte against current slicing, with the native partition disabled to exercise the Python fallback.
+
+- Source snapshot: Windows `master` at `04090091706d4056610ee7e5c8ea7ab122332185` plus this local slice; Windows 10 build `10.0.26300`, Python lock environment, NumPy 2.4.6.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pointcloud_octree.py`: **16 passed**, one upstream Starlette/httpx deprecation warning.
+- Focused strict Mypy and Ruff passed. The exact strict CI command, read from `.github/workflows/ci.yml`, passed **262 source files**. `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'` reports **1,122 errors in 108 files**; broad script strictness remains incomplete. The command without `--explicit-package-bases` stops on duplicate module names, so this inventory uses the explicit package mode.
+- `uv run --locked --no-sync python scripts/benchmark_octree_stored_slices.py --repeats 5 --output D:\CodexScratch\scan2cad-octree-slices-0409009.json`: exact parity in all four cases (60k/200k points, plain/colored). Median speedups: 1.17×, 1.00×, 1.00×, 1.04×. This is noisy synthetic host timing; no production benefit or Rust port is established. Report is **2,011 bytes** outside Git.
+- No production geometry code, generated browser output, binary or release artifact changed. Hosted CI was not run because private Actions quota is exhausted.
+
 - `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_shell_face_components_rust.py`: **passed**, one source file. Workflow-equivalent strict CI command: **passed**, 261 source files. Ruff passed.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_indexed_shell_components.py tests/test_mesh_components.py`: **18 passed**, one upstream Starlette/httpx warning. The new large-mesh fallback parity test covers the regression and loader restoration.
 - `uv run --locked --no-sync python scripts/benchmark_shell_face_components_rust.py --output D:\CodexScratch\scan2cad-shell-face-rust-66c462b.json`: **passed**, five paired runs with exact component-order parity at all sizes. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust medians were:

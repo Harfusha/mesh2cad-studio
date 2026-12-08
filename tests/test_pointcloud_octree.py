@@ -215,3 +215,28 @@ def test_octree_error_guards(tmp_path: Path):
 
     with pytest.raises(OctreeError, match="INVALID_OCTREE_NODE_ID"):
         builder.get_node_bytes("../unsafe")
+
+
+def test_octree_stored_slice_benchmark_baseline_matches_current(tmp_path, monkeypatch):
+    from scripts.benchmark_octree_stored_slices import baseline_build
+    from scan2cad_recovery import rust_geometry
+
+    monkeypatch.setattr(rust_geometry, "octree_partition_node_rust", lambda *args: None)
+    rng = np.random.default_rng(20261208)
+    points = rng.normal(size=(60_000, 3)).astype(np.float32)
+    colors = rng.integers(0, 256, size=(60_000, 3), dtype=np.uint8)
+    baseline_dir = tmp_path / "baseline"
+    current_dir = tmp_path / "current"
+    baseline = baseline_build()(
+        PointCloudOctreeBuilder(baseline_dir, max_points_per_node=4_000, max_depth=1),
+        points,
+        colors,
+    )
+    current = PointCloudOctreeBuilder(
+        current_dir, max_points_per_node=4_000, max_depth=1
+    ).build(points, colors)
+
+    assert baseline == current
+    assert {path.name: path.read_bytes() for path in baseline_dir.iterdir()} == {
+        path.name: path.read_bytes() for path in current_dir.iterdir()
+    }
