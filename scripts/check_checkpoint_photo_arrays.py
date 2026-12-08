@@ -6,18 +6,18 @@ import argparse
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from scan2cad_recovery.adaptive.backends.photogrammetry_backend import (
     PhotogrammetryBackend,
-    _decode_image_bgr,
 )
 from scan2cad_recovery.adaptive.checkpoint import (
     restore_pipeline_state,
     serialize_pipeline_state,
 )
-from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest
+from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest, Region
 from scan2cad_recovery.adaptive.decision.action_ranker import ActionRanker
 from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
 
@@ -37,7 +37,7 @@ def main() -> None:
     evidence = EvidenceMap()
     for i in range(2):
         image = rng.integers(0, 256, (480, 640, 3), dtype=np.uint8)
-        metadata = {"image_bgr": image}
+        metadata: dict[str, Any] = {"image_bgr": image}
         if options.with_bytes:
             import cv2
 
@@ -59,7 +59,8 @@ def main() -> None:
         target_regions=[],
     )
     backend = PhotogrammetryBackend()
-    assert backend.applicable(request, None) is True
+    region = Region(id="photo-check", bounds=((-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)))
+    assert backend.applicable(request, region) is True
     start = time.perf_counter()
     arrays, state = serialize_pipeline_state(
         evidence, [], step=1, action_trace=[], ranker=ActionRanker()
@@ -73,26 +74,23 @@ def main() -> None:
         observations=list(restored.observations.values()),
         target_regions=[],
     )
-    after = backend.applicable(restored_request, None)
+    after = backend.applicable(restored_request, region)
     result = backend.execute(restored_request)
     types = [
         type(obs.metadata["image_bgr"]).__name__
         for obs in restored.observations.values()
     ]
-    assert types == ["list", "list"]
-    assert after is options.with_bytes
-    if options.with_bytes:
-        for before, after_obs in zip(
-            request.observations, restored_request.observations
-        ):
-            assert np.array_equal(
-                before.metadata["image_bgr"], _decode_image_bgr(after_obs.metadata)
-            )
-    assert result.failure_code == (
-        "MISSING_OR_UNVERIFIED_CAMERA_POSE"
-        if options.with_bytes
-        else "MISSING_IMAGE_BYTES"
-    )
+    assert types == ["ndarray", "ndarray"]
+    assert after is True
+    for before, after_obs in zip(
+        request.observations, restored_request.observations, strict=True
+    ):
+        before_image = before.metadata["image_bgr"]
+        restored_image = after_obs.metadata["image_bgr"]
+        assert isinstance(before_image, np.ndarray)
+        assert isinstance(restored_image, np.ndarray)
+        np.testing.assert_array_equal(before_image, restored_image)
+    assert result.failure_code == "MISSING_OR_UNVERIFIED_CAMERA_POSE"
     report = {
         "input": "two synthetic 480x640 BGR ndarray photos",
         "encoded_photo_bytes_present": options.with_bytes,
