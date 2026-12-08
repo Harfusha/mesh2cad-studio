@@ -25,6 +25,7 @@ from fastapi import (
     Query,
 )
 from fastapi.responses import Response, JSONResponse, FileResponse
+from numpy.typing import NDArray
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from .package_resources import resolve_studio_web_root
@@ -2627,8 +2628,14 @@ def create_app(
             },
         )
 
-    @app.get("/api/v1/projects/{pid}/cad/freecad-script", dependencies=[Depends(auth)])
-    def get_candidate_freecad_script(pid: str, candidate_id: str):
+    @app.get(
+        "/api/v1/projects/{pid}/cad/freecad-script",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def get_candidate_freecad_script(
+        pid: str, candidate_id: str
+    ) -> dict[str, Any]:
         with store.connect() as c:
             store.project(c, pid)
             try:
@@ -2655,10 +2662,14 @@ def create_app(
             "script_code": script_code,
         }
 
-    @app.get("/api/v1/projects/{pid}/metrology/report", dependencies=[Depends(auth)])
+    @app.get(
+        "/api/v1/projects/{pid}/metrology/report",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
     def get_candidate_metrology_report(
         pid: str, candidate_id: str, tolerance_mm: float = 0.05
-    ):
+    ) -> dict[str, Any]:
         if not np.isfinite(tolerance_mm) or tolerance_mm <= 0 or tolerance_mm > 100:
             raise HTTPException(422, detail={"code": "INVALID_METROLOGY_TOLERANCE"})
         with store.connect() as c:
@@ -2690,11 +2701,13 @@ def create_app(
         return gen.generate_report_json(deviations)
 
     @app.get(
-        "/api/v1/projects/{pid}/metrology/report.html", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/metrology/report.html",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
     def get_candidate_metrology_report_html(
         pid: str, candidate_id: str, tolerance_mm: float = 0.05
-    ):
+    ) -> Response:
         if not np.isfinite(tolerance_mm) or tolerance_mm <= 0 or tolerance_mm > 100:
             raise HTTPException(422, detail={"code": "INVALID_METROLOGY_TOLERANCE"})
         with store.connect() as c:
@@ -2733,7 +2746,9 @@ def create_app(
             },
         )
 
-    def candidate_metrology_context(pid: str, candidate_id: str):
+    def candidate_metrology_context(
+        pid: str, candidate_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any], NDArray[np.float64]]:
         import io
         import trimesh
         from .frame_registration import transform_points
@@ -2783,7 +2798,9 @@ def create_app(
         )
         return kinds, docs, scan_pts
 
-    def candidate_heatmap_snapshot(pid: str, candidate_id: str, tolerance_mm: float):
+    def candidate_heatmap_snapshot(
+        pid: str, candidate_id: str, tolerance_mm: float
+    ) -> tuple[dict[str, Any], bytes]:
         import io
         import trimesh
         from .heatmap_generator import HeatmapGenerator
@@ -2797,7 +2814,11 @@ def create_app(
         cad_mesh = trimesh.load(
             io.BytesIO(cad_raw), file_type="stl", force="mesh", process=True
         )
-        if len(cad_mesh.faces) == 0 or len(cad_mesh.faces) > 2_000_000:
+        if (
+            not isinstance(cad_mesh, trimesh.Trimesh)
+            or len(cad_mesh.faces) == 0
+            or len(cad_mesh.faces) > 2_000_000
+        ):
             raise HTTPException(
                 422, detail={"code": "HEATMAP_CAD_FACE_LIMIT_OR_FORMAT"}
             )
@@ -2827,20 +2848,26 @@ def create_app(
         }
         return summary, ply_bytes
 
-    @app.get("/api/v1/projects/{pid}/metrology/heatmap", dependencies=[Depends(auth)])
+    @app.get(
+        "/api/v1/projects/{pid}/metrology/heatmap",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
     def get_candidate_deviation_heatmap(
         pid: str, candidate_id: str, tolerance_mm: float = 0.05
-    ):
+    ) -> dict[str, Any]:
         """Returns candidate-bound, calibrated-input geometric distance estimates."""
         summary, _ = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
         return summary
 
     @app.get(
-        "/api/v1/projects/{pid}/metrology/heatmap.ply", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/metrology/heatmap.ply",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
     def get_candidate_deviation_heatmap_ply(
         pid: str, candidate_id: str, tolerance_mm: float = 0.05
-    ):
+    ) -> Response:
         """Streams a fresh heatmap tied to the selected candidate and calibrated scan."""
         summary, content = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
         return Response(
@@ -2854,8 +2881,14 @@ def create_app(
             },
         )
 
-    @app.get("/api/v1/projects/{pid}/features/edges", dependencies=[Depends(auth)])
-    def get_candidate_feature_edges(pid: str, threshold_deg: float = 35.0):
+    @app.get(
+        "/api/v1/projects/{pid}/features/edges",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def get_candidate_feature_edges(
+        pid: str, threshold_deg: float = 35.0
+    ) -> dict[str, Any]:
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
@@ -2881,7 +2914,7 @@ def create_app(
             force="mesh",
             process=False,
         )
-        if not hasattr(mesh, "faces") or len(mesh.faces) == 0:
+        if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
             raise HTTPException(400, detail={"code": "NO_FACES_IN_GEOMETRY"})
 
         from .feature_extractor import FeatureEdgeExtractor
@@ -2892,8 +2925,9 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def export_candidate_zip(pid: str, cid: str):
+    def export_candidate_zip(pid: str, cid: str) -> Response:
         with store.connect() as c:
             store.project(c, pid)
             kinds, docs = candidate_documents(c, pid, cid)
@@ -2929,9 +2963,11 @@ def create_app(
         )
 
     @app.get(
-        "/api/v1/projects/{pid}/metrology/certificate", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/metrology/certificate",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def get_metrology_certificate(pid: str):
+    def get_metrology_certificate(pid: str) -> Response:
         with store.connect() as c:
             store.project(c, pid)
             cad_row = c.execute(
@@ -2968,9 +3004,11 @@ def create_app(
         )
 
     @app.get(
-        "/api/v1/projects/{pid}/metrology/gdt-report", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/metrology/gdt-report",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def get_gdt_report(pid: str):
+    def get_gdt_report(pid: str) -> Response:
         with store.connect() as c:
             store.project(c, pid)
             cad_row = c.execute(
@@ -3037,8 +3075,12 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.post("/api/v1/projects/{pid}/cad/autotune", dependencies=[Depends(auth)])
-    def autotune_cad_parameters(pid: str, body: dict):
+    @app.post(
+        "/api/v1/projects/{pid}/cad/autotune",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def autotune_cad_parameters(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         if set(body) != {"candidate_id", "expected_revision"}:
             raise HTTPException(422, detail={"code": "AUTOTUNE_REQUEST_INVALID"})
         candidate_id = body.get("candidate_id")
@@ -3097,9 +3139,13 @@ def create_app(
         }
 
     @app.post(
-        "/api/v1/projects/{pid}/cad/symmetry-detect", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/cad/symmetry-detect",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def detect_symmetry_api(pid: str, body: dict | None = None):
+    def detect_symmetry_api(
+        pid: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         b = body or {}
         tol = float(b.get("tolerance_mm", 0.5))
         with store.connect() as c:
@@ -3182,8 +3228,14 @@ def create_app(
             "cadquery_script": cq_script,
         }
 
-    @app.post("/api/v1/projects/{pid}/cad/section-slice", dependencies=[Depends(auth)])
-    def section_slice_api(pid: str, body: dict | None = None):
+    @app.post(
+        "/api/v1/projects/{pid}/cad/section-slice",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def section_slice_api(
+        pid: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         b = body or {}
         normal = b.get("normal", [0.0, 0.0, 1.0])
         offset_d = float(b.get("offset_d", 0.0))
@@ -3220,10 +3272,14 @@ def create_app(
             "obj",
         ):
             mesh_path = store.path(pid, asset_row["relative_path"])
-            mesh = trimesh.load(mesh_path)
+            mesh = trimesh.load(mesh_path, force="mesh")
+            if not isinstance(mesh, trimesh.Trimesh):
+                raise HTTPException(
+                    422, detail={"code": "TRIANGLE_MESH_MISSING_FOR_SECTION"}
+                )
             scale = float(asset_row["scale"] or 1.0)
             if scale != 1.0:
-                mesh.apply_scale(scale)
+                mesh.apply_scale(scale)  # type: ignore[no-untyped-call]
         else:
             raise HTTPException(
                 404, detail={"code": "TRIANGLE_MESH_MISSING_FOR_SECTION"}
@@ -3262,14 +3318,22 @@ def create_app(
 
     install_routes(app, store, auth)
 
-    @app.post("/api/v1/ai/interpret", dependencies=[Depends(auth)])
-    def ai_interpret(body: AiInterpretRequest):
+    @app.post(
+        "/api/v1/ai/interpret", dependencies=[Depends(auth)], response_model=None
+    )
+    def ai_interpret(body: AiInterpretRequest) -> dict[str, Any]:
         from .model_manager import IntentInterpreter
 
         return IntentInterpreter.interpret(body.text)
 
-    @app.post("/api/v1/projects/{pid}/ai/hypotheses", dependencies=[Depends(auth)])
-    def ai_hypotheses(pid: str, body: AiHypothesesRequest):
+    @app.post(
+        "/api/v1/projects/{pid}/ai/hypotheses",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def ai_hypotheses(
+        pid: str, body: AiHypothesesRequest
+    ) -> list[dict[str, Any]]:
         from .model_manager import HypothesisGenerator
 
         with store.connect() as c:
@@ -3296,14 +3360,20 @@ def create_app(
                     obs.append(observation)
             return HypothesisGenerator.generate_hypotheses(obs)
 
-    @app.post("/api/v1/ai/repair", dependencies=[Depends(auth)])
-    def ai_repair(body: AiRepairRequest):
+    @app.post(
+        "/api/v1/ai/repair", dependencies=[Depends(auth)], response_model=None
+    )
+    def ai_repair(body: AiRepairRequest) -> dict[str, Any]:
         from .model_manager import RepairLoop
 
         return RepairLoop.repair_parameters(body.family, body.parameters)
 
-    @app.post("/api/v1/projects/{pid}/ai/copilot-tune", dependencies=[Depends(auth)])
-    def ai_copilot_tune(pid: str, body: AiCopilotRequest):
+    @app.post(
+        "/api/v1/projects/{pid}/ai/copilot-tune",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def ai_copilot_tune(pid: str, body: AiCopilotRequest) -> dict[str, Any]:
         from .cad_copilot import CadCopilot
         from .candidate_change import CandidateChangeService
 
@@ -3409,16 +3479,14 @@ def create_app(
             body.get("expected_revision"), body.get("feature_id"),
             body.get("parameter"), body.get("value"),
         )
-        try:
-            numeric_value = float(value)
-        except (TypeError, ValueError, OverflowError):
-            numeric_value = float("nan")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise HTTPException(422, detail={"code": "PARAMETER_CHANGE_INVALID"})
+        numeric_value = float(value)
         if (
             not isinstance(revision, int) or isinstance(revision, bool) or revision < 0
             or not isinstance(feature_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", feature_id)
             or not isinstance(parameter, str)
             or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", parameter)
-            or isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(numeric_value) or numeric_value <= 0 or numeric_value > 5000
         ):
             raise HTTPException(422, detail={"code": "PARAMETER_CHANGE_INVALID"})
