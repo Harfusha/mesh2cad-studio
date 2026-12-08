@@ -2002,6 +2002,17 @@ On local `master` after `d937963`, `scripts/compare_qef_vtk_same_field.py` recei
 
 This is static typing verification only.
 
+## Fandisk topology checker added to strict mypy — 2026-12-08
+
+On local `master` after `1f74ad8`, `scripts/check_qef_fandisk_topology.py` received generic JSON result types, a checked mesh cast at the forced-mesh load boundary, and typed wrappers around the optional native QEF hooks. Hook save/restore behavior and report generation remain unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/check_qef_fandisk_topology.py`: passed.
+- Exact CI Mypy command: passed **232 source files**, up from 231.
+- `uv run --locked --no-sync ruff check scripts/check_qef_fandisk_topology.py`: passed.
+- Checker was not run; no Fandisk timing or topology report is claimed.
+
+This verifies static typing only.
+
 ## General reconstruction added to strict mypy — 2026-12-08 — `d7f55fb`
 
 On source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` (Windows, Python 3.11), `general_reconstruction.py` now has a dedicated strict mypy check in non-browser CI. Dynamic trimesh/CadQuery boundaries and reconstruction callbacks are typed, with runtime guards only where optional checkpoint values require safe narrowing. Geometry and export algorithms remain unchanged. The first focused run exposed an uninitialized per-run planar-patch cache; it was initialized before either fresh-input or checkpoint processing, then the suite was rerun on this source revision.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
 import trimesh
@@ -13,7 +14,7 @@ from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.adaptive.backends import surface_backends
 
 
-def topology(mesh: trimesh.Trimesh) -> dict:
+def topology(mesh: trimesh.Trimesh) -> dict[str, int | bool]:
     edges = np.sort(np.asarray(mesh.edges), axis=1)
     _, counts = np.unique(edges, axis=0, return_counts=True)
     return {
@@ -35,7 +36,10 @@ def main() -> None:
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     fixture = root / "fixtures/real_scans/fandisk.ply"
-    mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     points = np.asarray(mesh.vertices, dtype=np.float64)
     normals = np.asarray(mesh.vertex_normals, dtype=np.float64)
     names = (
@@ -43,11 +47,13 @@ def main() -> None:
         "qef_cell_grouped_rust",
         "qef_dual_contouring_faces_rust",
     )
-    originals = {name: getattr(surface_backends, name) for name in names}
-    calls = {name: 0 for name in names}
+    originals: dict[str, Callable[..., Any]] = {
+        name: getattr(surface_backends, name) for name in names
+    }
+    calls: dict[str, int] = {name: 0 for name in names}
 
-    def wrapper(name):
-        def call(*args, **kwargs):
+    def wrapper(name: str) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
             result = originals[name](*args, **kwargs)
             assert result is not None
             calls[name] += 1
@@ -55,7 +61,7 @@ def main() -> None:
 
         return call
 
-    output = {}
+    output: dict[str, dict[str, int | bool]] = {}
     try:
         for resolution in (16, 32, 48, 64):
             for name in names:
