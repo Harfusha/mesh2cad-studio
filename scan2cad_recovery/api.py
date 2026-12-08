@@ -335,8 +335,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/derived-source",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def derive_candidate_source(pid: str, candidate_id: str, body: dict):
+    def derive_candidate_source(
+        pid: str, candidate_id: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
         from .services.candidate_source_service import candidate_to_scan
 
         return candidate_to_scan(
@@ -344,7 +347,9 @@ def create_app(
         )
 
     @app.get(
-        "/api/v1/projects/{pid}/assets/{aid}/preview", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/assets/{aid}/preview",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
     def scan_viewer_preview(
         pid: str,
@@ -352,7 +357,7 @@ def create_app(
         max_points: int = Query(default=2500, ge=100, le=500000),
         scan_frame: bool = False,
         mesh_faces: int = 0,
-    ):
+    ) -> dict[str, Any]:
         """Server-bounded viewer sample; never claims measurement completeness."""
         # This route is also called directly from Quest overlay/workspace code,
         # so use an actual integer default instead of a FastAPI Query object.
@@ -446,13 +451,15 @@ def create_app(
         }
 
     @app.get(
-        "/api/v1/projects/{pid}/quest/source-preview", dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/quest/source-preview",
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
     def quest_source_preview(
         pid: str,
         asset_id: str,
         max_points: int = Query(default=3500, ge=100, le=500000),
-    ):
+    ) -> dict[str, Any]:
         """Bounded, read-only calibrated scan overlay for the PCVR companion.
 
         Flattened mm coordinates avoid Unity JsonUtility nested-array parsing.
