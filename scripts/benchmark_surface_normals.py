@@ -8,13 +8,14 @@ import platform
 import statistics
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-import scipy
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import minimum_spanning_tree
-from scipy.spatial import cKDTree
+import scipy  # type: ignore[import-untyped]
+from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+from scipy.sparse.csgraph import minimum_spanning_tree  # type: ignore[import-untyped]
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -71,9 +72,11 @@ def reference(pts: np.ndarray, k: int = 12) -> np.ndarray:
     return normals
 
 
-def timed(operation, runs: int) -> tuple[np.ndarray, list[float]]:
+def timed(
+    operation: Callable[[], np.ndarray], runs: int
+) -> tuple[np.ndarray, list[float]]:
     result = operation()
-    samples = []
+    samples: list[float] = []
     for _ in range(runs):
         started = time.perf_counter()
         result = operation()
@@ -81,9 +84,9 @@ def timed(operation, runs: int) -> tuple[np.ndarray, list[float]]:
     return result, samples
 
 
-def benchmark(sizes: list[int], runs: int) -> dict:
+def benchmark(sizes: list[int], runs: int) -> dict[str, object]:
     rng = np.random.default_rng(9201)
-    records = []
+    records: list[dict[str, object]] = []
     for size in sizes:
         points = rng.normal(size=(size, 3))
         points /= np.linalg.norm(points, axis=1)[:, None]
