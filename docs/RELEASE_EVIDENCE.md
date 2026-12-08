@@ -3410,3 +3410,11 @@ In the master worktree at baseline `262e748`, the standalone clip screen gained 
 - `MYPYPATH=scripts uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_photo_projection_clip_rust.py`: passed; Ruff, byte-compilation, CI contract and `git diff --check` passed.
 - `uv run --locked python scripts/benchmark_photo_projection_clip_rust.py --dll crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll --repeats 3`: **12,000 faces**, exact projection result parity. Python clip median **1.743016 s**, Rust clip median **1.428312 s**, ratio **1.2203×**; three paired ratios were 1.3370×, 1.2589× and 1.2203×. DLL SHA-256 `ab5f1421e04aed79599be1b15bfbf49ee545bb4cdac3b1e398308e8b110a9ab9`.
 - One Windows/Python host and one synthetic scene do not prove general photo workflow or headset performance. No product implementation or additional Rust port was made; hosted CI was not run because private Actions quota is exhausted.
+
+## Photo depth-tie screen strict typing and parity — 2026-12-08 — base `f1fadf8`
+
+In the master worktree at baseline `f1fadf8`, the NumPy/Rust depth-tie benchmark gained strict annotations and its own non-browser CI gate. Rust-library discovery and temporary classifier substitutions are scoped so exceptions restore the original module state.
+
+- `MYPYPATH=scripts uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_photo_projection_depth_ties_rust.py`: passed; Ruff, byte-compilation, CI contract and `git diff --check` passed.
+- `uv run --locked python scripts/benchmark_photo_projection_depth_ties_rust.py --dll crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll --repeats 3`: **12,000 faces**, exact projection parity. NumPy median **69.544 ms**, Rust median **58.733 ms**, ratio **1.184×**; paired ratios 1.112×, 1.213× and 1.093×. Mask SHA-256 `828bc9469ffcf3bd4cc6dd8c1fe586e4d1dc74859e04d85e3fbe04bd9cb7647f`; DLL SHA-256 `ab5f1421e04aed79599be1b15bfbf49ee545bb4cdac3b1e398308e8b110a9ab9`.
+- This single host and synthetic scene do not establish device performance or a general workflow win. No production rewrite or extra Rust port followed; hosted CI was not run due exhausted private Actions quota.

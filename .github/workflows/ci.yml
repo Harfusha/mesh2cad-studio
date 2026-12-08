@@ -102,6 +102,11 @@ jobs:
         env:
           MYPYPATH: scripts
         run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_photo_projection_clip_rust.py
+      - name: Check strict photo depth ties screen types
+        if: matrix.suite == 'non-browser'
+        env:
+          MYPYPATH: scripts
+        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_photo_projection_depth_ties_rust.py
       - name: Check strict array hash snapshot types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict --explicit-package-bases scripts/check_array_hash_snapshot.py
