@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path)
     parser.add_argument("--browser-executable", type=Path)
@@ -580,9 +580,9 @@ sampled, sample_meta = _balanced_multiscan_points([{'points': source}] * 7, [np.
 if len(sampled) != 10 or sum(sample_meta['sampled_point_counts']) != 10: raise RuntimeError('Installed multiscan point limit failed')
 print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_preview.__file__, 'transition_module': geometric_evidence.__file__, 'signatures_module': mesh_components.__file__, 'signature_components': count, 'euler_batch_calls': len(batch_calls), 'euler_native_faces': euler_native_calls, 'boundary_search_calls': len(search_calls), 'boundary_native_edges': boundary_native_calls, 'full_boundary_calls': full_boundary_calls, 'large_unsigned_boundary_parity': True, 'split_edge_rejected': True, 'transition_faces': len(mesh.faces), 'transition_adjacencies': len(mesh.face_adjacency), 'transition_pair_calls': len(calls), 'transition_average_calls': len(average_calls), 'transition_native_weighted_groups': native_weighted_calls, 'transition_parity': True, 'rounded_fillets': len(new[0]), 'contact_index_calls': len(contact_calls), 'open_components': 2, 'invalid_index_rejected': True, 'cad_faces': len(faces), 'cad_binding_parity': True, 'early_face_limit': True}))
 """
-    with tempfile.TemporaryDirectory(prefix="scan2cad-installed-candidate-") as temp:
-        temp = Path(temp)
-        environment = temp / "venv"
+    with tempfile.TemporaryDirectory(prefix="scan2cad-installed-candidate-") as temp_dir:
+        temp_path = Path(temp_dir)
+        environment = temp_path / "venv"
         subprocess.run(
             [sys.executable, "-m", "venv", "--without-pip", str(environment)],
             check=True,
@@ -607,7 +607,7 @@ print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_p
             f"import os,sys; os.environ['CUDA_VISIBLE_DEVICES']='-1'; sys.path.append({ascii(dependency_path)})\n",
             encoding="ascii",
         )
-        workspace = temp / "workspace"
+        workspace = temp_path / "workspace"
         workspace.mkdir()
         shutil.copy2(root / "fixtures/real_scans/bunny.ply", workspace / "bunny.ply")
         shutil.copy2(root / "fixtures/real_scans/cycloidal.ply", workspace / "cycloidal.ply")
@@ -617,10 +617,12 @@ print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_p
         import trimesh
 
         sys.path.insert(0, str(root / "tests"))
-        from test_general_primitive_evidence import _extruded_rounded_profile
+        from test_general_primitive_evidence import _extruded_rounded_profile  # type: ignore[import-not-found]  # tests/ was added to sys.path above
 
         part = _extruded_rounded_profile(groove=False)
         rounded = trimesh.util.concatenate([part.copy().apply_translation((i * 100, 0, 0)) for i in range(65)])
+        if not isinstance(rounded, trimesh.Trimesh):
+            raise TypeError("Primitive evidence fixture did not produce a triangle mesh")
         np.savez(workspace / "transition.npz", vertices=rounded.vertices, faces=rounded.faces)
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
@@ -630,7 +632,7 @@ print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_p
         for mode in ("fallback", "rust"):
             run = subprocess.run(
                 [str(python), "-c", code, mode, str(workspace)],
-                cwd=temp,
+                cwd=temp_path,
                 env=env,
                 check=False,
                 capture_output=True,
@@ -686,7 +688,7 @@ print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_p
             }
         http_run = subprocess.run(
             [str(python), "-c", http_code, str(workspace)],
-            cwd=temp,
+            cwd=temp_path,
             env=env,
             check=False,
             capture_output=True,
@@ -701,7 +703,7 @@ print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_p
             raise RuntimeError("HTTP module did not load from isolated installation")
         topology_run = subprocess.run(
             [str(python), "-c", topology_code, str(workspace / "transition.npz")],
-            cwd=temp,
+            cwd=temp_path,
             env={**env, "CUDA_VISIBLE_DEVICES": "-1"},
             check=False,
             capture_output=True,
@@ -737,7 +739,7 @@ print(json.dumps({'module': smart_cad_engine.__file__, 'viewer_module': viewer_p
                     if args.browser_closed_build
                     else "preview",
                 ],
-                cwd=temp,
+                cwd=temp_path,
                 env=env,
                 check=False,
                 capture_output=True,
