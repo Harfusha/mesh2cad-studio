@@ -11,7 +11,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Any, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 import numpy as np
 import torch
 
@@ -74,16 +74,16 @@ def _checkpoint_unpack(value: Any, arrays: dict[str, np.ndarray]) -> Any:
 
 try:
     import cadquery as cq
-    from OCP.BRepBuilderAPI import (
+    from OCP.BRepBuilderAPI import (  # type: ignore[import-untyped]
         BRepBuilderAPI_MakePolygon,
         BRepBuilderAPI_MakeFace,
         BRepBuilderAPI_Sewing,
         BRepBuilderAPI_MakeSolid,
     )
-    from OCP.BRepCheck import BRepCheck_Analyzer
-    from OCP.STEPControl import STEPControl_Writer, STEPControl_AsIs
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.StlAPI import StlAPI_Writer
+    from OCP.BRepCheck import BRepCheck_Analyzer  # type: ignore[import-untyped]
+    from OCP.STEPControl import STEPControl_Writer, STEPControl_AsIs  # type: ignore[import-untyped]
+    from OCP.IFSelect import IFSelect_RetDone  # type: ignore[import-untyped]
+    from OCP.StlAPI import StlAPI_Writer  # type: ignore[import-untyped]
 
     HAS_OCP = True
 except ImportError:
@@ -102,7 +102,13 @@ def sample_analysis_points(
     return points[rng.choice(len(points), max_points, replace=False)]
 
 
-def _prepare_with_adaptive_detail(vertices, faces, *, prepare, before_quadric=None):
+def _prepare_with_adaptive_detail(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    *,
+    prepare: Callable[..., dict[str, Any]],
+    before_quadric: Callable[[], None] | None = None,
+) -> dict[str, Any]:
     """Increase detail, then try one topology-aware CPU reduction when clustering fails."""
     from .mesh_quality_budget import FaceBudgetExhausted, prepare_with_adaptive_face_budget
     from .reconstruction.errors import GeneralReconstructionError
@@ -142,14 +148,14 @@ def _prepare_with_adaptive_detail(vertices, faces, *, prepare, before_quadric=No
         return reduced
 
 
-def _count_unique_faces(shape) -> int:
-    from OCP.TopAbs import TopAbs_FACE
-    from OCP.TopExp import TopExp
-    from OCP.TopTools import TopTools_IndexedMapOfShape
+def _count_unique_faces(shape: Any) -> int:
+    from OCP.TopAbs import TopAbs_FACE  # type: ignore[import-untyped]
+    from OCP.TopExp import TopExp  # type: ignore[import-untyped]
+    from OCP.TopTools import TopTools_IndexedMapOfShape  # type: ignore[import-untyped]
 
     faces = TopTools_IndexedMapOfShape()
     TopExp.MapShapes_s(shape.wrapped, TopAbs_FACE, faces)
-    return faces.Extent()
+    return int(faces.Extent())
 
 
 def validate_step_roundtrip(path: Path) -> bool:
@@ -157,7 +163,7 @@ def validate_step_roundtrip(path: Path) -> bool:
     if not HAS_OCP or not path.is_file() or path.stat().st_size == 0:
         return False
     try:
-        shape = cq.importers.importStep(str(path)).val()
+        shape = cast(Any, cq.importers.importStep(str(path)).val())
         solids = shape.Solids()
         if not shape.isValid() or not solids:
             return False
@@ -172,15 +178,17 @@ def validate_step_roundtrip(path: Path) -> bool:
         return False
 
 
-def _closed_solid_compound(sewed_shape, expected_count: int):
+def _closed_solid_compound(
+    sewed_shape: Any, expected_count: int
+) -> tuple[Any, int] | None:
     """Convert every checked closed shell to a solid without dropping siblings."""
     if not HAS_OCP or expected_count < 1:
         return None
-    from OCP.BRep import BRep_Builder
+    from OCP.BRep import BRep_Builder  # type: ignore[import-untyped]
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.TopAbs import TopAbs_SHELL
     from OCP.TopExp import TopExp_Explorer
-    from OCP.TopoDS import TopoDS, TopoDS_Compound
+    from OCP.TopoDS import TopoDS, TopoDS_Compound  # type: ignore[import-untyped]
 
     explorer = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
     solids = []
@@ -211,7 +219,7 @@ def _closed_solid_compound(sewed_shape, expected_count: int):
 
 
 def _wait_for_smart_worker(
-    process: subprocess.Popen,
+    process: subprocess.Popen[bytes],
     control_callback: Callable[[], None] | None,
 ) -> int:
     if control_callback is None:
@@ -233,7 +241,9 @@ def _smart_solid_file_status(path: Path) -> bool:
     return True
 
 
-def _write_smart_solid_publish_journal(path: Path, journal: dict) -> None:
+def _write_smart_solid_publish_journal(
+    path: Path, journal: dict[str, Any]
+) -> None:
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
     )
@@ -250,7 +260,7 @@ def _write_smart_solid_publish_journal(path: Path, journal: dict) -> None:
 
 def _read_smart_solid_publish_journal(
     path: Path, step_path: Path, stl_path: Path
-) -> dict:
+) -> dict[str, Any]:
     try:
         if not stat.S_ISREG(path.lstat().st_mode):
             raise ValueError("journal is not a regular file")
@@ -324,7 +334,7 @@ def _recover_smart_solid_publication(
         journal["state"] = "recovering"
         _write_smart_solid_publish_journal(journal_path, journal)
 
-    actions = []
+    actions: list[tuple[Path | None, Path]] = []
     for target, backup, entry in zip(targets, backups, journal["targets"]):
         backup_exists = _smart_solid_file_status(backup)
         target_exists = _smart_solid_file_status(target)
@@ -341,14 +351,14 @@ def _recover_smart_solid_publication(
             actions.append((None, target))
 
     recovery_errors = []
-    for backup, target in actions:
+    for backup_path, target in actions:
         try:
-            if backup is None:
+            if backup_path is None:
                 target.unlink(missing_ok=True)
             else:
-                os.replace(backup, target)
+                os.replace(backup_path, target)
         except OSError:
-            recovery_errors.append(str(backup or target))
+            recovery_errors.append(str(backup_path or target))
 
     if recovery_errors:
         raise RuntimeError(
@@ -376,12 +386,12 @@ def _recover_pending_smart_solid_publications(
 def _run_smart_solid_worker(
     vertices: np.ndarray,
     faces: np.ndarray,
-    topology: dict,
+    topology: dict[str, Any],
     step_path: Path,
     stl_path: Path,
     *,
     control_callback: Callable[[], None] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Build and export the OCP solid outside the request-serving process."""
     from .job_objects import JobObjectGuard
 
@@ -430,6 +440,8 @@ def _run_smart_solid_worker(
                 process.kill()
                 process.wait()
                 raise RuntimeError("SMART_SOLID_WORKER_PROCESS_GUARD_FAILED")
+            if process.stdin is None:
+                raise RuntimeError("SMART_SOLID_WORKER_STDIN_UNAVAILABLE")
             process.stdin.write(b"GO\n")
             process.stdin.flush()
             process.stdin.close()
@@ -466,7 +478,7 @@ def _run_smart_solid_worker(
             )
             transaction = uuid.uuid4().hex
             journal_path = step_path.parent / f".{step_path.name}.smart-solid-publish-{transaction}.json"
-            journal = {
+            journal: dict[str, Any] = {
                 "version": 1,
                 "transaction": transaction,
                 "state": "prepared",
@@ -530,6 +542,8 @@ def _run_isolated_step_validation(
     def invoke_control_callback() -> None:
         nonlocal callback_failure
         try:
+            if control_callback is None:
+                raise RuntimeError("SMART_STEP_VALIDATION_CONTROL_UNAVAILABLE")
             control_callback()
         except Exception as exc:
             callback_failure = (exc, exc.__traceback__)
@@ -567,6 +581,8 @@ def _run_isolated_step_validation(
                     process.kill()
                     process.wait()
                     return False
+                if process.stdin is None:
+                    raise RuntimeError("SMART_STEP_VALIDATION_WORKER_STDIN_UNAVAILABLE")
                 process.stdin.write(b"GO\n")
                 process.stdin.flush()
                 process.stdin.close()
@@ -601,7 +617,9 @@ def _validated_volume_mm3(
     return float(volume_mm3)
 
 
-def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
+def mesh_surface_topology(
+    vertices: np.ndarray, faces: np.ndarray
+) -> dict[str, Any]:
     """Identify open or non-manifold boundaries before making a solid."""
     import trimesh
 
@@ -751,18 +769,16 @@ class SmartGPUEngine:
                     topology_probe = trimesh.load(
                         str(input_path), file_type=kind, process=True
                     )
-                    needs_open_surface_preflight = bool(
-                        hasattr(topology_probe, "faces")
-                        and len(topology_probe.faces) > 0
-                        and not topology_probe.is_watertight
-                    )
+                    if isinstance(topology_probe, trimesh.Trimesh):
+                        needs_open_surface_preflight = bool(
+                            len(topology_probe.faces) > 0
+                            and not topology_probe.is_watertight
+                        )
                 except Exception:
                     topology_probe = None
         if needs_open_surface_preflight:
-            from .general_reconstruction import (
-                prepare_open_surface_draft,
-                GeneralReconstructionError,
-            )
+            from .general_reconstruction import prepare_open_surface_draft
+            from .reconstruction.errors import GeneralReconstructionError
 
             try:
                 draft = prepare_open_surface_draft(
@@ -846,7 +862,7 @@ class SmartGPUEngine:
                         if topology_probe is not None
                         else trimesh.load(str(input_path), file_type=kind, process=True)
                     )
-                    if hasattr(tm, "faces") and len(tm.faces) > 0:
+                    if isinstance(tm, trimesh.Trimesh) and len(tm.faces) > 0:
                         mesh_vertices = (
                             np.asarray(tm.vertices, dtype=np.float64) * scale_mm
                         )
@@ -858,10 +874,8 @@ class SmartGPUEngine:
                         ) from exc
 
             if faces_to_sew is None or len(faces_to_sew) == 0:
-                from .general_reconstruction import (
-                    GeneralReconstructionError,
-                    reconstruct_arbitrary_scan,
-                )
+                from .general_reconstruction import reconstruct_arbitrary_scan
+                from .reconstruction.errors import GeneralReconstructionError
 
                 try:
                     point_cloud_candidate = reconstruct_arbitrary_scan(
@@ -945,6 +959,8 @@ class SmartGPUEngine:
             )
             gpu_pc = GPUPointCloud(analysis_points, device=self.device)
             normals, curvatures = gpu_pc.estimate_normals(k_neighbors=25)
+            if gpu_pc.normals is None or gpu_pc.curvatures is None:
+                raise RuntimeError("SMART_NORMAL_ESTIMATION_INCOMPLETE")
             save_checkpoint(
                 "point_cloud_analyzed",
                 {
@@ -1020,6 +1036,8 @@ class SmartGPUEngine:
             mesh_simplification = state["mesh_simplification"]
         else:
             report("mesh_prepared", "STARTED")
+            if mesh_vertices is None or faces_to_sew is None:
+                raise ValueError("CHECKPOINT_MESH_TOPOLOGY_MISSING")
             try:
                 prepared_mesh = _prepare_with_adaptive_detail(
                     mesh_vertices,
@@ -1091,6 +1109,10 @@ class SmartGPUEngine:
                 },
             )
 
+        normal_confidence = gpu_pc.normal_orientation_confidence
+        if normal_confidence is None:
+            raise RuntimeError("SMART_NORMAL_ORIENTATION_CONFIDENCE_UNAVAILABLE")
+
         # 6. GPU Real-time CMM Metrology Deviation Inspection.
         report("metrology_complete", "STARTED")
         metrology_report = self.metrology.compute_deviation(
@@ -1138,10 +1160,10 @@ class SmartGPUEngine:
                 "method": gpu_pc.normal_orientation,
                 "uncertainty": gpu_pc.normal_orientation_uncertainty,
                 "minimum_alignment_confidence": float(
-                    gpu_pc.normal_orientation_confidence.min().item()
+                    normal_confidence.min().item()
                 ),
                 "mean_alignment_confidence": float(
-                    gpu_pc.normal_orientation_confidence.mean().item()
+                    normal_confidence.mean().item()
                 ),
             },
             "family": "GENERAL_ARBITRARY",

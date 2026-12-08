@@ -2801,3 +2801,13 @@ On Windows/Python 3.11.9, the shared dirty `master` checkout at `a54a1ad` added 
 - `uv run --locked --no-sync ruff check scan2cad_recovery/smart_cad_engine.py tests/test_reconstruction_checkpoints.py`: **passed**. `git diff --check` on the two changed source/test files: **passed**.
 - CI still excludes `smart_cad_engine.py`; its remaining 45 errors prevent adding it to the strict gate. No full strict pass or hosted CI is claimed.
 - Retained test scratch `D:\CodexScratch\scan2cad-smart-checkpoint-a54a1ad`: **24 files / 1,031,064 bytes**. It was left untouched.
+## Smart engine strict CI gate on 2026-12-08 at `99b2fa4`
+
+On Windows/Python 3.11.9, `smart_cad_engine.py` was brought to strict Mypy with typed checkpoint, mesh, OCP worker, publication-journal and callback boundaries. Runtime checks now reject missing checkpoint topology, missing SMART normal data, missing worker stdin, and non-mesh trimesh load results before attribute use. The project CI strict step now includes this engine; `server.py` remains excluded because another owner has an uncommitted edit.
+
+- Focused `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery/smart_cad_engine.py`: **passed**, one source file.
+- The `Check strict Python types` step parsed from `.github/workflows/ci.yml` and executed locally with `uv run --locked --no-sync`: **Success: no issues found in 255 source files**. This verifies the CI strict command locally; hosted CI was not run.
+- Raw `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **4 errors in one file**, all in another owner's dirty `scan2cad_recovery/server.py`. The command includes that foreign edit; it is not a clean-tree package result.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_reconstruction_checkpoints.py tests/test_adaptive_checkpoint_resume.py tests/test_mesh_quality_budget.py tests/test_open_surface_draft.py tests/test_cpu_open_surface_checkpoints.py tests/test_smart_step_validation_worker.py tests/test_smart_step_validation_parity.py tests/test_smart_solid_worker.py --basetemp D:\CodexScratch\scan2cad-smart-engine-strict-99b2fa4-v2`: **80 passed**, one upstream Starlette/httpx deprecation warning, 88.24 s.
+- Ruff passed for the changed engine/test files; `git diff --check` passed for changed files.
+- Retained test scratch `D:\CodexScratch\scan2cad-smart-engine-strict-99b2fa4-v2`: **326 files / 10,848,172 bytes**. It was left untouched.
