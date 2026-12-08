@@ -11,7 +11,9 @@ import numpy as np
 from scan2cad_recovery.rust_geometry import qef_edge_cell_groups_rust
 
 
-def python_reference(coords: np.ndarray, axes: np.ndarray, resolution: int):
+def python_reference(
+    coords: np.ndarray, axes: np.ndarray, resolution: int
+) -> dict[int, list[int]]:
     cells: dict[int, list[int]] = {}
     width = resolution - 1
     for edge_id, (axis, coord) in enumerate(zip(axes, coords)):
@@ -29,7 +31,9 @@ def python_reference(coords: np.ndarray, axes: np.ndarray, resolution: int):
     return cells
 
 
-def numpy_grouping(coords: np.ndarray, axes: np.ndarray, resolution: int):
+def numpy_grouping(
+    coords: np.ndarray, axes: np.ndarray, resolution: int
+) -> dict[int, list[int]]:
     width = resolution - 1
     offsets = np.zeros((3, 4, 3), dtype=np.int64)
     for axis in range(3):
@@ -60,7 +64,9 @@ def numpy_grouping(coords: np.ndarray, axes: np.ndarray, resolution: int):
     return grouped
 
 
-def rust_grouping(coords: np.ndarray, axes: np.ndarray, resolution: int):
+def rust_grouping(
+    coords: np.ndarray, axes: np.ndarray, resolution: int
+) -> dict[int, list[int]] | None:
     result = qef_edge_cell_groups_rust(coords, axes, resolution)
     if result is None:
         return None
@@ -84,7 +90,11 @@ def main() -> None:
     native = rust_grouping(coords, axes, resolution)
     if native is None or native != expected:
         raise AssertionError("Rust edge-to-cell groups differ or ABI is unavailable")
-    timings = {"python_reference": [], "numpy_grouping": [], "rust_ffi": []}
+    timings: dict[str, list[float]] = {
+        "python_reference": [],
+        "numpy_grouping": [],
+        "rust_ffi": [],
+    }
     for _ in range(9):
         for name, function in (
             ("python_reference", python_reference),

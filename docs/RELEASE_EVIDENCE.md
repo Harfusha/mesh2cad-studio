@@ -2022,6 +2022,25 @@ On local `master` after `436b383`, `scripts/benchmark_qef_concurrency.py` receiv
 - `uv run --locked --no-sync ruff check scripts/benchmark_qef_concurrency.py`: passed.
 - No concurrency timing or performance claim is made.
 
+## QEF edge-grouping benchmark added to strict mypy — 2026-12-08
+
+On local `master` after `9ffae20`, `scripts/benchmark_qef_edge_grouping.py` now strictly types its Python reference, vectorized NumPy and Rust FFI results plus timing samples. Correctness assertions and benchmark workloads are unchanged.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/benchmark_qef_edge_grouping.py`: passed.
+- Exact CI Mypy command: passed **235 source files**, up from 234.
+- `uv run --locked --no-sync ruff check scripts/benchmark_qef_edge_grouping.py`: passed.
+- The benchmark was run on the shared Windows host; output below is one-process microbenchmark evidence, not full workflow or physical-scan evidence.
+
+Measured on the shared Windows host in the locked Python 3.11 environment. The deterministic synthetic input used **15,720** sign-changing edges, yielding **25,751** groups and **59,070** cell assignments. All three methods produced identical groups.
+
+| Method | Median | p95 |
+|---|---:|---:|
+| Python reference | 45.2146 ms | 51.1821 ms |
+| NumPy grouping | 42.5965 ms | 49.9231 ms |
+| Rust FFI | 21.0034 ms | 32.0327 ms |
+
+Rust FFI was **2.153×** faster than the Python reference for this kernel. Nine samples per method ran in one process. This does not measure application workflow latency, scanning, or physical accuracy; no broader Rust port is justified by this isolated result alone.
+
 ## Fandisk saddle-face inspector added to strict mypy — 2026-12-08
 
 On local `master` after `a7aacba`, `scripts/inspect_qef_saddle_faces.py` received strict types for captured arrays, native hook wrappers, and the loaded triangle mesh. The script's deliberate replacement of the QEF hook and `trimesh.Trimesh` constructor is now performed through `setattr` and restored in `finally`; an explicit list guard narrows serialized crossing records before `len`.
