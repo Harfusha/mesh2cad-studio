@@ -8,38 +8,46 @@ import runpy
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable
 
 import cv2
 import numpy as np
-import scipy.optimize
-from scipy.optimize._numdiff import approx_derivative
-import scipy.sparse
+import scipy.optimize  # type: ignore[import-untyped]  # SciPy's optimizer stubs are unavailable.
+from scipy.optimize._numdiff import approx_derivative  # type: ignore[import-untyped]  # SciPy's optimizer stubs are unavailable.
+import scipy.sparse  # type: ignore[import-untyped]
 
-from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryEngine
+from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryEngine, PhotogrammetryResult
 
 
 def main() -> None:
     images, matrix = runpy.run_path("tests/test_w2_reconstruction_algorithms.py")["_render_textured_plane_views"]()
     original = scipy.optimize.least_squares
-    timings = {"dense": [], "sparse": [], "grouped_dense": [], "grouped_hand": [], "production": []}
-    outputs = {}
-    work = {name: [] for name in timings}
-    jacobian_checks = []
+    timings: dict[str, list[float]] = {"dense": [], "sparse": [], "grouped_dense": [], "grouped_hand": [], "production": []}
+    outputs: dict[str, PhotogrammetryResult] = {}
+    work: dict[str, list[dict[str, Any]]] = {name: [] for name in timings}
+    jacobian_checks: list[dict[str, int]] = []
 
-    def run(mode):
+    def run(mode: str) -> tuple[float, PhotogrammetryResult]:
         cv2.setRNGSeed(20261203)
         engine = PhotogrammetryEngine()
         engine._ensure_detectors()
+        if engine._sift is None:
+            raise RuntimeError("SIFT detector unavailable")
         assert engine._sift.getNFeatures() == 2000
 
-        def observed(fun, x0, *args, **kwargs):
+        def observed(
+            fun: Callable[[np.ndarray], np.ndarray],
+            x0: np.ndarray,
+            *args: Any,
+            **kwargs: Any,
+        ) -> Any:
             closure = inspect.getclosurevars(fun).nonlocals
             obs_v, obs_l = closure["obs_v"], closure["obs_l"]
             n_free, slots = closure["n_free"], closure["v_to_slot"]
             production_jac = kwargs.pop("jac", None)
             calls = 0
 
-            def residual(value):
+            def residual(value: np.ndarray) -> np.ndarray:
                 nonlocal calls
                 calls += 1
                 return fun(value)
@@ -71,7 +79,7 @@ def main() -> None:
                     point_columns = n_free * 6 + obs_l.astype(np.int64) * 3
                     observation_rows = np.arange(len(obs_v), dtype=np.int64)
 
-                    def jacobian(x):
+                    def jacobian(x: np.ndarray) -> np.ndarray:
                         base = residual(x)
                         step = np.sqrt(np.finfo(np.float64).eps) * np.where(x >= 0, 1.0, -1.0) * np.maximum(1.0, np.abs(x))
                         jac = np.zeros((len(base), len(x)), dtype=np.float64)
@@ -109,13 +117,13 @@ def main() -> None:
                                "cost": float(result.cost), "status": result.status})
             return result
 
-        scipy.optimize.least_squares = observed
+        setattr(scipy.optimize, "least_squares", observed)
         try:
             start = time.perf_counter()
             result = engine.reconstruct_unposed_multiview(images, matrix, min_inliers=10)
             elapsed = (time.perf_counter() - start) * 1000
         finally:
-            scipy.optimize.least_squares = original
+            setattr(scipy.optimize, "least_squares", original)
         if not result.diagnostics.get("bundle_adjusted"):
             raise RuntimeError(f"bundle adjustment not reached: {result.diagnostics}")
         return elapsed, result
@@ -155,13 +163,21 @@ def main() -> None:
                    np.array_equal(a.r_mat, b.r_mat) and np.array_equal(a.t_vec, b.t_vec)
                    for a, b in zip(dense.camera_poses, hand.camera_poses, strict=True)
                ),
-               "grouped_hand_exact_confidence_parity": bool(np.array_equal(dense.confidence, hand.confidence)),
+               "grouped_hand_exact_confidence_parity": (
+                   dense.confidence is None and hand.confidence is None
+                   or dense.confidence is not None and hand.confidence is not None
+                   and bool(np.array_equal(dense.confidence, hand.confidence))
+               ),
                "production_max_abs_difference": float(np.max(np.abs(production_delta))),
                "production_exact_camera_parity": all(
                    np.array_equal(a.r_mat, b.r_mat) and np.array_equal(a.t_vec, b.t_vec)
                    for a, b in zip(dense.camera_poses, production.camera_poses, strict=True)
                ),
-               "production_exact_confidence_parity": bool(np.array_equal(dense.confidence, production.confidence)),
+               "production_exact_confidence_parity": (
+                   dense.confidence is None and production.confidence is None
+                   or dense.confidence is not None and production.confidence is not None
+                   and bool(np.array_equal(dense.confidence, production.confidence))
+               ),
                "jacobian_checks": jacobian_checks,
                "note": "Synthetic default-detector screen; sparse solver changes optimization trajectory."}
     Path("docs/superpowers/evidence/sfm-grouped-production-default-2026-12-01.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")

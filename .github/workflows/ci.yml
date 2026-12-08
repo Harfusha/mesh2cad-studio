@@ -70,6 +70,9 @@ jobs:
       - name: Check strict SfM observation-cache screen types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/screen_sfm_observation_cache.py
+      - name: Check strict sparse SfM screen types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/screen_sfm_sparse_jacobian.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
