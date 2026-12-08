@@ -2069,6 +2069,15 @@ All six failures were isolated and corrected in the follow-up working tree:
 
 The focused rerun `uv run --locked --no-sync pytest -q --no-testmon tests/test_dataset_registry.py::test_dataset_registry_class_coverage_is_explicit_and_fail_closed tests/test_multiscan_pgo.py::test_grouped_pose_graph_jacobian_matches_dense tests/test_transition_grouping_parity.py` passed **7/7**, and Ruff passed for the two changed test modules. The full suite has not yet been rerun after these corrections.
 
+## Non-browser suite rerun after regression corrections — 2026-12-08
+
+On the shared Windows/Python 3.11.9 checkout at source HEAD `a0e81a282f766cb2b39dcde1839aa28ab7b93efe`, the corrected dataset digest, PGO result unpacking and typed source-rewriter patterns were tested by the complete non-browser/non-distribution selection:
+
+- `uv run --locked --no-sync pytest -q -rs --no-testmon -m "not browser and not distribution" --basetemp D:\CodexScratch\scan2cad-nonbrowser-a0e81a2`: **3,633 passed, 61 skipped, 133 deselected**, 5 warnings, 47 subtests passed in **1,822.60 seconds**.
+- The run used the same 16 pre-existing dirty paths listed above. It is not a clean-checkout result.
+- Retained scratch `D:\CodexScratch\scan2cad-nonbrowser-a0e81a2`: **6,432 files / 1,524,509,284 bytes**. It was left untouched.
+- Skips were limited to missing candidate DLLs, unsupported symlink/POSIX-specific behavior. Distribution suite and hosted CI were not run.
+
 ## QEF worker benchmark added to strict mypy — 2026-12-08
 
 On local `master` after `eea3b47`, `scripts/benchmark_qef_grid_workers.py` received complete strict annotations and was added to the existing CI Mypy selection. SciPy's installed package has no type metadata, so its import is locally marked `import-untyped`; only the benchmark's deliberate dynamic KDTree subclass is ignored as `misc`. Geometry results are narrowed at the `trimesh.load(..., force="mesh")` boundary and runtime measurement logic is unchanged.
