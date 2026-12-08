@@ -9,14 +9,16 @@ import platform
 import statistics
 import time
 import tracemalloc
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 
 import scan2cad_recovery.viewer_preview as preview
 
 
-def previous_sampler():
+def previous_sampler() -> Callable[..., dict[str, Any]]:
     source = inspect.getsource(preview.sample_point_cloud_feature_aware)
     current = (
         "if n < 200_000:\n"
@@ -37,10 +39,10 @@ def previous_sampler():
     exec(
         compile(source.replace(current, previous), preview.__file__, "exec"), namespace
     )
-    return namespace["sample_point_cloud_feature_aware"]
+    return cast(Callable[..., dict[str, Any]], namespace["sample_point_cloud_feature_aware"])
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=9)
     parser.add_argument("--output", type=Path)
@@ -53,7 +55,7 @@ def main():
     cases = {}
     for n in (10_000, 100_000, 500_000, 1_000_000):
         points = generator.normal(size=(n, 3))
-        samples = [[], []]
+        samples: list[list[float]] = [[], []]
         expected = None
         for iteration in range(args.repeats):
             for mode in (0, 1) if iteration % 2 == 0 else (1, 0):
