@@ -2,20 +2,39 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import inspect
 import json
 import statistics
 import textwrap
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, TypeAlias, cast
 
 import numpy as np
 
 from scan2cad_recovery.adaptive import photogrammetry as module
 
+Bounds: TypeAlias = tuple[tuple[float, float, float], tuple[float, float, float]]
+ComputeVisualHull: TypeAlias = Callable[
+    [
+        module.PhotogrammetryEngine,
+        list[np.ndarray],
+        list[module.CameraParameters],
+        Bounds,
+        float,
+        int,
+    ],
+    np.ndarray,
+]
+
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="write the screen report to this path")
+    options = parser.parse_args()
     original = module.PhotogrammetryEngine.compute_visual_hull
     source = textwrap.dedent(inspect.getsource(original))
     old = """        proj, _ = cv2.projectPoints(
@@ -39,11 +58,11 @@ def main() -> None:
     namespace = dict(original.__globals__)
     namespace["_compute_visual_hull_cuda"] = lambda *args: None
     exec(source.replace(old, new), namespace)
-    candidate = namespace["compute_visual_hull"]
+    candidate = cast(ComputeVisualHull, namespace["compute_visual_hull"])
     rng = np.random.default_rng(42)
     masks = [(rng.random((128, 128)) > 0.15).astype(np.uint8) * 255 for _ in range(4)]
     engine = module.PhotogrammetryEngine()
-    timings = {}
+    timings: dict[str, dict[str, Any]] = {}
     original_cuda = module._compute_visual_hull_cuda
     try:
         module._compute_visual_hull_cuda = lambda *args: None
@@ -58,15 +77,14 @@ def main() -> None:
                 )
                 for offset in (-8.0, -2.0, 3.0, 9.0)
             ]
-            args = (masks, cameras, ((-60, -60, -60), (60, 60, 60)))
-            kwargs = {"voxel_resolution_mm": 2.0, "max_grid_voxels": 400_000}
-            expected = original(engine, *args, **kwargs)
-            samples = {"original": [], "candidate": []}
+            bounds: Bounds = ((-60, -60, -60), (60, 60, 60))
+            expected = original(engine, masks, cameras, bounds, 2.0, 400_000)
+            samples: dict[str, list[float]] = {"original": [], "candidate": []}
             for i in range(5):
                 order = (("original", original), ("candidate", candidate))
                 for label, func in order if i % 2 == 0 else reversed(order):
                     start = time.perf_counter()
-                    actual = func(engine, *args, **kwargs)
+                    actual = func(engine, masks, cameras, bounds, 2.0, 400_000)
                     samples[label].append((time.perf_counter() - start) * 1000)
                     assert expected.tobytes() == actual.tobytes()
             timings[str(depth)] = {
@@ -84,10 +102,10 @@ def main() -> None:
         "workload": "four synthetic cameras, 226981 grid points, CPU fallback",
         "camera_depths": timings,
     }
-    Path(
-        "docs/superpowers/evidence/hull-front-projection-screen-2026-12-01.json"
-    ).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(result, indent=2))
+    output = json.dumps(result, indent=2)
+    if options.output is not None:
+        options.output.write_text(output + "\n", encoding="utf-8")
+    print(output)
 
 
 if __name__ == "__main__":
