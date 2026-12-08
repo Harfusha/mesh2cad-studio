@@ -10,11 +10,12 @@ import platform
 import statistics
 import time
 from pathlib import Path
+from typing import cast
 
 import numpy as np
-import scipy
+import scipy  # type: ignore[import-untyped]
 import trimesh
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 from scan2cad_recovery.multiscan_registration import MAX_REGISTRATION_POINTS
 
@@ -30,7 +31,7 @@ def main() -> None:
     args = parser.parse_args()
 
     fixture_bytes = args.fixture.read_bytes()
-    mesh = trimesh.load(args.fixture, process=False)
+    mesh = cast(trimesh.Trimesh, trimesh.load(args.fixture, process=False))
     points = np.asarray(mesh.vertices, dtype=np.float64)
     if not len(points):
         raise ValueError("empty benchmark fixture")
