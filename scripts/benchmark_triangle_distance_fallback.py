@@ -23,7 +23,7 @@ def main() -> None:
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     rng = np.random.default_rng(42)
-    output = {}
+    output: dict[str, object] = {}
     for size in (1_000, 50_000, 100_000):
         points = rng.normal(size=(size, 3))
         triangles = rng.normal(size=(size, 3, 3))
@@ -31,8 +31,8 @@ def main() -> None:
         points *= scale[:, None]
         triangles *= scale[:, None, None]
         triangles[:10, 1] = triangles[:10, 0]
-        timings = {"numpy": [], "rust": []}
-        reference = None
+        timings: dict[str, list[float]] = {"numpy": [], "rust": []}
+        reference: np.ndarray | None = None
         max_abs = 0.0
         for i in range(6):
             for mode in ("numpy", "rust") if i % 2 == 0 else ("rust", "numpy"):
@@ -53,6 +53,7 @@ def main() -> None:
                     )
                 if i:
                     timings[mode].append(elapsed)
+        assert reference is not None
         indices = np.linspace(0, size - 1, min(size, 500), dtype=int)
         scalar = np.array(
             [
