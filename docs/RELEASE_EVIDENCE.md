@@ -3278,6 +3278,13 @@ This working-tree slice adds `scripts/profile_rotational_mesh.py` to main strict
 - On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**301 source files**). `tests/test_scan_cleaning.py -k rotational`: **12 passed, 27 deselected**, one upstream warning.
 - The profile was not run because it writes over tracked `docs/superpowers/evidence/rotational-mesh-profile-2026-12-01.json`. Whole-scripts strict Mypy reports **798 errors in 68 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Full validation edge-count screen strict typing — 2026-12-08 — `50abd74`
+
+This working-tree slice adds `scripts/benchmark_validation_edge_end_to_end.py` to main strict Mypy. It narrows the fixture mesh and optional baseline payload, types sample maps and the native edge-counter callback.
+
+- On Windows/Python **3.11.9**, direct strict Mypy, Ruff, `py_compile` and the exact main Mypy command passed (**302 source files**). `tests/test_nonmanifold_diagnostics.py tests/test_candidate_validation_truth.py tests/test_geometry_evidence_validation.py`: **19 passed**, one upstream warning.
+- The benchmark was not run: its withdrawn candidate DLL is absent, and it writes dated evidence JSON. Whole-scripts strict Mypy reports **790 errors in 67 files** across 278 checked files; this script no longer reports an error. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

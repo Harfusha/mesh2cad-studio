@@ -10,6 +10,7 @@ import statistics
 import time
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import trimesh
@@ -44,7 +45,10 @@ def main() -> None:
     ]
     kernel.restype = ctypes.c_int
     fixture = root / "fixtures/real_scans/bunny.ply"
-    reference = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    reference = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     input_points = np.asarray(reference.vertices)[::70].copy()
     if args.subdivided:
         reference = reference.subdivide()
@@ -64,8 +68,8 @@ def main() -> None:
     geom_hash = compute_geometry_hash(mesh_for_hash)
     original = validation._mesh_edge_counts
     calls = 0
-    samples = {"numpy": [], "rust": []}
-    baseline = None
+    samples: dict[str, list[float]] = {"numpy": [], "rust": []}
+    baseline: dict[str, Any] | None = None
     try:
         for i in range(9):
             for mode in ("numpy", "rust") if i % 2 == 0 else ("rust", "numpy"):
@@ -80,7 +84,7 @@ def main() -> None:
                     geometry_ref=mesh,
                 )
 
-                def native(mesh):
+                def native(mesh: trimesh.Trimesh) -> tuple[int, int]:
                     nonlocal calls
                     if mesh.is_watertight:
                         return 0, 0
@@ -120,6 +124,8 @@ def main() -> None:
     finally:
         validation._mesh_edge_counts = original
     assert calls == 9
+    if baseline is None:
+        raise RuntimeError("Validation benchmark produced no result")
     report = {
         "dll_sha256": hashlib.sha256(dll.read_bytes()).hexdigest(),
         "validation_sha256": hashlib.sha256(

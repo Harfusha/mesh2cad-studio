@@ -44,6 +44,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Rotational mesh profile typing (`235e9c9`, working tree):** hlavní strict Mypy 301/301; rotational cleaning 12 passed. Broad `scripts/` dluh 798/68. Profil neběžel, protože přepisuje verzovaný evidence JSON. [Evidence](RELEASE_EVIDENCE.md#rotational-mesh-profile-screen-strict-typing--2026-12-08--235e9c9).
 
+**Full validation edge-count typing (`50abd74`, working tree):** hlavní strict Mypy 302/302; edge/candidate validation 19 passed. Broad `scripts/` dluh 790/67. Withdrawn-DLL benchmark neběžel: DLL chybí a screen zapisuje evidence. [Evidence](RELEASE_EVIDENCE.md#full-validation-edge-count-screen-strict-typing--2026-12-08--50abd74).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.
