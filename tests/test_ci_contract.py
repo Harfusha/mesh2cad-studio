@@ -96,6 +96,14 @@ def test_ci_strictly_typechecks_quest_json_response_benchmark():
     ) in ci_text
 
 
+def test_ci_strictly_typechecks_stereo_lr_backend_benchmark():
+    ci_text = CI_YML.read_text(encoding="utf-8")
+    assert (
+        "uv run --locked mypy --strict "
+        "scripts/benchmark_stereo_lr_backends.py"
+    ) in ci_text
+
+
 def test_ci_rust_check_runs_on_supported_platform():
     ci_text = CI_YML.read_text(encoding="utf-8")
     # For Windows Tauri desktop application, cargo check must run on windows-latest

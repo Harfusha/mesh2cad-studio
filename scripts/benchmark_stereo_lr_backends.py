@@ -9,7 +9,9 @@ import os
 import platform
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeAlias
 
 import numpy as np
 
@@ -17,8 +19,11 @@ from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.adaptive import photogrammetry
 from scan2cad_recovery.gpu_scheduler import GPUScheduler
 
+LRResult: TypeAlias = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+Backend: TypeAlias = Callable[[], LRResult]
 
-def numpy_reference(left: np.ndarray, right: np.ndarray) -> tuple[np.ndarray, ...]:
+
+def numpy_reference(left: np.ndarray, right: np.ndarray) -> LRResult:
     height, width = left.shape
     yy = np.broadcast_to(np.arange(height)[:, None], (height, width)).copy()
     xr = np.round(np.arange(width)[None, :] - left).astype(np.int32)
@@ -52,10 +57,9 @@ def run(output: Path | None) -> dict[str, object]:
             "crates/scan2cad-geometry-core/Cargo.toml"
         )
     rust_geometry._RUST_LIB = None
-    rust_geometry._STEREO_RUST_LIB = None
     rng = np.random.default_rng(77193)
-    results = []
-    cuda_device = None
+    results: list[dict[str, object]] = []
+    cuda_device: str | None = None
     with GPUScheduler().lease_vram(512, client="stereo-lr-benchmark") as backend:
         if backend == "cuda":
             import torch
@@ -65,7 +69,7 @@ def run(output: Path | None) -> dict[str, object]:
             left = rng.uniform(0.0, 63.0, (height, width)).astype(np.float32)
             right = rng.uniform(-1.0, 63.0, (height, width)).astype(np.float32)
 
-            def rust(values_left, values_right):
+            def rust(values_left: np.ndarray, values_right: np.ndarray) -> LRResult:
                 result = rust_geometry.stereo_lr_consistency_rust(
                     values_left,
                     values_right,
@@ -77,13 +81,13 @@ def run(output: Path | None) -> dict[str, object]:
                     raise RuntimeError("Rust stereo LR kernel unavailable")
                 return result
 
-            implementations = {
+            implementations: dict[str, Backend] = {
                 "numpy": lambda: numpy_reference(left, right),
                 "rust": lambda: rust(left, right),
             }
             if backend == "cuda":
 
-                def cuda():
+                def cuda() -> LRResult:
                     result = photogrammetry._stereo_lr_consistency_cuda(
                         left,
                         right,
@@ -109,7 +113,9 @@ def run(output: Path | None) -> dict[str, object]:
 
             for fn in implementations.values():
                 fn()
-            timings = {name: [] for name in implementations}
+            timings: dict[str, list[float]] = {
+                name: [] for name in implementations
+            }
             for _ in range(21):
                 for name, fn in implementations.items():
                     started = time.perf_counter()

@@ -3346,3 +3346,12 @@ The paired metadata and vertex HTTP benchmark utilities now pass strict Mypy alo
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_quest_json_response_benchmark tests/test_quest_workspace.py tests/test_quest_pack_numbers.py`: **65 passed**, one upstream Starlette/httpx warning.
 - `uv run --locked --no-sync python scripts/benchmark_quest_json_response.py --workspace-models`: both source and CAD routes returned byte-identical JSON across reference and seven samples. Bunny payloads contained 69,451 faces; source was 6,513,603 bytes with pack/HTTP medians **89.3/138.3 ms**, CAD was 8,177,672 bytes with **114.7/169.9 ms**. A prior seven-sample run ranged **77–126 ms** pack and **120–181 ms** HTTP across the same route/payload classes; these are one-host timings.
 - `uv run --locked --no-sync python scripts/benchmark_quest_json_response.py`: exact JSON equality; nine-sample baseline median **47.9 ms** versus response-encoding candidate **375.3 ms**. The candidate is slower; no production optimization or Rust port was made. Hosted CI, Unity runtime and physical headset acceptance were not run.
+
+## Stereo LR backend benchmark strict typing — 2026-12-08 — working tree based on `69a488a`
+
+`scripts/benchmark_stereo_lr_backends.py` now passes strict Mypy and has a dedicated non-browser CI gate. The unused `_STEREO_RUST_LIB` reset was removed; the production wrapper uses `_RUST_LIB` via `_get_rust_lib()`. Callable, array-result and timing boundaries are explicit; production geometry code is unchanged.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_stereo_lr_backends.py`: passed, one source file.
+- Ruff, Python byte-compilation and scoped `git diff --check`: passed.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_stereo_lr_backend_benchmark tests/test_stereo_lr_rust.py`: **7 passed**, one upstream Starlette/httpx warning.
+- The benchmark was not run; no new performance result or Rust change is claimed. Hosted CI was not run because the private Actions quota is exhausted.
