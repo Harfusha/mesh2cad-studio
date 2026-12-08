@@ -86,9 +86,9 @@ jobs:
       - name: Check strict performance benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_performance.py
-      - name: Check strict Rust ASCII PLY face benchmark types
+      - name: Check strict Rust benchmarks and checkpoint helper types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces_rust.py
+        run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces_rust.py scripts/check_checkpoint_photo_reference_swap.py
       - name: Check strict array hash snapshot types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict --explicit-package-bases scripts/check_array_hash_snapshot.py

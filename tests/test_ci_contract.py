@@ -47,9 +47,12 @@ def test_ci_workflow_has_junit_and_diagnostics():
     )
 
 
-def test_ci_strictly_typechecks_rust_ascii_ply_benchmark():
+def test_ci_strictly_typechecks_rust_benchmark_and_checkpoint_helper():
     ci_text = CI_YML.read_text(encoding="utf-8")
-    assert "uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces_rust.py" in ci_text
+    assert (
+        "uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces_rust.py "
+        "scripts/check_checkpoint_photo_reference_swap.py"
+    ) in ci_text
 
 
 def test_ci_rust_check_runs_on_supported_platform():
