@@ -9,6 +9,7 @@ import platform
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -16,7 +17,7 @@ from scan2cad_recovery import rust_geometry
 import scan2cad_recovery.viewer_preview as preview
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--dll", type=Path)
@@ -37,9 +38,9 @@ def main():
         rust_geometry._get_rust_lib = lambda: None
     original = preview.sample_point_cloud_feature_aware
 
-    def uncached(*items, **kwargs):
+    def uncached(points: np.ndarray, *items: Any, **kwargs: Any) -> dict[str, Any]:
         kwargs.pop("_analysis_cache", None)
-        return original(*items, **kwargs)
+        return original(points, *items, **kwargs)
 
     generator = np.random.default_rng(42)
     cases = {}
@@ -50,7 +51,7 @@ def main():
             (100_000, {"min": [-0.8] * 3, "max": [0.8] * 3}),
         ):
             points = generator.normal(size=(count, 3))
-            timings = [[], []]
+            timings: list[list[float]] = [[], []]
             expected = None
             for iteration in range(args.repeats):
                 for mode in (0, 1) if iteration % 2 == 0 else (1, 0):
