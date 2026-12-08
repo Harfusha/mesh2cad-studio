@@ -14,7 +14,7 @@ import trimesh
 from scan2cad_recovery import preview_worker, rust_geometry
 
 
-def main():
+def main() -> None:
     dll = Path("crates/scan2cad-geometry-core/target/codex-voxel-capacity/release/scan2cad_geometry_core.dll").resolve(strict=True)
     rust_geometry._find_rust_library = lambda: dll
     if not rust_geometry._get_rust_lib():
@@ -31,7 +31,7 @@ def main():
     if code.count(old_points) != 1 or code.count(old_mesh) != 1:
         raise RuntimeError("Unexpected preview source")
 
-    def trusted_fixture_mesh(path, points):
+    def trusted_fixture_mesh(path: Path, points: np.ndarray) -> trimesh.Trimesh:
         lines = path.read_bytes().splitlines()
         start = lines.index(b"end_header") + 1 + len(points)
         records = np.fromstring(b" ".join(lines[start:]), dtype=np.int64, sep=" ").reshape(-1, 4)
@@ -47,7 +47,7 @@ def main():
     baseline = preview_worker.preview
     inputs = (Path("fixtures/real_scans/bunny.ply"), "ply", 1.0, 120, None, None, 150_000)
     expected = baseline(*inputs)
-    samples = {"baseline": [], "candidate": []}
+    samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
     for iteration in range(5):
         variants = (("baseline", baseline), ("candidate", candidate))
         for name, function in (variants if iteration % 2 == 0 else variants[::-1]):
