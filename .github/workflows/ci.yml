@@ -91,6 +91,9 @@ jobs:
       - name: Check strict validation snapshot screen types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/screen_validation_snapshot_stream.py
+      - name: Check strict viewer polygon memory screen types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/measure_viewer_polygon_index_memory.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
