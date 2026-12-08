@@ -7,6 +7,7 @@ import platform
 import statistics
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,7 +20,16 @@ sys.path.insert(0, str(ROOT))
 from scan2cad_recovery.adaptive.photogrammetry import CameraParameters, PhotogrammetryEngine
 
 
-def inputs(max_grid_voxels: int, distortion: bool) -> tuple[list[np.ndarray], list[CameraParameters], tuple, float, int]:
+def inputs(
+    max_grid_voxels: int,
+    distortion: bool,
+) -> tuple[
+    list[np.ndarray],
+    list[CameraParameters],
+    tuple[tuple[float, float, float], tuple[float, float, float]],
+    float,
+    int,
+]:
     resolution = 2.0
     bounds = ((-100.0, -100.0, -100.0), (100.0, 100.0, 100.0))
     masks = []
@@ -59,7 +69,7 @@ def grid_for(
     return np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
 
 
-def measure(function, runs: int) -> dict[str, float]:
+def measure(function: Callable[[], np.ndarray], runs: int) -> dict[str, float]:
     function()
     samples = []
     for _ in range(runs):
@@ -93,11 +103,12 @@ def main() -> None:
     torch.cuda.reset_peak_memory_stats()
     for cap in args.voxel_limits:
         masks, cameras, bounds, resolution, _ = inputs(cap, args.distortion)
-        def cpu():
+        def cpu() -> np.ndarray:
             with patch("scan2cad_recovery.gpu_runtime.cuda_is_usable", return_value=False):
                 return engine.compute_visual_hull(masks, cameras, bounds, resolution, cap)
 
-        gpu = lambda: engine.compute_visual_hull(masks, cameras, bounds, resolution, cap)
+        def gpu() -> np.ndarray:
+            return engine.compute_visual_hull(masks, cameras, bounds, resolution, cap)
         cpu_result = cpu()
         gpu_result = gpu()
         exact = np.array_equal(cpu_result, gpu_result)
