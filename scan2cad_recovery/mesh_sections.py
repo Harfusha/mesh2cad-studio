@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import rust_geometry
 
@@ -14,8 +15,14 @@ _SECTION_NUMPY_PAIR_CHUNK_LIMIT = 65_536
 
 MAX_AUTOMATIC_SECTION_FACE_COUNT = 100_000
 
+_FloatArray = NDArray[np.float64]
+_IntArray = NDArray[np.int64]
+_SectionNode = tuple[_FloatArray, _FloatArray, int, int, _IntArray | None]
 
-def _validated_mesh(vertices, faces, name):
+
+def _validated_mesh(
+    vertices: ArrayLike, faces: ArrayLike, name: str
+) -> tuple[_FloatArray, _IntArray]:
     points = np.asarray(vertices, dtype=np.float64)
     raw_triangles = np.asarray(faces)
     if (
@@ -35,7 +42,13 @@ def _validated_mesh(vertices, faces, name):
     return points, triangles
 
 
-def _section_segments(vertices, faces, origin, normal, plane_tolerance_mm):
+def _section_segments(
+    vertices: _FloatArray,
+    faces: _IntArray,
+    origin: _FloatArray,
+    normal: _FloatArray,
+    plane_tolerance_mm: float,
+) -> tuple[_FloatArray, int, int]:
     rust_result = rust_geometry.section_segments_rust(
         vertices, faces, origin, normal, plane_tolerance_mm
     )
@@ -44,8 +57,14 @@ def _section_segments(vertices, faces, origin, normal, plane_tolerance_mm):
     return _section_segments_python(vertices, faces, origin, normal, plane_tolerance_mm)
 
 
-def _section_segments_python(vertices, faces, origin, normal, plane_tolerance_mm):
-    intersections = []
+def _section_segments_python(
+    vertices: _FloatArray,
+    faces: _IntArray,
+    origin: _FloatArray,
+    normal: _FloatArray,
+    plane_tolerance_mm: float,
+) -> tuple[_FloatArray, int, int]:
+    intersections: list[list[_FloatArray]] = []
     coplanar_faces = 0
     ambiguous_faces = 0
     edge_pairs = ((0, 1), (1, 2), (2, 0))
@@ -57,7 +76,7 @@ def _section_segments_python(vertices, faces, origin, normal, plane_tolerance_mm
             coplanar_faces += 1
             continue
 
-        points = []
+        points: list[_FloatArray] = []
         for start, end in edge_pairs:
             start_distance = distances[start]
             end_distance = distances[end]
@@ -76,7 +95,7 @@ def _section_segments_python(vertices, faces, origin, normal, plane_tolerance_mm
                     triangle[start] + ratio * (triangle[end] - triangle[start])
                 )
 
-        unique_points = []
+        unique_points: list[_FloatArray] = []
         for point in points:
             if not any(
                 np.linalg.norm(point - prior) <= plane_tolerance_mm
@@ -94,7 +113,7 @@ def _section_segments_python(vertices, faces, origin, normal, plane_tolerance_mm
     return np.asarray(intersections, dtype=np.float64), coplanar_faces, ambiguous_faces
 
 
-def _plane_frame(normal):
+def _plane_frame(normal: _FloatArray) -> tuple[_FloatArray, _FloatArray]:
     reference = np.eye(3, dtype=np.float64)[int(np.argmin(np.abs(normal)))]
     first_axis = np.cross(normal, reference)
     first_axis /= np.linalg.norm(first_axis)
@@ -102,7 +121,12 @@ def _plane_frame(normal):
     return first_axis, second_axis
 
 
-def _project_segments(segments, origin, first_axis, second_axis):
+def _project_segments(
+    segments: _FloatArray,
+    origin: _FloatArray,
+    first_axis: _FloatArray,
+    second_axis: _FloatArray,
+) -> _FloatArray:
     relative = segments - origin
     projected = np.stack((relative @ first_axis, relative @ second_axis), axis=-1)
     reverse = (projected[:, 1, 0] < projected[:, 0, 0]) | (
@@ -116,7 +140,9 @@ def _project_segments(segments, origin, first_axis, second_axis):
     return projected[order]
 
 
-def _sample_segments(segments, spacing_mm, max_samples):
+def _sample_segments(
+    segments: _FloatArray, spacing_mm: float, max_samples: int
+) -> _FloatArray | None:
     lengths = np.linalg.norm(segments[:, 1] - segments[:, 0], axis=1)
     # Guard BEFORE converting to int64: tiny spacings can overflow or turn
     # infinity into a negative integer, silently defeating the sample budget.
@@ -138,7 +164,9 @@ def _sample_segments(segments, spacing_mm, max_samples):
     return np.concatenate(samples, axis=0)
 
 
-def _sampled_distances(points, segments, max_pair_evaluations):
+def _sampled_distances(
+    points: ArrayLike, segments: ArrayLike, max_pair_evaluations: int
+) -> _FloatArray | None:
     """Exact nearest point-to-segment distances using an AABB branch-and-bound tree.
 
     The box bound is a *lower* bound on distance to every contained segment.
@@ -206,9 +234,9 @@ def _sampled_distances(points, segments, max_pair_evaluations):
 
     # A compact immutable tree; build once per section, not once per query.
     # Nodes are (bbox_min, bbox_max, left, right, leaf_segment_ids).
-    nodes = []
+    nodes: list[_SectionNode | None] = []
 
-    def build(indices):
+    def build(indices: _IntArray) -> int:
         node_id = len(nodes)
         low = np.min(segment_mins[indices], axis=0)
         high = np.max(segment_maxs[indices], axis=0)
@@ -228,19 +256,23 @@ def _sampled_distances(points, segments, max_pair_evaluations):
     distances = np.empty(len(points), dtype=np.float64)
     evaluated_pairs = 0
 
-    def lower_bound_squared(point, node_id):
-        low, high = nodes[node_id][:2]
+    def lower_bound_squared(point: _FloatArray, node_id: int) -> float:
+        node = nodes[node_id]
+        assert node is not None
+        low, high = node[:2]
         delta = np.maximum(np.maximum(low - point, point - high), 0.0)
         return float(np.dot(delta, delta))
 
     for row, point in enumerate(points):
         best_sq = float("inf")
-        pending = [(lower_bound_squared(point, root), root)]
+        pending: list[tuple[float, int]] = [(lower_bound_squared(point, root), root)]
         while pending:
             bound_sq, node_id = heapq.heappop(pending)
             if bound_sq > best_sq:
                 break
-            _, _, left, right, ids = nodes[node_id]
+            node = nodes[node_id]
+            assert node is not None
+            _, _, left, right, ids = node
             if ids is not None:
                 evaluated_pairs += len(ids)
                 if evaluated_pairs > max_pair_evaluations:
@@ -273,19 +305,19 @@ def _sampled_distances(points, segments, max_pair_evaluations):
 
 
 def compare_mesh_sections(
-    reference_vertices,
-    reference_faces,
-    candidate_vertices,
-    candidate_faces,
+    reference_vertices: ArrayLike,
+    reference_faces: ArrayLike,
+    candidate_vertices: ArrayLike,
+    candidate_faces: ArrayLike,
     *,
-    plane_origin,
-    plane_normal,
+    plane_origin: ArrayLike,
+    plane_normal: ArrayLike,
     sample_spacing_mm: float,
     allowed_deviation_mm: float,
     plane_tolerance_mm: float | None = None,
     max_samples: int = 100_000,
     max_pair_evaluations: int = 20_000_000,
-) -> dict:
+) -> dict[str, Any]:
     """Compare two mesh contours on one explicit plane using symmetric distances.
 
     Results are sampled estimates. Coplanar and over-budget sections fail closed.
@@ -463,13 +495,13 @@ def compare_mesh_sections(
 
 
 def detect_adaptive_discontinuity_sections(
-    vertices: Any,
-    faces: Any,
+    vertices: ArrayLike,
+    faces: ArrayLike,
     *,
     axis: str = "Z",
     num_scan_slices: int = 30,
     max_transition_planes: int = 4,
-) -> list[tuple[np.ndarray, np.ndarray]]:
+) -> list[tuple[_FloatArray, _FloatArray]]:
     """Automatically discover geometric discontinuity planes (shoulders, steps, grooves).
 
     Analyzes cross-sectional bounding extent along the specified axis to identify
@@ -547,20 +579,22 @@ def detect_adaptive_discontinuity_sections(
 
 
 def validate_automatic_mesh_sections(
-    reference_vertices,
-    reference_faces,
-    candidate_vertices,
-    candidate_faces,
+    reference_vertices: ArrayLike,
+    reference_faces: ArrayLike,
+    candidate_vertices: ArrayLike,
+    candidate_faces: ArrayLike,
     *,
     sample_spacing_mm: float,
     allowed_deviation_mm: float,
-    interior_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    interior_fractions: tuple[float, ...] | list[float] = (0.25, 0.5, 0.75),
     include_oblique: bool = False,
-    custom_planes: list[tuple[Any, Any]] | None = None,
+    custom_planes: list[tuple[ArrayLike, ArrayLike]] | None = None,
     adaptive_discontinuity_detection: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Compare deterministic interior slices on all axes; never certify a model."""
-    reference, _ = _validated_mesh(reference_vertices, reference_faces, "reference")
+    reference, reference_triangles = _validated_mesh(
+        reference_vertices, reference_faces, "reference"
+    )
     candidate, candidate_triangles = _validated_mesh(
         candidate_vertices, candidate_faces, "candidate"
     )
@@ -604,7 +638,7 @@ def validate_automatic_mesh_sections(
         )
 
     if (
-        len(reference_faces) > MAX_AUTOMATIC_SECTION_FACE_COUNT
+        len(reference_triangles) > MAX_AUTOMATIC_SECTION_FACE_COUNT
         or len(candidate_triangles) > MAX_AUTOMATIC_SECTION_FACE_COUNT
     ):
         return {
