@@ -2421,4 +2421,14 @@ On exact source HEAD `0bb7c00ebb39405e1ba1424d4d029b305b1b7894` (Windows, Python
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,156 errors across 10 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py`; it is not a clean-tree baseline. Compared with the immediately preceding dirty-tree inventory at `5862ddc` (1,196 errors across 11 files), this strict slice removes 40 diagnostics and one file from the remaining set. Remaining files: `api.py`, `cad_worker.py`, `constraint_engine.py`, `design_worker.py`, `general_reconstruction.py`, `mcp_server.py`, `multiscan_workflow.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## Design CAD worker added to strict mypy — 2026-12-08 — `783c0dd`
+
+On exact source HEAD `783c0dd1514d67397fee6876ca4657b15c5eca5c` (Windows, Python 3.11), the isolated design CAD worker now has a dedicated strict mypy CI step. JSON payload and CLI argument contracts are typed, and CadQuery `.val()` results are narrowed at the export/volume-validation boundary. Geometry, volume checks, refusal conditions, and serialized output are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/design_worker.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/design_worker.py`: **passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_design_worker.py tests/test_design_around.py tests/test_design_intent_engine.py`: **23 passed, 1 skipped**, one Starlette/httpx deprecation warning, 20.79 s. Skip: symlinks unavailable on this host (`tests/test_design_around.py:169`).
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,113 errors across 9 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py`; it is not a clean-tree baseline. Compared with the immediately preceding dirty-tree inventory at `0bb7c00` (1,156 errors across 10 files), this strict slice removes 43 diagnostics and one file from the remaining set. Remaining files: `api.py`, `cad_worker.py`, `constraint_engine.py`, `general_reconstruction.py`, `mcp_server.py`, `multiscan_workflow.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 Inventory qualification: the whole-package strict result above was collected in the shared dirty worktree, which also contained another owner's uncommitted `scan2cad_recovery/server.py` edit. Treat that count as a working-tree diagnostic, not as the clean `774198f` source-tree total.
