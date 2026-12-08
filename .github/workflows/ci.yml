@@ -97,6 +97,9 @@ jobs:
       - name: Check strict viewer feature-picking benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_viewer_feature_picking.py
+      - name: Check strict viewer heatmap benchmark types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/benchmark_viewer_heatmap_browser.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
