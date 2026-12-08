@@ -9,6 +9,7 @@ import platform
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -17,7 +18,7 @@ from scan2cad_recovery.auto_cleaning import snap_points_to_cad_primitives
 from scan2cad_recovery.importers import load_scan
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=21)
@@ -32,10 +33,12 @@ def main():
     if lib is None or not hasattr(lib, "s2c_rust_plane_scores_guarded"):
         raise RuntimeError("Guarded plane-score export unavailable")
     original_score = rust_geometry.plane_scores_guarded_rust
-    calls = []
+    calls: list[bool] = []
 
-    def observe(*items):
-        result = original_score(*items)
+    def observe(
+        points: np.ndarray, planes: np.ndarray, threshold: float
+    ) -> np.ndarray | None:
+        result = original_score(points, planes, threshold)
         if result is None:
             raise RuntimeError("Native score unavailable")
         calls.append(True)
@@ -46,7 +49,7 @@ def main():
     synthetic = rng.uniform(-20, 20, (10_000, 3))
     synthetic[:, 2] = 5.0 + rng.normal(0, 0.05, len(synthetic))
     root = Path(__file__).resolve().parents[1] / "fixtures/real_scans"
-    cases = {}
+    cases: dict[str, dict[str, object]] = {}
     for name in ("synthetic-plane", "featuretype.stl", "bunny.ply"):
         if name == "synthetic-plane":
             points = synthetic
@@ -57,8 +60,8 @@ def main():
             points = cloud[np.linspace(0, len(cloud) - 1, 10_000, dtype=int)]
             source_hash = hashlib.sha256(path.read_bytes()).hexdigest()
         original = points.copy()
-        timings = [[], []]
-        expected = None
+        timings: list[list[float]] = [[], []]
+        expected: tuple[np.ndarray, dict[str, Any]] | None = None
         before_calls = len(calls)
         for iteration in range(args.repeats):
             for mode in (0, 1) if iteration % 2 == 0 else (1, 0):
@@ -80,6 +83,8 @@ def main():
                     raise AssertionError(f"Primitive snapping parity failed: {name}")
         if len(calls) == before_calls:
             raise AssertionError(f"Native plane scoring was not called: {name}")
+        if expected is None:
+            raise AssertionError(f"No primitive snapping runs were measured: {name}")
         baseline, native = map(statistics.median, timings)
         cases[name] = {
             "source_sha256": source_hash,
