@@ -3087,3 +3087,11 @@ This working-tree slice adds `scripts/screen_evidence_kind_cache.py` to the main
 - The workflow-equivalent strict Mypy command passed **277 source files**. Whole-scripts strict Mypy reports **1,016 errors in 92 files** across 278 checked files; this is not whole-scripts strictness.
 - The screen benchmark was not run because it overwrites a tracked evidence JSON. No runtime or performance claim is made by this typing change.
 - The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
+## Evidence dot-product screen added to strict Mypy — 2026-12-08 — `3374626`
+
+This working-tree slice adds `scripts/screen_evidence_dot_product.py` to the main strict Mypy command in `.github/workflows/ci.yml`. The recursive signature helper accepts `object` and returns a recursive JSON value type. Tuple-shaped values retain the tuple representation used by the existing serializer; fixture meshes are narrowed to `trimesh.Trimesh` and timing samples are typed.
+
+- On Windows with the locked Python environment, strict Mypy, Ruff and `py_compile` passed. `tests/test_evidence_map_rust_accumulation.py tests/test_evidence_map_sensor_metadata.py` passed **7 tests**.
+- The workflow-equivalent strict Mypy command passed **278 source files**. Whole-scripts strict Mypy reports **1,008 errors in 91 files** across 278 checked files; this is not whole-scripts strictness.
+- The screen benchmark was not run because it overwrites a tracked evidence JSON. No runtime or performance claim is made by this typing change.
+- The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
