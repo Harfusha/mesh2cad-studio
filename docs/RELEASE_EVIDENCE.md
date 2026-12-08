@@ -2903,6 +2903,17 @@ The strict baseline gate now includes `scripts/benchmark_octree_stored_slices.py
 - `uv run --locked --no-sync python scripts/benchmark_octree_stored_slices.py --repeats 5 --output D:\CodexScratch\scan2cad-octree-slices-0409009.json`: exact parity in all four cases (60k/200k points, plain/colored). Median speedups: 1.17×, 1.00×, 1.00×, 1.04×. This is noisy synthetic host timing; no production benefit or Rust port is established. Report is **2,011 bytes** outside Git.
 - No production geometry code, generated browser output, binary or release artifact changed. Hosted CI was not run because private Actions quota is exhausted.
 
+## Concurrent plane benchmark added to strict Mypy — 2026-12-08 — `15f3875`
+
+`scripts/benchmark_plane_concurrency.py` now passes strict Mypy and is included in the main CI strict selection. The benchmark entry point, concurrency callback, native-call observation, generated point clouds, and timing samples now have explicit types. Behavior and production code are unchanged.
+
+- Source snapshot: Windows `master` at `15f387553bcb17746fa673015b8ca8f3c80b1e80` plus this local typing slice; Python 3.11.
+- `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_plane_concurrency.py`, `uv run --locked --no-sync ruff check scripts/benchmark_plane_concurrency.py`, and `uv run --locked --no-sync python scripts/benchmark_plane_concurrency.py --help`: passed.
+- Exact strict CI command from `.github/workflows/ci.yml`: **263 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_geometric_segmenter.py tests/test_plane_score_rust.py`: **24 passed**, one upstream Starlette/httpx deprecation warning.
+- Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,116 errors in 107 files**. This command is a diagnostic beyond the selected CI gate.
+- No Rust benchmark or speedup measurement was run; hosted CI was skipped because private Actions quota is exhausted.
+
 - `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_shell_face_components_rust.py`: **passed**, one source file. Workflow-equivalent strict CI command: **passed**, 261 source files. Ruff passed.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_indexed_shell_components.py tests/test_mesh_components.py`: **18 passed**, one upstream Starlette/httpx warning. The new large-mesh fallback parity test covers the regression and loader restoration.
 - `uv run --locked --no-sync python scripts/benchmark_shell_face_components_rust.py --output D:\CodexScratch\scan2cad-shell-face-rust-66c462b.json`: **passed**, five paired runs with exact component-order parity at all sizes. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust medians were:
