@@ -24,7 +24,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import trimesh
@@ -393,7 +393,8 @@ def evaluate_cad_reconstruction_pipeline(
                     cad_input_subsampled = True
                 cad_input_point_count = len(scan_points)
                 reconstruction_input = out_dir / "_cad_input.ply"
-                trimesh.points.PointCloud(scan_points).export(reconstruction_input)
+                point_cloud = cast(Any, trimesh.points.PointCloud)(scan_points)
+                cast(Any, point_cloud.export)(reconstruction_input)
             t0 = time.time()
             try:
                 res = reconstruct_universal_cad(reconstruction_input, output_dir=out_dir, max_faces=35000)
