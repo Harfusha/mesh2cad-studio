@@ -2002,6 +2002,26 @@ On local `master` after `d937963`, `scripts/compare_qef_vtk_same_field.py` recei
 
 This is static typing verification only.
 
+## QEF Rust solver benchmark added to strict mypy — 2026-12-08
+
+On local `master` after `87a3880`, `scripts/benchmark_qef_rust.py` received strict types for captured production QEF inputs, Rust callbacks, camera renders, timing samples, profile rows and crossover results. Dynamic backend hooks are accessed with `getattr`/`setattr`; the pstats API is locally treated as untyped because its installed stubs omit fields used by this report.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/benchmark_qef_rust.py`: passed.
+- Exact CI Mypy command: passed **236 source files**, up from 235.
+- `uv run --locked --no-sync ruff check scripts/benchmark_qef_rust.py`: passed.
+- Benchmark was not run because it overwrites its tracked evidence report; historical timing evidence remains unchanged.
+
+This verifies static typing only; it does not refresh solver-performance evidence.
+
+## T01 synthetic integration budget — 2026-12-08
+
+`tests/test_adaptive_reconstruction_e2e.py::test_t01_scan_plus_four_photos_auto_registration` had been using the automatic host RAM budget. On the shared Windows host that resolved to `0.0 MB`, causing its photogrammetry and hybrid CAD backends to reject their estimates before producing a candidate. The test now sets `BackendRegistry.ram_limit_mb` to **4096 MB** for its deterministic synthetic scenario; production automatic budgeting is unchanged.
+
+- Before fix: **1 failed**, with `Required RAM 500.0 MB exceeds budget 0.0 MB` and `Required RAM 450.0 MB exceeds budget 0.0 MB`.
+- After fix: `uv run --locked --no-sync pytest -q --no-testmon tests/test_adaptive_reconstruction_e2e.py::test_t01_scan_plus_four_photos_auto_registration`: **1 passed**, one upstream warning.
+
+This verifies the synthetic T01 scenario; it does not override production memory admission or prove behavior on physical scans.
+
 ## Fandisk topology checker added to strict mypy — 2026-12-08
 
 On local `master` after `1f74ad8`, `scripts/check_qef_fandisk_topology.py` received generic JSON result types, a checked mesh cast at the forced-mesh load boundary, and typed wrappers around the optional native QEF hooks. Hook save/restore behavior and report generation remain unchanged.

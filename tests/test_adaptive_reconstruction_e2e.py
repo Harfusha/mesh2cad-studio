@@ -135,6 +135,8 @@ def _render_textured_box_photos(
 # ==========================================
 def test_t01_scan_plus_four_photos_auto_registration():
     pipe = AdaptiveReconstructionPipeline()
+    # Keep the synthetic end-to-end case independent of host free-memory fluctuations.
+    pipe.registry.ram_limit_mb = 4096.0
     pts = _generate_synthetic_box_cloud(180)
     k_mat = np.array([[400.0, 0.0, 160.0], [0.0, 400.0, 120.0], [0.0, 0.0, 1.0]], dtype=np.float64)
     poses = [
