@@ -3336,3 +3336,13 @@ The paired metadata and vertex HTTP benchmark utilities now pass strict Mypy alo
 - Ruff, Python byte-compilation and scoped `git diff --check`: passed.
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_ascii_ply_vertex_parser_screen tests/test_ply_rust_upload.py tests/test_ascii_ply_vertices_rust.py tests/test_importers.py tests/regression/test_ply_intake.py`: **78 passed, 11 skipped**, three warnings. Skips require the absent experimental candidate DLL; warnings are one upstream Starlette/httpx deprecation and two existing NumPy overflow-cast warnings from importer mutation tests.
 - The HTTP benchmarks were not run because their pinned candidate DLL is absent. No performance result is claimed. Hosted CI was not run because the private Actions quota is exhausted.
+
+## Quest JSON response benchmark strict typing and screen — 2026-12-08 — working tree based on `d715da6`
+
+`scripts/benchmark_quest_json_response.py` now passes strict typing and has a dedicated non-browser CI gate. Its workspace-model route setup uses a temporary initialized `Store`, not `None`; preview and mesh boundaries are typed. Product runtime code is unchanged.
+
+- `uv run --locked --no-sync mypy --strict scripts/benchmark_quest_json_response.py scripts/benchmark_ascii_ply_vertices_rust.py scripts/benchmark_ascii_ply_metadata_http.py scripts/benchmark_ascii_ply_vertices_http.py`: passed, four files.
+- Ruff, Python byte-compilation and scoped `git diff --check`: passed.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ci_contract.py::test_ci_strictly_typechecks_quest_json_response_benchmark tests/test_quest_workspace.py tests/test_quest_pack_numbers.py`: **65 passed**, one upstream Starlette/httpx warning.
+- `uv run --locked --no-sync python scripts/benchmark_quest_json_response.py --workspace-models`: both source and CAD routes returned byte-identical JSON across reference and seven samples. Bunny payloads contained 69,451 faces; source was 6,513,603 bytes with pack/HTTP medians **89.3/138.3 ms**, CAD was 8,177,672 bytes with **114.7/169.9 ms**. A prior seven-sample run ranged **77–126 ms** pack and **120–181 ms** HTTP across the same route/payload classes; these are one-host timings.
+- `uv run --locked --no-sync python scripts/benchmark_quest_json_response.py`: exact JSON equality; nine-sample baseline median **47.9 ms** versus response-encoding candidate **375.3 ms**. The candidate is slower; no production optimization or Rust port was made. Hosted CI, Unity runtime and physical headset acceptance were not run.

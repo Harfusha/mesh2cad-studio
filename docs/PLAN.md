@@ -6,6 +6,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Strict typing follow-up (working tree based on `26fe106`, 2026-12-08):** the ASCII PLY metadata/vertex HTTP screens now join that CI gate. Focused importer/upload/contract checks pass 78, with 11 candidate-DLL skips; no benchmark or hosted CI ran. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-http-screens-strict-typing--2026-12-08--26fe106).
 
+**Quest JSON screen (working tree based on `d715da6`, 2026-12-08):** strict typing and 65/65 focused tests pass. Real ASGI workspace routes preserve exact JSON; profile shows 77–126 ms pack time and 120–181 ms total response for 69,451-face synthetic Bunny payloads. The tested JSON candidate is slower; no production optimization or Rust port is warranted. Hosted CI and hardware acceptance remain separate.
+
 **Desktop→PCVR handoff (current `master` `a9dbb87`):** Tauri source tests pass 13/13; Clippy passes with `-D warnings`. This verifies launch validation, environment handoff and process containment only. Fresh Unity packaging/player execution, Quest runtime and physical acceptance remain open. [Evidence](RELEASE_EVIDENCE.md#tauri-pcvr-handoff-tests-at-master-a9dbb87).
 
 **Geometry Rust core (current `master` `753d66a`):** `cargo fmt --check`, all-target Clippy with warnings denied and the complete 65-test crate suite pass. This is source-level native verification; no new port or performance claim follows. [Evidence](RELEASE_EVIDENCE.md#geometry-rust-core-current-master-753d66a).
