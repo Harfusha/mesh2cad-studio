@@ -17,7 +17,8 @@ from scan2cad_recovery.multiscan_workflow import (
     multiscan_preview,
     confirmed_registration_for_asset,
 )
-from scan2cad_recovery.store import Conflict, Store, ident, utc
+from scan2cad_recovery.scan_units import NormalizedScan
+from scan2cad_recovery.store import Conflict, Corrupt, Store, ident, utc
 
 pytestmark = [pytest.mark.integration, pytest.mark.gpu]
 
@@ -114,6 +115,31 @@ def test_multiscan_source_records_bind_transform_to_calibration_identity():
     }
     assert _source_record_matches(row, source)
     assert not _source_record_matches({**row, "scale": 0.5}, source)
+
+
+def test_multiscan_rejects_mesh_normalization_without_calibrated_scale(
+    tmp_path, monkeypatch
+):
+    store, project, ids = _project(tmp_path)
+    monkeypatch.setattr(
+        "scan2cad_recovery.multiscan_workflow._load_surface_mesh",
+        lambda *_: {"vertices": np.eye(3), "faces": np.array([[0, 1, 2]])},
+    )
+    monkeypatch.setattr(
+        "scan2cad_recovery.multiscan_workflow.normalize_scan_points",
+        lambda points, **_: NormalizedScan(
+            source_coordinate_unit="mm",
+            calibrated_scale=None,
+            canonical_mm_points=np.asarray(points, dtype=np.float64),
+            calibration_provenance=None,
+            calibration_uncertainty_mm=None,
+            calibration_uncertainty=None,
+            status="CALIBRATED",
+        ),
+    )
+
+    with pytest.raises(Corrupt, match="MULTISCAN_CALIBRATED_SCALE_MISSING"):
+        _assets(store, project, ids)
 
 
 def test_multiscan_normalizes_each_confirmed_scale_to_mm_before_registration_and_merge(
