@@ -5,13 +5,14 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from scan2cad_recovery import mesh_sections, rust_geometry
 
 
-def _measure(points, segments, repeats):
+def _measure(points: np.ndarray, segments: np.ndarray, repeats: int) -> dict[str, Any]:
     native = rust_geometry.point_segment_distances_2d_rust
     rust = native(points, segments)
     if rust is None:
@@ -24,7 +25,7 @@ def _measure(points, segments, repeats):
         rust_geometry.point_segment_distances_2d_rust = native
     np.testing.assert_array_equal(aabb, rust)
 
-    timings = {"aabb": [], "rust": []}
+    timings: dict[str, list[float]] = {"aabb": [], "rust": []}
     for _ in range(2):
         mesh_sections._sampled_distances(points, segments, 20_000_000)
         native(points, segments)
@@ -53,7 +54,7 @@ def _measure(points, segments, repeats):
     }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--dll",
