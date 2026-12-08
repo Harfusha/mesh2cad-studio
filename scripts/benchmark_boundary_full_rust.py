@@ -51,7 +51,7 @@ pub unsafe extern "C" fn full(faces: *const u64, owners: *const u64, n: usize, c
 """
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-dll", type=Path, required=True)
     baseline_path = parser.parse_args().baseline_dll.resolve()
@@ -70,9 +70,9 @@ def main():
         base = np.arange(count, dtype=np.int64)[:, None] * 4
         faces = np.vstack((base + [0, 1, 2], base + [0, 2, 3]))
         labels = np.tile(np.arange(count, dtype=np.int64) * 7 + 3, 2)
-        order = rng.permutation(len(faces)); fixtures[str(count)] = (faces[order], labels[order])
-    count = 2500; base = np.arange(count, dtype=np.uint64) * 4 + np.uint64(2**63); zeros = np.zeros(count, dtype=np.uint64)
-    faces = np.vstack((np.column_stack((zeros, base + 1, base + 2)), np.column_stack((zeros, base + 2, base + 3))))
+        permutation = rng.permutation(len(faces)); fixtures[str(count)] = (faces[permutation], labels[permutation])
+    count = 2500; base_u64 = np.arange(count, dtype=np.uint64) * 4 + np.uint64(2**63); zeros = np.zeros(count, dtype=np.uint64)
+    faces = np.vstack((np.column_stack((zeros, base_u64 + 1, base_u64 + 2)), np.column_stack((zeros, base_u64 + 2, base_u64 + 3))))
     fixtures["shared_vertex_u64"] = (faces, np.tile(np.arange(count, dtype=np.uint64) + np.uint64(2**63), 2))
     report = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-boundary-full-") as temp, ExitStack() as handles:
@@ -86,7 +86,9 @@ def main():
         native_lib.s2c_rust_boundary_components.restype = ctypes.c_int
         handles.callback(setattr, rust_geometry, "_get_rust_lib", old_get); handles.callback(setattr, rust_geometry, "rust_library_loaded", old_loaded)
         rust_geometry._get_rust_lib = lambda: native_lib; rust_geometry.rust_library_loaded = lambda: True
-        def full_rust(faces, owners, count):
+        def full_rust(
+            faces: np.ndarray, owners: np.ndarray, count: int
+        ) -> tuple[int, ...]:
             f = np.ascontiguousarray(faces, dtype=np.uint64); c = np.ascontiguousarray(owners, dtype=np.uint64)
             output = np.empty(count, dtype=np.uint64)
             status = lib.full(f.ctypes.data, c.ctypes.data, len(f), count, output.ctypes.data)
@@ -97,10 +99,10 @@ def main():
         exec(compile(code.replace(marker, inject + marker), mesh_components.__file__, "exec"), namespace)
         candidate = namespace["component_boundary_signature"]
         for name, (faces, labels) in fixtures.items():
-            expected = mesh_components.component_boundary_signature(faces, labels); samples = {"baseline": [], "rust": []}
+            expected = mesh_components.component_boundary_signature(faces, labels); samples: dict[str, list[float]] = {"baseline": [], "rust": []}
             for iteration in range(5):
-                order = (("baseline", mesh_components.component_boundary_signature), ("rust", candidate))
-                for mode, fn in (order if iteration % 2 == 0 else reversed(order)):
+                functions = (("baseline", mesh_components.component_boundary_signature), ("rust", candidate))
+                for mode, fn in (functions if iteration % 2 == 0 else reversed(functions)):
                     started = time.perf_counter(); result = fn(faces, labels); samples[mode].append((time.perf_counter() - started) * 1000)
                     if result != expected: raise RuntimeError(f"Boundary parity failed: {name}")
             report[name] = {"faces": len(faces), "components": len(expected), "samples_ms": samples,
