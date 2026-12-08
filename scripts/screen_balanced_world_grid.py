@@ -6,19 +6,24 @@ import argparse
 import json
 import statistics
 import time
+from collections.abc import Callable
+from typing import Any, TypeAlias
 
 import numpy as np
 
 from scan2cad_recovery import multiscan_workflow
+from scan2cad_recovery.rust_geometry import voxel_downsample_rust
 from screen_voxel_world_grid_boundaries import torch_world_grid
 
+VoxelDownsample: TypeAlias = Callable[[np.ndarray, float], np.ndarray | None]
 
-def main():
+
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--multiscan", action="store_true")
     options = parser.parse_args()
-    native = multiscan_workflow.voxel_downsample_rust
-    rows = []
+    native: VoxelDownsample = voxel_downsample_rust
+    rows: list[dict[str, Any]] = []
     for offset in ((1e8,) if options.multiscan else (0.0, 1e8, -1e8)):
         rng = np.random.default_rng(20261203)
         sizes = (100_000, 130_000, 3_000) if options.multiscan else (100_000,)
@@ -26,34 +31,37 @@ def main():
             rng.normal(size=(size, 3)) * [20.0, 8.0, 3.0] + [offset, -offset, offset / 2]
             for size in sizes
         ]
-        transforms = [np.eye(4) for _ in clouds]
+        transforms: list[np.ndarray] = [np.eye(4) for _ in clouds]
         if options.multiscan:
             transforms[1][:3, 3] = [3.25, -5.5, 1.75]
-        args = ([{"points": points} for points in clouds], transforms)
-        times = {"rust_cpu": [], "torch_cpu": []}
-        calls = {"rust_cpu": 0, "torch_cpu": 0}
+        scan_rows = [{"points": points} for points in clouds]
+        times: dict[str, list[float]] = {"rust_cpu": [], "torch_cpu": []}
+        calls: dict[str, int] = {"rust_cpu": 0, "torch_cpu": 0}
 
-        def rust(points, size):
+        def rust(points: np.ndarray, size: float) -> np.ndarray:
             calls["rust_cpu"] += 1
             result = native(points, size)
             if result is None:
                 raise RuntimeError("Rust voxel reference unavailable")
             return result
 
-        def candidate(points, size):
+        def candidate(points: np.ndarray, size: float) -> np.ndarray:
             calls["torch_cpu"] += 1
             return torch_world_grid(points, size)
 
         try:
             for iteration in range(3):
                 results = {}
-                variants = (("rust_cpu", rust), ("torch_cpu", candidate))
+                variants: tuple[tuple[str, VoxelDownsample], ...] = (
+                    ("rust_cpu", rust),
+                    ("torch_cpu", candidate),
+                )
                 for name, function in (variants if iteration % 2 == 0 else variants[::-1]):
-                    multiscan_workflow.voxel_downsample_rust = function
+                    setattr(multiscan_workflow, "voxel_downsample_rust", function)
                     previous_calls = calls[name]
                     start = time.perf_counter()
                     value, meta = multiscan_workflow._balanced_multiscan_points(
-                        *args, max_points=5_000
+                        scan_rows, transforms, max_points=5_000
                     )
                     assert len(value) <= 5_000 and calls[name] > previous_calls
                     times[name].append((time.perf_counter() - start) * 1000)
@@ -62,7 +70,7 @@ def main():
                 assert results["rust_cpu"][1]["voxel_sizes"] == results["torch_cpu"][1]["voxel_sizes"]
                 assert results["rust_cpu"][1]["sampled_point_counts"] == results["torch_cpu"][1]["sampled_point_counts"]
         finally:
-            multiscan_workflow.voxel_downsample_rust = native
+            setattr(multiscan_workflow, "voxel_downsample_rust", native)
 
         rows.append({
             "offset": offset,

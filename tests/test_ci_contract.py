@@ -49,10 +49,12 @@ def test_ci_workflow_has_junit_and_diagnostics():
 
 def test_ci_strictly_typechecks_benchmarks_and_geometry_helpers():
     ci_text = CI_YML.read_text(encoding="utf-8")
+    assert "MYPYPATH: scripts" in ci_text
     assert (
-        "uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces_rust.py "
+        "uv run --locked mypy --strict --explicit-package-bases "
+        "scripts/benchmark_ascii_ply_faces_rust.py "
         "scripts/check_checkpoint_photo_reference_swap.py scripts/profile_planar_fandisk.py "
-        "scripts/check_checkpoint_photo_malformed.py"
+        "scripts/check_checkpoint_photo_malformed.py scripts/screen_balanced_world_grid.py"
     ) in ci_text
 
 
