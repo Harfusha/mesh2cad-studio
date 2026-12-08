@@ -1,12 +1,14 @@
 # Scan2CAD Studio — current implementation map
 
-**Source reviewed:** Local `master` HEAD `9508edc3c36f4f7eee184efd421f3cc7509fe645`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
+**Source reviewed:** Local `master` HEAD `2c4046545c28867347b41293c00bee2419f4cf91`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
 
 **Strict helper-script checkpoint (worktree based on `19e09a6`, 2026-12-08):** Added ten benchmark/evidence scripts to a dedicated CI Mypy step. Strict Mypy passed **10/10**; the existing strict CI command passed **255 source files**; Ruff passed for the ten files. JSON samples stay typed at the subprocess parsing boundary. No benchmark was executed; runtime behavior is unchanged.
 
 **Rust sampler benchmark typing (worktree based on `9617dbb`, 2026-12-08):** `benchmark_farthest_point_rust.py` now types its measured callbacks as NumPy-array producers and is included in the strict auxiliary CI step. Focused Mypy passed **1/1**; the production sampler regression test was run separately. No benchmark workload was executed.
 
 **Checkpoint rejection benchmark typing (worktree based on `9508edc`, 2026-12-08):** Sample durations now have an explicit float type and the timing variable no longer shadows the source offset. Focused Mypy passed **1/1**; checkpoint regressions are recorded separately. The benchmark was not run and created no evidence file.
+
+**16 GB model benchmark typing (worktree based on `2c40465`, 2026-12-08):** The benchmark entry point now declares its no-result contract and is covered by the strict auxiliary CI step. Focused Mypy and Ruff passed; the script was not run because it queries installed Ollama models and writes a report.
 
 **Strict typing and desktop companion checkpoint (`b47c50b05fc7bec958fbe2d315a0e501218f281c`, 2026-12-08):** On the shared Windows checkout, the CI Mypy command passed **207 source files**: the strict `scan2cad_recovery/` package except concurrently owned `server.py` and `smart_cad_engine.py`, plus ten release/workflow scripts. Tauri formatting and all-target Clippy with warnings denied passed; `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**, including desktop-managed PCVR launch, handoff validation and process containment. Independent dirty UI, backend, Unity and evidence files were not included in this checkpoint. Hosted CI, a current Unity build and physical Quest acceptance were not run. A broad diagnostic at the pre-ratchet source `b050bef` found **1,930 strict Mypy errors across 263 of 279 scripts**; ten scripts have since entered the CI gate, but the remaining tooling is still outside it.
 

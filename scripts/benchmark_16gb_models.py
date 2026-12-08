@@ -5,7 +5,7 @@ from pathlib import Path
 from scan2cad_recovery.model_manager import ModelRegistry, VramBudget
 
 
-def run_benchmark():
+def run_benchmark() -> None:
     budget = VramBudget.query_hardware()
     print("=" * 60)
     print(f"GPU Hardware: {budget.device_name}")
