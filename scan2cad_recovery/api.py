@@ -636,9 +636,12 @@ def create_app(
         return {**proposal, **snapshot}
 
     @app.post(
-        "/api/v1/projects/{pid}/analyze", status_code=201, dependencies=[Depends(auth)]
+        "/api/v1/projects/{pid}/analyze",
+        status_code=201,
+        dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def analyze(pid: str, body: Analyze):
+    def analyze(pid: str, body: Analyze) -> dict[str, Any]:
         measurement = measured(pid, body.asset_id, body.expected_revision, body.family)
         proposal_id = ident("proposal")
         data = {
@@ -1178,8 +1181,9 @@ def create_app(
         "/api/v1/projects/{pid}/cad/build",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def build(pid: str, body: ApprovedPlate):
+    def build(pid: str, body: ApprovedPlate) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         with store.connect() as c:
@@ -1233,8 +1237,9 @@ def create_app(
         "/api/v1/projects/{pid}/cad/build/sleeve",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def build_sleeve_cad(pid: str, body: ApprovedSleeve):
+    def build_sleeve_cad(pid: str, body: ApprovedSleeve) -> dict[str, Any]:
         if body.user_confirmed is not True:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         with store.connect() as c:
@@ -1297,8 +1302,9 @@ def create_app(
         "/api/v1/projects/{pid}/cad/build/bracket",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def build_bracket_candidate(pid: str, body: ApprovedBracket):
+    def build_bracket_candidate(pid: str, body: ApprovedBracket) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         params = {k: getattr(body, k) for k in BRACKET_PARAMETER_NAMES}
@@ -1340,8 +1346,11 @@ def create_app(
         "/api/v1/projects/{pid}/cad/build/general",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def build_general_candidate(pid: str, body: ApprovedGeneralArbitrary):
+    def build_general_candidate(
+        pid: str, body: ApprovedGeneralArbitrary
+    ) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         with store.connect() as c:
@@ -1366,8 +1375,11 @@ def create_app(
         "/api/v1/projects/{pid}/cad/build/parametric-family",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def build_parametric_family(pid: str, body: ApprovedParametricFamily):
+    def build_parametric_family(
+        pid: str, body: ApprovedParametricFamily
+    ) -> dict[str, Any]:
         with store.connect() as c:
             store.check(c, pid, body.expected_revision)
             proposal = store.row(c, "proposals", body.proposal_id, pid)
@@ -1419,8 +1431,11 @@ def create_app(
         "/api/v1/projects/{pid}/smart-gpu/reconstruct",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def smart_gpu_reconstruct(pid: str, body: SmartGpuReconstructRequest):
+    def smart_gpu_reconstruct(
+        pid: str, body: SmartGpuReconstructRequest
+    ) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         with store.connect() as c:
@@ -4747,8 +4762,9 @@ def create_app(
         "/api/v1/projects/{pid}/cad/compile",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def compile_cad_ir(pid: str, body: CadCompileRequest):
+    def compile_cad_ir(pid: str, body: CadCompileRequest) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         candidate_id = ident("cad")
@@ -4853,8 +4869,9 @@ def create_app(
         "/api/v1/projects/{pid}/cad/compile-script",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def compile_cad_script(pid: str, body: CadScriptCompileRequest):
+    def compile_cad_script(pid: str, body: CadScriptCompileRequest) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         if not body.script_code or not body.script_code.strip():
