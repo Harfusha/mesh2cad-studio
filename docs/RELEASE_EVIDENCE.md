@@ -2356,3 +2356,12 @@ On exact source HEAD `17f546f234211edba7b4843c91fd5ee640eb0296`, geometric evide
 - `uv run --locked --no-sync ruff check scan2cad_recovery/reconstruction/geometric_evidence.py` and owned-file `git diff --check`: **passed**.
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,376 errors across 17 of 199 source files** in the shared dirty worktree. This result includes another owner's uncommitted changes in `scan2cad_recovery/server.py` and is not a clean-tree baseline. The preceding working-tree run reported 1,399 across 18 files at source HEAD `774198f`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+## Technical drawing generator added to strict mypy — 2026-12-08 — `ebfbfbd`
+
+On exact source HEAD `ebfbfbd856b5ea7c7e91848e705d207bda80dab4`, drawing bounds and hole/circle records use private `TypedDict` contracts; dynamic JSON view objects remain dictionaries at the output boundary. ReportLab imports lack package stubs, so `import-untyped` is disabled only for this module. DXF/SVG/PDF rendering and drawing content are unchanged.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/drawing_generator.py`: **passed**, one source file.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_drawing_generator.py`: **10 passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/drawing_generator.py` and owned-file `git diff --check`: **passed**.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,352 errors across 16 of 199 source files** in the shared dirty worktree. The count includes another owner's uncommitted `scan2cad_recovery/server.py` edit and is not a clean-tree baseline; the preceding working-tree run reported 1,376 across 17 files at source HEAD `17f546f`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
