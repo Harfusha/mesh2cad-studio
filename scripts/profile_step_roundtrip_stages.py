@@ -8,21 +8,28 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from collections.abc import Callable
+from typing import TypeVar, cast
 
 import cadquery as cq
 
+T = TypeVar("T")
 
-def main():
-    report = {}
+
+def main() -> None:
+    report: dict[str, object] = {}
     with tempfile.TemporaryDirectory(prefix="scan2cad-step-stages-") as temp:
         for count in (1, 10, 50):
             solids = [
-                cq.Workplane("XY").box(2, 2, 2).translate((i * 3, 0, 0)).val()
+                cast(
+                    cq.Solid,
+                    cq.Workplane("XY").box(2, 2, 2).translate((i * 3, 0, 0)).val(),
+                )
                 for i in range(count)
             ]
             path = Path(temp) / f"{count}.step"
             cq.exporters.export(cq.Compound.makeCompound(solids), str(path))
-            samples = {
+            samples: dict[str, list[float]] = {
                 key: []
                 for key in (
                     "import",
@@ -38,14 +45,15 @@ def main():
             for _ in range(5):
                 total = time.perf_counter()
 
-                def timed(name, action):
+                def timed(name: str, action: Callable[[], T]) -> T:
                     start = time.perf_counter()
                     result = action()
                     samples[name].append((time.perf_counter() - start) * 1000)
                     return result
 
-                shape = timed(
-                    "import", lambda: cq.importers.importStep(str(path)).val()
+                shape = cast(
+                    cq.Shape,
+                    timed("import", lambda: cq.importers.importStep(str(path)).val()),
                 )
                 bodies = timed("solids", shape.Solids)
                 valid = timed("shape_valid", shape.isValid)
