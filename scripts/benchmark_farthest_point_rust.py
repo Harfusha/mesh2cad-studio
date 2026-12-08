@@ -9,6 +9,7 @@ import os
 import platform
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -35,7 +36,11 @@ def python_sample(points: np.ndarray, count: int) -> np.ndarray:
     return points[selected]
 
 
-def measure_pair(reference, candidate, runs: int) -> tuple[list[float], list[float]]:
+def measure_pair(
+    reference: Callable[[], np.ndarray],
+    candidate: Callable[[], np.ndarray],
+    runs: int,
+) -> tuple[list[float], list[float]]:
     reference()
     candidate()
     reference_times: list[float] = []
