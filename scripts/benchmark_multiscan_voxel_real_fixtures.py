@@ -27,15 +27,17 @@ def main() -> None:
     ]
     rows[1]["points"] = rows[1]["points"] + np.array([180.0, 0.0, 0.0])
     transforms = [np.eye(4), np.eye(4)]
-    native = workflow.voxel_downsample_rust
-    samples = {"numpy": [], "rust": []}
+    native = getattr(workflow, "voxel_downsample_rust")
+    samples: dict[str, list[float]] = {"numpy": [], "rust": []}
     outputs = {}
     try:
         for run in range(RUNS + 1):
             order = ("numpy", "rust") if run % 2 == 0 else ("rust", "numpy")
             for mode in order:
-                workflow.voxel_downsample_rust = (
-                    (lambda *_: None) if mode == "numpy" else native
+                setattr(
+                    workflow,
+                    "voxel_downsample_rust",
+                    (lambda *_: None) if mode == "numpy" else native,
                 )
                 started = time.perf_counter()
                 result = workflow._balanced_multiscan_points(
@@ -47,7 +49,7 @@ def main() -> None:
                 else:
                     samples[mode].append(elapsed)
     finally:
-        workflow.voxel_downsample_rust = native
+        setattr(workflow, "voxel_downsample_rust", native)
 
     np.testing.assert_array_equal(outputs["numpy"][0], outputs["rust"][0])
     assert outputs["numpy"][1] == outputs["rust"][1]
