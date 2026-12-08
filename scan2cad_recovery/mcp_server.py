@@ -12,6 +12,7 @@ from typing import Any, Never, ParamSpec, TypeVar
 import tempfile, subprocess
 from pathlib import Path
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import ValidationError
 
 from mcp.server.fastmcp import FastMCP, Image
@@ -6074,8 +6075,12 @@ def scan_to_cad(
 
 
 def _cleaning_asset(
-    store, project_id: str, asset_id: str, *, require_calibration: bool = True
-):
+    store: Store,
+    project_id: str,
+    asset_id: str,
+    *,
+    require_calibration: bool = True,
+) -> tuple[dict[str, Any], float | None, NDArray[np.float64]]:
     from scan2cad_recovery.importers import load_scan
 
     with store.connect() as c:
@@ -6095,7 +6100,7 @@ def _cleaning_asset(
     return asset, scale, points
 
 
-def _cleaning_integrity_error(exc, project_id):
+def _cleaning_integrity_error(exc: Exception, project_id: str) -> dict[str, Any]:
     return {
         "status": "INTEGRITY_ERROR",
         "reason": str(exc),
@@ -6106,13 +6111,13 @@ def _cleaning_integrity_error(exc, project_id):
 
 
 def _save_cleaning_workflow(
-    store,
+    store: Store,
     project_id: str,
     expected_revision: int,
     workflow_type: str,
-    payload: dict,
+    payload: dict[str, Any],
     status: str,
-) -> dict:
+) -> dict[str, Any]:
     payload = dict(payload)
     payload["proposal_revision"] = expected_revision + 1
     payload["proposal_sha256"] = cleaning_proposal_sha256(payload)
@@ -6152,7 +6157,9 @@ def _save_cleaning_workflow(
     }
 
 
-def _derived_asset_evidence(store, project_id, asset_id):
+def _derived_asset_evidence(
+    store: Store, project_id: str, asset_id: str
+) -> dict[str, Any] | None:
     with store.connect() as c:
         row = c.execute(
             "SELECT evidence_json FROM calibrations WHERE project_id=? AND asset_id=?",
@@ -6185,7 +6192,7 @@ def _derived_asset_evidence(store, project_id, asset_id):
     return evidence
 
 
-def _derived_coverage_block(evidence):
+def _derived_coverage_block(evidence: dict[str, Any] | None) -> dict[str, Any] | None:
     if not evidence or not evidence.get("unknown_regions"):
         return None
     return {
@@ -6198,7 +6205,12 @@ def _derived_coverage_block(evidence):
     }
 
 
-def _prepare_reviewed_edit_mesh(vertices, faces, *, excluded_regions=None):
+def _prepare_reviewed_edit_mesh(
+    vertices: NDArray[np.float64],
+    faces: NDArray[np.int64],
+    *,
+    excluded_regions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     from scan2cad_recovery.general_reconstruction import (
         _OPEN_SURFACE_CANDIDATE_FACE_LIMIT,
         _initial_open_surface_face_budget,
@@ -6271,7 +6283,9 @@ def _prepare_reviewed_edit_mesh(vertices, faces, *, excluded_regions=None):
     return {**prepared, "source_geometry_preserved": False}
 
 
-def _deduplicate_review_mesh(vertices, faces):
+def _deduplicate_review_mesh(
+    vertices: NDArray[np.float64], faces: NDArray[np.int64]
+) -> tuple[NDArray[np.float64], NDArray[np.int64], dict[str, Any]]:
     """Reuse the bounded CUDA/PyMeshLab path for review-only mesh operations."""
     from time import perf_counter
     from scan2cad_recovery.mesh_acceleration import (
@@ -6304,8 +6318,14 @@ def _deduplicate_review_mesh(vertices, faces):
 
 
 def _manual_fixture_mesh_review(
-    store, project_id, asset, scale, payload, *, include_geometry=False
-):
+    store: Store,
+    project_id: str,
+    asset: dict[str, Any],
+    scale: float,
+    payload: dict[str, Any],
+    *,
+    include_geometry: bool = False,
+) -> dict[str, Any]:
     """Review a user-specified cut, bound to the exact source and plane."""
     import io
     import trimesh
@@ -6345,7 +6365,7 @@ def _manual_fixture_mesh_review(
     )
     selected, uncertain = cut["proposed_faces"], cut["uncertain_faces"]
 
-    def sample(indices):
+    def sample(indices: NDArray[np.int64]) -> list[list[float]]:
         if len(indices) > 1024:
             indices = indices[np.linspace(0, len(indices) - 1, 1024, dtype=np.int64)]
         return vertices[faces[indices]].mean(axis=1).tolist()
@@ -6493,8 +6513,14 @@ def _manual_fixture_mesh_review(
 
 
 def _manual_fixture_region_mesh_review(
-    store, project_id, asset, scale, payload, *, include_geometry=False
-):
+    store: Store,
+    project_id: str,
+    asset: dict[str, Any],
+    scale: float,
+    payload: dict[str, Any],
+    *,
+    include_geometry: bool = False,
+) -> dict[str, Any]:
     """Build a revision-bound remove/keep brush preview from an exact mesh source."""
     import io
     import trimesh
@@ -6534,7 +6560,7 @@ def _manual_fixture_region_mesh_review(
         mask["protected_faces"],
     )
 
-    def sample(indices):
+    def sample(indices: NDArray[np.int64]) -> list[list[float]]:
         if len(indices) > 1024:
             indices = indices[np.linspace(0, len(indices) - 1, 1024, dtype=np.int64)]
         return vertices[faces[indices]].mean(axis=1).tolist()
