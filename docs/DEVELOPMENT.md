@@ -138,7 +138,8 @@ Mypy has strict overrides for selected modules and ignores errors in several
 others. Use the explicit module list in `.github/workflows/ci.yml` to reproduce
 that gate. It includes strict checks for `scan2cad_recovery/api.py`,
 `scan2cad_recovery/mcp_server.py`, `scan2cad_recovery/scan_cleaning.py`, the
-`scripts/migrate_project_store.py` entry point, and the full
+`scripts/migrate_project_store.py`, build metadata, wheel/Rust export
+verification, frozen CLI, and physical-acceptance entry points, plus the full
 `scan2cad_recovery/` package except `server.py` and
 `smart_cad_engine.py`, which remain excluded while their concurrent work is
 unreleased; `mypy --strict .` is a different, broader check.

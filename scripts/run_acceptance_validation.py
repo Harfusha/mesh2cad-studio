@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from scan2cad_recovery.acceptance_validator import validate_physical_acceptance_dataset
 
-def main():
+def main() -> int:
     root = Path.cwd()
     evidence_dir = root / "evidence" / "physical_scans"
     cmm_report = evidence_dir / "cmm_inspection_report.json"

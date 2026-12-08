@@ -8,8 +8,11 @@ from pathlib import Path
 import subprocess
 
 
-def generate(root: Path, output: Path, geometry_runtime: Path | None = None) -> dict:
+def generate(
+    root: Path, output: Path, geometry_runtime: Path | None = None
+) -> dict[str, object]:
     root = root.resolve()
+    build_sha: str | None = None
     try:
         build_sha = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL
@@ -35,7 +38,7 @@ def generate(root: Path, output: Path, geometry_runtime: Path | None = None) -> 
     ]
     records.append(f"geometry_core_sha256:{geometry_hash or 'unavailable'}")
     adaptive_hash = hashlib.sha256("\n".join(records).encode("utf-8")).hexdigest()
-    metadata = {
+    metadata: dict[str, object] = {
         "schema_version": 1,
         "build_sha": build_sha,
         "product_version": "1.0.0",
