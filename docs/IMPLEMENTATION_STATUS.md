@@ -186,7 +186,9 @@
 
 **Surface-normal benchmark typing follow-up (`d807696`, 2026-12-08):** Strict CI Mypy passed **223 source files**, including the matched normal-estimation benchmark. Ruff passed. The benchmark was not run and created no evidence report.
 
-**Multiscan query-screen typing follow-up (`ef72ed9`, 2026-12-08):** Strict CI Mypy passed **224 source files**, including the cKDTree worker-scaling screen. Ruff passed. The report-producing benchmark was not run.
+**Multiscan query-screen typing follow-up (`ef72ed9`, 2026-12-08):** Strict CI Mypy passed **224 source files**, including the cKDTree worker-scaling screen. Ruff passed. The report-producing benchmark was not run. Its output now defaults to stdout; `--output` is required before writing evidence.
+
+**Multiscan query-worker rerun (`55c5101`, 2026-12-08):** On the tracked Bunny fixture with a synthetic transformed query, 12 paired samples preserved exact distances and nearest indices. Median query time was **0.852 ms** at one worker, **1.093 ms** at two, **1.685 ms** at four and **6.720 ms** with all workers. Keep `workers=1`; this is only an isolated 1,200-point query screen. [Scope and p95](RELEASE_EVIDENCE.md#multiscan-query-worker-rerun--2026-12-08--55c5101).
 
 **GPU KNN screen typing follow-up (`a0731b2`, 2026-12-08):** Strict CI Mypy passed **225 source files**, including the exact-parity KNN worker screen. Ruff passed. The 100k-point screen was not run.
 

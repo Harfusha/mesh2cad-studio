@@ -26,7 +26,6 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("docs/superpowers/evidence/registration-kdtree-worker-screen-2026-12-01.json"),
     )
     args = parser.parse_args()
 
@@ -90,9 +89,15 @@ def main() -> None:
         },
         "decision": "retain workers=1; this workload is slower with parallel worker counts",
     }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(result, separators=(",", ":")))
+    _emit_report(json.dumps(result, indent=2), args.output)
+
+
+def _emit_report(encoded: str, output: Path | None) -> None:
+    print(encoded)
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(encoded + "\n", encoding="utf-8")
+        print(f"Evidence: {output}")
 
 
 if __name__ == "__main__":

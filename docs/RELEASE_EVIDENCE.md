@@ -3451,3 +3451,11 @@ In the master worktree at baseline `9a78f32`, the separate-versus-fused Rust pho
 - `MYPYPATH=scripts uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_photo_projection_raster_fused_rust.py`: passed; Ruff, byte-compilation, CI contract and `git diff --check` passed.
 - `uv run --locked python scripts/benchmark_photo_projection_raster_fused_rust.py --dll crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll --repeats 3`: **12,000 faces**, exact result parity. Separate Rust clipping+raster median **124.256 ms**, fused Rust median **51.561 ms**, ratio **2.410×**; each path made three Rust FFI calls in the measured phase. DLL SHA-256 `ab5f1421e04aed79599be1b15bfbf49ee545bb4cdac3b1e398308e8b110a9ab9`.
 - This is one Windows/Python host and one synthetic scene; it supports using the existing fused Rust kernel where already integrated, not a claim about all photo workflows or headset performance. No product code or additional Rust kernel was added. Hosted CI was not run because private Actions quota is exhausted.
+
+## Multiscan query-worker rerun — 2026-12-08 — working tree based on `55c5101`
+
+The cKDTree worker screen ran against the tracked Bunny fixture. The query points were synthetically rotated and translated; this measures only `cKDTree.query`, not complete registration. Report output now defaults to stdout, so this run did not rewrite the versioned historical JSON.
+
+- `uv run --locked python scripts/screen_multiscan_query_workers.py`: **12 paired samples per worker setting**, exact distance and nearest-index parity. Windows/Python 3.11.9, NumPy 2.4.6, SciPy 1.17.1, 16 logical CPUs. Fixture SHA-256 `f2f563320bfc6f7ee98be952fb84de6f7019c6bd4009c31253db090820117111`.
+- Median/p95: one worker **0.852/1.105 ms**; two **1.093/1.806 ms**; four **1.685/3.033 ms**; all workers **6.720/14.648 ms**. Parallel worker counts were slower in this capped workload; retain one worker.
+- Single-host, 1,200-point query screen only. It does not prove full-registration or broader scan performance. No Rust change follows from this measurement.
