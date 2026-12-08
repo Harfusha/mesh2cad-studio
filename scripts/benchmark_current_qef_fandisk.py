@@ -7,6 +7,7 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
 import trimesh
@@ -24,7 +25,10 @@ def main() -> None:
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     fixture = root / "fixtures/real_scans/fandisk.ply"
-    mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     points = np.asarray(mesh.vertices, dtype=np.float64)
     normals = np.asarray(mesh.vertex_normals, dtype=np.float64)
     assert (
@@ -35,19 +39,23 @@ def main() -> None:
         "qef_cell_grouped_rust",
         "qef_dual_contouring_faces_rust",
     )
-    originals = {name: getattr(surface_backends, name) for name in names}
-    counts = {name: {"success": 0, "fallback": 0} for name in names}
-    wrapped = {}
+    originals: dict[str, Callable[..., Any]] = {
+        name: getattr(surface_backends, name) for name in names
+    }
+    counts: dict[str, dict[str, int]] = {
+        name: {"success": 0, "fallback": 0} for name in names
+    }
+    wrapped: dict[str, Callable[..., Any]] = {}
     for name in names:
 
-        def observe(*args, _name=name, **kwargs):
+        def observe(*args: Any, _name: str = name, **kwargs: Any) -> Any:
             value = originals[_name](*args, **kwargs)
             counts[_name]["fallback" if value is None else "success"] += 1
             return value
 
         wrapped[name] = observe
-    samples = {"python": [], "rust": []}
-    reference = None
+    samples: dict[str, list[float]] = {"python": [], "rust": []}
+    reference: tuple[np.ndarray, np.ndarray, bool, str] | None = None
     try:
         for i in range(3):
             modes = ("python", "rust") if i % 2 == 0 else ("rust", "python")

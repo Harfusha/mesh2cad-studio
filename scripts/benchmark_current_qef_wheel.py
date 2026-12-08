@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any, Callable
 
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.adaptive.backends import surface_backends
@@ -25,8 +26,8 @@ def main() -> None:
         "s2c_rust_qef_dual_contouring_faces",
     ):
         assert hasattr(native, symbol), symbol
-    counters = {}
-    originals = {}
+    counters: dict[str, dict[str, int]] = {}
+    originals: dict[str, Callable[..., Any]] = {}
     for name in (
         "qef_edge_cell_groups_rust",
         "qef_cell_grouped_rust",
@@ -36,7 +37,12 @@ def main() -> None:
         originals[name] = original
         counters[name] = {"success": 0, "fallback": 0}
 
-        def observed(*args, _func=original, _name=name, **kwargs):
+        def observed(
+            *args: Any,
+            _func: Callable[..., Any] = original,
+            _name: str = name,
+            **kwargs: Any,
+        ) -> Any:
             value = _func(*args, **kwargs)
             counters[_name]["fallback" if value is None else "success"] += 1
             return value

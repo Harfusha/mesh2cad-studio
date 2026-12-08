@@ -2610,3 +2610,13 @@ The OpenAPI snapshot had drifted after `9e09579` annotated scan route responses,
 - `uv run --locked --no-sync pytest -q -rs --no-testmon --tb=short tests/test_sleeve_reconstruction.py::test_openapi_contract_and_legacy_default_is_stable tests/test_api_route_contract.py`: **2 passed**, one Starlette/httpx deprecation warning, 1.15 s.
 - `git diff --check -- contracts/openapi_generated.json`: **passed**.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Current QEF benchmark verifier typing — 2026-12-08
+
+On the shared Windows checkout based on HEAD `26de56b`, the two benchmark scripts that validate the current native QEF DLL are now part of the CI strict Mypy command. This is a static typing change only; neither benchmark ran and no benchmark report or timing was produced.
+
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scripts/benchmark_current_qef_wheel.py scripts/benchmark_current_qef_fandisk.py`: **passed**, two files.
+- `uv run --locked --no-sync ruff check scripts/benchmark_current_qef_wheel.py scripts/benchmark_current_qef_fandisk.py`: **passed**.
+- Full CI strict Mypy gate, including the two new scripts: **238 source files passed**.
+- Benchmark execution was intentionally omitted because both scripts write evidence output and require the repository's pinned local DLL; this record claims no runtime or performance verification.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
