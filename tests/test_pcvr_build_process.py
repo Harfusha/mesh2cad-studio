@@ -99,6 +99,7 @@ function Stop-UnityProcessTree {
 }
 try {
     $UnityTimeoutMinutes = 1
+    $script:UnityDeadlineTimer = [System.Diagnostics.Stopwatch]::StartNew()
     $result = Invoke-UnityMethod -Method 'Fake.Build' -Name 'test'
     Assert-UnityLogMarker -LogPath $result -Marker "Scan2CAD PCVR build finished at $($env:PCVR_FAKE_PLAYER)."
     "RESULT=$result"
@@ -137,7 +138,8 @@ $logArgument = $script:FakeArguments[[Array]::IndexOf($script:FakeArguments, '-l
     assert result.returncode == 0, output
     assert expected in output
     assert killed in output
-    assert "WAIT=60000" in output
+    wait = int(next(line.removeprefix("WAIT=") for line in output.splitlines() if line.startswith("WAIT=")))
+    assert 0 < wait <= 60000, output
     assert "PROJECT_QUOTED=True" in output
     assert "LOG_QUOTED=True" in output
     assert [path.read_text(encoding="utf-8") for path in retained] == [path.name for path in retained]
@@ -196,7 +198,7 @@ foreach ($expected in @(0, 23)) {
 
 def test_windows_pcvr_build_kills_owned_tree_without_deleting_prior_outputs():
     source = SCRIPT.read_text(encoding="utf-8")
-    assert "taskkill" in source and "/T /F" in source and "/PID $Process.Id" in source
+    assert "taskkill.exe" in source and "/T /F" in source and '/PID $($Process.Id)' in source
     assert "-Wait -PassThru" not in source
     assert "Remove-Item -LiteralPath $staleArtifact" not in source
     assert "[Guid]::NewGuid().ToString('N')" in source
@@ -204,6 +206,115 @@ def test_windows_pcvr_build_kills_owned_tree_without_deleting_prior_outputs():
     assert source.index("$buildLog = Invoke-UnityMethod") < source.index(
         "Assert-UnityLogMarker -LogPath $buildLog"
     )
+
+
+def test_unity_methods_share_one_total_deadline():
+    source = SCRIPT.read_text(encoding="utf-8")
+    deadline = "$script:UnityDeadlineTimer = [System.Diagnostics.Stopwatch]::StartNew()"
+    assert source.count(deadline) == 1
+    assert source.index(deadline) < source.index("$sceneLog = Invoke-UnityMethod")
+    assert source.index("$sceneLog = Invoke-UnityMethod") < source.index(
+        "$buildLog = Invoke-UnityMethod"
+    )
+    assert "$script:UnityDeadlineTimer.Elapsed.TotalMilliseconds" in source
+    assert "[DateTime]::UtcNow -ge $script:UnityDeadlineUtc" not in source
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_unity_method_does_not_start_after_shared_deadline(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Write-UnityLogTail {")
+    end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
+    harness = r'''
+class FakeTimer {
+    [TimeSpan]$Elapsed
+    FakeTimer([int]$milliseconds) { $this.Elapsed = [TimeSpan]::FromMilliseconds($milliseconds) }
+}
+$logs = Join-Path $env:PCVR_HARNESS_ROOT 'logs'
+New-Item -ItemType Directory -Path $logs -Force | Out-Null
+$stamp = 'expired-deadline'
+$script:UnityDeadlineTimer = [FakeTimer]::new(60000)
+$UnityTimeoutMinutes = 1
+$script:StartCalls = 0
+function Start-UnityProcess { $script:StartCalls++; throw 'Unity must not start after the deadline.' }
+try { Invoke-UnityMethod -Method 'Fake.Build' -Name 'expired' }
+catch { "ERROR=$($_.Exception.Message)" }
+"START_CALLS=$script:StartCalls"
+'''
+    output = _run_pcvr_harness(tmp_path, source[start:end] + "\n" + harness)
+    assert "timed out" in output
+    assert "START_CALLS=0" in output
+
+
+def test_unity_wait_uses_remaining_shared_deadline(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Write-UnityLogTail {")
+    end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
+    harness = r'''
+class FakeProcess {
+    [int]$Id = 4242
+    [int]$ExitCode = 0
+    [int]$WaitMilliseconds
+    [bool]WaitForExit([int]$milliseconds) { $this.WaitMilliseconds = $milliseconds; return $false }
+    [void]Dispose() { }
+}
+class FakeTimer {
+    [TimeSpan]$Elapsed
+    FakeTimer([int]$milliseconds) { $this.Elapsed = [TimeSpan]::FromMilliseconds($milliseconds) }
+}
+$logs = Join-Path $env:PCVR_DEADLINE_LOGS 'logs'
+New-Item -ItemType Directory -Path $logs -Force | Out-Null
+$stamp = 'deadline'
+$project = Join-Path $logs 'project'
+$UnityEditorPath = 'fake-unity.exe'
+$script:UnityDeadlineTimer = [FakeTimer]::new(55000)
+$UnityTimeoutMinutes = 1
+function Start-UnityProcess { $script:FakeProcess = [FakeProcess]::new(); return $script:FakeProcess }
+function Stop-UnityProcessTree { param($Process); $script:KilledPid = $Process.Id }
+try { Invoke-UnityMethod -Method 'Fake.Build' -Name 'deadline' } catch { "ERROR=$($_.Exception.Message)" }
+"WAIT=$($script:FakeProcess.WaitMilliseconds)"
+'''
+    runner = tmp_path / "deadline.ps1"
+    runner.write_text(source[start:end] + "\n" + harness, encoding="utf-8")
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        env={**os.environ, "PCVR_DEADLINE_LOGS": str(tmp_path)},
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "timed out" in output
+    wait = int(next(line.removeprefix("WAIT=") for line in output.splitlines() if line.startswith("WAIT=")))
+    assert 0 < wait <= 5000, output
+
+
+def test_unity_tree_termination_bounds_taskkill_and_verifies_exit():
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Stop-UnityProcessTree {")
+    end = source.index("\nfunction Write-UnityLogTail", start)
+    function_source = source[start:end]
+    assert "WaitForExit(5000)" in function_source
+    assert ".Kill()" in function_source
+    assert "WaitForExit(1000)" in function_source
+    assert "Unity process tree" in function_source
+    assert "taskkill failed" in function_source
+
+
+def test_unity_tree_termination_checks_live_process_identity_before_taskkill():
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Stop-UnityProcessTree {")
+    end = source.index("\nfunction Write-UnityLogTail", start)
+    function_source = source[start:end]
+    guard = function_source.index("[System.Diagnostics.Process]::GetProcessById($Process.Id)")
+    taskkill = function_source.index("[System.Diagnostics.Process]::Start($startInfo)")
+    assert guard < taskkill
+    assert "$Process.HasExited" in function_source[:taskkill]
+    assert "$currentProcess.StartTime -ne $expectedStartTime" in function_source[:taskkill]
+    assert "refusing taskkill" in function_source[:taskkill]
+    assert "descendant state cannot be confirmed stopped" in function_source[:taskkill]
 
 
 def _pcvr_artifacts(directory, value=None):

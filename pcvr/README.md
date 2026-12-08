@@ -84,10 +84,13 @@ The wrapper finds the editor version from `ProjectVersion.txt`, generates the
 scene, sets the package version from `pyproject.toml`, configures the Standalone
 OpenXR loader, validates the scene and builds the player. Use `-UnityEditorPath`
 for a nonstandard editor location. The selected editor must match the pinned
-version. Scene generation and player build each have a 120-minute timeout.
-Override it with `-UnityTimeoutMinutes`. On timeout, the wrapper stops the
-launched Unity process tree and reports its log path. It checks the current
-run's scene save and build success messages before writing the manifest.
+version. Scene generation and player build share one 120-minute Unity runtime
+budget. Override it with `-UnityTimeoutMinutes`. On timeout, the wrapper makes
+a bounded `taskkill /T /F` attempt, verifies the Unity process identity and exit,
+and fails closed if it cannot confirm termination; bounded cleanup can extend
+the Unity budget by up to 11 seconds. The log path is included in the error. It
+checks the current run's scene save and build success messages before writing
+the manifest.
 Each player build uses its own staging directory. The wrapper validates the
 executable and writes the manifest before publishing the Windows distribution.
 A player build or staging-validation failure leaves the previous distribution

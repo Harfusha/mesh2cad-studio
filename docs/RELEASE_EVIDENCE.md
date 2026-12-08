@@ -1997,6 +1997,15 @@ On the Windows x64 checkout based on `640b2fe`, `scripts/verify_pcvr_backend.py`
 - A separate `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --show-error-codes` diagnostic, run before this verifier change on the same base revision, found **1,593 errors across 224 of 279 scripts**. It is an inventory of remaining script typing debt, not a CI failure or whole-project type gate.
 - No live PCVR backend, Unity player, headset, or camera was used.
 
+## PCVR Unity shared deadline and cancellation — 2026-12-08
+
+On the Windows x64 checkout based on `d3c2519`, the isolated PCVR wrapper now treats scene generation and player build as one Unity runtime budget. Timeout cleanup checks the child PID/start identity before invoking `taskkill /T /F`, bounds the taskkill wait and child-exit wait, and fails closed if termination cannot be confirmed. Existing output staging and publication semantics remain covered by the same process test module.
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py`: **18 passed**, one upstream Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync ruff check tests/test_pcvr_build_process.py --output-format concise`: **passed**.
+- `git diff --check -- pcvr/README.md scripts/build_pcvr_windows.ps1 tests/test_pcvr_build_process.py`: **passed**.
+- Tests use fake processes and source-level assertions. The actual Unity editor/build, PCVR player launch, Meta Link and headset/camera were not run at this source revision. The shared scene and ProjectSettings files were already modified by another owner and were left untouched.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.

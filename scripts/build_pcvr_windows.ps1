@@ -81,14 +81,53 @@ $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') + '-' + [Guid
 function Stop-UnityProcessTree {
     param([System.Diagnostics.Process]$Process)
     $Process.Refresh()
-    if ($Process.HasExited) { return }
-    $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
-    $null = & $taskkill /PID $Process.Id /T /F 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $Process.Refresh()
-        if (-not $Process.HasExited) {
-            throw "taskkill failed with exit code $LASTEXITCODE for Unity process $($Process.Id)."
+    if ($Process.HasExited) {
+        throw "Unity process $($Process.Id) exited before tree termination; descendant state cannot be confirmed stopped."
+    }
+    $expectedStartTime = $Process.StartTime
+    $currentProcess = $null
+    try {
+        $currentProcess = [System.Diagnostics.Process]::GetProcessById($Process.Id)
+        $currentProcess.Refresh()
+        if ($currentProcess.HasExited -or $currentProcess.StartTime -ne $expectedStartTime) {
+            throw "Unity process identity changed; refusing taskkill for PID $($Process.Id)."
         }
+    } catch [ArgumentException] {
+        throw "Unity process $($Process.Id) exited before tree termination; descendant state cannot be confirmed stopped."
+    } finally {
+        if ($null -ne $currentProcess) { $currentProcess.Dispose() }
+    }
+    $Process.Refresh()
+    if ($Process.HasExited -or $Process.StartTime -ne $expectedStartTime) {
+        throw "Unity process identity changed; refusing taskkill for PID $($Process.Id)."
+    }
+    $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $taskkill
+    $startInfo.Arguments = "/PID $($Process.Id) /T /F"
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $killProcess = [System.Diagnostics.Process]::Start($startInfo)
+    try {
+        if (-not $killProcess.WaitForExit(5000)) {
+            try { $killProcess.Kill() } catch { }
+            if (-not $killProcess.WaitForExit(1000)) {
+                throw "taskkill process did not exit after its bounded termination attempt for Unity process $($Process.Id)."
+            }
+            throw "taskkill timed out while terminating Unity process $($Process.Id)."
+        }
+        if ($killProcess.ExitCode -ne 0) {
+            throw "taskkill failed with exit code $($killProcess.ExitCode) for Unity process $($Process.Id)."
+        }
+    } finally {
+        $killProcess.Dispose()
+    }
+    if (-not $Process.WaitForExit(5000)) {
+        throw "Unity process tree could not be confirmed stopped for process $($Process.Id)."
+    }
+    $Process.Refresh()
+    if (-not $Process.HasExited) {
+        throw "Unity process tree could not be confirmed stopped for process $($Process.Id)."
     }
 }
 
@@ -131,6 +170,11 @@ function Invoke-UnityMethod {
     param([string]$Method, [string]$Name)
     $log = Join-Path $logs "$stamp-$Name.log"
     Write-Host "Unity $Method"
+    $timeoutMilliseconds = $UnityTimeoutMinutes * 60000
+    if ($script:UnityDeadlineTimer.Elapsed.TotalMilliseconds -ge $timeoutMilliseconds) {
+        Write-UnityLogTail -LogPath $log
+        throw "Unity method timed out after $UnityTimeoutMinutes minutes at the shared build deadline: $Method. Log: $log"
+    }
     try {
         $process = Start-UnityProcess -FilePath $UnityEditorPath -ArgumentList @(
             '-batchmode', '-nographics', '-quit', '-projectPath', "`"$project`"",
@@ -140,20 +184,18 @@ function Invoke-UnityMethod {
         throw "Unity method could not start: $Method. Log: $log. $($_.Exception.Message)"
     }
     try {
-        $timeoutMilliseconds = [int]($UnityTimeoutMinutes * 60000)
-        if (-not $process.WaitForExit($timeoutMilliseconds)) {
+        $remainingMilliseconds = [int][Math]::Floor($timeoutMilliseconds - $script:UnityDeadlineTimer.Elapsed.TotalMilliseconds)
+        $exited = $remainingMilliseconds -gt 0 -and $process.WaitForExit($remainingMilliseconds)
+        if (-not $exited) {
             $terminationError = $null
             try {
                 Stop-UnityProcessTree -Process $process
             } catch {
                 $terminationError = $_.Exception.Message
             }
-            if (-not $process.WaitForExit(5000) -and -not $terminationError) {
-                $terminationError = "Unity process $($process.Id) did not exit after termination."
-            }
             $detail = if ($terminationError) { " $terminationError" } else { '' }
             Write-UnityLogTail -LogPath $log
-            throw "Unity method timed out after $UnityTimeoutMinutes minutes: $Method.$detail Log: $log"
+            throw "Unity method timed out after $UnityTimeoutMinutes minutes at the shared build deadline: $Method.$detail Log: $log"
         }
         try {
             $exitCode = $process.ExitCode
@@ -373,6 +415,7 @@ $data = Join-Path $stageDir 'Scan2CAD_VR_Data'
 $distributionManifest = Join-Path $stageDir 'Scan2CAD_VR.build-manifest.json'
 $manifestFile = Join-Path $logs "$stamp-build-manifest.json"
 $pendingManifest = "$manifestFile.pending"
+$script:UnityDeadlineTimer = [System.Diagnostics.Stopwatch]::StartNew()
 
 try {
     if ((Test-Path -LiteralPath $stageDir) -or (Test-Path -LiteralPath $previousDir)) {
