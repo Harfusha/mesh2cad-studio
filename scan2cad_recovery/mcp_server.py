@@ -3963,6 +3963,12 @@ def question_resolve(project_id: str, question_id: str, answer: str) -> dict[str
             revision = store.bump(c, project_id, project["revision"])
         else:
             if surface_answer is not None:
+                if not isinstance(workflow_payload, dict):
+                    return {
+                        "status": "WORKFLOW_BINDING_INVALID",
+                        "project_id": project_id,
+                        "workflow_id": workflow_id,
+                    }
                 resolved = workflow_payload.setdefault("resolved_questions", {})
                 provenance = workflow_payload.setdefault("answer_provenance", {})
                 resolved[question_id] = surface_answer
@@ -4305,7 +4311,10 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
             }
         return {"status": "API_CONTROL_FAILED", **_redact(status_response, token)}
     status_body = status_response.get("body") if isinstance(status_response, dict) else None
-    if not isinstance(status_body, dict) or status_body.get("project_id") != project_id:
+    if not isinstance(status_body, dict):
+        return {"status": "PROJECT_OR_WORKFLOW_NOT_FOUND", "project_id": project_id}
+    status_body = cast(dict[str, Any], status_body)
+    if status_body.get("project_id") != project_id:
         return {"status": "PROJECT_OR_WORKFLOW_NOT_FOUND", "project_id": project_id}
     if status_body.get("workflow_id") != workflow_id:
         return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
@@ -4325,7 +4334,10 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
             **_redact(response, token),
         }
     body = response.get("body") if isinstance(response, dict) else None
-    if not isinstance(body, dict) or body.get("id") != workflow_id or not body.get("status"):
+    if not isinstance(body, dict):
+        return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
+    body = cast(dict[str, Any], body)
+    if body.get("id") != workflow_id or not body.get("status"):
         return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
     return {**_redact(body, token), "project_id": project_id}
 
@@ -4552,7 +4564,7 @@ def smart_gpu_reconstruct_scan(
     attempt_lock = None
     result = {"status": "ERROR", "error": "OUTPUT_LOCK_FAILED"}
     try:
-        roots = [_data_dir]
+        roots: list[str | Path] = [_data_dir]
         roots.extend(
             Path(item)
             for item in os.environ.get("SCAN2CAD_ALLOWED_FILE_ROOTS", "").split(
@@ -4673,7 +4685,10 @@ def _persist_surface_topology_question(
                 "INTENTIONAL_OPEN_BOUNDARY": {"details": "non-empty description"},
             },
         }
-        workflow_payload = {"next_action": "ASK_USER", "scan_sources": []}
+        workflow_payload: dict[str, Any] = {
+            "next_action": "ASK_USER",
+            "scan_sources": [],
+        }
         now = utc()
         if reuse_workflow:
             workflow = c.execute(
@@ -4687,6 +4702,8 @@ def _persist_surface_topology_question(
             ):
                 return {"status": "WORKFLOW_NOT_RESUMABLE", "workflow_id": workflow_id}
             workflow_payload = json.loads(workflow["payload"])
+            if not isinstance(workflow_payload, dict):
+                return {"status": "WORKFLOW_BINDING_INVALID", "workflow_id": workflow_id}
             prior_source = workflow_payload.get("scan_to_cad")
             if isinstance(prior_source, dict):
                 workflow_payload.setdefault("scan_sources", []).append(prior_source)
