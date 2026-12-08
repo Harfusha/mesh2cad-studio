@@ -10,9 +10,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--inside', action='store_true')
     parser.add_argument('--samples', type=int, default=3)
@@ -37,8 +38,8 @@ c=Counters(); c.cb=ctypes.sizeof(c)
 if not query(current(),ctypes.byref(c),c.cb): raise OSError('GetProcessMemoryInfo failed')
 print(json.dumps({'ms':elapsed,'peak_working_set_bytes':c.PeakWorkingSetSize,'sha256':hashlib.sha256(result.tobytes()).hexdigest(),'points':len(points),'faces':len(mesh.faces)}))
 '''
-    observations = {str(size): [] for size in args.batches}
-    expected = None
+    observations: dict[str, list[dict[str, Any]]] = {str(size): [] for size in args.batches}
+    expected: str | None = None
     env = {**os.environ, 'PYTHONPATH': str(root), 'CUDA_VISIBLE_DEVICES': '-1'}
     with tempfile.TemporaryDirectory(prefix='scan2cad-mesh-distance-') as temp:
         for iteration in range(args.samples):
