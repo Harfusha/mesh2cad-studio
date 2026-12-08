@@ -9,10 +9,11 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from collections.abc import Callable
 
 import numpy as np
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
+from scipy.sparse import coo_matrix  # type: ignore[import-untyped]
+from scipy.sparse.csgraph import connected_components  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -32,7 +33,9 @@ def scipy_reference(face_count: int, pairs: np.ndarray) -> tuple[int, np.ndarray
     return int(count), labels
 
 
-def timed(operation, runs: int) -> tuple[tuple[int, np.ndarray], list[float]]:
+def timed(
+    operation: Callable[[], tuple[int, np.ndarray]], runs: int
+) -> tuple[tuple[int, np.ndarray], list[float]]:
     result = operation()
     samples = []
     for _ in range(runs):
@@ -42,9 +45,9 @@ def timed(operation, runs: int) -> tuple[tuple[int, np.ndarray], list[float]]:
     return result, samples
 
 
-def benchmark(sizes: list[int], runs: int) -> dict:
+def benchmark(sizes: list[int], runs: int) -> dict[str, object]:
     rng = np.random.default_rng(13)
-    records = []
+    records: list[dict[str, object]] = []
     native_available = connected_face_components_fast(300, np.column_stack((np.arange(200), np.arange(1, 201)))) is not None
     for face_count in sizes:
         chain = np.column_stack((np.arange(face_count - 1), np.arange(1, face_count)))

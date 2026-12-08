@@ -7,18 +7,18 @@ import statistics
 import time
 from collections import defaultdict
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 
 def grid_mask(aligned: np.ndarray, part: np.ndarray, tolerance: float) -> np.ndarray:
-    cells = defaultdict(list)
+    cells: defaultdict[tuple[int, int, int], list[int]] = defaultdict(list)
     for index, cell in enumerate(np.floor(aligned / tolerance).astype(np.int64)):
         cells[tuple(cell)].append(index)
-    result = []
+    result: list[int] = []
     for index, (point, cell) in enumerate(
         zip(part, np.floor(part / tolerance).astype(np.int64))
     ):
-        candidates = []
+        candidates: list[int] = []
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
                 for dz in (-1, 0, 1):
@@ -47,7 +47,7 @@ def main() -> None:
     actual = grid_mask(aligned, part, tolerance)
     np.testing.assert_array_equal(actual, expected)
 
-    timings = {"grid": [], "reused_kdtree_mask": []}
+    timings: dict[str, list[float]] = {"grid": [], "reused_kdtree_mask": []}
     for _ in range(11):
         start = time.perf_counter()
         result = grid_mask(aligned, part, tolerance)
