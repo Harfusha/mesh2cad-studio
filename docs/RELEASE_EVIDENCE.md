@@ -1957,6 +1957,17 @@ On exact source HEAD `0bea399b60bfc30f4a8eab1ef98cf0abae359898`, `surface_backen
 - `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **1,785 errors across 53 of 199 source files**, down from 1,824 across 54 files at `5f109f3`.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
 
+## General reconstruction added to strict mypy — 2026-12-08 — `d7f55fb`
+
+On source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` (Windows, Python 3.11), `general_reconstruction.py` now has a dedicated strict mypy check in non-browser CI. Dynamic trimesh/CadQuery boundaries and reconstruction callbacks are typed, with runtime guards only where optional checkpoint values require safe narrowing. Geometry and export algorithms remain unchanged. The first focused run exposed an uninitialized per-run planar-patch cache; it was initialized before either fresh-input or checkpoint processing, then the suite was rerun on this source revision.
+
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/general_reconstruction.py`: **passed**, one source file.
+- `uv run --locked --no-sync ruff check scan2cad_recovery/general_reconstruction.py`: **passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon --tb=short tests/test_general_reconstruction.py tests/test_open_surface_draft.py tests/test_cpu_open_surface_checkpoints.py tests/test_fixture_mesh_review.py tests/test_indexed_shell_components.py tests/test_automatic_open_mesh_fit.py tests/test_general_primitive_evidence.py tests/test_general_reconstruction_boundary_fallback.py tests/test_mesh_topology_preservation.py tests/test_nonmanifold_diagnostics.py tests/test_planar_patch_geometry.py tests/test_dense_open_scan_preservation.py tests/test_fixture_mesh_to_step.py`: **195 passed**, one Starlette/httpx deprecation warning, 102.02 s.
+- CI workflow YAML parsed successfully with PyYAML; `git diff --check` passed for the two owned source paths.
+- `uv run --locked --no-sync mypy --strict --follow-imports=silent scan2cad_recovery`: **877 errors across 6 of 199 source files** in the shared dirty worktree. This includes another owner's uncommitted `scan2cad_recovery/server.py`, so it is not a clean-tree baseline. Compared with the immediately preceding recorded dirty-tree inventory (955 errors across 7 files), this is 78 fewer diagnostics and one fewer failing file. Remaining files: `api.py`, `cad_worker.py`, `mcp_server.py`, `scan_cleaning.py`, `server.py`, and `smart_cad_engine.py`.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
 ## Generic B-rep reconstruction added to strict mypy — 2026-12-08 — `774198f`
 
 On exact source HEAD `774198fee0ffd3296aad46a97d68541d8cfb3716`, generic B-rep reconstruction now passes a dedicated `mypy --strict` CI check. CadQuery result values are narrowed to `cq.Shape` at extrusion, boolean-cut and final metric boundaries; `typing.cast` is runtime-neutral. `import-untyped` is disabled only for this module because the installed OCP and SciPy dependencies do not ship stubs. Reconstruction and export behavior are unchanged.

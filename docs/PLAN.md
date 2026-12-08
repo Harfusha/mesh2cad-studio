@@ -75,6 +75,8 @@ This section lists only open work; dated commands, counts and limitations stay i
 
 **Latest strict typing slice:** Source HEAD `18dc3df6f833fcf8d8d266c6b85a02a406ab03a0` adds `multiscan_workflow.py` to strict mypy and non-browser CI. Its focused multiscan suite passes 85/85; strict mypy, Ruff and CI YAML parsing pass. The shared dirty-tree whole-package inventory is 955 errors across 7/199 files, including another owner's dirty `server.py`; this is 90 fewer diagnostics and one fewer file than the preceding recorded inventory, not a clean-tree result. See [multiscan workflow evidence](RELEASE_EVIDENCE.md#multiscan-workflow-added-to-strict-mypy--2026-12-08--18dc3df).
 
+**Latest strict typing slice:** Source HEAD `d7f55fb2d8d49f5b949237c48aa960d7c1bec805` adds `general_reconstruction.py` to strict mypy and non-browser CI. Its focused geometry, checkpoint, STEP and mesh regression suite passes 195/195. The shared dirty-tree whole-package inventory is 877 errors across 6/199 files, including another owner's dirty `server.py`; compared with the immediately preceding recorded inventory this is 78 fewer diagnostics and one fewer failing file. See [general reconstruction evidence](RELEASE_EVIDENCE.md#general-reconstruction-added-to-strict-mypy--2026-12-08--d7f55fb).
+
 ## Doklady
 
 - [Datovaný registr požadavků a evidence](SCAN2CAD_COMPLETION_PLAN.md) zachovává historické řádkové odkazy.
