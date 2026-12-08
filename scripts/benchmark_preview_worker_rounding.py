@@ -13,7 +13,7 @@ from pathlib import Path
 from scan2cad_recovery import preview_worker, rust_geometry
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dll", type=Path, required=True)
     args = parser.parse_args()
@@ -35,7 +35,7 @@ def main():
     fixture = Path("fixtures/real_scans/bunny.ply")
     inputs = (fixture, "ply", 1.0, 120, None, None, 150_000)
     expected = baseline(*inputs)
-    samples = {"baseline": [], "candidate": []}
+    samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
     for iteration in range(5):
         variants = (("baseline", baseline), ("candidate", candidate))
         for name, function in (variants if iteration % 2 == 0 else variants[::-1]):
