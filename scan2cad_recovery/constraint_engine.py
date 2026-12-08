@@ -7,7 +7,7 @@ parameter locking, and deterministic constraint solving without arbitrary averag
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 ConstraintType = Literal["HARD", "SOFT", "RELATIONAL", "TOPOLOGICAL"]
 
@@ -28,7 +28,7 @@ class Constraint:
     source: str = "USER_CONFIRMED"
     description: str = ""
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "type": self.type,
@@ -40,7 +40,7 @@ class Constraint:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> Constraint:
+    def from_dict(cls, data: dict[str, Any]) -> Constraint:
         return cls(
             id=data["id"],
             type=data["type"],
@@ -67,11 +67,11 @@ class ConstraintSolver:
 
     def __init__(
         self,
-        parameters: dict[str, ParameterSpec | float],
+        parameters: dict[str, ParameterSpec | float | dict[str, Any]],
         constraints: list[Constraint] | None = None,
         cad_ir: dict[str, Any] | None = None,
         geometry: dict[str, Any] | None = None,
-    ):
+    ) -> None:
         self.parameters: dict[str, ParameterSpec] = {}
         for k, v in parameters.items():
             if isinstance(v, ParameterSpec):
@@ -98,7 +98,7 @@ class ConstraintSolver:
         self.cad_ir = cad_ir
         self.geometry = geometry
 
-    def add_constraint(self, c: Constraint):
+    def add_constraint(self, c: Constraint) -> None:
         self.constraints.append(c)
 
     def _verify_inside_bounds(
@@ -198,6 +198,7 @@ class ConstraintSolver:
                     break
 
         if feature is not None:
+            cad_ir = cast(dict[str, Any], cad_ir)
             op = feature.get("operation")
             # 1. Operation check: must be a supported hole/cut operation
             if op in NON_HOLE_OPERATIONS or op not in HOLE_CUT_OPERATIONS:
@@ -274,7 +275,7 @@ class ConstraintSolver:
                         .close()
                         .revolve(float(angle_deg), (0, 0, 0), (0, 0, 1))
                     )
-                    shape = rev_solid.val()
+                    shape = cast(cq.Shape, rev_solid.val())
                     if not shape.isValid() or len(shape.Solids()) != 1:
                         raise ConstraintConflictError(
                             "TOPOLOGICAL_VIOLATION_INVALID_BREP: revolve solid is not a single valid solid"
@@ -288,7 +289,7 @@ class ConstraintSolver:
                         .extrude(test_h)
                         .translate((0, 0, bb.zmin - 1.0))
                     )
-                    clash = shape.intersect(test_cyl.val())
+                    clash = shape.intersect(cast(cq.Shape, test_cyl.val()))
                     if clash.Volume() > 1e-5:
                         raise ConstraintConflictError(
                             f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: revolve center contains solid material (clash volume {clash.Volume():.4f})"
@@ -438,6 +439,7 @@ class ConstraintSolver:
 
                     # B-Rep pierce check for HOLE_PATTERN
                     try:
+                        import cadquery as cq
                         from scan2cad_recovery.cad_compiler import CadCompiler
 
                         compiler = CadCompiler(
@@ -446,18 +448,18 @@ class ConstraintSolver:
                         )
                         compiler.compile_geometry()
                         if hasattr(compiler, "built_solids"):
-                            base_s = compiler.built_solids.get(base_id)
-                            cut_s = compiler.built_solids.get(feature.get("id"))
+                            base_s = compiler.built_solids.get(cast(str, base_id))
+                            cut_s = compiler.built_solids.get(cast(str, feature.get("id")))
                             if base_s is not None and cut_s is not None:
-                                base_bot = base_s.faces("<Z").vals()
-                                cut_bot = cut_s.faces("<Z").vals()
-                                base_top = base_s.faces(">Z").vals()
-                                cut_top = cut_s.faces(">Z").vals()
+                                base_bot = cast(list[cq.Face], base_s.faces("<Z").vals())
+                                cut_bot = cast(list[cq.Face], cut_s.faces("<Z").vals())
+                                base_top = cast(list[cq.Face], base_s.faces(">Z").vals())
+                                cut_top = cast(list[cq.Face], cut_s.faces(">Z").vals())
                                 if (
                                     base_bot
                                     and cut_bot
-                                    and sum(f.Area() for f in cut_bot)
-                                    >= sum(f.Area() for f in base_bot) - 1e-5
+                                    and sum(float(f.Area()) for f in cut_bot)
+                                    >= sum(float(f.Area()) for f in base_bot) - 1e-5
                                 ):
                                     raise ConstraintConflictError(
                                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: HOLE_PATTERN does not pierce bottom face of '{base_id}'"
@@ -465,8 +467,8 @@ class ConstraintSolver:
                                 if (
                                     base_top
                                     and cut_top
-                                    and sum(f.Area() for f in cut_top)
-                                    >= sum(f.Area() for f in base_top) - 1e-5
+                                    and sum(float(f.Area()) for f in cut_top)
+                                    >= sum(float(f.Area()) for f in base_top) - 1e-5
                                 ):
                                     raise ConstraintConflictError(
                                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: HOLE_PATTERN does not pierce top face of '{base_id}'"
@@ -511,6 +513,7 @@ class ConstraintSolver:
 
                 # Strict CadQuery B-Rep geometric verification using CadCompiler
                 try:
+                    import cadquery as cq
                     from scan2cad_recovery.cad_compiler import CadCompiler
 
                     compiler = CadCompiler(
@@ -523,9 +526,9 @@ class ConstraintSolver:
                         f"INSUFFICIENT_DATA_FOR_TOPOLOGICAL_VERIFICATION: failed to compile CUT B-Rep geometry: {exc}"
                     ) from exc
 
-                base_s = compiler.built_solids.get(base_id)
-                tool_s = compiler.built_solids.get(tool_id)
-                cut_s = compiler.built_solids.get(feature.get("id"))
+                base_s = compiler.built_solids.get(cast(str, base_id))
+                tool_s = compiler.built_solids.get(cast(str, tool_id))
+                cut_s = compiler.built_solids.get(cast(str, feature.get("id")))
                 if base_s is None or tool_s is None:
                     raise ConstraintConflictError(
                         f"INSUFFICIENT_DATA_FOR_TOPOLOGICAL_VERIFICATION: CUT base '{base_id}' or tool '{tool_id}' solid missing"
@@ -551,9 +554,9 @@ class ConstraintSolver:
                     )
 
                 # 2. Z-range penetration check
-                bb_base = base_s.val().BoundingBox()
-                bb_tool = tool_s.val().BoundingBox()
-                bb_inter = inter_val.BoundingBox()
+                bb_base = cast(cq.Shape, base_s.val()).BoundingBox()
+                bb_tool = cast(cq.Shape, tool_s.val()).BoundingBox()
+                bb_inter = cast(cq.Shape, inter_val).BoundingBox()
                 if (
                     bb_tool.zmin > bb_base.zmin + 1e-4
                     or bb_tool.zmax < bb_base.zmax - 1e-4
@@ -571,22 +574,22 @@ class ConstraintSolver:
 
                 # 3. Pierce both faces check
                 if cut_s is not None:
-                    base_bot = base_s.faces("<Z").vals()
-                    cut_bot = cut_s.faces("<Z").vals()
-                    base_top = base_s.faces(">Z").vals()
-                    cut_top = cut_s.faces(">Z").vals()
+                    base_bot = cast(list[cq.Face], base_s.faces("<Z").vals())
+                    cut_bot = cast(list[cq.Face], cut_s.faces("<Z").vals())
+                    base_top = cast(list[cq.Face], base_s.faces(">Z").vals())
+                    cut_top = cast(list[cq.Face], cut_s.faces(">Z").vals())
                     if base_bot and cut_bot:
                         if (
-                            sum(f.Area() for f in cut_bot)
-                            >= sum(f.Area() for f in base_bot) - 1e-5
+                            sum(float(f.Area()) for f in cut_bot)
+                            >= sum(float(f.Area()) for f in base_bot) - 1e-5
                         ):
                             raise ConstraintConflictError(
                                 f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: CUT does not pierce bottom face of '{base_id}' (blind cut)"
                             )
                     if base_top and cut_top:
                         if (
-                            sum(f.Area() for f in cut_top)
-                            >= sum(f.Area() for f in base_top) - 1e-5
+                            sum(float(f.Area()) for f in cut_top)
+                            >= sum(float(f.Area()) for f in base_top) - 1e-5
                         ):
                             raise ConstraintConflictError(
                                 f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: CUT does not pierce top face of '{base_id}' (blind cut)"
@@ -615,8 +618,8 @@ class ConstraintSolver:
                         "TOPOLOGICAL_VIOLATION_NO_INTERSECTION: cutter does not overlap target body in XY plane"
                     )
                 if (
-                    float(tool_zmin) > float(base_zmin) + 1e-4
-                    or float(tool_zmax) < float(base_zmax) - 1e-4
+                    float(cast(str | int | float, tool_zmin)) > float(cast(str | int | float, base_zmin)) + 1e-4
+                    or float(cast(str | int | float, tool_zmax)) < float(cast(str | int | float, base_zmax)) - 1e-4
                 ):
                     raise ConstraintConflictError(
                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: cutter Z-range [{tool_zmin}, {tool_zmax}] does not fully penetrate base Z-range [{base_zmin}, {base_zmax}]"
@@ -972,40 +975,40 @@ class ConstraintSolver:
 
         # Step 6: Strict Final Verification of ALL Constraints Before Returning CONSTRAINTS_SATISFIED
         for c in self.constraints:
-            p = resolved.get(c.target)
+            final_spec = resolved.get(c.target)
             if c.type == "HARD":
-                if p is None:
+                if final_spec is None:
                     raise ConstraintConflictError(
                         f"CONSTRAINT_NOT_SATISFIED: target '{c.target}' missing"
                     )
                 if c.operator in ("==", "="):
-                    if abs(p.value - float(c.value)) > 1e-7:
+                    if abs(final_spec.value - float(c.value)) > 1e-7:
                         raise ConstraintConflictError(
-                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} == {c.value} got {p.value}"
+                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} == {c.value} got {final_spec.value}"
                         )
                 elif c.operator in ("<=", "=<"):
-                    if p.value > float(c.value) + 1e-7:
+                    if final_spec.value > float(c.value) + 1e-7:
                         raise ConstraintConflictError(
-                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} <= {c.value} got {p.value}"
+                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} <= {c.value} got {final_spec.value}"
                         )
                 elif c.operator in (">=", "=>"):
-                    if p.value < float(c.value) - 1e-7:
+                    if final_spec.value < float(c.value) - 1e-7:
                         raise ConstraintConflictError(
-                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} >= {c.value} got {p.value}"
+                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} >= {c.value} got {final_spec.value}"
                         )
                 else:
                     raise ConstraintConflictError(
                         f"CONSTRAINT_NOT_SATISFIED: unsupported hard operator '{c.operator}'"
                     )
             elif c.type == "RELATIONAL":
-                if p is None:
+                if final_spec is None:
                     raise ConstraintConflictError(
                         f"CONSTRAINT_NOT_SATISFIED: target '{c.target}' missing"
                     )
                 other_val = resolved[str(c.value)].value
-                if abs(p.value - other_val) > 1e-7:
+                if abs(final_spec.value - other_val) > 1e-7:
                     raise ConstraintConflictError(
-                        f"CONSTRAINT_NOT_SATISFIED: {c.id} RELATIONAL {c.target} == {c.value} ({p.value} != {other_val})"
+                        f"CONSTRAINT_NOT_SATISFIED: {c.id} RELATIONAL {c.target} == {c.value} ({final_spec.value} != {other_val})"
                     )
             elif c.type == "TOPOLOGICAL":
                 if c.operator == "INSIDE_BOUNDS":
