@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--unity", type=Path)
     parser.add_argument("--fixture", action="store_true", help="Generate a heatmap from bunny scan points")
