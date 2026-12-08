@@ -3095,3 +3095,11 @@ This working-tree slice adds `scripts/screen_evidence_dot_product.py` to the mai
 - The workflow-equivalent strict Mypy command passed **278 source files**. Whole-scripts strict Mypy reports **1,008 errors in 91 files** across 278 checked files; this is not whole-scripts strictness.
 - The screen benchmark was not run because it overwrites a tracked evidence JSON. No runtime or performance claim is made by this typing change.
 - The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
+## Evidence voxel-membership screen added to strict Mypy — 2026-12-08 — `f7c0acb`
+
+This working-tree slice adds `scripts/screen_evidence_voxel_membership.py` to the main strict Mypy command in `.github/workflows/ci.yml`. The recursive signature helper accepts `object` and returns a recursive JSON value type; fixture mesh and timing samples are typed. Tuple-shaped values preserve the existing serialization behavior.
+
+- On Windows with the locked Python environment, strict Mypy, Ruff and `py_compile` passed. `tests/test_evidence_map_rust_accumulation.py tests/test_evidence_map_sensor_metadata.py` passed **7 tests**.
+- The workflow-equivalent strict Mypy command passed **279 source files**. Whole-scripts strict Mypy reports **1,000 errors in 90 files** across 278 checked files; this is not whole-scripts strictness.
+- The screen benchmark was not run because it overwrites a tracked evidence JSON. No runtime or performance claim is made by this typing change.
+- The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
