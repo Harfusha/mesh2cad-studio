@@ -7,11 +7,12 @@ manufacturing or reference-surface completeness claim.
 from __future__ import annotations
 import argparse, json, math
 from pathlib import Path
+from typing import Any, cast
 import cadquery as cq
 from .design_around import validate_mounting_points, DesignError
 
 
-def build(payload: dict, out: Path):
+def build(payload: dict[str, Any], out: Path) -> dict[str, Any]:
     plan = payload["plan"]
     points = validate_mounting_points(plan, payload["mounting_points"])
     if plan["collision_result"] == "POSSIBLE_COLLISION":
@@ -41,7 +42,7 @@ def build(payload: dict, out: Path):
             .translate((0, 0, base_z - 1))
         )
         body = body.cut(cutter)
-        shape = body.val()
+        shape = cast(cq.Shape, body.val())
         expected = (ox * oy - 4 * math.pi * (d / 2) ** 2) * height
         if (
             not shape.isValid()
@@ -51,7 +52,7 @@ def build(payload: dict, out: Path):
             raise DesignError("INVALID_GUARD_BREP_OR_VOLUME")
         cq.exporters.export(body, str(out / "guard.step"))
         cq.exporters.export(body, str(out / "guard.stl"))
-        imported = cq.importers.importStep(str(out / "guard.step")).val()
+        imported = cast(cq.Shape, cq.importers.importStep(str(out / "guard.step")).val())
         if (
             not imported.isValid()
             or len(imported.Solids()) != 1
@@ -132,7 +133,7 @@ model=model.cut(holes)
             .translate((0, 0, base_z - 1))
         )
         body = body.cut(cutter)
-        shape = body.val()
+        shape = cast(cq.Shape, body.val())
         expected = ((ox * oy) - (ix * iy) - 4 * math.pi * (d / 2) ** 2) * height
         if (
             not shape.isValid()
@@ -142,7 +143,7 @@ model=model.cut(holes)
             raise DesignError("INVALID_GUARD_BREP_OR_VOLUME")
         cq.exporters.export(body, str(out / "guard.step"))
         cq.exporters.export(body, str(out / "guard.stl"))
-        imported = cq.importers.importStep(str(out / "guard.step")).val()
+        imported = cast(cq.Shape, cq.importers.importStep(str(out / "guard.step")).val())
         if (
             not imported.isValid()
             or len(imported.Solids()) != 1
@@ -223,7 +224,7 @@ model=model.cut(holes)
     return result
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

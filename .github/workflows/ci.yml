@@ -64,6 +64,9 @@ jobs:
       - name: Check strict design geometry worker types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scan2cad_recovery/design_around.py scan2cad_recovery/design_geometry_worker.py
+      - name: Check strict design CAD worker types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scan2cad_recovery/design_worker.py
       - name: Check strict acceptance validator types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scan2cad_recovery/acceptance_validator.py
