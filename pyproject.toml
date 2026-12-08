@@ -216,6 +216,10 @@ module = ["scan2cad_recovery.adaptive.backends.surface_backends"]
 disable_error_code = ["import-untyped"]
 
 [[tool.mypy.overrides]]
+module = ["scan2cad_recovery.adaptive.photogrammetry"]
+disable_error_code = ["import-untyped"]
+
+[[tool.mypy.overrides]]
 module = ["scan2cad_recovery.auto_cleaning"]
 disable_error_code = ["import-untyped"]
 

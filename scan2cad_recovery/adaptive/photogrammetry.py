@@ -4,17 +4,26 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 import numpy as np
+from numpy.typing import NDArray
 
 logger = logging.getLogger(__name__)
 
 _UNIT_TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 _CUDA_VISUAL_HULL_MIN_GRID_POINTS = 20_000
+_AnyArray = NDArray[Any]
 
 
-def _grouped_bundle_jacobian(fun, x, camera_slots, landmarks, n_free):
+def _grouped_bundle_jacobian(
+    fun: Callable[[_AnyArray], _AnyArray],
+    x: _AnyArray,
+    camera_slots: _AnyArray,
+    landmarks: _AnyArray,
+    n_free: int,
+) -> NDArray[np.float64]:
     """Use independent camera and landmark columns for dense finite differences."""
     base = fun(x)
     step = np.sqrt(np.finfo(np.float64).eps) * np.where(x >= 0, 1.0, -1.0) * np.maximum(1.0, np.abs(x))
@@ -96,7 +105,7 @@ def _compute_visual_hull_cuda(
                 translation = torch.as_tensor(
                     camera.t_vec.reshape(3), dtype=torch.float64, device=device
                 )
-                intrinsics = torch.as_tensor(
+                intrinsics_gpu = torch.as_tensor(
                     camera.k_matrix, dtype=torch.float64, device=device
                 )
                 camera_points = points @ rotation.T + translation
@@ -119,8 +128,8 @@ def _compute_visual_hull_cuda(
                 distorted_y = (
                     y * radial + p1 * (radius2 + 2 * y.square()) + 2 * p2 * x * y
                 )
-                u = intrinsics[0, 0] * distorted_x + intrinsics[0, 2]
-                v = intrinsics[1, 1] * distorted_y + intrinsics[1, 2]
+                u = intrinsics_gpu[0, 0] * distorted_x + intrinsics_gpu[0, 2]
+                v = intrinsics_gpu[1, 1] * distorted_y + intrinsics_gpu[1, 2]
                 height, width = mask.shape[:2]
                 finite = torch.isfinite(u) & torch.isfinite(v)
                 margin = 1e-9 + torch.maximum(u.abs(), v.abs()) * 1e-12
@@ -159,7 +168,7 @@ def _compute_visual_hull_cuda(
         return None
 
 
-def _require_cv2():
+def _require_cv2() -> Any:
     try:
         import cv2
 
@@ -301,12 +310,12 @@ def compute_stereo_disparity_with_lr_check(
 class CameraParameters:
     """Intrinsic and extrinsic camera parameters in object-local mm coordinates (F-007)."""
 
-    k_matrix: np.ndarray  # 3x3
-    dist_coeffs: np.ndarray  # 4, 5, or 8
-    r_mat: np.ndarray = field(
+    k_matrix: _AnyArray  # 3x3
+    dist_coeffs: _AnyArray  # 4, 5, or 8
+    r_mat: _AnyArray = field(
         default_factory=lambda: np.eye(3, dtype=np.float64)
     )  # World to Camera
-    t_vec: np.ndarray = field(
+    t_vec: _AnyArray = field(
         default_factory=lambda: np.zeros((3, 1), dtype=np.float64)
     )  # World to Camera
     image_size: tuple[int, int] = (1920, 1080)  # (width, height)
@@ -336,13 +345,13 @@ class CameraParameters:
         )
 
     @property
-    def projection_matrix(self) -> np.ndarray:
+    def projection_matrix(self) -> _AnyArray:
         """3x4 projection matrix P = K [R | t] in camera's unit space."""
         rt = np.hstack([self.r_mat, self.t_vec.reshape(3, 1)])
-        return self.k_matrix @ rt
+        return np.asarray(self.k_matrix @ rt)
 
     @property
-    def camera_center(self) -> np.ndarray:
+    def camera_center(self) -> _AnyArray:
         """3D camera optical center in world coordinates C = -R^T * t."""
         return -self.r_mat.T @ self.t_vec.reshape(3)
 
@@ -381,7 +390,7 @@ def _fundamental_from_cameras(
     essential = tx @ r_rel
     k1_inv = np.linalg.inv(cam1.k_matrix)
     k2_inv_t = np.linalg.inv(cam2.k_matrix).T
-    return k2_inv_t @ essential @ k1_inv
+    return np.asarray(k2_inv_t @ essential @ k1_inv)
 
 
 class PhotogrammetryEngine:
@@ -655,18 +664,18 @@ class PhotogrammetryEngine:
             for reg_v in list(cam_poses.keys()):
                 ms = self.match_features(feats[reg_v][1], feats[v][1])
                 for m in ms:
-                    lm_id = kp_to_lm.get((reg_v, m.queryIdx))
-                    if lm_id is not None and lm_id not in seen_lm_for_v:
+                    mapped_lm_id = kp_to_lm.get((reg_v, m.queryIdx))
+                    if mapped_lm_id is not None and mapped_lm_id not in seen_lm_for_v:
                         uv_raw = np.array(
                             [feats[v][0][m.trainIdx].pt], dtype=np.float64
                         )
                         uv_u = cv2.undistortPoints(
                             uv_raw.reshape(-1, 1, 2), k_mat, dist, P=k_mat
                         ).reshape(2)
-                        pts3d_pnp.append(landmarks[lm_id])
+                        pts3d_pnp.append(landmarks[mapped_lm_id])
                         pts2d_pnp.append(uv_u)
                         kp_indices_v.append(m.trainIdx)
-                        seen_lm_for_v.add(lm_id)
+                        seen_lm_for_v.add(mapped_lm_id)
             if len(pts3d_pnp) < 6:
                 continue
             ok_pnp, r_v, t_v, err_v = self.estimate_camera_pose_pnp(
@@ -679,12 +688,12 @@ class PhotogrammetryEngine:
                 continue
             cam_poses[v] = (r_v, t_v.reshape(3, 1))
             for k_idx, uv_pt, p3_ref in zip(kp_indices_v, pts2d_pnp, pts3d_pnp):
-                lm_id = kp_to_lm.get((v, k_idx))
-                if lm_id is None:
+                existing_lm_id = kp_to_lm.get((v, k_idx))
+                if existing_lm_id is None:
                     dists_lm = np.linalg.norm(np.array(landmarks) - p3_ref, axis=1)
-                    lm_id = int(np.argmin(dists_lm))
-                    kp_to_lm[(v, k_idx)] = lm_id
-                observations_ba.append((v, lm_id, uv_pt))
+                    existing_lm_id = int(np.argmin(dists_lm))
+                    kp_to_lm[(v, k_idx)] = existing_lm_id
+                observations_ba.append((v, existing_lm_id, uv_pt))
 
         # 4. Joint scipy Bundle Adjustment over non-anchor cameras + 3D landmarks (F-047)
         ordered_views = sorted(cam_poses.keys())
@@ -728,7 +737,7 @@ class PhotogrammetryEngine:
             R = eye + sin_t * K + (1.0 - cos_t) * (K @ K)
             if np.any(small):
                 R[small] = eye[small]
-            return R
+            return np.asarray(R, dtype=np.float64)
 
         def _ba_residuals(vec: np.ndarray) -> np.ndarray:
             cp = (
@@ -851,8 +860,8 @@ class PhotogrammetryEngine:
                 },
             )
 
-        raw_pts1 = np.float64([kp1[m.queryIdx].pt for m in matches])
-        raw_pts2 = np.float64([kp2[m.trainIdx].pt for m in matches])
+        raw_pts1 = np.asarray([kp1[m.queryIdx].pt for m in matches], dtype=np.float64)
+        raw_pts2 = np.asarray([kp2[m.trainIdx].pt for m in matches], dtype=np.float64)
 
         # Filter by optional foreground masks BEFORE triangulation
         if mask1 is not None or mask2 is not None:
@@ -979,7 +988,7 @@ class PhotogrammetryEngine:
             )
 
         h, w = img1.shape[:2]
-        colors = []
+        colors: list[np.ndarray | list[int]] = []
         is_color = img1.ndim == 3 and img1.shape[2] >= 3
         for x, y in raw1_ok:
             ix, iy = int(round(x)), int(round(y))
@@ -1213,7 +1222,7 @@ class PhotogrammetryEngine:
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         binary_mask = cv2.morphologyEx(binary_mask, cv2.MORPH_OPEN, kernel)
         binary_mask = cv2.morphologyEx(binary_mask, cv2.MORPH_CLOSE, kernel)
-        return binary_mask
+        return np.asarray(binary_mask)
 
     def compute_visual_hull(
         self,
