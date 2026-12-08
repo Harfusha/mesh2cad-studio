@@ -14,7 +14,8 @@ import torch
 def cpu_angles(normals: np.ndarray, adjacency: np.ndarray) -> np.ndarray:
     left, right = adjacency.T
     alignments = np.abs(np.einsum("ij,ij->i", normals[left], normals[right]))
-    return np.degrees(np.arccos(np.clip(alignments, -1.0, 1.0)))
+    result = np.degrees(np.arccos(np.clip(alignments, -1.0, 1.0)))
+    return np.asarray(result)
 
 
 def cuda_angles(normals: np.ndarray, adjacency: np.ndarray) -> np.ndarray:
@@ -75,8 +76,8 @@ def main() -> None:
             np.array_equal(actual <= threshold, expected <= threshold)
             for threshold in thresholds
         )
-        cpu_samples = []
-        cuda_samples = []
+        cpu_samples: list[float] = []
+        cuda_samples: list[float] = []
         for repeat in range(21):
             order = ("cpu", "cuda") if repeat % 2 == 0 else ("cuda", "cpu")
             for backend in order:
