@@ -8,11 +8,12 @@ import platform
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 
-def _load(path: Path):
+def _load(path: Path) -> tuple[ctypes.CDLL, Any]:
     library = ctypes.CDLL(str(path))
     function = library.s2c_rust_point_segment_distances_2d
     function.argtypes = [
@@ -26,7 +27,7 @@ def _load(path: Path):
     return library, function
 
 
-def _run(function, points: np.ndarray, segments: np.ndarray) -> np.ndarray:
+def _run(function: Any, points: np.ndarray, segments: np.ndarray) -> np.ndarray:
     distances = np.empty(len(points), dtype=np.float64)
     result = function(
         points.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -54,7 +55,7 @@ def main() -> int:
     candidate_path = args.candidate_dll.resolve(strict=True)
     libraries = [_load(baseline_path), _load(candidate_path)]
     rng = np.random.default_rng(20261130)
-    results = []
+    results: list[dict[str, Any]] = []
     for query_count, segment_count in (
         (512, 128),
         (1024, 64),
@@ -68,7 +69,7 @@ def main() -> int:
         actual = _run(libraries[1][1], points, segments)
         np.testing.assert_array_equal(actual, expected)
 
-        timings = [[], []]
+        timings: list[list[float]] = [[], []]
         for repeat in range(args.repeats):
             order = (0, 1) if repeat % 2 == 0 else (1, 0)
             for implementation in order:

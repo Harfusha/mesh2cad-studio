@@ -75,7 +75,7 @@ jobs:
         run: uv run --locked mypy --strict scripts/screen_sfm_sparse_jacobian.py
       - name: Check strict standalone script types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_api_import_startup.py scripts/benchmark_stereo_single_cpu.py scripts/fetch_benchmark_scans.py scripts/freecad_bridge_addon.py scripts/large_benchmark_dataset.py scripts/screen_mesh_distance_batch_memory.py scripts/benchmark_heatmap_export_memory.py scripts/benchmark_multiscan_voxel_cold.py
+        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_api_import_startup.py scripts/benchmark_stereo_single_cpu.py scripts/fetch_benchmark_scans.py scripts/freecad_bridge_addon.py scripts/large_benchmark_dataset.py scripts/screen_mesh_distance_batch_memory.py scripts/benchmark_heatmap_export_memory.py scripts/benchmark_multiscan_voxel_cold.py scripts/benchmark_point_segment_parallel_rust.py
       - name: Check strict Unity network screen types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/screen_unity_gzip.py
