@@ -8,7 +8,9 @@ import statistics
 import tempfile
 import time
 from contextlib import ExitStack
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
@@ -22,14 +24,14 @@ from scan2cad_recovery.store import Store
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main() -> None:
     payload = (ROOT / "fixtures/real_scans/bunny.ply").read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
-    stages = {}
-    records = []
+    stages: dict[str, float] = {}
+    records: list[dict[str, Any]] = []
 
-    def timed(name, original):
-        def wrapper(*args, **kwargs):
+    def timed(name: str, original: Callable[..., object]) -> Callable[..., object]:
+        def wrapper(*args: object, **kwargs: object) -> object:
             start = time.perf_counter()
             try:
                 return original(*args, **kwargs)
@@ -81,7 +83,7 @@ def main():
                             "other_s": total - sum(stages.values()),
                         }
                     )
-    summary = {}
+    summary: dict[str, dict[str, float]] = {}
     for key in ("total_s", "other_s"):
         values = [record[key] for record in records]
         summary[key] = {
