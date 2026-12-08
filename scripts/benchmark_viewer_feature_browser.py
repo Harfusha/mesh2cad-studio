@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", type=Path, required=True)
     executable = parser.parse_args().browser.resolve(strict=True)
@@ -63,7 +63,7 @@ def main():
                   if(!window.lastUpload.every((value,index)=>value===pattern[index%9])) throw Error('geometry');
                 }''')
                 pages[name] = page
-            samples = {"baseline": [], "candidate": []}
+            samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
             uploads = {"baseline": 0, "candidate": 0}
             for iteration in range(7):
                 for name in (("baseline", "candidate") if iteration % 2 == 0 else ("candidate", "baseline")):
