@@ -82,6 +82,9 @@ jobs:
       - name: Check strict viewer polygon benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_viewer_polygon.py
+      - name: Check strict rotational geometry screen types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/screen_rotational_empty_neighbors.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command

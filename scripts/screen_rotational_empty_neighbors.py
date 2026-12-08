@@ -10,6 +10,7 @@ import statistics
 import time
 import warnings
 from pathlib import Path
+from typing import Any, Callable
 
 import numpy as np
 
@@ -30,10 +31,12 @@ def main() -> None:
         raise RuntimeError("Unexpected rotational mesh source")
     namespace = dict(vars(scan_cleaning))
     exec(compile(source.replace(old, new), scan_cleaning.__file__, "exec"), namespace)
-    funcs = {"baseline": scan_cleaning.propose_rotational_mesh,
-             "candidate": namespace["propose_rotational_mesh"]}
+    funcs: dict[str, Callable[..., Any]] = {
+        "baseline": scan_cleaning.propose_rotational_mesh,
+        "candidate": namespace["propose_rotational_mesh"],
+    }
     fixtures = runpy.run_path("tests/test_rotational_mesh_evidence.py")
-    cases = []
+    cases: list[tuple[np.ndarray, np.ndarray]] = []
     for missing in (None, 0, 1, 2, 3):
         cases.append(fixtures["mesh"](missing))
     for edge in range(3):
@@ -41,11 +44,21 @@ def main() -> None:
         cases.extend(((v, f), (v, f[:-1]), (v, np.vstack((f, f[-1])))))
     v, f = fixtures["mesh"]()
     cases.extend(((v, f[:, [0, 2, 1]]), (v * 1e15, f), (v * 1e-8, f)))
-    kwargs = {"axis_origin": [0, 0, 0], "axis_direction": [0, 0, 1], "tolerance": .01}
+    kwargs: dict[str, Any] = {
+        "axis_origin": [0, 0, 0],
+        "axis_direction": [0, 0, 1],
+        "tolerance": .01,
+    }
 
-    def outcome(fn, v, f, strict):
+    def outcome(
+        fn: Callable[..., Any],
+        v: np.ndarray,
+        f: np.ndarray,
+        strict: bool,
+    ) -> tuple[str | tuple[str, str], list[tuple[str, str]]]:
         with warnings.catch_warnings(record=True) as caught, np.errstate(all="raise" if strict else "warn"):
             warnings.simplefilter("always")
+            value: str | tuple[str, str]
             try:
                 result = fn(v, f, **kwargs)
                 value = json.dumps(result, sort_keys=True, default=lambda x: x.tolist())
@@ -63,17 +76,19 @@ def main() -> None:
     new_outcome = outcome(funcs["candidate"], extreme, triangle, False)
     if old_outcome[0] != new_outcome[0] or len(old_outcome[1]) != 4 or len(new_outcome[1]) != 2:
         raise AssertionError("Expected extreme-coordinate warning difference was not reproduced")
-    vertices, faces = [], []
+    vertices_list: list[np.ndarray] = []
+    faces_list: list[list[int]] = []
     for z in np.arange(200) * .1:
         tri = np.array([[2., .3, z], [2.1, .4, z], [2., .4, z + .02]])
         for sector in range(4):
             a = sector * np.pi / 2
             rotation = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
-            faces.append([len(vertices), len(vertices) + 1, len(vertices) + 2])
-            vertices.extend(tri @ rotation.T)
-    vertices, faces = np.asarray(vertices), np.asarray(faces, dtype=np.int64)
-    timings = {name: [] for name in funcs}
-    expected = None
+            faces_list.append([len(vertices_list), len(vertices_list) + 1, len(vertices_list) + 2])
+            vertices_list.extend(tri @ rotation.T)
+    vertices = np.asarray(vertices_list)
+    faces = np.asarray(faces_list, dtype=np.int64)
+    timings: dict[str, list[float]] = {name: [] for name in funcs}
+    expected: tuple[str | tuple[str, str], list[tuple[str, str]]] | None = None
     for i in range(5):
         for name in (("baseline", "candidate") if i % 2 == 0 else ("candidate", "baseline")):
             start = time.perf_counter()
@@ -82,6 +97,9 @@ def main() -> None:
             if expected is not None and value != expected:
                 raise AssertionError("Benchmark parity mismatch")
             expected = value
+    assert expected is not None
+    if not isinstance(expected[0], str):
+        raise RuntimeError("Benchmark raised instead of returning a mesh")
     payload = {"cases": len(cases), "strict_and_default": True, "faces": len(faces),
                "extreme_warning_counts": {"baseline": len(old_outcome[1]), "candidate": len(new_outcome[1])},
                "result_sha256": hashlib.sha256(expected[0].encode()).hexdigest(),
