@@ -3,6 +3,7 @@
 from __future__ import annotations
 import asyncio, hashlib, hmac, json, logging, os, subprocess, sys, tempfile, threading, time
 import numpy as np
+import sqlite3
 from collections.abc import AsyncIterator
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
@@ -495,7 +496,9 @@ def create_app(
 
     register_quest_live_routes(app, store, token, quest_source_preview)
 
-    def measured(pid, asset_id, expected_revision, family):
+    def measured(
+        pid: str, asset_id: str, expected_revision: int, family: str
+    ) -> dict[str, Any]:
         # Never hold an SQLite writer lock during mesh import, geometry fitting
         # or a potentially slow/untrusted source scan. The final transaction
         # rechecks CAS and immutable source/calibration/registration evidence.
@@ -680,7 +683,12 @@ def create_app(
                 raise
         return {**data, "sha256": digest, "revision": revision}
 
-    def candidate_documents(c, pid, candidate_id, verify_payloads=True):
+    def candidate_documents(
+        c: sqlite3.Connection,
+        pid: str,
+        candidate_id: str,
+        verify_payloads: bool = True,
+    ) -> tuple[dict[str, sqlite3.Row], dict[str, Any]]:
         # A candidate is six immutable files, including the lineage. Fail
         # closed for legacy candidates lacking explicit root provenance.
         import re
