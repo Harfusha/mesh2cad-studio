@@ -10,7 +10,7 @@ import statistics
 import textwrap
 import time
 from pathlib import Path
-from typing import Callable, cast
+from typing import Protocol, cast
 
 import numpy as np
 
@@ -18,7 +18,19 @@ from scan2cad_recovery.adaptive import photogrammetry as module
 
 
 StereoResult = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
-StereoFunction = Callable[[np.ndarray, np.ndarray], StereoResult]
+
+
+class StereoFunction(Protocol):
+    def __call__(
+        self,
+        gray1: np.ndarray,
+        gray2: np.ndarray,
+        *,
+        num_disparities: int = 64,
+        block_size: int = 5,
+        lr_tolerance: float = 2.0,
+        min_disp: float = 0.5,
+    ) -> StereoResult: ...
 
 
 def build_candidate() -> StereoFunction:

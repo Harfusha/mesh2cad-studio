@@ -67,6 +67,11 @@ jobs:
       - name: Check strict stereo screen script types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict -m scripts.screen_stereo_parallel_matchers -m scripts.screen_stereo_concurrent_requests
+      - name: Check strict photo parallel stereo backend screen types
+        if: matrix.suite == 'non-browser'
+        env:
+          MYPYPATH: scripts
+        run: uv run --locked mypy --strict --explicit-package-bases scripts/screen_photo_parallel_stereo_backend.py
       - name: Check strict SfM observation-cache screen types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/screen_sfm_observation_cache.py

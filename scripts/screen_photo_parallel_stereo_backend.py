@@ -7,6 +7,7 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -14,16 +15,21 @@ from scan2cad_recovery.adaptive.backends import photogrammetry_backend as backen
 from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest
 from scan2cad_recovery.adaptive import photogrammetry as module
 from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryEngine
+from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryResult
 from screen_photo_duplicate_hash import signature
-from screen_stereo_parallel_matchers import build_candidate
+from screen_stereo_parallel_matchers import StereoFunction, build_candidate
 
 
 def main() -> None:
-    original = module.compute_stereo_disparity_with_lr_check
-    candidate = build_candidate()
+    original: StereoFunction = module.compute_stereo_disparity_with_lr_check
+    candidate: StereoFunction = build_candidate()
 
     class ObservedEngine(PhotogrammetryEngine):
-        def triangulate_dense_stereo_views(self, *args, **kwargs):
+        last_stereo: PhotogrammetryResult | None = None
+
+        def triangulate_dense_stereo_views(
+            self, *args: Any, **kwargs: Any
+        ) -> PhotogrammetryResult:
             result = super().triangulate_dense_stereo_views(*args, **kwargs)
             self.last_stereo = result
             return result
@@ -51,15 +57,18 @@ def main() -> None:
         request_id="screen", observations=photos, target_regions=[]
     )
     backend = backend_module.PhotogrammetryBackend()
-    backend._engine = ObservedEngine()
+    engine = ObservedEngine()
+    backend._engine = engine
     cuda = module._stereo_lr_consistency_cuda
-    samples = {"original": [], "candidate": []}
+    samples: dict[str, list[float]] = {"original": [], "candidate": []}
     try:
         module._stereo_lr_consistency_cuda = lambda *args, **kwargs: None
         first = backend.execute(request)
         assert first.status == "SUCCESS"
-        assert backend.engine.last_stereo.diagnostics.get("dense") is True
-        count = len(backend.engine.last_stereo.points_3d)
+        first_stereo = engine.last_stereo
+        assert first_stereo is not None
+        assert first_stereo.diagnostics.get("dense") is True
+        count = len(first_stereo.points_3d)
         assert 0 < count <= 50_000
         expected = signature(first)
         for i in range(5):
@@ -69,7 +78,9 @@ def main() -> None:
                 start = time.perf_counter()
                 result = backend.execute(request)
                 samples[label].append((time.perf_counter() - start) * 1000)
-                assert backend.engine.last_stereo.diagnostics.get("dense") is True
+                stereo_result = engine.last_stereo
+                assert stereo_result is not None
+                assert stereo_result.diagnostics.get("dense") is True
                 assert signature(result) == expected
     finally:
         module.compute_stereo_disparity_with_lr_check = original
