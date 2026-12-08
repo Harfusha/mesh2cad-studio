@@ -61,6 +61,9 @@ jobs:
       - name: Check strict API orchestration types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scan2cad_recovery/api.py
+      - name: Check strict MCP server types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scan2cad_recovery/mcp_server.py
       - name: Check strict scan unit normalization types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scan2cad_recovery/scan_units.py
