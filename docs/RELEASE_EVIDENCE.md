@@ -2643,3 +2643,13 @@ On Windows with Node `v22.14.0`, a new test in `tests/test_asset_preview_loader.
 - `npm run test:typescript`: **754 passed**, 0 failed/skipped; `web/dist` rebuilt.
 - The three Chromium reload passes are recorded separately under the `91db448` snapshot; this test-only change did not modify browser runtime sources. No forced-delay Chromium run is claimed.
 - Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.
+
+## Cross-client stage contract recheck — dirty snapshot of `d5dad1a`
+
+On the shared Windows checkout based on `d5dad1ad95085d052ed3afb43801ca73982d7d80`, stage synchronization remained source-level verified across Studio TypeScript, the project stage API and PCVR orchestration. The working tree also had another owner's dirty Unity scene/settings files; no edits were made to them.
+
+- `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/test_studio_stage_sync.mts`: **6 passed**.
+- `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_studio_stage_api.py tests/test_pcvr_guided_presentation.py`: **23 passed**, one upstream Starlette/httpx warning.
+- CI-equivalent C# command with `DOTNET_CLI_TELEMETRY_OPTOUT=1`: `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release` — **190 production guidance/locale assertions passed**, .NET SDK `10.0.404`. The harness compiles linked production helpers with nullable analysis, .NET analyzers and warnings-as-errors; it does not compile Unity UI or run a player.
+- The checks verify shared stage names/indices, project-bound stage hydration, stale-request guards and localized workflow rules. They do not prove a live desktop/VR session or headset behavior.
+- Hosted CI was skipped because the private-repository Actions quota is exhausted; no hosted result is claimed.

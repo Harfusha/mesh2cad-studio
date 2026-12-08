@@ -106,6 +106,8 @@ The [2026-12-03 design](superpowers/specs/2026-12-03-unified-studio-strict-quali
 
 **Shared stage state is implemented in source; runtime acceptance remains pending.** Desktop Studio persists local stage changes and hydrates the active workspace from the authenticated project stage route. The PCVR orchestrator now reads that route every two seconds and continues to post local VR transitions. Both clients validate project identity and stage name/index before applying a remote state. This synchronizes stage selection only; it does not unify the native clients or prove browser/Unity runtime behavior. The historical release-evidence heading describing bidirectional synchronization is not current acceptance evidence. The source change has focused TypeScript, PCVR static-contract, stage API and locale packaging tests; browser and Unity verification remain open.
 
+**Cross-client stage contract rechecked (dirty working tree based on `d5dad1a`, 2026-12-08):** The Studio synchronizer passed **6/6** Node tests; stage API and PCVR source-contract tests passed **23/23**; the nullable/analyzers-as-errors .NET harness passed **190 production guidance/locale assertions**. The C# harness project enables nullable analysis and .NET analyzers with warnings as errors. These checks cover source contracts only; they do not prove a running Tauri/Unity session.
+
 ## Capability map
 
 “Present in source” below means that the implementation or entry point exists. Runtime availability and evidence requirements remain specific to each row.
