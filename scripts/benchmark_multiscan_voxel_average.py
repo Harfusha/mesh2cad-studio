@@ -8,7 +8,9 @@ import os
 import platform
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import scan2cad_recovery.multiscan_workflow as workflow
@@ -16,9 +18,12 @@ import scan2cad_recovery.multiscan_workflow as workflow
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
-    original_native = workflow.voxel_downsample_rust
-    workflow.voxel_downsample_rust = lambda *_: None
+def main() -> None:
+    original_native = cast(
+        Callable[[np.ndarray, float], np.ndarray | None],
+        getattr(workflow, "voxel_downsample_rust"),
+    )
+    setattr(workflow, "voxel_downsample_rust", lambda *_: None)
     code = inspect.getsource(workflow._balanced_multiscan_points)
     start = code.index("            reduced_points = np.column_stack(")
     end = code.index("            reduced_points /= counts[:, None]", start)
@@ -38,7 +43,7 @@ def main():
         b, bm = fast(rows, transforms, **kwargs)
         np.testing.assert_array_equal(a, b)
         assert am == bm
-        timings = {"baseline": [], "fast": []}
+        timings: dict[str, list[float]] = {"baseline": [], "fast": []}
         for index in range(11):
             order = (("baseline", baseline), ("fast", fast))
             for name, function in order if index % 2 == 0 else reversed(order):
@@ -72,7 +77,7 @@ def main():
     }
     output = ROOT / "docs/superpowers/evidence/multiscan-voxel-average-2026-11-30.json"
     output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    workflow.voxel_downsample_rust = original_native
+    setattr(workflow, "voxel_downsample_rust", original_native)
     print(json.dumps(report, indent=2))
 
 
