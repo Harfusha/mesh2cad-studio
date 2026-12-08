@@ -6,6 +6,7 @@ import hashlib
 import json
 import threading
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 
@@ -20,26 +21,26 @@ def main() -> None:
     array.fill(1)
     new_hash = sha256_of_array(array)
     assert old_hash != new_hash
-    observed = {}
+    observed: dict[str, str] = {}
     for label, func in (("original", sha256_of_array), ("buffer", buffer_hash)):
         array.fill(0)
         entered = threading.Event()
         changed = threading.Event()
 
         class DelayedHash:
-            def __init__(self):
+            def __init__(self) -> None:
                 self.digest = original_sha256()
 
-            def update(self, data):
+            def update(self, data: bytes | bytearray | memoryview) -> None:
                 if len(data) == array.nbytes:
                     entered.set()
                     assert changed.wait(5), "mutator timed out"
                 self.digest.update(data)
 
-            def hexdigest(self):
+            def hexdigest(self) -> str:
                 return self.digest.hexdigest()
 
-        def mutate():
+        def mutate() -> None:
             assert entered.wait(5), "hash update timed out"
             array.fill(1)
             changed.set()
@@ -47,10 +48,10 @@ def main() -> None:
         thread = threading.Thread(target=mutate)
         thread.start()
         try:
-            hashlib.sha256 = DelayedHash
+            setattr(hashlib, "sha256", cast(Any, DelayedHash))
             observed[label] = func(array)
         finally:
-            hashlib.sha256 = original_sha256
+            setattr(hashlib, "sha256", original_sha256)
             thread.join(timeout=5)
         assert not thread.is_alive()
     assert observed == {"original": old_hash, "buffer": new_hash}
