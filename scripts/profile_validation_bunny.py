@@ -9,6 +9,7 @@ import pstats
 import time
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import trimesh
@@ -26,7 +27,10 @@ from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
     fixture = root / "fixtures/real_scans/bunny.ply"
-    source = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    source = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     faces = np.vstack([source.faces, source.faces[0]])
     obs = Observation(
         id="bunny",
@@ -66,7 +70,13 @@ def main() -> None:
     assert outputs[0][1] == outputs[1][1]
     assert not outputs[1][1]["export_eligible"]
     stats = pstats.Stats(profile)
-    top = sorted(stats.stats.items(), key=lambda item: item[1][3], reverse=True)[:25]
+    profile_entries = cast(
+        dict[tuple[str, int, str], tuple[int, int, float, float, Any]],
+        getattr(stats, "stats"),
+    )
+    top = sorted(
+        profile_entries.items(), key=lambda item: item[1][3], reverse=True
+    )[:25]
     report = {
         "fixture_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
         "validation_sha256": hashlib.sha256(
