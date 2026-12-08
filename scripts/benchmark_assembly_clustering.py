@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import cProfile
 from collections import deque
+from collections.abc import Callable
 import json
 import platform
 import statistics
@@ -11,9 +12,10 @@ import sys
 import time
 from pathlib import Path
 import pstats
+from typing import Any, cast
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -49,9 +51,9 @@ def python_component_labels(points: np.ndarray, radius: float, min_points: int) 
     return labels
 
 
-def measure(function, runs: int) -> dict[str, float]:
+def measure(function: Callable[[], object], runs: int) -> dict[str, float]:
     function()
-    samples = []
+    samples: list[float] = []
     for _ in range(runs):
         start = time.perf_counter()
         function()
@@ -76,10 +78,12 @@ def make_scan(count: int) -> np.ndarray:
     return np.vstack([first, second[:count - len(first)]])
 
 
-def profile_python_reference(points: np.ndarray, radius: float, min_points: int) -> list[dict]:
+def profile_python_reference(
+    points: np.ndarray, radius: float, min_points: int
+) -> list[dict[str, object]]:
     profiler = cProfile.Profile()
     profiler.runcall(python_component_labels, points, radius, min_points)
-    stats = pstats.Stats(profiler)
+    stats = cast(Any, pstats.Stats(profiler))
     rows = sorted(stats.stats.items(), key=lambda item: item[1][3], reverse=True)[:8]
     return [
         {
@@ -91,12 +95,12 @@ def profile_python_reference(points: np.ndarray, radius: float, min_points: int)
     ]
 
 
-def benchmark(sizes: list[int], runs: int) -> dict:
+def benchmark(sizes: list[int], runs: int) -> dict[str, object]:
     if not rust_geometry.is_rust_available():
         raise RuntimeError("Rust geometry library is unavailable")
     radius = 1.15
     min_points = 30
-    results = []
+    results: list[dict[str, object]] = []
     for size in sizes:
         points = make_scan(size)
         python_labels = python_component_labels(points, radius, min_points)
