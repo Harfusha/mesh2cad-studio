@@ -8,6 +8,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def main() -> None:
@@ -39,7 +40,7 @@ print(json.dumps({'ms':elapsed,'peak_working_set_bytes':c.PeakWorkingSetSize,'sh
     }
     result = {}
     for depth in (20, 150):
-        samples = {"original": [], "candidate": []}
+        samples: dict[str, list[dict[str, Any]]] = {"original": [], "candidate": []}
         for i in range(3):
             for label in (
                 ("original", "candidate") if i % 2 == 0 else ("candidate", "original")

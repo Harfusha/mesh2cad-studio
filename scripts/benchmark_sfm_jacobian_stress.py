@@ -9,6 +9,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def main() -> None:
@@ -47,7 +48,7 @@ if not j.flags.f_contiguous: raise RuntimeError('unexpected Jacobian layout')
 digest=hashlib.sha256(memoryview(j.T)).hexdigest()
 print(json.dumps({'ms':elapsed,'peak_working_set_bytes':c.PeakWorkingSetSize,'sha256':digest,'residual_calls':calls,'shape':list(j.shape)}))
 '''
-    samples = {"dense": [], "grouped": []}
+    samples: dict[str, list[dict[str, Any]]] = {"dense": [], "grouped": []}
     env = {**os.environ, "PYTHONPATH": str(root), "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": "-1"}
     for iteration in range(args.repeats):
         for mode in (("dense", "grouped") if iteration % 2 == 0 else ("grouped", "dense")):

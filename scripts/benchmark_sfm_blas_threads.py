@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -28,7 +29,7 @@ np.savez(sys.argv[1],points=result.points_3d,confidence=result.confidence,
          rotations=np.array([p.r_mat for p in result.camera_poses]),translations=np.array([p.t_vec for p in result.camera_poses]))
 print(json.dumps({'elapsed_ms':elapsed,'status':result.status,'diagnostics':result.diagnostics}))
 '''
-    samples = {str(n): [] for n in (1, 2, 4)}
+    samples: dict[str, list[dict[str, Any]]] = {str(n): [] for n in (1, 2, 4)}
     expected_arrays = None
     expected_diagnostics = None
     with tempfile.TemporaryDirectory(prefix="scan2cad-sfm-threads-") as temp:

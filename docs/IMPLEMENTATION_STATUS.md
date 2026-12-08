@@ -1,6 +1,8 @@
 # Scan2CAD Studio — current implementation map
 
-**Source reviewed:** Local `master` HEAD `343ed1616a96d02fb2d70c874b63494224883f9b`, 2026-12-07. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this source commit.
+**Source reviewed:** Local `master` HEAD `19e09a6ff845386c1e93c9d2d761bf7a45147e16`, 2026-12-08. The shared worktree also contains independent dirty PCVR, backend, browser/UI and evidence-inventory changes that are not part of this checkpoint.
+
+**Strict helper-script checkpoint (worktree based on `19e09a6`, 2026-12-08):** Added ten benchmark/evidence scripts to a dedicated CI Mypy step. Strict Mypy passed **10/10**; the existing strict CI command passed **255 source files**; Ruff passed for the ten files. JSON samples stay typed at the subprocess parsing boundary. No benchmark was executed; runtime behavior is unchanged.
 
 **Strict typing and desktop companion checkpoint (`b47c50b05fc7bec958fbe2d315a0e501218f281c`, 2026-12-08):** On the shared Windows checkout, the CI Mypy command passed **207 source files**: the strict `scan2cad_recovery/` package except concurrently owned `server.py` and `smart_cad_engine.py`, plus ten release/workflow scripts. Tauri formatting and all-target Clippy with warnings denied passed; `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml` passed **13/13**, including desktop-managed PCVR launch, handoff validation and process containment. Independent dirty UI, backend, Unity and evidence files were not included in this checkpoint. Hosted CI, a current Unity build and physical Quest acceptance were not run. A broad diagnostic at the pre-ratchet source `b050bef` found **1,930 strict Mypy errors across 263 of 279 scripts**; ten scripts have since entered the CI gate, but the remaining tooling is still outside it.
 

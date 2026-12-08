@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 
 def main() -> None:
@@ -20,7 +21,7 @@ actual=cv2.getNumThreads()
 runpy.run_path('scripts/screen_photo_hash_real_stereo.py',run_name='__main__')
 print('OPENCV_THREADS=' + str(actual))
 """
-    samples = {str(n): [] for n in (1, 2, 4, 8)}
+    samples: dict[str, list[dict[str, Any]]] = {str(n): [] for n in (1, 2, 4, 8)}
     with tempfile.TemporaryDirectory(prefix="scan2cad-stereo-threads-") as temp_dir:
         for i in range(2):
             for count in (1, 2, 4, 8) if i == 0 else (8, 4, 2, 1):

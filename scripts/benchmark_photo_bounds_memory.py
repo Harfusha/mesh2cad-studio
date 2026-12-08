@@ -8,6 +8,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def main() -> None:
@@ -26,7 +27,7 @@ c=Counters(); c.cb=ctypes.sizeof(c)
 if not query(current(),ctypes.byref(c),c.cb): raise OSError('GetProcessMemoryInfo failed')
 print(json.dumps({'ms':elapsed,'peak_working_set_bytes':c.PeakWorkingSetSize,'sha256':hashlib.sha256(b''.join(a.tobytes() for a in result)).hexdigest()}))
 '''
-    samples = {"stacked": [], "reduced": []}
+    samples: dict[str, list[dict[str, Any]]] = {"stacked": [], "reduced": []}
     env = {**os.environ, "PYTHONPATH": str(root), "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": "-1"}
     for iteration in range(3):
         for mode in (("stacked", "reduced") if iteration % 2 == 0 else ("reduced", "stacked")):

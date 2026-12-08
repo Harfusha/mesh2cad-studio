@@ -11,6 +11,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Any
 
 
 def main() -> None:
@@ -72,7 +73,7 @@ c=Counters(); c.cb=ctypes.sizeof(c)
 if not query(current(),ctypes.byref(c),c.cb): raise OSError('GetProcessMemoryInfo failed')
 print(json.dumps({'ms':elapsed,'peak_working_set_bytes':c.PeakWorkingSetSize,'sha256':digest}))
 '''
-    observations: dict[str, list[dict]] = {"baseline": [], "candidate": []}
+    observations: dict[str, list[dict[str, Any]]] = {"baseline": [], "candidate": []}
     with tempfile.TemporaryDirectory(prefix="scan2cad-cycle-memory-") as temp:
         dll = Path(temp) / "geometry.dll"
         with zipfile.ZipFile(wheel) as archive:

@@ -48,7 +48,7 @@ def main() -> None:
         for selection in (None, ["even"]):
             reference = original(evidence, selection)
             assert candidate(evidence, selection).tobytes() == reference.tobytes()
-            times = {"original": [], "candidate": []}
+            times: dict[str, list[float]] = {"original": [], "candidate": []}
             for i in range(5):
                 order = (("original", original), ("candidate", candidate))
                 for label, func in order if i % 2 == 0 else reversed(order):

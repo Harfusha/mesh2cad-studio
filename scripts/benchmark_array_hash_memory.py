@@ -8,6 +8,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def main() -> None:
@@ -28,7 +29,7 @@ if not query(current(),ctypes.byref(c),c.cb): raise OSError('GetProcessMemoryInf
 print(json.dumps({'ms':elapsed,'peak_working_set_bytes':c.PeakWorkingSetSize,'sha256':result}))
 """
     env = {**os.environ, "PYTHONPATH": str(root), "OPENBLAS_NUM_THREADS": "1"}
-    samples = {"original": [], "buffer": []}
+    samples: dict[str, list[dict[str, Any]]] = {"original": [], "buffer": []}
     for i in range(3):
         for label in ("original", "buffer") if i % 2 == 0 else ("buffer", "original"):
             process = subprocess.run(

@@ -8,6 +8,7 @@ import re
 import statistics
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 BASELINE_IMPORT_TIME_US = [1_732_285, 1_540_662, 1_592_449]
 
 
-def _p95(values: list[float]) -> float:
+def _p95(values: Sequence[int]) -> float:
     ordered = sorted(values)
     position = (len(ordered) - 1) * 0.95
     low = int(position)
