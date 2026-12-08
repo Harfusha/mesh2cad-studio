@@ -6,7 +6,9 @@ import json
 import statistics
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import trimesh
@@ -17,22 +19,29 @@ from scan2cad_recovery.scan_cleaning import _closest_surface_distances
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run(points, triangles, *, use_rust: bool):
+def _run(
+    points: np.ndarray, triangles: np.ndarray, *, use_rust: bool
+) -> tuple[tuple[np.ndarray, np.ndarray], int]:
     from trimesh import triangles as trimesh_triangles
 
     native = rust_geometry.point_triangle_distances_rust
-    closest_point = trimesh_triangles.closest_point
+    closest_point = cast(
+        Callable[[np.ndarray, np.ndarray], np.ndarray],
+        trimesh_triangles.closest_point,
+    )
     pair_count = 0
 
-    def count_numpy(candidates, queries):
+    def count_numpy(candidates: np.ndarray, queries: np.ndarray) -> np.ndarray:
         nonlocal pair_count
         pair_count += len(queries)
         return closest_point(candidates, queries)
 
-    def count_rust(queries, candidates):
+    def count_rust(
+        points: np.ndarray, triangles: np.ndarray
+    ) -> np.ndarray | None:
         nonlocal pair_count
-        pair_count += len(queries)
-        return native(queries, candidates)
+        pair_count += len(points)
+        return native(points, triangles)
 
     trimesh_triangles.closest_point = count_numpy
     rust_geometry.point_triangle_distances_rust = (
@@ -94,7 +103,7 @@ def main() -> int:
         np.testing.assert_allclose(actual[0], expected[0], rtol=1e-12, atol=1e-12)
         assert rust_pairs == baseline_pairs
 
-        samples = {False: [], True: []}
+        samples: dict[bool, list[float]] = {False: [], True: []}
         for repeat in range(args.repeats):
             order = (False, True) if repeat % 2 == 0 else (True, False)
             for use_rust in order:
