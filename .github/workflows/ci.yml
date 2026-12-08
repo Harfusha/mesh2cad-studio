@@ -103,6 +103,11 @@ jobs:
       - name: Check strict ASCII PLY face benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces.py
+      - name: Check strict W4/W5 registry update types
+        if: matrix.suite == 'non-browser'
+        env:
+          MYPYPATH: scripts
+        run: uv run --locked mypy --strict scripts/update_registry_w4.py scripts/update_registry_w5.py
       - name: Audit locked Python dependencies
         if: matrix.suite == 'non-browser'
         run: uv audit --locked --preview-features audit-command
