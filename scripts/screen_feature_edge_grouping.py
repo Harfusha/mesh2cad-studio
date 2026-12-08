@@ -8,15 +8,21 @@ import json
 import statistics
 import textwrap
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, TypeAlias, cast
 
 import numpy as np
 import trimesh
 
 from scan2cad_recovery.feature_extractor import FeatureEdgeExtractor
 
+ExtractFeatures: TypeAlias = Callable[
+    [FeatureEdgeExtractor, np.ndarray, np.ndarray], dict[str, Any]
+]
 
-def main():
+
+def main() -> None:
     original = FeatureEdgeExtractor.extract_features
     source = textwrap.dedent(inspect.getsource(original))
     start = source.index("    # 2. Compute") if "    # 2. Compute" in source else source.index("    # 2. Build")
@@ -40,21 +46,22 @@ def main():
 
 """
     source = source[:start] + replacement + source[end:]
-    assert source.count('"total_edges": len(edge_map)') == 1
-    source = source.replace('"total_edges": len(edge_map)', '"total_edges": edge_total')
+    total_edges_contract = '"total_edges": len(edge_map) if groups is None else len(groups)'
+    assert source.count(total_edges_contract) == 1
+    source = source.replace(total_edges_contract, '"total_edges": edge_total')
     scope = {"np": np, "Any": object}
     exec(source, scope)
-    candidate = scope["extract_features"]
+    candidate = cast(ExtractFeatures, scope["extract_features"])
     extractor = FeatureEdgeExtractor()
     path = Path("fixtures/real_scans/bunny.ply")
-    mesh = trimesh.load(path, process=True)
-    times = {"baseline": [], "candidate": []}
-    expected = None
+    mesh = cast(trimesh.Trimesh, trimesh.load(path, process=True))
+    times: dict[str, list[float]] = {"baseline": [], "candidate": []}
+    expected: str | None = None
     for i in range(5):
         for name in (("baseline", "candidate") if i % 2 == 0 else ("candidate", "baseline")):
-            start = time.perf_counter()
+            started_at = time.perf_counter()
             result = (original if name == "baseline" else candidate)(extractor, mesh.vertices, mesh.faces)
-            times[name].append((time.perf_counter() - start) * 1000)
+            times[name].append((time.perf_counter() - started_at) * 1000)
             encoded = json.dumps(result, sort_keys=True, separators=(",", ":"))
             if expected is not None:
                 assert encoded == expected
