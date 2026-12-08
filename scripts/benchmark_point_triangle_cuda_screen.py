@@ -9,6 +9,7 @@ import statistics
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -34,7 +35,7 @@ def _cuda(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
     return output
 
 
-def _case(pair_count: int, repeats: int) -> dict:
+def _case(pair_count: int, repeats: int) -> dict[str, Any]:
     rng = np.random.default_rng(8801 + pair_count)
     points = rng.normal(size=(pair_count, 3))
     triangles = rng.normal(size=(pair_count, 3, 3))
@@ -50,7 +51,7 @@ def _case(pair_count: int, repeats: int) -> dict:
     if not np.isfinite(cuda).all():
         raise AssertionError("CUDA returned non-finite distances")
 
-    samples = {"rust": [], "cuda": []}
+    samples: dict[str, list[float]] = {"rust": [], "cuda": []}
     for repeat in range(repeats):
         order = ("rust", "cuda") if repeat % 2 == 0 else ("cuda", "rust")
         for backend in order:
@@ -60,6 +61,8 @@ def _case(pair_count: int, repeats: int) -> dict:
                 if backend == "rust"
                 else _cuda(points, triangles)
             )
+            if result is None:
+                raise RuntimeError("Rust point-triangle ABI became unavailable")
             samples[backend].append(time.perf_counter() - started)
             np.testing.assert_allclose(result, rust, rtol=1e-12, atol=1e-12)
 
