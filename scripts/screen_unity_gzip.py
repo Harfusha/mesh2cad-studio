@@ -37,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(COMPRESSED)
 
-    def log_message(self, *_args) -> None:
+    def log_message(self, *_args: object) -> None:
         pass
 
 
@@ -54,7 +54,6 @@ def main() -> None:
     args = parser.parse_args()
     unity = args.unity.resolve(strict=True)
     server = HTTPServer(("127.0.0.1", 0), Handler)
-    server.daemon_threads = True
     port = server.server_address[1]
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
