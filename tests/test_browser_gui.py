@@ -665,8 +665,8 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(viewport={'width':1280,'height':960})
-                uploads=[];adjustments=[];persisted={}
-                page.on('response',lambda response:uploads.append(response.json())
+                uploads=[];upload_responses=[];adjustments=[];persisted={}
+                page.on('response',lambda response:upload_responses.append(response)
                     if response.request.method=='POST' and '/upload?' in response.url else None)
 
                 def propose(route):
@@ -733,7 +733,8 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes(name)", arg='revize 0')
                 page.locator('#wizard-file-input').set_input_files([str(PLY),str(PLY),str(PLY)])
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes(name)", arg='revize 3')
-                assert len(uploads)==3
+                assert len(upload_responses)==3
+                uploads.extend(response.json() for response in upload_responses)
                 for upload in uploads:
                     playwright.expect(page.locator(f'#asset-list option[value="{upload["asset_id"]}"]')).to_have_count(1)
                 for index in range(3):
