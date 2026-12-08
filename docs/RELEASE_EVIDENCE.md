@@ -2860,3 +2860,11 @@ The private metrology `_measure` helper now declares the inspector, NumPy inputs
 - `uv run --locked --no-sync mypy --strict scripts/benchmark_metrology_cuda_scaling.py scripts/benchmark_metrology_query_workers.py`: **passed**, two source files.
 - `uv run --locked --no-sync ruff check scripts/benchmark_metrology_cuda_scaling.py` and `python -m py_compile scripts/benchmark_metrology_cuda_scaling.py`: **passed**.
 - The new non-browser CI Mypy step uses the same strict command. CUDA availability, GPU parity, benchmark timing and report output were not tested.
+
+## PLY metadata-count screen added to strict mypy — dirty snapshot of `969119c`
+
+`screen_ply_metadata_scalars.py`'s source-rewrite marker now matches the current production `_ply_intake_counts` branch. Its exact source/metadata count guard passed on `fixtures/real_scans/cycloidal.ply`; baseline branch recreated the prior one-list-property path in an isolated function namespace.
+
+- `uv run --locked --no-sync mypy --strict scripts/screen_ply_metadata_scalars.py`: **passed**, one source file; Ruff and `py_compile` passed.
+- `uv run --locked --no-sync python scripts/screen_ply_metadata_scalars.py`: **passed**, SHA-256 `d10f336ff4c4ca7f2c262b1fd880a2ac2bbe1ea60c072951f3f5003986481e5a`, exact counts **21,384 vertices / 43,368 face records**.
+- Seven alternating timings: baseline median **330.135 ms**, production branch median **0.367 ms**. This measures only `_ply_intake_counts` on one Windows fixture; it does not measure full import, cold storage or other PLY layouts. No Rust rewrite or broader speedup claim follows.

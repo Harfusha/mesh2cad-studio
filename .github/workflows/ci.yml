@@ -106,6 +106,9 @@ jobs:
       - name: Check strict metrology CUDA benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_metrology_cuda_scaling.py scripts/benchmark_metrology_query_workers.py
+      - name: Check strict PLY metadata screen types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scripts/screen_ply_metadata_scalars.py
       - name: Check strict W4/W5 registry update types
         if: matrix.suite == 'non-browser'
         env:

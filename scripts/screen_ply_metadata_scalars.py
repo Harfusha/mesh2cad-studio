@@ -12,7 +12,7 @@ from pathlib import Path
 from scan2cad_recovery import importers
 
 
-def main():
+def main() -> None:
     code = inspect.getsource(importers._ply_intake_counts)
     old = '''                if len(face_element["properties"]) == 1:
                     start = source.tell()
@@ -27,18 +27,13 @@ def main():
     new = '''                if len(list_properties) == 1:
                     start = source.tell()
                     try:
-                        dtype = np.dtype([
-                            field
-                            for i, prop in enumerate(face_element["properties"])
-                            for field in ([(f"scalar_{i}", TYPE_MAP[prop[1]])] if prop[0] == "scalar" else [
-                                ("count", TYPE_MAP[prop[1]]), ("indices", TYPE_MAP[prop[2]], (3,))])
-                        ])'''
+                        dtype = _ply_face_dtype(face_element["properties"])'''
     assert code.count(new) == 1
     namespace = dict(vars(importers))
     exec(compile(code.replace(new, old), importers.__file__, "exec"), namespace)
     baseline = namespace["_ply_intake_counts"]
     path = Path("fixtures/real_scans/cycloidal.ply")
-    timings = {"baseline": [], "candidate": []}
+    timings: dict[str, list[float]] = {"baseline": [], "candidate": []}
     for iteration in range(7):
         order = ("baseline", "candidate") if iteration % 2 == 0 else ("candidate", "baseline")
         for mode in order:
