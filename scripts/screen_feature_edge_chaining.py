@@ -8,13 +8,14 @@ import json
 import statistics
 import textwrap
 import time
+from typing import Any
 
 import numpy as np
 
 from scan2cad_recovery.feature_extractor import FeatureEdgeExtractor
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--simplify", action="store_true")
     args = parser.parse_args()
@@ -37,16 +38,16 @@ def main():
                     break
 """
     assert source.count(new) == 1
-    scope = {"np": np}
+    scope: dict[str, Any] = {"np": np}
     exec(source.replace(new, old), scope)
     original = scope["_chain_edges_to_polylines"]
     extractor = FeatureEdgeExtractor()
-    results = []
+    results: list[dict[str, Any]] = []
     for kind in ("chain", "star"):
         count = 2000
         vertices = np.column_stack((np.arange(count + 1), np.zeros(count + 1), np.zeros(count + 1)))
         edges = [(i, i + 1) for i in range(count)] if kind == "chain" else [(0, i + 1) for i in range(count)]
-        times = {"baseline": [], "candidate": []}
+        times: dict[str, list[float]] = {"baseline": [], "candidate": []}
         expected = None
         for i in range(7):
             for name in (("baseline", "candidate") if i % 2 == 0 else ("candidate", "baseline")):
