@@ -5,6 +5,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 AUDIT_PATH = Path(r"C:\Users\Adam\Downloads\mesh2cad-studio_HLOUBKOVY_AUDIT_2026-11-24.md")
@@ -12,12 +13,14 @@ JSON_OUT = DOCS_DIR / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.json"
 MD_OUT = DOCS_DIR / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.md"
 
 
-def preserve_followup_audits(data: dict, existing: dict) -> dict:
+def preserve_followup_audits(
+    data: dict[str, Any], existing: dict[str, Any]
+) -> dict[str, Any]:
     data["followup_audits"] = existing.get("followup_audits", [])
     return data
 
 
-def render_followup_status(data: dict) -> list[str]:
+def render_followup_status(data: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     for audit in data.get("followup_audits", []):
         lines.extend(
@@ -45,14 +48,14 @@ def render_followup_status(data: dict) -> list[str]:
     return lines
 
 
-def update_followup_section(markdown: str, data: dict) -> str:
+def update_followup_section(markdown: str, data: dict[str, Any]) -> str:
     marker = "## Follow-up audit `"
     prefix = markdown.split(marker, 1)[0].rstrip()
     section = "\n".join(render_followup_status(data)).strip()
     return f"{prefix}\n\n{section}\n" if section else f"{prefix}\n"
 
 
-def parse_audit_document(text: str) -> dict:
+def parse_audit_document(text: str) -> dict[str, Any]:
     # 1. Parse findings F-001 through F-080
     finding_pattern = re.compile(
         r"###\s+(F-\d{3})\s+—\s+(.*?)\s+\[(P[0-3])\s+·\s+([A-Z])\]\s*\n\s*"
@@ -198,7 +201,7 @@ def parse_audit_document(text: str) -> dict:
     }
 
 
-def main():
+def main() -> None:
     if sys.argv[1:] == ["--render-followups-only"]:
         data = json.loads(JSON_OUT.read_text(encoding="utf-8"))
         markdown = MD_OUT.read_text(encoding="utf-8")

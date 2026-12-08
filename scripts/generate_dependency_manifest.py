@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 import re
 import tomllib
+from typing import Any
 
 
 REPOSITORY_URL = "https://github.com/Harfusha/mesh2cad-studio"
 UNVERIFIED_LICENSE = "UNVERIFIED"
 
 
-def _read_toml(root: Path, relative: str) -> dict:
+def _read_toml(root: Path, relative: str) -> dict[str, Any]:
     return tomllib.loads((root / relative).read_text(encoding="utf-8"))
 
 
@@ -24,8 +25,8 @@ def _python_name(requirement: str) -> str:
 
 
 def _locked_package(
-    lock: dict, name: str, source: str, version: str | None = None
-) -> dict:
+    lock: dict[str, Any], name: str, source: str, version: str | None = None
+) -> dict[str, Any]:
     matches = [
         item
         for item in lock.get("package", [])
@@ -38,7 +39,7 @@ def _locked_package(
         raise ValueError(
             f"{name} is ambiguous in {source}; select its locked dependency edge"
         )
-    result = matches[0]
+    result: dict[str, Any] = matches[0]
     if not isinstance(result.get("version"), str) or not result["version"]:
         raise ValueError(f"{name} has no version in {source}")
     return result
@@ -54,7 +55,7 @@ def _entry(
     notes: str,
     scopes: list[str],
     ecosystem: str,
-) -> dict:
+) -> dict[str, Any]:
     return {
         "name": name,
         "package": package,
@@ -70,7 +71,9 @@ def _entry(
     }
 
 
-def _python_dependencies(project_data: dict, lock: dict) -> list[dict]:
+def _python_dependencies(
+    project_data: dict[str, Any], lock: dict[str, Any]
+) -> list[dict[str, Any]]:
     project = project_data["project"]
     package = _python_name(project["name"])
     app = _locked_package(lock, package, "uv.lock")
@@ -152,7 +155,9 @@ def _python_dependencies(project_data: dict, lock: dict) -> list[dict]:
     return result
 
 
-def _desktop_dependencies(cargo: dict, lock: dict) -> list[dict]:
+def _desktop_dependencies(
+    cargo: dict[str, Any], lock: dict[str, Any]
+) -> list[dict[str, Any]]:
     package = cargo["package"]
     source = "src-tauri/Cargo.lock"
     app = _locked_package(lock, package["name"], source, package["version"])
@@ -216,7 +221,7 @@ def _desktop_dependencies(cargo: dict, lock: dict) -> list[dict]:
     return result
 
 
-def _external_components() -> list[dict]:
+def _external_components() -> list[dict[str, Any]]:
     return [
         _entry(
             name,
@@ -241,7 +246,7 @@ def _external_components() -> list[dict]:
     ]
 
 
-def _render_inventory(manifest: dict) -> str:
+def _render_inventory(manifest: dict[str, Any]) -> str:
     lines = [
         "# Scan2CAD Studio — dependency and license review inventory",
         "",
@@ -323,7 +328,7 @@ def _render_inventory(manifest: dict) -> str:
     return "\n".join(lines)
 
 
-def build_manifest(root: Path) -> dict:
+def build_manifest(root: Path) -> dict[str, Any]:
     project_data = _read_toml(root, "pyproject.toml")
     lock = _read_toml(root, "uv.lock")
     cargo = _read_toml(root, "src-tauri/Cargo.toml")
