@@ -62,7 +62,7 @@ def test_ci_strictly_typechecks_benchmarks_and_geometry_helpers():
     ) in ci_text
 
 
-def test_ci_strictly_typechecks_feature_edge_dispatch_benchmark():
+def test_ci_strictly_typechecks_feature_edge_and_planar_screens():
     ci_text = CI_YML.read_text(encoding="utf-8")
     gate = re.search(
         r"(?ms)^      - name: Check strict standalone script types\n"
@@ -73,6 +73,7 @@ def test_ci_strictly_typechecks_feature_edge_dispatch_benchmark():
     assert "MYPYPATH: scripts" in gate.group(1)
     assert "mypy --strict --explicit-package-bases" in gate.group(1)
     assert "scripts/benchmark_feature_edge_dispatch.py" in gate.group(1)
+    assert "scripts/screen_planar_many_loops.py" in gate.group(1)
 
 
 def test_ci_rust_check_runs_on_supported_platform():

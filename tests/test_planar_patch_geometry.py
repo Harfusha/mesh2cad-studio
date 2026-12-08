@@ -15,58 +15,22 @@ from scan2cad_recovery.planar_patches import (
 )
 from scan2cad_recovery import planar_patches
 from scan2cad_recovery import rust_geometry
+from scripts.screen_planar_many_loops import python_boundary_loops_baseline
 pytestmark = pytest.mark.unit
 
 
 def test_boundary_loop_tracking_matches_original_on_mixed_meshes():
-    def baseline(faces):
-        edges = np.concatenate((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
-        edges.sort(axis=1)
-        unique, counts = np.unique(edges, axis=0, return_counts=True)
-        if np.any(counts > 2):
-            return None
-        boundary = unique[counts == 1]
-        adjacency = {}
-        for left, right in boundary:
-            a, b = int(left), int(right)
-            adjacency.setdefault(a, []).append(b)
-            adjacency.setdefault(b, []).append(a)
-        if not adjacency or any(len(neighbors) != 2 for neighbors in adjacency.values()):
-            return None
-        remaining = {tuple(map(int, edge)) for edge in boundary}
-        loops = []
-        while remaining:
-            start = min(min(edge) for edge in remaining)
-            loop = [start]
-            previous, current = None, start
-            while True:
-                candidates = sorted(n for n in adjacency[current]
-                                    if tuple(sorted((current, n))) in remaining and n != previous)
-                if not candidates:
-                    return None
-                following = candidates[0]
-                remaining.remove(tuple(sorted((current, following))))
-                if following == start:
-                    break
-                if following in loop:
-                    return None
-                loop.append(following)
-                previous, current = current, following
-            if len(loop) < 3:
-                return None
-            loops.append(loop)
-        return loops
     rng = np.random.default_rng(20261202)
     for _ in range(300):
         faces = rng.integers(-2, 20, size=(int(rng.integers(0, 40)), 3))
-        assert planar_patches._boundary_loops(faces) == baseline(faces)
+        assert planar_patches._boundary_loops(faces) == python_boundary_loops_baseline(faces)
     count = 2000
     ring = np.arange(1, count + 1)
     fan = np.column_stack((np.zeros(count, dtype=np.int64), ring, np.roll(ring, -1)))
-    assert planar_patches._boundary_loops(fan) == baseline(fan)
-    assert planar_patches._boundary_loops(np.vstack((fan, fan + count + 1))) == baseline(np.vstack((fan, fan + count + 1)))
+    assert planar_patches._boundary_loops(fan) == python_boundary_loops_baseline(fan)
+    assert planar_patches._boundary_loops(np.vstack((fan, fan + count + 1))) == python_boundary_loops_baseline(np.vstack((fan, fan + count + 1)))
     many = rng.permutation(1200).reshape(-1, 3)
-    assert planar_patches._boundary_loops(many) == baseline(many)
+    assert planar_patches._boundary_loops(many) == python_boundary_loops_baseline(many)
 
 
 def test_small_planar_boundary_uses_loaded_native_edges(monkeypatch):

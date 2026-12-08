@@ -6,6 +6,13 @@
 
 - On the Windows master worktree based on `9cb9cb957031be5d04dc980900eee8912598d89d`, `scripts/benchmark_feature_edge_dispatch.py` passed `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_feature_edge_dispatch.py` with no diagnostics and Ruff. Focused feature-extractor tests and the CI contract test pass; CLI `--help` passes. The candidate-DLL benchmark was not run.
 
+## Planar many-loops screen strict typing and parity — 2026-12-08 (`b58a2c8`)
+
+- On the Windows master worktree based on `b58a2c8961085ad9c793c60504c102c65dc589ac`, the brittle source-string splice failed because `_boundary_loops` had already moved to a different adjacency traversal. The screen now uses an explicit legacy Python baseline shared with its regression test and restores the production callback after each timed call.
+- `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/screen_planar_many_loops.py` and Ruff passed. `uv run --locked --no-sync pytest -q --no-testmon tests/test_planar_patch_geometry.py` passed **32/32** with one existing Starlette/httpx warning.
+- The exact standalone strict Mypy gate from `.github/workflows/ci.yml` passed **54 files** with `MYPYPATH=scripts`; `tests/test_ci_contract.py::test_ci_strictly_typechecks_feature_edge_and_planar_screens` plus the planar geometry module passed **33/33**.
+- Two five-pair runs each of `uv run --locked --no-sync python scripts/screen_planar_many_loops.py --grid` and `--fan` passed exact parity. Pooled baseline/current medians: **91.39/17.08 ms** on the 7,310-face/442-loop grid; **340.15/45.18 ms** on the 10,000-face fan. Output SHA-256 values stayed stable: grid `ce11d50635302b9d06261d986993a6a6b4e8bf6955df543960b1e70a54023434`, fan `97cd4a03be22bdacfcb7fffb5e741d70bb1cf6120a740165961b1d94ed0a057d`. Runtime reported packaged `scan2cad_geometry_core.dll` loaded with `s2c_rust_feature_edge_groups` available. Timings are synthetic and host-specific; they do not prove whole-workflow speedup.
+
 ## Windows PCVR build and manifest — 2026-12-06 (`fe38999`, local working tree)
 
 - On Windows x64 with Unity `6000.5.4f1`, a successful run of `uv run --locked --no-sync powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1 -UnityEditorPath 'C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe' -UnityTimeoutMinutes 30 -SkipBackendSmoke` completed both scene generation and player build with exit code 0. Source HEAD was `fe3899960c92b3941ede6102995afb31474e5a0f`; the worktree was dirty, so the manifest does not bind this artifact to a clean commit.
