@@ -11,6 +11,16 @@ from scripts import verify_pcvr_backend
 pytestmark = pytest.mark.unit
 
 
+def test_json_object_rejects_non_object_response():
+    with pytest.raises(RuntimeError, match="Unexpected JSON response shape"):
+        verify_pcvr_backend._json_object(["not", "an", "object"], "JSON")
+
+
+def test_identifier_list_rejects_malformed_items():
+    with pytest.raises(RuntimeError, match="Unexpected project list item"):
+        verify_pcvr_backend._first_string_field([None], "id", "project list")
+
+
 def test_verify_pcvr_backend_missing_token(monkeypatch):
     monkeypatch.setenv("SCAN2CAD_PCVR_SERVER", "http://127.0.0.1:8765")
     monkeypatch.delenv("SCAN2CAD_SESSION_TOKEN", raising=False)

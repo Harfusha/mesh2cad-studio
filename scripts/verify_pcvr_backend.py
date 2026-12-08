@@ -13,6 +13,26 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import cast
+
+
+def _json_object(value: object, context: str) -> dict[str, object]:
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        raise RuntimeError(f"Unexpected {context} response shape")
+    return cast(dict[str, object], value)
+
+
+def _first_string_field(values: list[object], field: str, context: str) -> str | None:
+    first: str | None = None
+    for value in values:
+        if not isinstance(value, dict):
+            raise RuntimeError(f"Unexpected {context} item")
+        identifier: object = value.get(field)
+        if not isinstance(identifier, str):
+            raise RuntimeError(f"Unexpected {context} identifier")
+        if first is None:
+            first = identifier
+    return first
 
 
 def main() -> int:
@@ -29,7 +49,7 @@ def main() -> int:
         return 2
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def get(path: str) -> dict:
+    def get(path: str) -> dict[str, object]:
         if not path.startswith("/") or "//" in path[:2]:
             raise RuntimeError("Unexpected API path")
         request = urllib.request.Request(
@@ -44,7 +64,8 @@ def main() -> int:
             payload = response.read(12_000_001)
             if len(payload) > 12_000_000:
                 raise RuntimeError("Response size bound exceeded")
-            return json.loads(payload)
+            decoded: object = json.loads(payload)
+            return _json_object(decoded, "JSON")
 
     try:
         projects = get("/api/v1/quest/projects")
@@ -53,7 +74,10 @@ def main() -> int:
         print("PASS: authenticated loopback project picker")
         selected = os.environ.get("SCAN2CAD_PCVR_PROJECT")
         if not selected:
-            selected = next((p["id"] for p in projects["projects"]), None)
+            project_values = projects.get("projects")
+            if not isinstance(project_values, list):
+                raise RuntimeError("Unexpected project list")
+            selected = _first_string_field(project_values, "id", "project list")
         if not selected:
             print("PASS: no projects yet — create one in desktop Studio")
             return 0
@@ -63,9 +87,12 @@ def main() -> int:
                 or catalog.get("project_id") != selected):
             raise RuntimeError("Unexpected VR catalog response")
         print("PASS: project and candidate catalog, revision", catalog["revision"])
-        assets = catalog.get("assets") or []
-        scan = os.environ.get("SCAN2CAD_PCVR_ASSET") or (
-            assets[0]["asset_id"] if assets else None
+        asset_values = catalog.get("assets")
+        if asset_values is not None and not isinstance(asset_values, list):
+            raise RuntimeError("Unexpected catalog assets")
+        assets = asset_values if isinstance(asset_values, list) else []
+        scan = os.environ.get("SCAN2CAD_PCVR_ASSET") or _first_string_field(
+            assets, "asset_id", "catalog asset"
         )
         if scan:
             scan_url = urllib.parse.quote(scan, safe="")
@@ -78,12 +105,18 @@ def main() -> int:
                     or model.get("model_id") != scan
                     or model.get("geometry_changed") is not False):
                 raise RuntimeError("VR scan model identity / immutability mismatch")
-            points = model.get("xyz_points", [])
-            vertices = model.get("xyz_vertices", [])
-            triangles = model.get("triangle_indices", [])
-            if (len(points) != 3 * model["point_count"]
-                    or len(vertices) != 3 * model["vertex_count"]
-                    or len(triangles) != 3 * model["triangle_count"]):
+            geometry_fields = (
+                ("xyz_points", "point_count"),
+                ("xyz_vertices", "vertex_count"),
+                ("triangle_indices", "triangle_count"),
+            )
+            if any(
+                not isinstance(model.get(values_key), list)
+                or type(model.get(count_key)) is not int
+                or len(cast(list[object], model[values_key]))
+                != 3 * cast(int, model[count_key])
+                for values_key, count_key in geometry_fields
+            ):
                 raise RuntimeError("VR geometry payload is malformed")
             print("PASS: source geometry preview and immutable scan contract")
         else:

@@ -1986,6 +1986,17 @@ On the shared Windows x64 checkout based on local master `241be56`, Python 3.11.
 - `mypy --strict` and Ruff pass for the verifier. The CI strict gate now covers **245 source files** after inclusion.
 - This verifies synthetic photos across a controlled process exit/restart with a stub decision engine/backend. It does not verify OCP geometry, large scans, production worker failure, physical photos or camera calibration. Hosted CI was skipped because the Actions quota is exhausted.
 
+## PCVR backend preflight added to strict Mypy — 2026-12-08
+
+On the Windows x64 checkout based on `640b2fe`, `scripts/verify_pcvr_backend.py` now types and validates decoded JSON objects before inspecting project, asset and geometry fields. Malformed object/list/identifier shapes fail closed with `RuntimeError`; valid loopback response behavior remains covered by the existing verifier tests.
+
+- `uv run --locked --no-sync mypy --strict scripts/verify_pcvr_backend.py --show-error-codes`: **passed**.
+- `uv run --locked --no-sync ruff check scripts/verify_pcvr_backend.py tests/test_pcvr_backend_verifier.py`: **passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_backend_verifier.py`: **7 passed**, one upstream Starlette/httpx deprecation warning.
+- The exact CI strict Mypy selection passed after inclusion: **246 source files**. Hosted CI was skipped because the Actions quota is exhausted.
+- A separate `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --show-error-codes` diagnostic, run before this verifier change on the same base revision, found **1,593 errors across 224 of 279 scripts**. It is an inventory of remaining script typing debt, not a CI failure or whole-project type gate.
+- No live PCVR backend, Unity player, headset, or camera was used.
+
 ## TypeScript suite rerun — 2026-12-08 `e59076e`
 
 The shared TypeScript checkout was revalidated after the frontend lifecycle work. The exact repository HEAD stayed `e59076ef875f94f95be79ad596b053dd107df8f6`; 16 independent paths were already dirty and were left unchanged.
