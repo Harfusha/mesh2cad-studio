@@ -12,6 +12,7 @@ import math
 import sys
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -23,7 +24,7 @@ from scan2cad_recovery.quest_stereo_preview import provisional_stereo_points
 from scan2cad_recovery.quest_dense_preview import dense_review_points
 
 
-def matrix(*, x: float = 0, z: float = 0):
+def matrix(*, x: float = 0, z: float = 0) -> list[list[float]]:
     return [
         [1, 0, 0, x], [0, 1, 0, 0],
         [0, 0, 1, z], [0, 0, 0, 1],
@@ -66,10 +67,12 @@ def run() -> int:
                 [0, 0], [size-1, 0],
                 [size-1, size-1], [0, size-1],
             ], np.float32)
-            frames, images = [], {}
+            frames: list[dict[str, Any]] = []
+            images: dict[str, bytes] = {}
             for eye, eye_x in (("left", -.03), ("right", .03)):
+                camera_file = f"frames/pcvr_{eye}.jpg"
                 camera = {
-                    "file": f"frames/pcvr_{eye}.jpg",
+                    "file": camera_file,
                     "eye": eye,
                     "timestamp_us": 1_800_000_000_000_000,
                     "camera_to_stage": matrix(x=eye_x),
@@ -93,12 +96,14 @@ def run() -> int:
                     borderValue=255,
                 )
                 frames.append(camera)
-                images[camera["file"]] = jpeg(rendered)
+                images[camera_file] = jpeg(rendered)
             settings = parse_marker_settings({
                 "id": 0,
                 "size_mm": 80.,
                 "object_to_marker": matrix(),
             })
+            if settings is None:
+                raise RuntimeError("Valid synthetic marker settings were rejected")
             tracked, status = track_stereo_marker(frames, images, settings)
             if status.get("status") != "STEREO_MARKER_TRACKED_REVIEW":
                 raise AssertionError(f"Yaw {yaw_deg}: tracking failed: {status}")
