@@ -11,7 +11,7 @@ from scan2cad_recovery.gpu_pointcloud import GPUPointCloud
 from scan2cad_recovery.rust_geometry import voxel_downsample_rust
 
 
-def torch_world_grid(cloud, size):
+def torch_world_grid(cloud: np.ndarray, size: float) -> np.ndarray:
     values = torch.from_numpy(cloud.copy())
     keys = torch.floor(values / size).to(torch.int64)
     unique, inverse = torch.unique(keys, dim=0, return_inverse=True)
@@ -21,7 +21,7 @@ def torch_world_grid(cloud, size):
     return (sums / counts[:, None]).numpy()
 
 
-def main():
+def main() -> None:
     rng = np.random.default_rng(20261203)
     rows = []
     for offset in (0.0, 1e8, -1e8):
