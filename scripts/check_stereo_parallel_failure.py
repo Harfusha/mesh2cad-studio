@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -15,13 +16,13 @@ def main() -> None:
     original = module.compute_stereo_disparity_with_lr_check
     candidate = build_candidate()
     saved = module._require_cv2
-    calls = {}
+    calls: dict[str, list[str]] = {}
     try:
         for label, func in (("original", original), ("parallel", candidate)):
             calls[label] = []
 
             class Matcher:
-                def compute(self, left, right):
+                def compute(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
                     side = "left" if int(left[0, 0]) == 1 else "right"
                     calls[label].append(side)
                     if side == "left":
@@ -29,7 +30,7 @@ def main() -> None:
                     return np.zeros(left.shape, dtype=np.int16)
 
             class OpenCv:
-                def StereoSGBM_create(self, **kwargs):
+                def StereoSGBM_create(self, **kwargs: Any) -> Matcher:
                     return Matcher()
 
             module._require_cv2 = lambda: OpenCv()
