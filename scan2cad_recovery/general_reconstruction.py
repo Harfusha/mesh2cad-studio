@@ -7,14 +7,15 @@ import math
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 import numpy as np
 
 try:
     import cadquery as cq
-    from OCP.BRep import BRep_Tool, BRep_Builder
-    from OCP.BRepBuilderAPI import (
+    from OCP.BRep import BRep_Tool, BRep_Builder  # type: ignore[import-untyped]
+    from OCP.BRepBuilderAPI import (  # type: ignore[import-untyped]
         BRepBuilderAPI_MakePolygon,
         BRepBuilderAPI_MakeFace,
         BRepBuilderAPI_MakeVertex,
@@ -23,11 +24,11 @@ try:
         BRepBuilderAPI_Sewing,
         BRepBuilderAPI_MakeSolid,
     )
-    from OCP.gp import gp_Pnt, gp_Dir, gp_Pln
-    from OCP.TopoDS import TopoDS, TopoDS_Shell, TopoDS_Compound
-    from OCP.TopExp import TopExp, TopExp_Explorer
-    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL
-    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    from OCP.gp import gp_Pnt, gp_Dir, gp_Pln  # type: ignore[import-untyped]
+    from OCP.TopoDS import TopoDS, TopoDS_Shell, TopoDS_Compound  # type: ignore[import-untyped]
+    from OCP.TopExp import TopExp, TopExp_Explorer  # type: ignore[import-untyped]
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL  # type: ignore[import-untyped]
+    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape  # type: ignore[import-untyped]
 
     HAS_OCP = True
 except (ImportError, OSError):
@@ -68,16 +69,18 @@ from .reconstruction.mesh_conditioning import (
 )
 from .reconstruction.geometric_evidence import detect_geometric_primitives
 
+JsonObject = dict[str, Any]
+
 
 def _step_surface_geometry_report(
     vertices: np.ndarray,
     face_groups: list[list[int]],
-    shape,
+    shape: Any,
     *,
     tolerance: float,
 ) -> dict[str, Any]:
     """Match STEP faces to expected triangle or planar-patch boundaries."""
-    from scipy.spatial import cKDTree
+    from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
     source = [
         np.unique(np.asarray(vertices)[np.asarray(group, dtype=np.int64)], axis=0)
@@ -140,7 +143,7 @@ def _step_surface_geometry_report(
         max_deviation = max(max_deviation, best_deviation)
     return {
         "matches": unmatched == 0 and bool(np.all(matched)),
-        "unmatched_face_count": int(max(unmatched, np.count_nonzero(~matched))),
+        "unmatched_face_count": max(unmatched, int(np.count_nonzero(~matched))),
         "max_vertex_deviation_mm": float(max_deviation),
     }
 
@@ -148,7 +151,7 @@ def _step_surface_geometry_report(
 def _step_triangle_geometry_report(
     vertices: np.ndarray,
     faces: np.ndarray,
-    shape,
+    shape: Any,
     *,
     tolerance: float,
 ) -> dict[str, Any]:
@@ -217,7 +220,7 @@ def _step_triangle_geometry_report(
 
     return {
         "matches": unmatched == 0 and bool(np.all(matched_source)),
-        "unmatched_face_count": int(max(unmatched, np.count_nonzero(~matched_source))),
+        "unmatched_face_count": max(unmatched, int(np.count_nonzero(~matched_source))),
         "max_vertex_deviation_mm": float(max_deviation),
     }
 
@@ -300,7 +303,9 @@ def infer_observed_cylinder_operation(
         if (
             normal.shape != (3,)
             or not np.isfinite(normal).all()
-            or abs(float(np.dot(normal / max(np.linalg.norm(normal), 1e-12), axis)))
+            or abs(
+                float(np.dot(normal / max(float(np.linalg.norm(normal)), 1e-12), axis))
+            )
             < 0.999
         ):
             return None
@@ -394,9 +399,9 @@ def infer_observed_revolve_operation(
         return None
 
     tolerance = 1e-6
-    cylinder_patches = []
-    supports = []
-    feature_ids = []
+    cylinder_patches: list[JsonObject] = []
+    supports: list[set[int]] = []
+    feature_ids: list[str] = []
     for cylinder in cylinders:
         if not isinstance(cylinder, dict) or cylinder.get("status") != "PROPOSED":
             return None
@@ -490,11 +495,11 @@ def infer_observed_revolve_operation(
     ):
         return None
 
-    boundaries = [
+    boundaries: list[float] = [
         cylinder_patches[0]["low"],
         *(patch["high"] for patch in cylinder_patches),
     ]
-    plane_patches = []
+    plane_patches: list[JsonObject] = []
     for plane in planes:
         if not isinstance(plane, dict):
             return None
@@ -563,7 +568,10 @@ def infer_observed_revolve_operation(
     ):
         return None
 
-    profile = [[0.0, boundaries[0]], [cylinder_patches[0]["radius"], boundaries[0]]]
+    profile: list[list[float]] = [
+        [0.0, boundaries[0]],
+        [float(cylinder_patches[0]["radius"]), boundaries[0]],
+    ]
     for index, patch in enumerate(cylinder_patches):
         profile.append([patch["radius"], patch["high"]])
         if index + 1 < len(cylinder_patches):
@@ -710,7 +718,7 @@ def infer_observed_rectangular_prism_operation(
     if not np.isfinite(extents).all() or np.any(extents <= 1e-6):
         return None
 
-    plane_groups: dict[tuple[int, str], dict[str, Any]] = {}
+    plane_groups: dict[tuple[int, str], JsonObject] = {}
     for plane in planes:
         if not isinstance(plane, dict):
             continue
@@ -730,14 +738,14 @@ def infer_observed_rectangular_prism_operation(
         ):
             continue
         unit_normal = normal / np.linalg.norm(normal)
-        axis = int(np.argmax(np.abs(unit_normal)))
+        axis_index = int(np.argmax(np.abs(unit_normal)))
         if (
-            abs(unit_normal[axis]) < 1.0 - 1e-6
-            or np.linalg.norm(np.delete(unit_normal, axis)) > 1e-6
+            abs(unit_normal[axis_index]) < 1.0 - 1e-6
+            or np.linalg.norm(np.delete(unit_normal, axis_index)) > 1e-6
         ):
             continue
-        min_match = abs(position - bounds_min[axis]) <= max(fit_tolerance, 1e-6)
-        max_match = abs(position - bounds_max[axis]) <= max(fit_tolerance, 1e-6)
+        min_match = abs(position - bounds_min[axis_index]) <= max(fit_tolerance, 1e-6)
+        max_match = abs(position - bounds_max[axis_index]) <= max(fit_tolerance, 1e-6)
         if not min_match and not max_match:
             continue
         if min_match == max_match:
@@ -767,7 +775,7 @@ def infer_observed_rectangular_prism_operation(
         ):
             return None
         group = plane_groups.setdefault(
-            (axis, side),
+            (axis_index, side),
             {
                 "supports": set(),
                 "feature_ids": [],
@@ -803,8 +811,8 @@ def infer_observed_rectangular_prism_operation(
         for j in range(i + 1, len(supports))
     ) or len(set(feature_ids)) != len(feature_ids):
         return None
-    for (axis, side), group in plane_groups.items():
-        bound = bounds_min[axis] if side == "min" else bounds_max[axis]
+    for (axis_index, side), group in plane_groups.items():
+        bound = bounds_min[axis_index] if side == "min" else bounds_max[axis_index]
         if any(
             abs(position - bound) > max(tolerance, 1e-6)
             for position, tolerance in zip(group["positions"], group["tolerances"])
@@ -819,15 +827,15 @@ def infer_observed_rectangular_prism_operation(
         or len(holes) != len(cylinders)
     ):
         return None
-    hole_supports = []
-    floor_supports = []
+    hole_supports: list[set[int]] = []
+    floor_supports: list[set[int]] = []
     for hole in holes:
         if not isinstance(hole, dict) or hole.get("status") != "PROPOSED":
             return None
         try:
             confidence = float(hole.get("confidence", 0.0))
             radius = float(hole.get("radius_mm", 0.0))
-            axis = np.asarray(hole.get("axis_direction"), dtype=np.float64)
+            axis_vector = np.asarray(hole.get("axis_direction"), dtype=np.float64)
             tolerance = float(hole.get("fit_tolerance_mm", math.nan))
             residual = float(hole.get("fit_residual_mm", math.inf))
         except (TypeError, ValueError, OverflowError):
@@ -843,9 +851,9 @@ def infer_observed_rectangular_prism_operation(
             or tolerance < 0
             or not math.isfinite(residual)
             or residual > tolerance
-            or axis.shape != (3,)
-            or not np.isfinite(axis).all()
-            or np.linalg.norm(axis) <= 1e-12
+            or axis_vector.shape != (3,)
+            or not np.isfinite(axis_vector).all()
+            or np.linalg.norm(axis_vector) <= 1e-12
             or not isinstance(feature_id, str)
             or not feature_id
             or not isinstance(indices, list)
@@ -890,7 +898,7 @@ def infer_observed_rectangular_prism_operation(
             or abs(
                 float(
                     np.dot(
-                        axis / np.linalg.norm(axis),
+                        axis_vector / np.linalg.norm(axis_vector),
                         cylinder_axis / np.linalg.norm(cylinder_axis),
                     )
                 )
@@ -900,7 +908,7 @@ def infer_observed_rectangular_prism_operation(
         ):
             return None
         hole_supports.append(support)
-        axis /= np.linalg.norm(axis)
+        axis_vector /= np.linalg.norm(axis_vector)
         axis_origin = np.asarray(hole.get("axis_origin_mm"), dtype=np.float64)
         try:
             cylinder_tolerance = float(cylinder.get("fit_tolerance_mm", math.nan))
@@ -918,16 +926,16 @@ def infer_observed_rectangular_prism_operation(
             points,
             triangles,
             cylinder,
-            axis,
+            axis_vector,
             axis_origin,
         )
         if axial_extent is None:
             return None
         axial_low, axial_high = axial_extent
-        source_low = float(np.min(points @ axis))
-        source_high = float(np.max(points @ axis))
-        cylinder_low = float(np.dot(axis_origin, axis)) + axial_low
-        cylinder_high = float(np.dot(axis_origin, axis)) + axial_high
+        source_low = float(np.min(points @ axis_vector))
+        source_high = float(np.max(points @ axis_vector))
+        cylinder_low = float(np.dot(axis_origin, axis_vector)) + axial_low
+        cylinder_high = float(np.dot(axis_origin, axis_vector)) + axial_high
         if (
             abs(cylinder_high - source_high) > tolerance
             or cylinder_low < source_low - tolerance
@@ -938,7 +946,7 @@ def infer_observed_rectangular_prism_operation(
                 planes,
                 points,
                 triangles,
-                axis,
+                axis_vector,
                 axis_origin,
                 radius,
                 cylinder_low,
@@ -1868,9 +1876,13 @@ def _planar_patch_fit_tolerance(
     return max(kernel_tolerance, min(remaining * 0.5, spacing * 0.1))
 
 
-def _validate_candidate_sections(vertices, faces, stl_path: Path) -> dict[str, Any]:
+def _validate_candidate_sections(
+    vertices: np.ndarray, faces: np.ndarray, stl_path: Path
+) -> JsonObject:
     tolerance = _automatic_planar_patch_tolerance(vertices, faces)
-    candidate = trimesh.load(str(stl_path), force="mesh", process=False)
+    candidate = cast(
+        trimesh.Trimesh, trimesh.load(str(stl_path), force="mesh", process=False)
+    )
     return validate_automatic_mesh_sections(
         vertices,
         faces,
@@ -2178,8 +2190,8 @@ def prepare_open_surface_draft(
     scale_mm: float,
     output_dir: Path,
     *,
-    checkpoint_store=None,
-    progress_callback=None,
+    checkpoint_store: Any | None = None,
+    progress_callback: Callable[[JsonObject], None] | None = None,
 ) -> dict[str, Any]:
     """Create a checked open-surface draft without inventing missing surfaces."""
     import io
@@ -2202,7 +2214,7 @@ def prepare_open_surface_draft(
     try:
         checkpoint = checkpoint_store.load_latest() if checkpoint_store else None
         checkpoint_stage = checkpoint[0] if checkpoint else None
-        if checkpoint_stage == "mesh_prepared":
+        if checkpoint is not None and checkpoint_stage == "mesh_prepared":
             arrays, state = checkpoint[1], checkpoint[2]
             vertices, faces = arrays["vertices"], arrays["faces"]
             input_vertex_count = state["input_vertex_count"]
@@ -2231,7 +2243,7 @@ def prepare_open_surface_draft(
                     }
                 )
         else:
-            if checkpoint_stage == "point_cloud_analyzed":
+            if checkpoint is not None and checkpoint_stage == "point_cloud_analyzed":
                 arrays, state = checkpoint[1], checkpoint[2]
                 vertices, faces = arrays["vertices"], arrays["faces"]
                 input_vertex_count = state["input_vertex_count"]
@@ -2392,7 +2404,7 @@ def prepare_open_surface_draft(
                             faces=review_candidate["faces"],
                             process=False,
                         ).export(file_type="ply")
-                        preview_path.write_bytes(preview_bytes)
+                        preview_path.write_bytes(cast(bytes, preview_bytes))
                         review_only_candidate = {
                             "status": "REVIEW_ONLY_CANDIDATE",
                             "file": preview_path.name,
@@ -2787,7 +2799,9 @@ def _filter_planar_patches_with_conflicting_projections(
     return selected, len(rejected), projected_by_vertex
 
 
-def _make_analytic_cylinder_face(vertices: np.ndarray, fit: dict[str, Any]):
+def _make_analytic_cylinder_face(
+    vertices: np.ndarray, fit: JsonObject
+) -> Any:
     """Build a finite, open cylindrical face from a complete fitted side scan."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
     from OCP.gp import gp_Ax3, gp_Cylinder, gp_Dir, gp_Pnt
@@ -2811,7 +2825,7 @@ def _make_analytic_cylinder_face(vertices: np.ndarray, fit: dict[str, Any]):
     return maker.Face()
 
 
-def _brep_boundary_loop_count(shape) -> int:
+def _brep_boundary_loop_count(shape: Any) -> int:
     """Count open boundary components, excluding periodic surface seam edges."""
     from OCP.BRep import BRep_Tool
 
@@ -2843,7 +2857,7 @@ def _brep_boundary_loop_count(shape) -> int:
     return len({find(vertex_id) for vertex_id in vertex_parent})
 
 
-def _brep_boundary_edge_count(shape) -> int:
+def _brep_boundary_edge_count(shape: Any) -> int:
     """Count face-edge occurrences in native OCP containers, including seam behavior."""
     edge_faces = TopTools_IndexedDataMapOfShapeListOfShape()
     TopExp.MapShapesAndAncestors_s(shape.wrapped, TopAbs_EDGE, TopAbs_FACE, edge_faces)
@@ -2863,11 +2877,11 @@ def _brep_boundary_edge_count(shape) -> int:
 
 
 def _analytic_cylinder_geometry_report(
-    shape, fit: dict[str, Any], vertices: np.ndarray
-) -> dict[str, Any]:
+    shape: Any, fit: JsonObject, vertices: np.ndarray
+) -> JsonObject:
     """Verify STEP retained one cylindrical surface and its fitted open bounds."""
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.BRepAdaptor import BRepAdaptor_Surface  # type: ignore[import-untyped]
+    from OCP.GeomAbs import GeomAbs_Cylinder  # type: ignore[import-untyped]
 
     faces = shape.Faces()
     if len(faces) != 1:
@@ -2959,7 +2973,7 @@ def _edge_connected_face_components(faces: np.ndarray) -> list[list[int]]:
             rank[left_root] += 1
 
     edge_owners: dict[tuple[int, int], int] = {}
-    edge_counts: dict[tuple[int, int], int] = {}
+    edge_incidence: dict[tuple[int, int], int] = {}
     for face_index, triangle in enumerate(triangles):
         for left_value, right_value in (
             (triangle[0], triangle[1]),
@@ -2968,20 +2982,20 @@ def _edge_connected_face_components(faces: np.ndarray) -> list[list[int]]:
         ):
             left, right = int(left_value), int(right_value)
             edge = (min(left, right), max(left, right))
-            count = edge_counts.get(edge, 0) + 1
+            count = edge_incidence.get(edge, 0) + 1
             if count > 2:
                 raise GeneralReconstructionError("NONMANIFOLD_EDGE_IN_INDEXED_SHELL")
-            edge_counts[edge] = count
+            edge_incidence[edge] = count
             previous = edge_owners.get(edge)
             if previous is None:
                 edge_owners[edge] = face_index
             else:
                 union(previous, face_index)
 
-    groups: dict[int, list[int]] = {}
+    component_groups: dict[int, list[int]] = {}
     for face_index in range(len(triangles)):
-        groups.setdefault(find(face_index), []).append(face_index)
-    return sorted(groups.values(), key=lambda group: group[0])
+        component_groups.setdefault(find(face_index), []).append(face_index)
+    return sorted(component_groups.values(), key=lambda group: group[0])
 
 
 def _make_indexed_surface_shell(
@@ -3031,7 +3045,7 @@ def _make_indexed_surface_shell(
                 raise GeneralReconstructionError("INVALID_PLANAR_PATCH_PROJECTION")
             projected[vertex_id] = point
 
-    def make_wire(loop: list[int]):
+    def make_wire(loop: list[int]) -> Any:
         wire = BRepBuilderAPI_MakeWire()
         for index, left in enumerate(loop):
             wire.Add(edge_for(int(left), int(loop[(index + 1) % len(loop)])))
@@ -3039,7 +3053,9 @@ def _make_indexed_surface_shell(
             raise GeneralReconstructionError("PLANAR_PATCH_WIRE_FAILED")
         return wire.Wire()
 
-    def oriented_loops(patch: dict[str, Any]):
+    def oriented_loops(
+        patch: dict[str, Any],
+    ) -> tuple[list[list[int]], np.ndarray, np.ndarray, int]:
         origin = np.asarray(patch["origin"], dtype=np.float64)
         normal = np.asarray(patch["normal"], dtype=np.float64)
         reference = np.asarray([1.0, 0.0, 0.0])
@@ -3067,7 +3083,7 @@ def _make_indexed_surface_shell(
         loops = [list(map(int, loop)) for loop in patch["boundary_loops"]]
         areas = [abs(signed_area(loop)) for loop in loops]
         outer_index = int(np.argmax(areas))
-        ordered = []
+        ordered: list[list[int]] = []
         for index, loop in enumerate(loops):
             area = signed_area(loop)
             want_positive = index == outer_index
@@ -3102,9 +3118,9 @@ def _make_indexed_surface_shell(
             int(index): BRepBuilderAPI_MakeVertex(gp_Pnt(*projected[index])).Vertex()
             for index in component_vertices
         }
-        indexed_edges = {}
+        indexed_edges: dict[tuple[int, int], Any] = {}
 
-        def edge_for(left: int, right: int):
+        def edge_for(left: int, right: int) -> Any:
             key = (min(left, right), max(left, right))
             if key not in indexed_edges:
                 if (
@@ -3195,7 +3211,7 @@ def _make_indexed_surface_shell_preserving_boundaries(
     *,
     projected_vertices: dict[int, np.ndarray] | None,
     source_boundary_count: int,
-    boundary_count,
+    boundary_count: Callable[[Any], int],
 ) -> tuple[Any, int, list[list[int]], dict[str, Any], np.ndarray]:
     """Keep triangulated source geometry when planar aggregation changes open edges."""
     try:
@@ -3246,9 +3262,9 @@ def reconstruct_arbitrary_scan(
     preloaded_mesh: trimesh.Trimesh | None = None,
     simplification_face_budget: dict[str, Any] | None = None,
     *,
-    checkpoint_store=None,
-    progress_callback=None,
-) -> dict[str, Any]:
+    checkpoint_store: Any | None = None,
+    progress_callback: Callable[[JsonObject], None] | None = None,
+) -> JsonObject:
     """Build a checked STEP draft from a triangle scan, preserving dense open scans.
 
     Closed meshes may produce a solid B-Rep. Dense open scans remain observed
@@ -3299,6 +3315,7 @@ def reconstruct_arbitrary_scan(
         checkpoint = None
         checkpoint_stage = None
     feature_checkpoint = checkpoint_stage == "cpu_features_analyzed"
+    candidate_planar_patches: list[JsonObject] = []
     if checkpoint is not None:
         arrays, state = checkpoint[1], checkpoint[2]
         vertices, faces = arrays["vertices"], arrays["faces"]
@@ -3310,7 +3327,7 @@ def reconstruct_arbitrary_scan(
             if state["has_section_reference"]
             else None
         )
-        simplification_deviation = state["simplification_deviation"]
+        simplification_deviation: JsonObject | None = state["simplification_deviation"]
         fit_floor = state["fit_floor"]
         planar_patch_tolerance_mm = state["planar_patch_tolerance_mm"]
         cylindrical_patch_tolerance_mm = state["cylindrical_patch_tolerance_mm"]
@@ -3358,6 +3375,7 @@ def reconstruct_arbitrary_scan(
                         ]
                         m = trimesh.util.concatenate(geoms) if geoms else m
                     if hasattr(m, "faces") and len(m.faces) > 0:
+                        m = cast(trimesh.Trimesh, m)
                         if hasattr(m, "area_faces"):
                             non_null = m.area_faces > 1e-7
                             if not non_null.all():
@@ -3496,11 +3514,11 @@ def reconstruct_arbitrary_scan(
             from .scan_cleaning import prepare_reviewed_mesh
 
             try:
-                prepared_mesh = prepare_reviewed_mesh(
+                prepared_mesh = prepare_reviewed_mesh(  # type: ignore[no-untyped-call]
                     vertices, faces, max_faces=max_faces, prefer_gpu_cluster=False
                 )
             except ValueError as exc:
-                details = {"reason": str(exc)}
+                details: JsonObject = {"reason": str(exc)}
                 best_effort = getattr(exc, "best_effort", None)
                 if isinstance(best_effort, dict):
                     details["simplification_deviation"] = best_effort.get("deviation")
@@ -3512,7 +3530,7 @@ def reconstruct_arbitrary_scan(
     if checkpoint_store and checkpoint is None:
         checkpoint_arrays = {"vertices": vertices, "faces": faces}
         has_section_reference = section_reference is not None
-        if has_section_reference:
+        if section_reference is not None:
             (
                 checkpoint_arrays["section_vertices"],
                 checkpoint_arrays["section_faces"],
@@ -3549,7 +3567,6 @@ def reconstruct_arbitrary_scan(
             )
 
     if not feature_checkpoint:
-        candidate_planar_patches: list[dict[str, Any]] = []
         reusable_planar_fit = planar_patch_tolerance_mm >= fit_floor
         primitives = detect_geometric_primitives(
             vertices,
@@ -3567,7 +3584,7 @@ def reconstruct_arbitrary_scan(
         if checkpoint_store:
             checkpoint_arrays = {"vertices": vertices, "faces": faces}
             has_section_reference = section_reference is not None
-            if has_section_reference:
+            if section_reference is not None:
                 (
                     checkpoint_arrays["section_vertices"],
                     checkpoint_arrays["section_faces"],
@@ -3640,6 +3657,7 @@ def reconstruct_arbitrary_scan(
             and proposed["face_count"] == len(faces)
             and len(source_open_regions) == 2
             and len(boundary_loops) == 2
+            and cylindrical_patch_tolerance_mm is not None
             and cylindrical_patch_tolerance_mm > 0
             and total_fit_deviation <= cylindrical_patch_tolerance_mm
         ):
@@ -3689,10 +3707,11 @@ def reconstruct_arbitrary_scan(
     }
     cylinder_geometry_report = None
 
-    def boundary_count(shape):
+    def boundary_count(shape: Any) -> int:
         return _brep_boundary_edge_count(shape)
 
     if analytic_cylinder:
+        assert cylinder_fit is not None
         sewed_shape = _make_analytic_cylinder_face(vertices, cylinder_fit)
         valid_faces_count = len(faces)
         planar_patch_stats.update(
@@ -3711,7 +3730,11 @@ def reconstruct_arbitrary_scan(
             _filter_planar_patches_with_conflicting_projections(
                 vertices,
                 candidate_patches,
-                max_projection_mm=planar_patch_tolerance_mm,
+                max_projection_mm=(
+                    planar_patch_tolerance_mm
+                    if planar_patch_tolerance_mm is not None
+                    else 0.0
+                ),
             )
         )
         patches, _, patch_skip_reason = select_planar_patches_for_export(
@@ -3808,6 +3831,7 @@ def reconstruct_arbitrary_scan(
             )
         sewed_cq = cq.Shape(sewed_shape)
     else:
+        assert sewing is not None
         for f in faces:
             p1 = gp_Pnt(*vertices[f[0]])
             p2 = gp_Pnt(*vertices[f[1]])
@@ -3830,6 +3854,7 @@ def reconstruct_arbitrary_scan(
     if len(sewed_cq.Faces()) != expected_face_count:
         raise GeneralReconstructionError("B-Rep changed the number of surface faces")
     if analytic_cylinder:
+        assert cylinder_fit is not None
         observed_boundary_loops = _brep_boundary_loop_count(sewed_cq)
         expected_boundary_loops = len(source_open_regions)
         if observed_boundary_loops != expected_boundary_loops:
@@ -3852,6 +3877,7 @@ def reconstruct_arbitrary_scan(
     if analytic_cylinder:
         step_geometry_report = cylinder_geometry_report
     elif use_indexed_open_shell:
+        assert step_face_groups is not None
         step_geometry_report = _step_surface_geometry_report(
             step_vertices, step_face_groups, sewed_cq, tolerance=signature_tolerance
         )
@@ -3895,7 +3921,7 @@ def reconstruct_arbitrary_scan(
     is_valid = shape.isValid()
     if not is_valid:
         try:
-            from OCP.ShapeFix import ShapeFix_Shape
+            from OCP.ShapeFix import ShapeFix_Shape  # type: ignore[import-untyped]
 
             sfs = ShapeFix_Shape(shape.wrapped)
             sfs.SetPrecision(1e-2)
@@ -3923,12 +3949,13 @@ def reconstruct_arbitrary_scan(
     staged_step = Path(temp_name)
     try:
         shape.exportStep(str(staged_step))
-        imported_step = cq.importers.importStep(str(staged_step)).val()
+        imported_step = cast(cq.Shape, cq.importers.importStep(str(staged_step)).val())
         if not imported_step.isValid():
             raise GeneralReconstructionError("STEP_ROUNDTRIP_SHAPE_INVALID")
         if len(imported_step.Faces()) != expected_face_count:
             raise GeneralReconstructionError("STEP_ROUNDTRIP_FACE_COUNT_MISMATCH")
         if analytic_cylinder:
+            assert cylinder_fit is not None
             step_geometry_report = _analytic_cylinder_geometry_report(
                 imported_step, cylinder_fit, vertices
             )
@@ -3941,6 +3968,7 @@ def reconstruct_arbitrary_scan(
                 )
             step_roundtrip_valid = True
         elif use_indexed_open_shell:
+            assert step_face_groups is not None
             step_geometry_report = _step_surface_geometry_report(
                 step_vertices,
                 step_face_groups,
