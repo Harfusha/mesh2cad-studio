@@ -8,6 +8,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Pokračování typing (`5d5ceb6`, 2026-12-08):** hlavní strict brána prochází 284 souborů. ASCII PLY late-fallback benchmark je nově striktně typovaný; cílené regresní testy mají 6 PASS a 9 skipů kvůli chybějící candidate DLL. Širší `scripts/` inventář je 940 diagnostik/85 souborů; benchmark zatím neběžel. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-late-fallback-benchmark-strict-typing--2026-12-08--5d5ceb6).
 
+**JavaScript zdrojový inventář (`53f39e7`, 2026-12-08):** tracked `.js/.jsx/.mjs/.cjs` soubory: 0. Nový TS regresní test tento stav hlídá. Kompilovaný browser JS zůstává ignorovaný build output. Úplná frontend TS sada čeká na uvolnění cizího dirty viewer/browser řezu. [Evidence](RELEASE_EVIDENCE.md#tracked-javascript-source-guard--2026-12-08--53f39e7).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

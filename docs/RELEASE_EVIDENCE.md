@@ -3154,3 +3154,10 @@ This working-tree slice adds `scripts/benchmark_ascii_ply_late_fallback.py` to t
 - On Windows with locked Python 3.11, direct strict Mypy, Ruff, `py_compile`, CI YAML parsing and scoped `git diff --check` passed. The exact main strict Mypy command passed **284 source files**.
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ascii_ply_faces_rust.py tests/test_importers.py::test_ascii_ply_fast_faces_match_original_parser_on_noncanonical_and_invalid_rows`: **6 passed, 9 skipped**, one existing Starlette/httpx warning. All nine skips state `Candidate DLL not supplied`; no native PLY benchmark ran.
 - Whole-scripts strict Mypy reports **940 errors in 85 files** across 278 checked files; this script no longer reports an error in the broad inventory. This remains partial typing, not a whole-scripts pass. Hosted CI was not run because the private Actions quota is exhausted.
+
+## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
+
+The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.
+
+- On Windows with Node **22.14.0**, `node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/regression/test_javascript_source_policy.mts` passed **1/1**. Direct strict TypeScript compilation of that test also passed.
+- Browser runtime JavaScript remains compiler output from TypeScript, excluded from Git; this guard covers tracked handwritten source. Full frontend typecheck/suite was not rerun because another owner has active dirty viewer and browser-test files in the shared checkout.
