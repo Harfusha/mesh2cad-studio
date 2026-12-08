@@ -47,6 +47,11 @@ def test_ci_workflow_has_junit_and_diagnostics():
     )
 
 
+def test_ci_strictly_typechecks_rust_ascii_ply_benchmark():
+    ci_text = CI_YML.read_text(encoding="utf-8")
+    assert "uv run --locked mypy --strict scripts/benchmark_ascii_ply_faces_rust.py" in ci_text
+
+
 def test_ci_rust_check_runs_on_supported_platform():
     ci_text = CI_YML.read_text(encoding="utf-8")
     # For Windows Tauri desktop application, cargo check must run on windows-latest
