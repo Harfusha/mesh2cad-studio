@@ -13,6 +13,7 @@ import tempfile
 import textwrap
 import time
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import trimesh
@@ -20,7 +21,7 @@ import trimesh
 from scan2cad_recovery.feature_extractor import FeatureEdgeExtractor
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--production-dll", type=Path)
     args = parser.parse_args()
@@ -40,7 +41,7 @@ def main():
 """
     source = (source[:start] + replacement + source[end:]).replace('"total_edges": len(edge_map)', '"total_edges": edge_total')
     path = Path("fixtures/real_scans/bunny.ply")
-    mesh = trimesh.load(path, process=True)
+    mesh = cast(trimesh.Trimesh, trimesh.load(path, process=True))
     extractor = FeatureEdgeExtractor()
     with tempfile.TemporaryDirectory(prefix="scan2cad-edge-screen-") as temp:
         dll = args.production_dll.resolve(strict=True) if args.production_dll else Path(temp) / "edge_screen.dll"

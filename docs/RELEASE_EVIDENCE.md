@@ -2958,6 +2958,17 @@ The strict baseline gate now includes `scripts/benchmark_octree_stored_slices.py
 - Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,092 errors in 103 files**.
 - Screen workload was not run because it writes to tracked `docs/superpowers/evidence/photo-applicability-shortcircuit-screen-2026-12-01.json`. Hosted CI was skipped because private Actions quota is exhausted.
 
+## Feature-edge Rust screen added to strict Mypy — 2026-12-08 — `cf42f99`
+
+`scripts/screen_feature_edge_groups_rust.py` now passes strict Mypy and joins the main strict CI selection. Its entry point is typed and the loaded fixture is narrowed to `trimesh.Trimesh`. The screen can compile Rust and launches a subprocess, so only its CLI help was run; no generated DLL, report or fixture output was created.
+
+- Source snapshot: Windows `master` at `cf42f997c132fc2bef5cd86fbb21ed1541208fea` plus this local typing slice; Python 3.11.
+- Focused strict Mypy, Ruff and `uv run --locked --no-sync python scripts/screen_feature_edge_groups_rust.py --help` passed.
+- Exact strict CI command from `.github/workflows/ci.yml`: **268 source files passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_feature_extractor.py`: **12 passed, 3 skipped**, one upstream Starlette/httpx deprecation warning. The three skips require a Rust DLL exposing the relevant FFI symbol.
+- Whole-scripts strict command `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts --exclude '(^|/)server\.py$'`: **1,086 errors in 102 files**.
+- Hosted CI was skipped because private Actions quota is exhausted.
+
 - `uv run --locked --no-sync mypy --strict --explicit-package-bases scripts/benchmark_shell_face_components_rust.py`: **passed**, one source file. Workflow-equivalent strict CI command: **passed**, 261 source files. Ruff passed.
 - `uv run --locked --no-sync pytest -q --no-testmon tests/test_indexed_shell_components.py tests/test_mesh_components.py`: **18 passed**, one upstream Starlette/httpx warning. The new large-mesh fallback parity test covers the regression and loader restoration.
 - `uv run --locked --no-sync python scripts/benchmark_shell_face_components_rust.py --output D:\CodexScratch\scan2cad-shell-face-rust-66c462b.json`: **passed**, five paired runs with exact component-order parity at all sizes. On Windows/Python 3.11.9/NumPy 2.4.6, Python CPU vs Rust medians were:
