@@ -28,6 +28,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **ASCII PLY vertex dispatch typing (`a0d0f42`, working tree):** hlavní strict Mypy 293/293; vertex/intake 20 passed, 10 DLL-dependent skips. Broad `scripts/` dluh 865/76. Benchmark nebyl spuštěn, kandidátní DLL chybí. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-dispatch-screen-strict-typing--2026-12-08--a0d0f42).
 
+**Párový ASCII PLY vertex-dispatch typing (`f54701b`, working tree):** hlavní strict Mypy 294/294; vertex/intake 20 passed, 10 DLL-dependent skips. Broad `scripts/` dluh 856/75. Benchmark zůstává nespouštěný, protože kandidátní DLL chybí. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-paired-dispatch-screen-strict-typing--2026-12-08--f54701b).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.

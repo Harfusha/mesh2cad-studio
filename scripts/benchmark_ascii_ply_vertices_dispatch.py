@@ -6,15 +6,18 @@ import hashlib
 import json
 import statistics
 import time
+from collections.abc import Callable
+from ctypes import CDLL
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 
 from scan2cad_recovery import importers, rust_geometry
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = (
         root
@@ -23,28 +26,37 @@ def main():
     rust_geometry._find_rust_library = lambda: dll
     rust_geometry._RUST_LIB = None
     library = rust_geometry._get_rust_lib()
+    if library is None:
+        raise RuntimeError("Native PLY validators unavailable")
     vertex = getattr(library, "s2c_rust_validate_ascii_ply_vertices", None)
     triangle = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None)
     if vertex is None or triangle is None:
         raise RuntimeError("Native PLY validators unavailable")
-    calls = []
+    native_vertex = cast(Callable[..., int], vertex)
+    calls: list[int] = []
 
-    def observe(*args):
-        value = vertex(*args)
+    def observe(*args: Any) -> int:
+        value = native_vertex(*args)
         calls.append(value)
         return value
 
-    library.s2c_rust_validate_ascii_ply_vertices = observe
+    setattr(library, "s2c_rust_validate_ascii_ply_vertices", observe)
     face_only = SimpleNamespace(s2c_rust_validate_ascii_ply_triangles=triangle)
+
+    def get_face_only_library() -> CDLL | None:
+        return cast(CDLL, face_only)
+
     path = root / "fixtures/real_scans/bunny.ply"
-    samples = {"baseline": [], "rust": []}
-    reference = None
+    samples: dict[str, list[float]] = {"baseline": [], "rust": []}
+    reference: tuple[np.ndarray, dict[str, Any]] | None = None
     for iteration in range(7):
         for mode in (
             ("baseline", "rust") if iteration % 2 == 0 else ("rust", "baseline")
         ):
             rust_geometry._get_rust_lib = (
-                (lambda: face_only) if mode == "baseline" else (lambda: library)
+                get_face_only_library
+                if mode == "baseline"
+                else (lambda: library)
             )
             before = len(calls)
             start = time.perf_counter()
