@@ -58,7 +58,7 @@ def test_ci_strictly_typechecks_benchmarks_and_geometry_helpers():
         "scripts/screen_feature_edge_grouping.py scripts/benchmark_octree_copy_modes.py "
         "scripts/measure_feature_edge_memory.py scripts/screen_hull_projection_cache.py "
         "scripts/screen_binary_ply_capture.py scripts/screen_hull_front_projection.py "
-        "scripts/benchmark_preview_ply_extract.py"
+        "scripts/benchmark_preview_ply_extract.py scripts/benchmark_binary_stl_sampling.py"
     ) in ci_text
 
 

@@ -11,13 +11,20 @@ import struct
 import tempfile
 import time
 from pathlib import Path
+from typing import Literal, Protocol, cast
 
 import numpy as np
 
 from scan2cad_recovery import importers
 
 
-def baseline_sampler():
+class BinaryStlSampler(Protocol):
+    def __call__(
+        self, path: Path, *, with_face_indices: Literal[True]
+    ) -> tuple[np.ndarray, np.ndarray] | None: ...
+
+
+def baseline_sampler() -> BinaryStlSampler:
     source = inspect.getsource(importers._sample_binary_stl)
     replacements = {
         "if triangle_count >= 100_000:": "if False:",
@@ -33,25 +40,32 @@ def baseline_sampler():
         source = source.replace(current, original)
     namespace = dict(vars(importers))
     exec(compile(source, importers.__file__, "exec"), namespace)
-    return namespace["_sample_binary_stl"]
+    return cast(BinaryStlSampler, namespace["_sample_binary_stl"])
 
 
-def measure(path, repeats, baseline):
+def measure(
+    path: Path, repeats: int, baseline: BinaryStlSampler
+) -> dict[str, float | bool]:
     current = importers._sample_binary_stl
     expected = baseline(path, with_face_indices=True)
     actual = current(path, with_face_indices=True)
+    if expected is None or actual is None:
+        raise AssertionError(f"Binary STL sampling failed: {path.name}")
     if not all(np.array_equal(a, b) for a, b in zip(expected, actual)):
         raise AssertionError(f"Sampling parity failed: {path.name}")
-    timings = [[], []]
+    timings: list[list[float]] = [[], []]
     for iteration in range(repeats):
         for index in (0, 1) if iteration % 2 == 0 else (1, 0):
             start = time.perf_counter()
             result = (baseline, current)[index](path, with_face_indices=True)
             elapsed = time.perf_counter() - start
+            if result is None:
+                raise AssertionError(f"Binary STL sampling failed: {path.name}")
             if not all(np.array_equal(a, b) for a, b in zip(expected, result)):
                 raise AssertionError(f"Sampling parity failed: {path.name}")
             timings[index].append(elapsed)
-    before, after = map(statistics.median, timings)
+    before = statistics.median(timings[0])
+    after = statistics.median(timings[1])
     return {
         "baseline_ms": before * 1000,
         "current_ms": after * 1000,
@@ -60,7 +74,7 @@ def measure(path, repeats, baseline):
     }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=13)
     parser.add_argument("--output", type=Path)
@@ -70,7 +84,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     fixtures = root / "fixtures" / "real_scans"
     baseline = baseline_sampler()
-    cases = {}
+    cases: dict[str, dict[str, float | bool]] = {}
     for name in (
         "20mm-xyz-cube.stl",
         "featuretype.stl",

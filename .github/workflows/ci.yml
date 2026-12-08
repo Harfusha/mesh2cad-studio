@@ -90,7 +90,7 @@ jobs:
         if: matrix.suite == 'non-browser'
         env:
           MYPYPATH: scripts
-        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_ascii_ply_faces_rust.py scripts/check_checkpoint_photo_reference_swap.py scripts/profile_planar_fandisk.py scripts/check_checkpoint_photo_malformed.py scripts/screen_balanced_world_grid.py scripts/screen_feature_edge_grouping.py scripts/benchmark_octree_copy_modes.py scripts/measure_feature_edge_memory.py scripts/screen_hull_projection_cache.py scripts/screen_binary_ply_capture.py scripts/screen_hull_front_projection.py scripts/benchmark_preview_ply_extract.py
+        run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_ascii_ply_faces_rust.py scripts/check_checkpoint_photo_reference_swap.py scripts/profile_planar_fandisk.py scripts/check_checkpoint_photo_malformed.py scripts/screen_balanced_world_grid.py scripts/screen_feature_edge_grouping.py scripts/benchmark_octree_copy_modes.py scripts/measure_feature_edge_memory.py scripts/screen_hull_projection_cache.py scripts/screen_binary_ply_capture.py scripts/screen_hull_front_projection.py scripts/benchmark_preview_ply_extract.py scripts/benchmark_binary_stl_sampling.py
       - name: Check strict array hash snapshot types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict --explicit-package-bases scripts/check_array_hash_snapshot.py
