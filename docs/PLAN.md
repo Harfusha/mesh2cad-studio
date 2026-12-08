@@ -12,6 +12,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Photo raster screen (working tree based on `390ca3d`, 2026-12-08):** strict Mypy/CI and exact parity across three backends pass on the synthetic 12k-face scene. Batch Rust median 1.969 s, scalar Rust 2.470 s, Python 4.507 s. See [receipt](RELEASE_EVIDENCE.md#photo-projection-raster-screen-strict-typing-and-parity--2026-12-08--390ca3d).
 
+**Fused photo raster screen (working tree based on `9a78f32`, 2026-12-08):** strict Mypy/CI and exact parity pass; fused Rust median 51.6 ms vs separate clipping+raster 124.3 ms across three synthetic pairs. See [receipt](RELEASE_EVIDENCE.md#fused-photo-raster-screen-strict-typing-and-profile--2026-12-08--9a78f32).
+
 **Strict typing checkpoint (working tree based on `406406f`, 2026-12-08):** the experimental ASCII PLY vertex parser screen now passes strict Mypy and has a dedicated CI gate; focused PLY/contract tests pass 21 with 10 candidate-DLL skips. Benchmark and hosted CI were not run. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-vertex-parser-screen-strict-typing--2026-12-08--406406f).
 
 **Strict typing follow-up (working tree based on `26fe106`, 2026-12-08):** the ASCII PLY metadata/vertex HTTP screens now join that CI gate. Focused importer/upload/contract checks pass 78, with 11 candidate-DLL skips; no benchmark or hosted CI ran. [Evidence](RELEASE_EVIDENCE.md#ascii-ply-http-screens-strict-typing--2026-12-08--26fe106).

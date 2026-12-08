@@ -7,13 +7,17 @@ import platform
 import statistics
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
+from collections.abc import Callable
+from typing import Any, cast
+from unittest.mock import patch
 
 from benchmark_photo_projection_raster_rust import _run, _scene
 from scan2cad_recovery import photo_projection, rust_geometry
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--dll",
@@ -29,58 +33,67 @@ def main():
     if args.repeats < 1:
         parser.error("--repeats must be positive")
 
-    rust_geometry._RUST_LIB = None
-    rust_geometry._find_rust_library = lambda: dll
-    lib = rust_geometry._get_rust_lib()
-    if lib is None or not hasattr(lib, "s2c_rust_clip_rasterize_polygons_to_image"):
-        raise RuntimeError(f"DLL does not expose fused rasterizer: {dll}")
-
     vertices, faces = _scene()
-    clipper = photo_projection.clip_polygons_to_image_rust
-    fused = photo_projection.clip_rasterize_polygons_to_image_rust
-    ffi_calls = {"separate": 0, "fused": 0}
+    clipper = cast(
+        Callable[..., Any], getattr(photo_projection, "clip_polygons_to_image_rust")
+    )
+    fused = cast(
+        Callable[..., Any], getattr(photo_projection, "clip_rasterize_polygons_to_image_rust")
+    )
+    ffi_calls: dict[str, int] = {"separate": 0, "fused": 0}
 
-    def count_separate(*values):
+    def count_separate(*values: Any) -> Any:
         result = clipper(*values)
         if result is None:
             raise RuntimeError("Separate Rust clipping unexpectedly fell back")
         ffi_calls["separate"] += 1
         return result
 
-    def count_fused(*values):
+    def count_fused(*values: Any) -> Any:
         result = fused(*values)
         if result is None:
             raise RuntimeError("Fused Rust rasterizer unexpectedly fell back")
         ffi_calls["fused"] += 1
         return result
 
-    backends = {
+    backends: dict[str, tuple[Callable[..., Any], Callable[..., Any]]] = {
         "separate_rust_clip_raster": (count_separate, lambda *values: None),
         "fused_rust_clip_raster": (lambda *values: None, count_fused),
     }
-    timings = {name: [] for name in backends}
-    results = {}
+    timings: dict[str, list[float]] = {name: [] for name in backends}
+    results: dict[str, Any] = {}
 
-    def select(backend):
-        photo_projection.clip_polygons_to_image_rust = backend[0]
-        photo_projection.clip_rasterize_polygons_to_image_rust = backend[1]
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(rust_geometry, "_RUST_LIB", None))
+        stack.enter_context(patch.object(rust_geometry, "_find_rust_library", lambda: dll))
+        lib = rust_geometry._get_rust_lib()
+        if lib is None or not hasattr(lib, "s2c_rust_clip_rasterize_polygons_to_image"):
+            raise RuntimeError(f"DLL does not expose fused rasterizer: {dll}")
+        clip_patch = stack.enter_context(
+            patch.object(photo_projection, "clip_polygons_to_image_rust")
+        )
+        fused_patch = stack.enter_context(
+            patch.object(photo_projection, "clip_rasterize_polygons_to_image_rust")
+        )
 
-    for name, backend in backends.items():
-        select(backend)
-        results[name] = _run(vertices, faces)
-    ffi_calls = {name: 0 for name in ffi_calls}
+        def select(backend: tuple[Callable[..., Any], Callable[..., Any]]) -> None:
+            clip_patch.side_effect = backend[0]
+            fused_patch.side_effect = backend[1]
 
-    for repeat in range(args.repeats):
-        names = tuple(backends)
-        order = names[repeat % 2 :] + names[: repeat % 2]
-        for name in order:
-            select(backends[name])
-            start = time.perf_counter()
-            result = _run(vertices, faces)
-            timings[name].append(time.perf_counter() - start)
-            results[name] = result
-    photo_projection.clip_polygons_to_image_rust = clipper
-    photo_projection.clip_rasterize_polygons_to_image_rust = fused
+        for name, backend in backends.items():
+            select(backend)
+            results[name] = _run(vertices, faces)
+        ffi_calls.update({name: 0 for name in ffi_calls})
+
+        for repeat in range(args.repeats):
+            names = tuple(backends)
+            order = names[repeat % 2 :] + names[: repeat % 2]
+            for name in order:
+                select(backends[name])
+                start = time.perf_counter()
+                result = _run(vertices, faces)
+                timings[name].append(time.perf_counter() - start)
+                results[name] = result
 
     if results["separate_rust_clip_raster"] != results["fused_rust_clip_raster"]:
         raise AssertionError("Fused and separate Rust projection outputs differ")

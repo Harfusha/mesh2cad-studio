@@ -102,6 +102,14 @@ def test_ci_strictly_typechecks_photo_projection_raster_screen():
     ) in ci_text
 
 
+def test_ci_strictly_typechecks_fused_photo_raster_screen():
+    ci_text = CI_YML.read_text(encoding="utf-8")
+    assert (
+        "uv run --locked mypy --strict --explicit-package-bases "
+        "scripts/benchmark_photo_projection_raster_fused_rust.py"
+    ) in ci_text
+
+
 def test_ci_strictly_typechecks_feature_and_geometry_screens():
     ci_text = CI_YML.read_text(encoding="utf-8")
     gate = re.search(
