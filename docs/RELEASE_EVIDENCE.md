@@ -3155,6 +3155,13 @@ This working-tree slice adds `scripts/benchmark_ascii_ply_late_fallback.py` to t
 - `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_ascii_ply_faces_rust.py tests/test_importers.py::test_ascii_ply_fast_faces_match_original_parser_on_noncanonical_and_invalid_rows`: **6 passed, 9 skipped**, one existing Starlette/httpx warning. All nine skips state `Candidate DLL not supplied`; no native PLY benchmark ran.
 - Whole-scripts strict Mypy reports **940 errors in 85 files** across 278 checked files; this script no longer reports an error in the broad inventory. This remains partial typing, not a whole-scripts pass. Hosted CI was not run because the private Actions quota is exhausted.
 
+## Native boundary benchmark strict typing — 2026-12-08 — `6bc0618`
+
+This working-tree slice adds `scripts/benchmark_boundary_native.py` to the main strict Mypy CI command. Fixtures now keep signed and unsigned arrays in explicitly typed containers, result samples and native calls are typed, and the dynamically selected DLL callback return is narrowed at its boundary.
+
+- On Windows with locked Python 3.11, direct strict Mypy, Ruff, `py_compile`, `python scripts/benchmark_boundary_native.py --help`, CI YAML parsing and scoped `git diff --check` passed. The exact main strict Mypy command passed **285 source files**.
+- Whole-scripts strict Mypy reports **932 errors in 84 files** across 278 checked files; this script no longer reports an error. The benchmark workload was not run because its required candidate DLL was not supplied; no performance result is claimed. Hosted CI was not run because the private Actions quota is exhausted.
+
 ## Tracked JavaScript source guard — 2026-12-08 — `53f39e7`
 
 The TypeScript test suite now checks that Git tracks no `.js`, `.jsx`, `.mjs` or `.cjs` source files. A live `git ls-files` inventory on the source snapshot found **zero**. Existing TypeScript configs enable `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noUnusedLocals`/`noUnusedParameters`.

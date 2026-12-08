@@ -10,6 +10,8 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **JavaScript zdrojový inventář (`53f39e7`, 2026-12-08):** tracked `.js/.jsx/.mjs/.cjs` soubory: 0. Nový TS regresní test tento stav hlídá. Kompilovaný browser JS zůstává ignorovaný build output. Úplná frontend TS sada čeká na uvolnění cizího dirty viewer/browser řezu. [Evidence](RELEASE_EVIDENCE.md#tracked-javascript-source-guard--2026-12-08--53f39e7).
 
+**Pokračování strict Python (`6bc0618`, 2026-12-08):** hlavní Mypy brána kontroluje 285 souborů. Native boundary benchmark nově prochází strict Mypy; široký `scripts/` přehled klesl na 932 chyb/84 souborů. Jeho DLL běh čeká na dodaný candidate DLL. [Evidence](RELEASE_EVIDENCE.md#native-boundary-benchmark-strict-typing--2026-12-08--6bc0618).
+
 
 ## P0 — co blokuje vydání
 - [ ] **Open-source distribuce, licence a původ (S2C-003/028, release gate) [BLOCKED — rozhodnutí vlastníka a ověření práv].** Doplnit po schválení vlastníkem kořenový LICENSE a konzistentní metadata aplikace; před zveřejněním porovnat skutečný obsah desktop/sidecar/Unity/PCVR balíčků s [inventářem licencí](LICENSE_INVENTORY.md), release SBOM a [registrem dat](../fixtures/dataset_registry.json). Ověřit tranzitivní nativní závislosti, distribuované modely, assety a datové sady, povinné notices a podmínky redistribuce; vyloučit nebo nahradit nevyjasněné artefakty. Inventář je nyní UNVERIFIED, nikoli důkaz uzavření. Zachovat soukromý repozitář a nevydávat balíčky před schválením licence a zveřejnění.
