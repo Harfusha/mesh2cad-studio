@@ -7,11 +7,16 @@ import statistics
 import time
 
 import numpy as np
+from numpy.typing import NDArray
 
 from scan2cad_recovery.scan_cleaning import _basis, _sector_cost
 
 
-def histogram2d_sector_cost(points, origin, axis):
+def histogram2d_sector_cost(
+    points: NDArray[np.float64],
+    origin: NDArray[np.float64],
+    axis: NDArray[np.float64],
+) -> tuple[float, int, list[int], list[float]]:
     first, second = _basis(axis)
     relative = points - origin
     height = relative @ axis
@@ -20,7 +25,9 @@ def histogram2d_sector_cost(points, origin, axis):
     angle = (np.arctan2(y, x) + 2 * np.pi) % (2 * np.pi)
     z_bins = np.linspace(height.min() - 1e-9, height.max() + 1e-9, 5)
     radial_bins = np.linspace(0, max(radius.max(), 1e-9) + 1e-9, 7)
-    sector_stats, sector_counts, occupied = [], [], 0
+    sector_stats: list[NDArray[np.float64]] = []
+    sector_counts: list[int] = []
+    occupied = 0
     for sector in range(4):
         mask = (angle >= sector * np.pi / 2) & (angle < (sector + 1) * np.pi / 2)
         hist, _, _ = np.histogram2d(height[mask], radius[mask], bins=(z_bins, radial_bins))
@@ -29,7 +36,7 @@ def histogram2d_sector_cost(points, origin, axis):
         occupied += int(np.count_nonzero(hist))
         sector_stats.append(hist.ravel())
     matrix = np.asarray(sector_stats)
-    similarities = []
+    similarities: list[float] = []
     for index in range(4):
         if not sector_counts[index]:
             similarities.append(0.0)
@@ -52,7 +59,7 @@ def main() -> None:
     candidate = _sector_cost(points, origin, axis)
     if reference[1:3] != candidate[1:3] or not np.allclose(reference[0], candidate[0], atol=1e-15) or not np.allclose(reference[3], candidate[3], atol=1e-15):
         raise AssertionError((reference, candidate))
-    results = {"histogram2d": [], "bincount": []}
+    results: dict[str, list[float]] = {"histogram2d": [], "bincount": []}
     for _ in range(15):
         start = time.perf_counter()
         for _ in range(100):
