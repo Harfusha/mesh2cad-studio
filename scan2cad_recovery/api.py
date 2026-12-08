@@ -3,10 +3,13 @@
 from __future__ import annotations
 import asyncio, hashlib, hmac, json, logging, os, subprocess, sys, tempfile, threading, time
 import numpy as np
+from collections.abc import AsyncIterator
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Any
+from starlette.middleware.base import RequestResponseEndpoint
 from .runtime_identity import runtime_identity
 from .studio_security import STUDIO_CSP
 
@@ -96,7 +99,7 @@ except (ImportError, OSError, ValueError, RuntimeError):
     SMART_GPU_RECONSTRUCTION_AVAILABLE = False
 
 ROOT = Path(__file__).resolve().parent.parent
-_RECONSTRUCTION_JOB_CONTEXT: ContextVar[dict | None] = ContextVar(
+_RECONSTRUCTION_JOB_CONTEXT: ContextVar[dict[str, Any] | None] = ContextVar(
     "reconstruction_job_context", default=None
 )
 
@@ -110,7 +113,7 @@ class ReconstructionCancelRequested(Exception):
 
 
 @asynccontextmanager
-async def _api_lifespan(app):
+async def _api_lifespan(app: FastAPI) -> AsyncIterator[None]:
     store = app.state.project_store
     workspace_lock = WorkspaceApiLock(store.root)
     try:
@@ -184,10 +187,12 @@ def create_app(
     reconstruction_queue_stopping = False
 
     @app.middleware("http")
-    async def origin_guard(request: Request, call_next):
+    async def origin_guard(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
         origin = request.headers.get("origin")
 
-        def secure(response):
+        def secure(response: Response) -> Response:
             response.headers.setdefault(
                 "Content-Security-Policy",
                 STUDIO_CSP,
@@ -226,7 +231,7 @@ def create_app(
             response.headers["Cache-Control"] = "no-store"
         return secure(response)
 
-    def auth(request: Request):
+    def auth(request: Request) -> None:
         bearer = request.headers.get("authorization", "")
         candidate = (
             bearer[7:]
