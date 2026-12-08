@@ -10,6 +10,7 @@ import statistics
 import textwrap
 import time
 from pathlib import Path
+from typing import TypeAlias, cast
 
 import numpy as np
 import trimesh
@@ -18,7 +19,19 @@ from scan2cad_recovery.adaptive.contracts import Observation
 from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
 
 
-def signature(value):
+JSONValue: TypeAlias = (
+    None
+    | bool
+    | int
+    | float
+    | str
+    | tuple["JSONValue", ...]
+    | list["JSONValue"]
+    | dict[str, "JSONValue"]
+)
+
+
+def signature(value: object) -> JSONValue:
     if isinstance(value, np.ndarray):
         return {
             "dtype": value.dtype.str,
@@ -37,10 +50,10 @@ def signature(value):
     if isinstance(value, (tuple, list)):
         return [signature(item) for item in value]
     if isinstance(value, np.generic):
-        return value.item()
+        return cast(JSONValue, value.item())
     if hasattr(value, "value"):
-        return value.value
-    return value
+        return cast(JSONValue, getattr(value, "value"))
+    return cast(JSONValue, value)
 
 
 def main() -> None:
@@ -61,11 +74,14 @@ def main() -> None:
     )
     candidate = namespace["add_observation"]
     fixture = Path("fixtures/real_scans/fandisk.ply")
-    mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     results = {}
     for copies in (1, 20):
         points = np.tile(np.asarray(mesh.vertices * 100, dtype=np.float32), (copies, 1))
-        samples = {"original": [], "candidate": []}
+        samples: dict[str, list[float]] = {"original": [], "candidate": []}
         signatures = {}
         for i in range(3):
             order = (("original", original), ("candidate", candidate))

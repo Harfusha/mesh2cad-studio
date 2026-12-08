@@ -2,7 +2,7 @@
 
 Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevřené úkoly a akceptační mezery. Aktuální produktové požadavky: [specifikace](SCAN2CAD_PRODUCT_SPEC.md); rozsah [implementace](IMPLEMENTATION_STATUS.md); [release evidence](RELEASE_EVIDENCE.md). Dřívější matice a audity jsou datované důkazy, nikoli aktivní backlog.
 
-**Pokračování strict Python typing (checkpoint `3681d7c`, 2026-12-08):** poslední dva skripty přidané do strict CI gate jsou `benchmark_voxel_representatives.py` a `stress_validation_surface_memory.py`; gate nyní kontroluje 277 zdrojových souborů. Zbývajících 1,024 diagnostik v 93 skriptech je otevřený typing dluh, nikoli dokončená migrace. Důkazy a omezení: [validation memory evidence](RELEASE_EVIDENCE.md#validation-surface-memory-stress-script-added-to-strict-mypy--2026-12-08--3681d7c), [voxel benchmark evidence](RELEASE_EVIDENCE.md#voxel-representatives-benchmark-added-to-strict-mypy--2026-12-08--63cd0bc).
+**Pokračování strict Python typing (checkpoint `a266e29`, 2026-12-08):** poslední tři skripty v strict CI gate jsou `benchmark_voxel_representatives.py`, `stress_validation_surface_memory.py` a `screen_evidence_kind_cache.py`; gate kontroluje 277 zdrojových souborů. Zbývajících 1,016 diagnostik v 92 skriptech je otevřený typing dluh, nikoli dokončená migrace. Důkazy a omezení: [evidence-kind screen](RELEASE_EVIDENCE.md#evidence-kind-cache-screen-added-to-strict-mypy--2026-12-08--a266e29), [validation memory](RELEASE_EVIDENCE.md#validation-surface-memory-stress-script-added-to-strict-mypy--2026-12-08--3681d7c), [voxel benchmark](RELEASE_EVIDENCE.md#voxel-representatives-benchmark-added-to-strict-mypy--2026-12-08--63cd0bc).
 
 
 ## P0 — co blokuje vydání

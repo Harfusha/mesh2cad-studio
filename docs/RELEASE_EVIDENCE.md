@@ -3078,3 +3078,12 @@ This working-tree slice adds `scripts/stress_validation_surface_memory.py` to th
 - The workflow-equivalent strict Mypy command passed **277 source files**. The wider scripts inventory reports **1,024 errors in 93 files** across 278 checked files; this is not whole-scripts strictness.
 - The multi-process memory benchmark was not run: it overwrites a tracked evidence JSON and requires a pinned native DLL. No memory or runtime performance claim is made by this typing change.
 - The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
+
+## Evidence-kind cache screen added to strict Mypy — 2026-12-08 — `a266e29`
+
+This working-tree slice adds `scripts/screen_evidence_kind_cache.py` to the main strict Mypy command in `.github/workflows/ci.yml`. Its recursive signature helper now accepts `object` and returns a recursive JSON value type; NumPy scalars and enum-like values are narrowed at serialization boundaries. The fixture mesh is explicitly narrowed to `trimesh.Trimesh`.
+
+- On Windows with the locked Python environment, strict Mypy, Ruff and `py_compile` passed. `tests/test_evidence_map_rust_accumulation.py tests/test_evidence_map_sensor_metadata.py` passed **7 tests**.
+- The workflow-equivalent strict Mypy command passed **277 source files**. Whole-scripts strict Mypy reports **1,016 errors in 92 files** across 278 checked files; this is not whole-scripts strictness.
+- The screen benchmark was not run because it overwrites a tracked evidence JSON. No runtime or performance claim is made by this typing change.
+- The pytest run emitted one existing Starlette/httpx deprecation warning. Hosted CI was not run because the private Actions quota is exhausted.
