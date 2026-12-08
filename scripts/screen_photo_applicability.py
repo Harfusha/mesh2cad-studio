@@ -8,13 +8,23 @@ import json
 import statistics
 import textwrap
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import cv2
 import numpy as np
 
 from scan2cad_recovery.adaptive.backends import photogrammetry_backend as module
-from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest
+from scan2cad_recovery.adaptive.contracts import (
+    Observation,
+    ReconstructionRequest,
+    Region,
+)
+
+Applicability = Callable[
+    [module.PhotogrammetryBackend, ReconstructionRequest, Region], bool
+]
 
 
 def main() -> None:
@@ -23,11 +33,11 @@ def main() -> None:
     old = "sum(1 for p in photos if _decode_image_bgr(p.metadata) is not None) >= 1"
     new = "any(_decode_image_bgr(p.metadata) is not None for p in photos)"
     assert source.count(old) == 1
-    namespace = dict(original.__globals__)
+    namespace: dict[str, Any] = dict(original.__globals__)
     exec(source.replace(old, new), namespace)
-    candidate = namespace["applicable"]
+    candidate = cast(Applicability, namespace["applicable"])
     rng = np.random.default_rng(42)
-    photos = []
+    photos: list[Observation] = []
     for i in range(4):
         ok, encoded = cv2.imencode(
             ".jpg", rng.integers(0, 256, (1000, 1000, 3), dtype=np.uint8)
@@ -44,21 +54,22 @@ def main() -> None:
     request = ReconstructionRequest(
         request_id="screen", observations=photos, target_regions=[]
     )
+    region = Region(id="screen", bounds=((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
     backend = module.PhotogrammetryBackend()
     decode = module._decode_image_bgr
-    counts = {}
-    timings = {"original": [], "candidate": []}
+    counts: dict[str, int] = {}
+    timings: dict[str, list[float]] = {"original": [], "candidate": []}
     try:
         for label, func in (("original", original), ("candidate", candidate)):
             calls = [0]
 
-            def counted(meta):
+            def counted(meta: dict[str, Any]) -> np.ndarray | None:
                 calls[0] += 1
                 return decode(meta)
 
             module._decode_image_bgr = counted
             namespace["_decode_image_bgr"] = counted
-            assert func(backend, request, None) is True
+            assert func(backend, request, region) is True
             counts[label] = calls[0]
         assert counts == {"original": 4, "candidate": 1}
         module._decode_image_bgr = decode
@@ -67,10 +78,10 @@ def main() -> None:
             order = (("original", original), ("candidate", candidate))
             for label, func in order if i % 2 == 0 else reversed(order):
                 start = time.perf_counter()
-                assert func(backend, request, None) is True
+                assert func(backend, request, region) is True
                 timings[label].append((time.perf_counter() - start) * 1000)
 
-        def faulty(meta):
+        def faulty(meta: dict[str, Any]) -> np.ndarray:
             if meta["first"]:
                 return np.ones((1, 1, 3), dtype=np.uint8)
             raise RuntimeError("decode failed")
@@ -91,12 +102,12 @@ def main() -> None:
             target_regions=[],
         )
         try:
-            original(backend, witness, None)
+            original(backend, witness, region)
         except RuntimeError as exc:
             assert str(exc) == "decode failed"
         else:
             raise AssertionError("original must propagate decode error")
-        assert candidate(backend, witness, None) is True
+        assert candidate(backend, witness, region) is True
     finally:
         module._decode_image_bgr = decode
 
