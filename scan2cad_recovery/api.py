@@ -9,7 +9,8 @@ from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypedDict
 from starlette.middleware.base import RequestResponseEndpoint
 from .runtime_identity import runtime_identity
 from .studio_security import STUDIO_CSP
@@ -87,6 +88,16 @@ from .result_quality import (
 from .worker_environment import sanitized_worker_environment
 from .gpu_runtime import cuda_is_usable
 
+if TYPE_CHECKING:
+    from .reconstruction_checkpoints import ReconstructionCheckpointStore
+    from .smart_cad_engine import SmartGPUEngine
+
+
+class ReconstructionEngineOptions(TypedDict, total=False):
+    checkpoint_store: ReconstructionCheckpointStore
+    progress_callback: Callable[[dict[str, Any]], None]
+    control_callback: Callable[[], None]
+
 SMART_RECONSTRUCTION_AVAILABLE = False
 SMART_GPU_RECONSTRUCTION_AVAILABLE = False
 try:
@@ -158,7 +169,7 @@ async def _api_lifespan(app: FastAPI) -> AsyncIterator[None]:
         workspace_lock.close()
 
 
-def _new_smart_gpu_engine():
+def _new_smart_gpu_engine() -> SmartGPUEngine:
     from .smart_cad_engine import SmartGPUEngine
 
     return SmartGPUEngine()
@@ -1450,7 +1461,7 @@ def create_app(
                         stage = Path(tmp) / "out"
                         if job_context and stage.is_symlink():
                             raise Corrupt("RECONSTRUCTION_OUTPUT_PATH_UNSAFE")
-                        engine_options = {}
+                        engine_options: ReconstructionEngineOptions = {}
                         if job_context:
                             from .reconstruction_checkpoints import (
                                 ReconstructionCheckpointStore,
