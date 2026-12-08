@@ -7,6 +7,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 CHILD = r"""
@@ -21,11 +22,11 @@ print(json.dumps({"seconds":elapsed,"before_loaded":was_loaded,"after_loaded":wo
 """
 
 
-def main():
-    cases = []
+def main() -> None:
+    cases: list[dict[str, Any]] = []
     for size in (10, 30, 100, 300, 1000):
-        samples = {"numpy": [], "auto": []}
-        first = {}
+        samples: dict[str, list[float]] = {"numpy": [], "auto": []}
+        first: dict[str, dict[str, Any]] = {}
         for iteration in range(5):
             for mode in ("numpy", "auto") if iteration % 2 == 0 else ("auto", "numpy"):
                 result = json.loads(
