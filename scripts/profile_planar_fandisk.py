@@ -9,6 +9,7 @@ import json
 import pstats
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import trimesh
 
@@ -27,7 +28,10 @@ def main() -> None:
     dll = args.dll.resolve(strict=True)
     rust_geometry._find_rust_library = lambda: dll
     fixture = Path("fixtures/real_scans/fandisk.ply")
-    mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    mesh = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     planar_patches.group_coplanar_triangle_patches(mesh.vertices, mesh.faces, tolerance=1e-5)
     if not rust_geometry.rust_library_loaded():
         raise RuntimeError("Rust library was not loaded")
@@ -39,8 +43,12 @@ def main() -> None:
     )
     profile.disable()
     elapsed = time.perf_counter() - start
-    rows = sorted(pstats.Stats(profile).stats.items(), key=lambda row: row[1][3], reverse=True)
-    result = {
+    stats = cast(
+        dict[tuple[str, int, str], tuple[int, int, float, float, dict[Any, Any]]],
+        getattr(pstats.Stats(profile), "stats"),
+    )
+    rows = sorted(stats.items(), key=lambda row: row[1][3], reverse=True)
+    result: dict[str, Any] = {
         "fixture": str(fixture),
         "fixture_sha256": sha256(fixture),
         "source_sha256": sha256(Path(planar_patches.__file__)),
