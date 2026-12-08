@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import Literal, TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +16,35 @@ DISALLOWED_PATTERNS = [
 ]
 
 
-def audit_git_tracked_files(repo_root: Path) -> dict:
+class LargeFileFinding(TypedDict):
+    path: str
+    size_bytes: int
+
+
+class PrivacyCompliance(TypedDict):
+    no_raw_user_scans_in_git: bool
+    no_detected_credentials: bool
+    gitignore_comprehensive: bool
+
+
+class PrivacyAuditReport(TypedDict):
+    status: Literal["PASS", "FAIL"]
+    tracked_files_count: int
+    violations: list[str]
+    credential_content_findings: list[str]
+    missing_gitignore_rules: list[str]
+    large_files_detected: list[LargeFileFinding]
+    privacy_compliance: PrivacyCompliance
+
+
+class PrivacyAuditError(TypedDict):
+    status: Literal["ERROR"]
+    reason: str
+
+
+def audit_git_tracked_files(
+    repo_root: Path,
+) -> PrivacyAuditReport | PrivacyAuditError:
     """Inspect all tracked git files for security, data privacy, and size violations."""
     try:
         res = subprocess.run(
@@ -52,8 +81,8 @@ def audit_git_tracked_files(repo_root: Path) -> dict:
         if path
     ]
 
-    violations = []
-    large_files = []
+    violations: list[str] = []
+    large_files: list[LargeFileFinding] = []
 
     for rel_path in tracked_files:
         path = repo_root / rel_path
@@ -82,7 +111,7 @@ def audit_git_tracked_files(repo_root: Path) -> dict:
         "target/": "target/privacy-audit-probe.bin",
         "*.s2cbak": "privacy-audit-probe.s2cbak",
     }
-    missing_ignores = []
+    missing_ignores: list[str] = []
     root_gitignore = (repo_root / ".gitignore").resolve()
     for rule, probe_path in required_ignores.items():
         result = subprocess.run(
@@ -108,7 +137,7 @@ def audit_git_tracked_files(repo_root: Path) -> dict:
         and len(missing_ignores) == 0
     )
 
-    return {
+    report: PrivacyAuditReport = {
         "status": "PASS" if passed else "FAIL",
         "tracked_files_count": len(tracked_files),
         "violations": violations,
@@ -121,9 +150,10 @@ def audit_git_tracked_files(repo_root: Path) -> dict:
             "gitignore_comprehensive": len(missing_ignores) == 0,
         },
     }
+    return report
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Scan2CAD Data Privacy and Backup Audit")
     parser.add_argument("--output", type=Path, default=ROOT / "reports" / "data_privacy_audit_report.json")
     args = parser.parse_args(argv)
