@@ -24,13 +24,11 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="scan2cad-photo-process-") as temp_dir:
         for label in ("production",):
             directory = Path(temp_dir) / label
-            extra = ["--production"]
             base = [
                 sys.executable,
                 "scripts/check_checkpoint_photo_pipeline_resume.py",
                 "--directory",
                 str(directory),
-                *extra,
             ]
             crash = subprocess.run(
                 [*base, "--child", "crash"],

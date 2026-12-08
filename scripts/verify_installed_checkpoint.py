@@ -94,18 +94,16 @@ with tempfile.TemporaryDirectory(prefix='installed-checkpoint-') as tmp:
         result = json.loads(run.stdout.strip().splitlines()[-1])
         scripts = workspace / "scripts"
         scripts.mkdir()
-        for name in (
-            "check_checkpoint_photo_pipeline_resume.py",
-            "screen_checkpoint_photo_schema3.py",
-        ):
-            shutil.copyfile(root / "scripts" / name, scripts / name)
+        shutil.copyfile(
+            root / "scripts" / "check_checkpoint_photo_pipeline_resume.py",
+            scripts / "check_checkpoint_photo_pipeline_resume.py",
+        )
         process_env = dict(env)
         process_env["PYTHONPATH"] = str(workspace)
         work = workspace / "checkpoint-work"
         command = [
             str(python),
             str(scripts / "check_checkpoint_photo_pipeline_resume.py"),
-            "--production",
             "--directory",
             str(work),
             "--expect-installed-root",

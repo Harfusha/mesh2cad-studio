@@ -2822,3 +2822,15 @@ On Windows/Python 3.11 in the existing `master` worktree, the photo checkpoint s
 - The three synthetic probe scripts passed: v2/v3 file-store round trip and collision preservation; seven malformed payload/reference cases; swapped photo references. Reports were written outside the repository under `C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-schema3-369bfb8`.
 - `uv run --locked --no-sync pytest -q --no-testmon --basetemp C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-schema3-369bfb8\pytest C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad\tests\test_adaptive_checkpoint_photo.py`: **14 passed**, one upstream Starlette/httpx deprecation warning.
 - `git diff --check` passed for the four changed source/configuration paths. The full hosted CI and unrelated suites were not run; no physical photogrammetry result is claimed.
+
+## Photo checkpoint pipeline resume typing and process restart — dirty snapshot of `e4c0f1a`
+
+On Windows/Python 3.11 in the existing `master` worktree, the pipeline checkpoint probe now uses the production serializer and restore function without monkeypatching them. Its local decision and backend callbacks are typed. The old baseline-vs-prototype mode was removed because it expected the production v3 reader to reject v3. Internal process-restart and installed-checkpoint callers no longer copy or require the obsolete screen helper.
+
+- `uv run --locked --no-sync mypy --strict -m scripts.screen_checkpoint_photo_schema3 -m scripts.check_checkpoint_photo_malformed -m scripts.check_checkpoint_photo_reference_swap -m scripts.check_checkpoint_photo_pipeline_resume`: **passed**, four source files.
+- `uv run --locked --no-sync mypy --strict scripts/check_checkpoint_photo_process_restart.py scripts/verify_installed_checkpoint.py`: **passed**, two source files.
+- `uv run --locked --no-sync ruff check` and `python -m py_compile` passed for all six related scripts.
+- The direct synthetic interruption/resume probe passed: checkpoint **1,926,539 bytes**, resume succeeded, image and mask arrays remained byte-identical, two stub backend calls, `REVIEW_REQUIRED`.
+- `check_checkpoint_photo_process_restart.py` passed with a real child-process exit (**71**) and new-process resume (**0**); checkpoint size **1,926,539 bytes**, photo arrays preserved, one stub backend call, `REVIEW_REQUIRED`.
+- `uv run --locked --no-sync pytest -q --no-testmon --basetemp C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-pipeline-e4c0f1a\pytest C:\Users\Adam\.codex\worktrees\scan2cad-pr5-verification\Scan2Cad\tests\test_adaptive_checkpoint_photo.py`: **14 passed**, one upstream Starlette/httpx deprecation warning.
+- Reports and test checkpoints stayed under `C:\Users\Adam\AppData\Local\Temp\scan2cad-photo-pipeline-e4c0f1a`. These checks use synthetic photos and stub decision/backend; no OCP geometry, installed-wheel build, full suite, or physical photogrammetry was exercised.

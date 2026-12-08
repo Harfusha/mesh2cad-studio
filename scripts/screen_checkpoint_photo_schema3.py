@@ -1,4 +1,4 @@
-"""Prototype collision-free v3 photo-array metadata with v2 restore support."""
+"""Verify production v3 photo arrays and v2 restore support."""
 
 from __future__ import annotations
 

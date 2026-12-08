@@ -113,7 +113,7 @@ jobs:
         run: uv run --locked mypy --strict scripts/screen_planar_boundary_seen.py
       - name: Check strict photo checkpoint probe types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict -m scripts.screen_checkpoint_photo_schema3 -m scripts.check_checkpoint_photo_malformed -m scripts.check_checkpoint_photo_reference_swap
+        run: uv run --locked mypy --strict -m scripts.screen_checkpoint_photo_schema3 -m scripts.check_checkpoint_photo_malformed -m scripts.check_checkpoint_photo_reference_swap -m scripts.check_checkpoint_photo_pipeline_resume
       - name: Check strict PLY intake benchmark types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict scripts/benchmark_ply_intake_counts.py
