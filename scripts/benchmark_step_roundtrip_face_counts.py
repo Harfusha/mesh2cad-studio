@@ -10,12 +10,13 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from typing import cast
 
 import cadquery as cq
 from scan2cad_recovery import smart_cad_engine
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, action="append", default=[])
     parser.add_argument("--repeats", type=int, default=7)
@@ -43,15 +44,21 @@ def main():
                 cases[str(path)] = path
         else:
             for count in (1, 10, 50):
-                solids = [
-                    cq.Workplane("XY").box(2, 2, 2).translate((i * 3, 0, 0)).val()
+                solids: list[cq.Shape] = [
+                    cast(
+                        cq.Shape,
+                        cq.Workplane("XY")
+                        .box(2, 2, 2)
+                        .translate((i * 3, 0, 0))
+                        .val(),
+                    )
                     for i in range(count)
                 ]
                 path = Path(temp) / f"{count}.step"
                 cq.exporters.export(cq.Compound.makeCompound(solids), str(path))
                 cases[str(count)] = path
         for name, path in cases.items():
-            samples = {"baseline": [], "candidate": []}
+            samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
             expected = baseline(path)
             if not args.fixture and expected is not True:
                 raise RuntimeError(f"Invalid generated STEP: {name}")
