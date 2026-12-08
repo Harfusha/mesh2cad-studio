@@ -2273,8 +2273,9 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/cad/candidates/{candidate_id}",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def candidate_detail(pid: str, candidate_id: str):
+    def candidate_detail(pid: str, candidate_id: str) -> dict[str, Any]:
         from .candidate_change import CandidateChangeService
 
         with store.connect() as c:
@@ -2316,8 +2317,9 @@ def create_app(
     @app.get(
         "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/validate",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def candidate_validate(pid: str, candidate_id: str):
+    def candidate_validate(pid: str, candidate_id: str) -> dict[str, Any]:
         with store.connect() as c:
             kinds, docs = candidate_documents(
                 c, pid, candidate_id, verify_payloads=True
@@ -2335,8 +2337,11 @@ def create_app(
     @app.post(
         "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/confirm",
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def candidate_confirm(pid: str, candidate_id: str, body: ConfirmCandidate):
+    def candidate_confirm(
+        pid: str, candidate_id: str, body: ConfirmCandidate
+    ) -> dict[str, Any]:
         return confirm_candidate(
             store,
             pid,
@@ -2349,8 +2354,11 @@ def create_app(
         "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/rebuild",
         status_code=201,
         dependencies=[Depends(auth)],
+        response_model=None,
     )
-    def rebuild(pid: str, candidate_id: str, body: RebuildPlate):
+    def rebuild(
+        pid: str, candidate_id: str, body: RebuildPlate
+    ) -> dict[str, Any]:
         if not body.user_confirmed:
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         with store.connect() as c:
