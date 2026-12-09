@@ -808,11 +808,13 @@ def _find_depth_ties(
             axis=1,
         )
         flat_keys = sorted_tri_pts.reshape(len(untied_faces), 9)
-        _, q_inv, q_counts = np.unique(
-            flat_keys, axis=0, return_inverse=True, return_counts=True
-        )
-        q_dup = q_counts[q_inv] > 1
-        tied_mask[untied_locs[q_dup]] = True
+        # Sorted neighbors identify all duplicates without building counts or
+        # inverse indices. Comparing full keys preserves vertex associations.
+        face_order = np.lexsort(flat_keys.T[::-1])
+        ordered_keys = flat_keys[face_order]
+        duplicates = np.all(ordered_keys[:-1] == ordered_keys[1:], axis=1)
+        tied_mask[untied_locs[face_order[:-1][duplicates]]] = True
+        tied_mask[untied_locs[face_order[1:][duplicates]]] = True
 
     return tied_mask
 
