@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
+
+if TYPE_CHECKING:
+    from scan2cad_recovery.store import Store
 
 
 pytestmark = pytest.mark.integration
 
 
-def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path):
+def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path: Path) -> None:
     from scan2cad_recovery.api import create_app
 
     app = create_app(tmp_path / "data", "lifecycle-contract-token-0123456789abcdef")
@@ -37,8 +42,14 @@ def test_rest_lifecycle_routes_are_scoped_by_workflow_family(tmp_path):
     ],
 )
 def test_project_scoped_adaptive_pause_and_cancel_request_safe_checkpoint(
-    tmp_path, workflow_id, workflow_type, payload, action, expected_status, flag
-):
+    tmp_path: Path,
+    workflow_id: str,
+    workflow_type: str,
+    payload: str,
+    action: str,
+    expected_status: str,
+    flag: str,
+) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -72,7 +83,7 @@ def test_project_scoped_adaptive_pause_and_cancel_request_safe_checkpoint(
     assert _lifecycle_state(store, project_id)[1][-1][0] == f"WORKFLOW_{action.upper()}_REQUESTED"
 
 
-def test_project_scoped_adaptive_lifecycle_checks_project_and_family(tmp_path):
+def test_project_scoped_adaptive_lifecycle_checks_project_and_family(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -99,7 +110,7 @@ def test_project_scoped_adaptive_lifecycle_checks_project_and_family(tmp_path):
     assert _lifecycle_state(store, project_id)[1] == []
 
 
-def test_project_scoped_adaptive_cancel_completes_paused_workflow(tmp_path):
+def test_project_scoped_adaptive_cancel_completes_paused_workflow(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -134,7 +145,7 @@ def test_project_scoped_adaptive_cancel_completes_paused_workflow(tmp_path):
         [("WORKFLOW_CANCELLED", {"workflow_id": "wf-adaptive"})],
     )
 
-def test_app_startup_interrupts_mode_selected_adaptive_workflow(tmp_path):
+def test_app_startup_interrupts_mode_selected_adaptive_workflow(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -179,7 +190,9 @@ def test_app_startup_interrupts_mode_selected_adaptive_workflow(tmp_path):
 @pytest.mark.parametrize(
     "initial_status", ("RUNNING", "PAUSE_REQUESTED", "CANCEL_REQUESTED")
 )
-def test_app_startup_interrupts_active_smart_reconstruction(tmp_path, initial_status):
+def test_app_startup_interrupts_active_smart_reconstruction(
+    tmp_path: Path, initial_status: str
+) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -222,7 +235,9 @@ def test_app_startup_interrupts_active_smart_reconstruction(tmp_path, initial_st
     ) in events
 
 
-def test_rest_lifecycle_invalidates_scan_to_cad_claim_and_preserves_payload(tmp_path):
+def test_rest_lifecycle_invalidates_scan_to_cad_claim_and_preserves_payload(
+    tmp_path: Path,
+) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -319,8 +334,8 @@ def test_rest_lifecycle_invalidates_scan_to_cad_claim_and_preserves_payload(tmp_
 )
 @pytest.mark.parametrize("action", ["pause", "cancel"])
 def test_rest_lifecycle_rejects_adaptive_workflows_without_mutation(
-    tmp_path, workflow_id, workflow_type, payload, action
-):
+    tmp_path: Path, workflow_id: str, workflow_type: str, payload: str, action: str
+) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -363,8 +378,8 @@ def test_rest_lifecycle_rejects_adaptive_workflows_without_mutation(
     ],
 )
 def test_rest_generic_resume_rejects_adaptive_without_mutation(
-    tmp_path, workflow_id, workflow_type
-):
+    tmp_path: Path, workflow_id: str, workflow_type: str
+) -> None:
     from fastapi.testclient import TestClient
 
     from scan2cad_recovery.api import create_app
@@ -399,7 +414,9 @@ def test_rest_generic_resume_rejects_adaptive_without_mutation(
     assert _lifecycle_state(store, project_id)[1] == []
 
 
-def test_rest_pause_resume_fences_blocked_mcp_scan_to_cad(tmp_path, monkeypatch):
+def test_rest_pause_resume_fences_blocked_mcp_scan_to_cad(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import threading
     from concurrent.futures import ThreadPoolExecutor
 
@@ -477,7 +494,9 @@ def test_rest_pause_resume_fences_blocked_mcp_scan_to_cad(tmp_path, monkeypatch)
     release_engine = threading.Event()
 
     class BlockedCandidateEngine:
-        def process_and_reconstruct(self, _source, output, **_kwargs):
+        def process_and_reconstruct(
+            self, _source: Path, output: Path, **_kwargs: Any
+        ) -> dict[str, Any]:
             output.mkdir(parents=True, exist_ok=True)
             (output / "model.step").write_text("synthetic STEP candidate", encoding="utf-8")
             (output / "model.cad.json").write_text(
@@ -534,7 +553,9 @@ def test_rest_pause_resume_fences_blocked_mcp_scan_to_cad(tmp_path, monkeypatch)
     assert "_scan_to_cad_claim" not in json.loads(workflow["payload"])
 
 
-def test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls(capsys):
+def test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from scan2cad_recovery.cli import main
 
     with pytest.raises(SystemExit) as exc:
@@ -548,7 +569,9 @@ def test_cli_reconstruct_help_does_not_claim_durable_lifecycle_controls(capsys):
 
 
 @pytest.mark.parametrize("conflicting_output", [False, True])
-def test_smart_cli_failure_does_not_publish_partial_output(tmp_path, monkeypatch, conflicting_output):
+def test_smart_cli_failure_does_not_publish_partial_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conflicting_output: bool
+) -> None:
     from scan2cad_recovery.cli import main
     from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
 
@@ -556,7 +579,9 @@ def test_smart_cli_failure_does_not_publish_partial_output(tmp_path, monkeypatch
     source.write_bytes(b"test input")
     output = tmp_path / "result"
 
-    def process(_engine, _input, output_dir, **_kwargs):
+    def process(
+        _engine: Any, _input: Any, output_dir: Path, **_kwargs: Any
+    ) -> dict[str, str]:
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "model.step").write_bytes(b"draft STEP")
         if not conflicting_output:
@@ -575,6 +600,7 @@ def test_smart_cli_failure_does_not_publish_partial_output(tmp_path, monkeypatch
         ])
 
     if conflicting_output:
+        assert isinstance(error.value, SystemExit)
         assert error.value.code == 2
         assert (output / "model.step").read_bytes() == b"other writer's result"
     else:
@@ -583,8 +609,8 @@ def test_smart_cli_failure_does_not_publish_partial_output(tmp_path, monkeypatch
 
 
 def test_smart_cli_refuses_review_required_without_publishing_artifacts(
-    tmp_path, monkeypatch, capsys
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scan2cad_recovery.cli import main
     from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
 
@@ -593,7 +619,9 @@ def test_smart_cli_refuses_review_required_without_publishing_artifacts(
     output = tmp_path / "result"
     question = "Můžete dodat ověřenou síť s menším počtem ploch?"
 
-    def process(_engine, _input, output_dir, **_kwargs):
+    def process(
+        _engine: Any, _input: Any, output_dir: Path, **_kwargs: Any
+    ) -> dict[str, Any]:
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "partial-preview.ply").write_bytes(b"not a candidate")
         return {
@@ -627,7 +655,7 @@ def test_smart_cli_refuses_review_required_without_publishing_artifacts(
     assert not list(tmp_path.glob(".scan2cad-cli-smart-*"))
 
 
-def _seed_lifecycle_workflows(data_dir):
+def _seed_lifecycle_workflows(data_dir: Path) -> tuple[Store, str]:
     from scan2cad_recovery.store import Store, ident, utc
 
     store = Store(data_dir)
@@ -666,7 +694,9 @@ def _seed_lifecycle_workflows(data_dir):
     return store, project_id
 
 
-def _lifecycle_state(store, project_id):
+def _lifecycle_state(
+    store: Store, project_id: str
+) -> tuple[dict[str, str], list[tuple[str, dict[str, Any]]]]:
     with store.connect() as connection:
         statuses = {
             row["id"]: row["status"]
@@ -684,7 +714,7 @@ def _lifecycle_state(store, project_id):
     return statuses, events
 
 
-def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
+def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path: Path) -> None:
     import asyncio
     import sys
     from datetime import timedelta
@@ -705,7 +735,9 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
         "wf-cleaning": "REVIEW_REQUIRED",
     }
 
-    async def call_in_process(*tools):
+    async def call_in_process(*tools: str) -> list[dict[str, Any]]:
+        from mcp.types import TextContent
+
         params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -727,10 +759,12 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
                 for tool_name in tools:
                     result = await session.call_tool(tool_name, args)
                     assert not result.isError and result.content, (tool_name, result)
-                    results.append(json.loads(result.content[0].text))
+                    content = result.content[0]
+                    assert isinstance(content, TextContent)
+                    results.append(json.loads(content.text))
                 return results
 
-    async def exercise():
+    async def exercise() -> None:
         paused, = await call_in_process("workflow_pause")
         assert paused == {
             "status": "PAUSED",
@@ -777,7 +811,7 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path):
     ]
 
 
-def test_resumed_scan_to_cad_refusal_is_terminal_after_mcp_restart(tmp_path):
+def test_resumed_scan_to_cad_refusal_is_terminal_after_mcp_restart(tmp_path: Path) -> None:
     import asyncio
     import os
     import sys
@@ -816,7 +850,11 @@ def test_resumed_scan_to_cad_refusal_is_terminal_after_mcp_restart(tmp_path):
         "PYTHONPATH": os.pathsep.join((str(engine_stub), str(ROOT))),
     }
 
-    async def call_in_process(*calls):
+    async def call_in_process(
+        *calls: tuple[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        from mcp.types import TextContent
+
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)],
@@ -834,10 +872,12 @@ def test_resumed_scan_to_cad_refusal_is_terminal_after_mcp_restart(tmp_path):
                 for name, arguments in calls:
                     result = await session.call_tool(name, arguments)
                     assert not result.isError and result.content, (name, result)
-                    results.append(json.loads(result.content[0].text))
+                    content = result.content[0]
+                    assert isinstance(content, TextContent)
+                    results.append(json.loads(content.text))
                 return results
 
-    async def exercise():
+    async def exercise() -> None:
         imported, = await call_in_process(
             ("scan_import", {"input_path": str(source)})
         )
@@ -937,8 +977,8 @@ def test_resumed_scan_to_cad_refusal_is_terminal_after_mcp_restart(tmp_path):
 
 
 def test_adaptive_resume_rejects_non_adaptive_workflow_without_transition(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery.adaptive import workflow_service
     from scan2cad_recovery.store import Conflict, Store, utc
 
