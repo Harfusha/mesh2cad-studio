@@ -392,23 +392,7 @@ def install_routes(
                     allow_nan=False,
                 )
             )
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if k.lower()
-                in (
-                    "path",
-                    "home",
-                    "userprofile",
-                    "systemroot",
-                    "windir",
-                    "tmp",
-                    "temp",
-                    "ld_library_path",
-                    "virtual_env",
-                )
-            }
-            env["PYTHONPATH"] = "."
+            env = sanitized_worker_environment()
             cmd = [
                 sys.executable,
                 "-m",

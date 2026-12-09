@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 from pathlib import Path
 import sys
@@ -47,3 +48,31 @@ def test_normal_and_frozen_cli_dispatch_remain_unchanged(monkeypatch):
     assert run_cli.run(["server", "--port", "8123"]) == 23
     assert calls == [["server", "--port", "8123"]]
     assert run_cli.entrypoint_args([], frozen=True) == ["server", "--browser"]
+
+
+@pytest.mark.parametrize(
+    "worker",
+    [
+        "preview_worker",
+        "analysis_worker",
+        "cad_worker",
+        "design_geometry_worker",
+        "design_worker",
+    ],
+)
+def test_frozen_module_invocations_reach_only_packaged_workers(monkeypatch, worker):
+    run_cli = _load_run_cli()
+    module_name = f"scan2cad_recovery.{worker}"
+    module = importlib.import_module(module_name)
+    received = []
+    monkeypatch.setattr(module, "main", lambda argv: received.append(argv) or 19)
+    argv = ["--output", "result.json"]
+    assert run_cli.run(["-m", module_name, *argv], frozen=True) == 19
+    assert received == [argv]
+
+
+def test_frozen_launcher_rejects_unlisted_module_names():
+    run_cli = _load_run_cli()
+    with pytest.raises(SystemExit) as exc:
+        run_cli.run(["-m", "venv", "unrequested"], frozen=True)
+    assert exc.value.code == 2

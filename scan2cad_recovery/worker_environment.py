@@ -9,6 +9,7 @@ overriding PYTHONPATH with the project root.
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Mapping
 
 
@@ -28,11 +29,20 @@ _ALLOWED_KEYS = frozenset(
 )
 
 
+# Reuse the parent onefile extraction for the same bundled executable.
+_PYINSTALLER_KEYS = frozenset(
+    {"_pyi_archive_file", "_pyi_application_home_dir", "_pyi_parent_process_level"}
+)
+
+
 def sanitized_worker_environment(
     source: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """Return the bounded worker environment, including Windows user packages."""
     parent = os.environ if source is None else source
-    env = {key: value for key, value in parent.items() if key.lower() in _ALLOWED_KEYS}
+    keys = _ALLOWED_KEYS
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        keys |= _PYINSTALLER_KEYS
+    env = {key: value for key, value in parent.items() if key.lower() in keys}
     env["PYTHONPATH"] = "."
     return env

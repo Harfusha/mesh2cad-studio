@@ -587,23 +587,7 @@ def create_app(
                 frame = staging / "registration.json"
                 frame.write_text(json.dumps(reg), encoding="utf-8")
                 cmd.extend(["--registration", str(frame)])
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if k.lower()
-                in (
-                    "path",
-                    "home",
-                    "userprofile",
-                    "systemroot",
-                    "windir",
-                    "tmp",
-                    "temp",
-                    "ld_library_path",
-                    "virtual_env",
-                )
-            }
-            env["PYTHONPATH"] = "."
+            env = sanitized_worker_environment()
             try:
                 result = subprocess.run(
                     cmd,
@@ -987,23 +971,7 @@ def create_app(
                 "--family",
                 report["family"],
             ]
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if k.lower()
-                in (
-                    "path",
-                    "home",
-                    "userprofile",
-                    "systemroot",
-                    "windir",
-                    "tmp",
-                    "temp",
-                    "ld_library_path",
-                    "virtual_env",
-                )
-            }
-            env["PYTHONPATH"] = "."
+            env = sanitized_worker_environment()
             try:
                 run = subprocess.run(
                     cmd,
@@ -4803,23 +4771,7 @@ def create_app(
                 "--output",
                 str(out_dir),
             ]
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if k.lower()
-                in (
-                    "path",
-                    "home",
-                    "userprofile",
-                    "systemroot",
-                    "windir",
-                    "tmp",
-                    "temp",
-                    "ld_library_path",
-                    "virtual_env",
-                )
-            }
-            env["PYTHONPATH"] = "."
+            env = sanitized_worker_environment()
             run = subprocess.run(
                 cmd,
                 env=env,
