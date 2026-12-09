@@ -8,7 +8,9 @@ import os
 import platform
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -19,10 +21,16 @@ from scan2cad_recovery.gpu_runtime import cuda_is_usable
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def align(reference, moving, use_cuda: bool):
+def align(reference: np.ndarray, moving: np.ndarray, use_cuda: bool) -> dict[str, Any]:
     original = registration._voxel_grid_representatives
 
-    def sample(points, minimum, diagonal, cells_per_axis, **_kwargs):
+    def sample(
+        points: np.ndarray,
+        minimum: np.ndarray,
+        diagonal: float,
+        cells_per_axis: int,
+        **_kwargs: Any,
+    ) -> tuple[np.ndarray, str]:
         return original(
             points,
             minimum,
@@ -39,13 +47,15 @@ def align(reference, moving, use_cuda: bool):
         registration._voxel_grid_representatives = original
 
 
-def measure(reference, moving, runs):
-    cpu = lambda: align(reference, moving, False)
-    cuda = lambda: align(reference, moving, True)
+def measure(
+    reference: np.ndarray, moving: np.ndarray, runs: int
+) -> dict[str, Any]:
+    cpu: Callable[[], dict[str, Any]] = lambda: align(reference, moving, False)
+    cuda: Callable[[], dict[str, Any]] = lambda: align(reference, moving, True)
     cpu()
     cuda()
-    cpu_times = []
-    cuda_times = []
+    cpu_times: list[float] = []
+    cuda_times: list[float] = []
     for run in range(runs):
         for solve in (cpu, cuda) if run % 2 == 0 else (cuda, cpu):
             started = time.perf_counter()
@@ -87,7 +97,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.runs < 3 or not cuda_is_usable(torch):
         parser.error("Requires at least 3 runs and a usable CUDA device")
-    torch.cuda.init()
+    cast(Callable[[], None], torch.cuda.init)()
     rng = np.random.default_rng(20261129)
     base = rng.normal(size=(max(args.sizes), 3)) * np.array([22.0, 9.0, 4.0])
     base[: len(base) // 5] += [13.0, -4.0, 2.0]
