@@ -8,6 +8,7 @@ import json
 import statistics
 import time
 from pathlib import Path
+from typing import TypedDict, cast
 
 import numpy as np
 import trimesh
@@ -21,6 +22,16 @@ from scan2cad_recovery.adaptive.contracts import (
     compute_geometry_hash,
 )
 from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
+
+
+class ValidationOutcome(TypedDict):
+    validation_status: str
+    export_eligible: bool
+    snapshot_hash: str
+    rms: float
+    p95: float
+    max: float
+    nonmanifold_edges: int
 
 
 def main() -> None:
@@ -61,34 +72,41 @@ def main() -> None:
         "numpy_calls": 0,
     }
 
-    def native(*args, **kwargs):
-        value = None if options.no_native else old_native(*args, **kwargs)
+    def native(points: np.ndarray, triangles: np.ndarray) -> np.ndarray | None:
+        value = None if options.no_native else old_native(points, triangles)
         counts["native_fallbacks" if value is None else "native_calls"] += 1
         return value
 
-    def native_with_sensitivity(*args, **kwargs):
+    def native_with_sensitivity(
+        points: np.ndarray, triangles: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray] | None:
         value = (
-            None if options.no_native else old_native_sensitivity(*args, **kwargs)
+            None
+            if options.no_native
+            else old_native_sensitivity(points, triangles)
         )
         counts[
             "sensitivity_fallbacks" if value is None else "sensitivity_calls"
         ] += 1
         return value
 
-    def numpy_fallback(*args, **kwargs):
+    def numpy_fallback(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
         counts["numpy_calls"] += 1
-        return old_numpy(*args, **kwargs)
+        return old_numpy(points, triangles)
 
     rust_geometry.point_triangle_distances_rust = native
     rust_geometry.point_triangle_distances_with_sensitivity_rust = (
         native_with_sensitivity
     )
     triangle_distance.point_triangle_distances = numpy_fallback
-    results = {}
+    results: dict[str, object] = {}
     try:
         for name in ("fandisk.ply", "bunny.ply"):
             path = root / "fixtures/real_scans" / name
-            source = trimesh.load(path, file_type="ply", force="mesh", process=True)
+            source = cast(
+                trimesh.Trimesh,
+                trimesh.load(path, file_type="ply", force="mesh", process=True),
+            )
             points = np.asarray(source.vertices)[
                 :: max(1, len(source.vertices) // 500)
             ][:500].copy()
@@ -105,8 +123,8 @@ def main() -> None:
             geom_hash = compute_geometry_hash(
                 trimesh.Trimesh(vertices=source.vertices, faces=faces, process=False)
             )
-            timings = {"old": [], "corrected": []}
-            outcomes = {}
+            timings: dict[str, list[float]] = {"old": [], "corrected": []}
+            outcomes: dict[str, ValidationOutcome] = {}
             for i in range(6):
                 for mode in (
                     ("old", "corrected") if i % 2 == 0 else ("corrected", "old")
@@ -123,9 +141,9 @@ def main() -> None:
                     )
                     if mode == "old":
                         validation._source_surface_distances = (
-                            lambda candidate, measured, sampled: (
-                                trimesh.proximity.closest_point(
-                                    candidate.geometry_ref, measured
+                            lambda candidate, measured_points, sampled_surface: (
+                                trimesh.proximity.closest_point(  # type: ignore[no-untyped-call]  # trimesh proximity has no typed signature.
+                                    candidate.geometry_ref, measured_points
                                 )[1]
                             )
                         )
@@ -134,16 +152,16 @@ def main() -> None:
                     start = time.perf_counter()
                     receipt = validation.validate_candidate(candidate, evidence)
                     elapsed = (time.perf_counter() - start) * 1000
-                    observed = {
+                    observed: ValidationOutcome = {
                         "validation_status": receipt.validation_status,
                         "export_eligible": receipt.export_eligible,
                         "snapshot_hash": receipt.evidence_snapshot_hash,
                         "rms": receipt.source_fit_rms_mm,
                         "p95": receipt.source_fit_p95_mm,
                         "max": receipt.source_fit_max_mm,
-                        "nonmanifold_edges": receipt.details[
-                            "mesh_nonmanifold_edge_count"
-                        ],
+                        "nonmanifold_edges": cast(
+                            int, receipt.details["mesh_nonmanifold_edge_count"]
+                        ),
                     }
                     if mode in outcomes:
                         assert observed == outcomes[mode]
@@ -180,16 +198,14 @@ def main() -> None:
     else:
         assert counts["native_calls"] or counts["sensitivity_calls"]
         assert not counts["native_fallbacks"] and not counts["sensitivity_fallbacks"]
+    assert validation.__file__ is not None
+    import scan2cad_recovery.scan_cleaning as scan_cleaning
+
+    assert scan_cleaning.__file__ is not None
     report = {
         "dll_sha256": hashlib.sha256(dll.read_bytes()).hexdigest(),
-        "validation_sha256": hashlib.sha256(
-            Path(validation.__file__).read_bytes()
-        ).hexdigest(),
-        "scan_cleaning_sha256": hashlib.sha256(
-            Path(
-                __import__("scan2cad_recovery.scan_cleaning", fromlist=["x"]).__file__
-            ).read_bytes()
-        ).hexdigest(),
+        "validation_sha256": hashlib.sha256(Path(validation.__file__).read_bytes()).hexdigest(),
+        "scan_cleaning_sha256": hashlib.sha256(Path(scan_cleaning.__file__).read_bytes()).hexdigest(),
         "dispatch": counts,
         "forced_no_native": options.no_native,
         "cases": results,
