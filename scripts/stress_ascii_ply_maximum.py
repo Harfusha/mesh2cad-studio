@@ -8,11 +8,12 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from scan2cad_recovery import importers, rust_geometry
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dll = (
         root
@@ -21,26 +22,29 @@ def main():
     rust_geometry._find_rust_library = lambda: dll
     rust_geometry._RUST_LIB = None
     library = rust_geometry._get_rust_lib()
+    if library is None:
+        raise RuntimeError("Native PLY validators unavailable")
     triangle = getattr(library, "s2c_rust_validate_ascii_ply_triangles", None)
     vertex = getattr(library, "s2c_rust_validate_ascii_ply_vertices", None)
     if triangle is None or vertex is None:
         raise RuntimeError("Native PLY validators unavailable")
-    triangle_calls, vertex_calls = [], []
+    triangle_calls: list[Any] = []
+    vertex_calls: list[Any] = []
 
-    def observe_triangle(*args):
+    def observe_triangle(*args: Any) -> Any:
         value = triangle(*args)
         triangle_calls.append(value)
         return value
 
-    def observe_vertex(*args):
+    def observe_vertex(*args: Any) -> Any:
         value = vertex(*args)
         vertex_calls.append(value)
         return value
 
-    library.s2c_rust_validate_ascii_ply_triangles = observe_triangle
-    library.s2c_rust_validate_ascii_ply_vertices = observe_vertex
-    samples = {"python": [], "rust": []}
-    reference = None
+    setattr(library, "s2c_rust_validate_ascii_ply_triangles", observe_triangle)
+    setattr(library, "s2c_rust_validate_ascii_ply_vertices", observe_vertex)
+    samples: dict[str, list[dict[str, float]]] = {"python": [], "rust": []}
+    reference: tuple[str, dict[str, Any], tuple[int | None, int | None]] | None = None
     with tempfile.TemporaryDirectory(prefix="scan2cad-ply-max-") as temp:
         path = Path(temp) / "maximum.ply"
         vertex_count, triangle_count = importers.MAX_POINTS, importers.MAX_TRIANGLES
@@ -51,15 +55,15 @@ def main():
                 ).encode()
             )
             vertices = (b"0.0 0.0 0.0\n", b"1.0 0.0 0.0\n", b"0.0 1.0 0.0\n")
-            for start in range(0, vertex_count, 10_000):
+            for offset in range(0, vertex_count, 10_000):
                 stream.write(
                     b"".join(
                         vertices[index % 3]
-                        for index in range(start, min(start + 10_000, vertex_count))
+                        for index in range(offset, min(offset + 10_000, vertex_count))
                     )
                 )
-            for start in range(0, triangle_count, 10_000):
-                stream.write(b"3 0 1 2\n" * min(10_000, triangle_count - start))
+            for offset in range(0, triangle_count, 10_000):
+                stream.write(b"3 0 1 2\n" * min(10_000, triangle_count - offset))
         source_hash = hashlib.sha256(path.read_bytes()).hexdigest()
         source_size = path.stat().st_size
         for iteration in range(3):
@@ -73,13 +77,13 @@ def main():
                     len(triangle_calls),
                     len(vertex_calls),
                 )
-                start = time.perf_counter()
+                started_at = time.perf_counter()
                 points, metadata = importers.read_ply_with_metadata(path)
-                import_ms = (time.perf_counter() - start) * 1000
+                import_ms = (time.perf_counter() - started_at) * 1000
                 before_metadata = len(triangle_calls)
-                start = time.perf_counter()
+                started_at = time.perf_counter()
                 counts = importers._ply_intake_counts(path)
-                metadata_ms = (time.perf_counter() - start) * 1000
+                metadata_ms = (time.perf_counter() - started_at) * 1000
                 groups = (
                     triangle_calls[before_triangles:before_metadata],
                     vertex_calls[before_vertices:],
@@ -103,6 +107,7 @@ def main():
                 samples[mode].append(
                     {"import_ms": import_ms, "metadata_ms": metadata_ms}
                 )
+    assert reference is not None
     print(
         json.dumps(
             {
