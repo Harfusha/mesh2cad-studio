@@ -124,7 +124,7 @@ def test_cross_over_real_stdio_mcp(tmp_path: Path) -> None:
 def test_cross_http_respects_authentication_and_project_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from fastapi.testclient import TestClient  # type: ignore[import-not-found]
+    from fastapi.testclient import TestClient
     from scan2cad_recovery.api import create_app
 
     _, project, _, _, _ = _project_with_scans(tmp_path)

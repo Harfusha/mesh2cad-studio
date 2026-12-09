@@ -54,7 +54,7 @@ def test_adaptive_workflow_controls_identify_jobs_lock_requests_and_report_error
             )
 
     page.reload(wait_until="domcontentloaded")
-    select_saved_project_in_browser(page, project_id)  # type: ignore[no-untyped-call]  # Shared test helper is not typed yet.
+    select_saved_project_in_browser(page, project_id)
     page.locator("#step-node-1").click()
     page.locator("#wizard-saved-projects > summary").click()
     page.locator("#wizard-resume").wait_for(state="visible")
