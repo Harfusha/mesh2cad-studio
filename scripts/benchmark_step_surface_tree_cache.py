@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -24,10 +25,7 @@ from scan2cad_recovery.general_reconstruction import _step_surface_geometry_repo
 SOURCE = "scan2cad_recovery/general_reconstruction.py"
 
 
-def _head_implementation() -> Callable[..., dict[str, Any]]:
-    source = subprocess.check_output(
-        ["git", "show", f"HEAD:{SOURCE}"], text=True, encoding="utf-8"
-    )
+def _implementation_hashes(source: str) -> tuple[ast.FunctionDef, str, str]:
     module = ast.parse(source)
     function = next(
         node
@@ -35,9 +33,38 @@ def _head_implementation() -> Callable[..., dict[str, Any]]:
         if isinstance(node, ast.FunctionDef)
         and node.name == "_step_surface_geometry_report"
     )
+    function_source = ast.get_source_segment(source, function)
+    if function_source is None:
+        raise RuntimeError("Could not recover STEP surface implementation source")
+    source_hash = hashlib.sha256(function_source.encode("utf-8")).hexdigest()
+    structure_hash = hashlib.sha256(
+        ast.dump(function, include_attributes=False).encode("utf-8")
+    ).hexdigest()
+    return function, source_hash, structure_hash
+
+
+def _head_implementation(
+    baseline_ref: str,
+) -> tuple[Callable[..., dict[str, Any]], str, str, str]:
+    source = subprocess.check_output(
+        ["git", "show", f"{baseline_ref}:{SOURCE}"],
+        text=True,
+        encoding="utf-8",
+    )
+    function, baseline_source_hash, baseline_structure_hash = _implementation_hashes(source)
     namespace: dict[str, Any] = {"np": np, "Any": Any, "math": math}
     exec(compile(ast.Module(body=[function], type_ignores=[]), SOURCE, "exec"), namespace)
-    return cast(Callable[..., dict[str, Any]], namespace[function.name])
+    baseline_commit = subprocess.check_output(
+        ["git", "rev-parse", f"{baseline_ref}^{{commit}}"],
+        text=True,
+        encoding="utf-8",
+    ).strip()
+    return (
+        cast(Callable[..., dict[str, Any]], namespace[function.name]),
+        baseline_commit,
+        baseline_source_hash,
+        baseline_structure_hash,
+    )
 
 
 class _Point:
@@ -89,8 +116,31 @@ def _fixture(
     return vertices, groups, _Shape(rows)
 
 
-def benchmark(repeats: int = 5) -> dict[str, Any]:
-    baseline = _head_implementation()
+def benchmark(repeats: int, baseline_ref: str) -> dict[str, Any]:
+    baseline, baseline_commit, baseline_source_hash, baseline_structure_hash = (
+        _head_implementation(baseline_ref)
+    )
+    candidate_path = Path(_step_surface_geometry_report.__code__.co_filename)
+    candidate_source = candidate_path.read_text(encoding="utf-8")
+    _, candidate_source_hash, candidate_structure_hash = _implementation_hashes(
+        candidate_source
+    )
+    candidate_commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True, encoding="utf-8"
+    ).strip()
+    if baseline_structure_hash == candidate_structure_hash:
+        return {
+            "status": "NO_COMPARISON_IDENTICAL_IMPLEMENTATIONS",
+            "baseline_ref": baseline_ref,
+            "baseline_commit": baseline_commit,
+            "candidate_commit": candidate_commit,
+            "baseline_source_sha256": baseline_source_hash,
+            "candidate_source_sha256": candidate_source_hash,
+            "baseline_ast_sha256": baseline_structure_hash,
+            "candidate_ast_sha256": candidate_structure_hash,
+            "repeats": repeats,
+            "results": [],
+        }
     results: list[dict[str, Any]] = []
     for face_count, center_collision in (
         (16, False),
@@ -134,9 +184,14 @@ def benchmark(repeats: int = 5) -> dict[str, Any]:
             }
         )
     return {
-        "baseline_revision": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True, encoding="utf-8"
-        ).strip(),
+        "status": "COMPARABLE",
+        "baseline_ref": baseline_ref,
+        "baseline_commit": baseline_commit,
+        "candidate_commit": candidate_commit,
+        "baseline_source_sha256": baseline_source_hash,
+        "candidate_source_sha256": candidate_source_hash,
+        "baseline_ast_sha256": baseline_structure_hash,
+        "candidate_ast_sha256": candidate_structure_hash,
         "platform": platform.platform(),
         "python": platform.python_version(),
         "numpy": np.__version__,
@@ -150,6 +205,7 @@ def benchmark(repeats: int = 5) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--baseline-ref", required=True)
     parser.add_argument(
         "--output",
         type=Path,
@@ -158,7 +214,7 @@ def main() -> None:
         ),
     )
     args = parser.parse_args()
-    result = benchmark(args.repeats)
+    result = benchmark(args.repeats, args.baseline_ref)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
