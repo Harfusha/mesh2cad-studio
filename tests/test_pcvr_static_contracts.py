@@ -593,6 +593,7 @@ def test_quest_direct_modeler_and_passthrough_contracts() -> None:
     occlusion = _cs_source("QuestPassthroughOcclusion.cs")
     assert "class QuestPassthroughOcclusion" in occlusion
     assert "enableOcclusion" in occlusion
+    assert "passthroughLayer.textureOpacity = occlusionStrength;" in occlusion
     assert "SetOcclusionEnabled" in occlusion
     assert "FindAnyObjectByType<OVRPassthroughLayer>()" in occlusion
     assert "FindFirstObjectByType<OVRPassthroughLayer>()" not in occlusion

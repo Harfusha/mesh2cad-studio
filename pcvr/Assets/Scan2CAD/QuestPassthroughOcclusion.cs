@@ -39,6 +39,7 @@ namespace Scan2CAD
 
             if (passthroughLayer != null && enableOcclusion)
             {
+                passthroughLayer.textureOpacity = occlusionStrength;
                 passthroughLayer.hidden = false;
                 IsOcclusionActive = true;
             }
