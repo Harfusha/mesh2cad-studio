@@ -568,6 +568,9 @@ def test_quest_in_hand_capture_component_contract() -> None:
     assert "IsStillEnoughForCapture" in inhand
     assert "triggerHapticFeedback" in inhand
     assert "hapticAmplitude" in inhand
+    assert "Time.unscaledTime + hapticDurationSeconds" in inhand
+    assert "Time.unscaledTime >= hapticUntil" in inhand
+    assert "SetControllerVibration(0, 0, OVRInput.Controller.RTouch)" in inhand
     assert "TriggerDwellCues" in inhand
 
     streamer = _cs_source("QuestRealtimeStreamer.cs")

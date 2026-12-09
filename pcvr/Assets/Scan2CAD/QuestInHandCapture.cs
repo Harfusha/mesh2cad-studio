@@ -37,6 +37,7 @@ namespace Scan2CAD.PCVR
         private Vector3 lastPosition;
         private Quaternion lastRotation;
         private float dwellTimer = 0f;
+        private float hapticUntil;
         private bool isStill = false;
         private bool triggeredForCurrentDwell = false;
 
@@ -83,9 +84,22 @@ namespace Scan2CAD.PCVR
                 try
                 {
                     OVRInput.SetControllerVibration(hapticAmplitude, hapticAmplitude, OVRInput.Controller.RTouch);
+                    hapticUntil = Time.unscaledTime + hapticDurationSeconds;
                 }
                 catch (Exception) { }
             }
+        }
+
+        private void OnDisable()
+        {
+            if (hapticUntil > 0f) StopDwellHaptics();
+        }
+
+        private void StopDwellHaptics()
+        {
+            hapticUntil = 0f;
+            try { OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.RTouch); }
+            catch (Exception) { }
         }
 
         private void Start()
@@ -99,6 +113,8 @@ namespace Scan2CAD.PCVR
 
         private void Update()
         {
+            if (hapticUntil > 0f && Time.unscaledTime >= hapticUntil) StopDwellHaptics();
+
             if (mode == InHandMode.ControllerAnchor && controllerTransform != null && targetObject != null)
             {
                 // Anchor target object to controller tracking pose
