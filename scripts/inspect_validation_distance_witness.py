@@ -6,21 +6,41 @@ import hashlib
 import json
 from decimal import Decimal, localcontext
 from pathlib import Path
+from typing import TypedDict, cast
 
 import numpy as np
+from numpy.typing import NDArray
 import trimesh
 
 from scan2cad_recovery import rust_geometry
 
 
-def decimal_projection(point, triangle):
+class ScreenCase(TypedDict):
+    fixture_sha256: str
+    worst_point_index: int
+    worst_bounded: float
+    worst_trimesh: float
+
+
+class ScreenReport(TypedDict):
+    dll_sha256: str
+    cases: dict[str, ScreenCase]
+
+
+def decimal_projection(
+    point: NDArray[np.float64], triangle: NDArray[np.float64]
+) -> tuple[str, str, str]:
+    def subtract(left: list[Decimal], right: list[Decimal]) -> list[Decimal]:
+        return [a - b for a, b in zip(left, right)]
+
+    def dot(left: list[Decimal], right: list[Decimal]) -> Decimal:
+        return sum((a * b for a, b in zip(left, right)), Decimal(0))
+
     with localcontext() as context:
         context.prec = 70
         p = [Decimal.from_float(float(v)) for v in point]
         a, b, c = [[Decimal.from_float(float(v)) for v in row] for row in triangle]
-        sub = lambda x, y: [i - j for i, j in zip(x, y)]
-        dot = lambda x, y: sum((i * j for i, j in zip(x, y)), Decimal(0))
-        u, v, w = sub(b, a), sub(c, a), sub(p, a)
+        u, v, w = subtract(b, a), subtract(c, a), subtract(p, a)
         normal = [
             u[1] * v[2] - u[2] * v[1],
             u[2] * v[0] - u[0] * v[2],
@@ -47,29 +67,36 @@ def main() -> None:
         root
         / "docs/superpowers/evidence/validation-surface-distance-screen-2026-12-01.json"
     )
-    screen = json.loads(screen_path.read_text(encoding="utf-8"))
+    screen = cast(ScreenReport, json.loads(screen_path.read_text(encoding="utf-8")))
     assert hashlib.sha256(dll.read_bytes()).hexdigest() == screen["dll_sha256"]
     assert rust_geometry._RUST_LIB is None
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
-    report_cases = {}
+    report_cases: dict[str, dict[str, object]] = {}
     for name, result in screen["cases"].items():
         fixture = root / "fixtures/real_scans" / name
         assert (
             hashlib.sha256(fixture.read_bytes()).hexdigest() == result["fixture_sha256"]
         )
-        mesh = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
-        points = np.asarray(mesh.vertices)[:: max(1, len(mesh.vertices) // 500)][
+        mesh = cast(
+            trimesh.Trimesh,
+            trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+        )
+        points = np.asarray(mesh.vertices, dtype=np.float64)[:: max(1, len(mesh.vertices) // 500)][
             :500
         ].copy()
         points += np.random.default_rng(42).normal(0, 0.001, size=points.shape)
         point = points[result["worst_point_index"]]
-        triangles = np.asarray(mesh.triangles)
+        triangles = np.asarray(mesh.triangles, dtype=np.float64)
         repeated = np.broadcast_to(point, (len(triangles), 3)).copy()
         native = rust_geometry.point_triangle_distances_rust(repeated, triangles)
         assert native is not None
         pairwise = np.linalg.norm(
-            trimesh.triangles.closest_point(triangles, repeated) - repeated, axis=1
+            trimesh.triangles.closest_point(  # type: ignore[no-untyped-call]  # trimesh geometric helper lacks type stubs.
+                triangles, repeated
+            )
+            - repeated,
+            axis=1,
         )
         idx = int(np.argmin(native))
         beta, gamma, decimal_distance = decimal_projection(point, triangles[idx])
@@ -80,7 +107,7 @@ def main() -> None:
         )
         candidate_order = candidate_ids[np.argsort(pairwise[candidate_ids])[:2]]
         _, returned_distance, returned_face = trimesh.proximity.closest_point(
-            mesh, point[None, :]
+            mesh, point[None, :]  # type: ignore[no-untyped-call]  # trimesh proximity helper lacks type stubs.
         )
         a, b, c = triangles[idx]
         ab, ac, ap, bp = b - a, c - a, point - a, point - b
