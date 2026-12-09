@@ -244,7 +244,11 @@ def wait_for_browser_condition(
                 raise AssertionError(f"Missing capture in browser condition: {source}")
             return value
 
-        if source.startswith("!!") or source.startswith("!"):
+        alternatives = source.split(" || ")
+        if len(alternatives) > 1:
+            return any(matches(part) for part in alternatives)
+
+        if source.startswith("!!") or (source.startswith("!") and not source.startswith("!=")):
             negated = source.startswith("!") and not source.startswith("!!")
             query = source[2:].strip() if source.startswith("!!") else source[1:].strip()
             selector_match = re.fullmatch(
@@ -253,11 +257,7 @@ def wait_for_browser_condition(
             if selector_match is not None:
                 exists = page.locator(selector_match.group(1)).count() > 0
                 return not exists if negated else exists
-            if negated and not source.startswith("!="):
-                return not matches(query)
-        alternatives = source.split(" || ")
-        if len(alternatives) > 1:
-            return any(matches(part) for part in alternatives)
+            return not matches(query) if negated else matches(query)
 
         if "window.scan2cadViewer" in source:
             try:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from conftest import wait_for_browser_condition
 
 
@@ -35,3 +37,22 @@ def test_browser_condition_negates_text_match_not_element_existence() -> None:
         "!document.querySelector('#review').textContent.includes('Oblast se změnila')",
         timeout=0,
     )
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("!document.querySelector('#a') || !!document.querySelector('#b')", True),
+        ("!!document.querySelector('#a').textContent.includes('present')", True),
+        ("!!document.querySelector('#a').textContent.includes('missing')", False),
+        ("!document.querySelector('#a').textContent.includes('present') || !!document.querySelector('#b')", True),
+        ("!document.querySelector('#a').textContent.includes('present') || !document.querySelector('#b')", False),
+        ("!document.querySelector('#a').textContent.includes('missing')", True),
+    ],
+)
+def test_browser_condition_boolean_precedence(expression: str, expected: bool) -> None:
+    page = _Page(1, "present")
+    if expected:
+        wait_for_browser_condition(page, expression, timeout=0)
+    else:
+        with pytest.raises(AssertionError, match="Timed out waiting"):
+            wait_for_browser_condition(page, expression, timeout=0)
