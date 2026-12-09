@@ -64,6 +64,10 @@ def test_ui_text_enables_nullable_warnings():
     assert _cs_source("QuestUiText.cs").startswith("#nullable enable\n")
 
 
+def test_workspace_state_enables_nullable_warnings():
+    assert _cs_source("QuestWorkspaceState.cs").startswith("#nullable enable\n")
+
+
 def test_tagless_anchor_enables_nullable_context():
     assert _cs_source("QuestTaglessAnchor.cs").startswith("#nullable enable\n")
 
