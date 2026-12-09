@@ -10,7 +10,9 @@ import runpy
 import statistics
 import time
 import warnings
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 
@@ -60,8 +62,10 @@ def main() -> None:
         raise RuntimeError("Unexpected rotational pattern source")
     namespace = dict(vars(scan_cleaning))
     exec(compile(source.replace(new, old).replace(preflight, position), scan_cleaning.__file__, "exec"), namespace)
-    funcs = {"baseline": namespace["propose_rotational_mesh"],
-             "candidate": scan_cleaning.propose_rotational_mesh}
+    funcs: dict[str, Callable[..., Any]] = {
+        "baseline": cast(Callable[..., Any], namespace["propose_rotational_mesh"]),
+        "candidate": scan_cleaning.propose_rotational_mesh,
+    }
     if args.lazy_screen or args.adaptive_screen:
         lazy = '''        if not nearby:
             nonlocal normals_safe
@@ -109,8 +113,10 @@ def main() -> None:
         namespace = dict(vars(scan_cleaning))
         exec(compile(candidate_source,
                      scan_cleaning.__file__, "exec"), namespace)
-        funcs = {"baseline": scan_cleaning.propose_rotational_mesh,
-                 "candidate": namespace["propose_rotational_mesh"]}
+        funcs = {
+            "baseline": scan_cleaning.propose_rotational_mesh,
+            "candidate": cast(Callable[..., Any], namespace["propose_rotational_mesh"]),
+        }
     if args.normal_cache_screen:
         normal = '''        normal = np.cross(expected[1] - expected[0], expected[2] - expected[0])
         normal /= np.linalg.norm(normal)'''
@@ -126,10 +132,12 @@ def main() -> None:
         candidate_source = source.replace(normal, cached).replace(position, "        normal_cache = {}\n" + position)
         namespace = dict(vars(scan_cleaning))
         exec(compile(candidate_source, scan_cleaning.__file__, "exec"), namespace)
-        funcs = {"baseline": scan_cleaning.propose_rotational_mesh,
-                 "candidate": namespace["propose_rotational_mesh"]}
+        funcs = {
+            "baseline": scan_cleaning.propose_rotational_mesh,
+            "candidate": cast(Callable[..., Any], namespace["propose_rotational_mesh"]),
+        }
     fixtures = runpy.run_path("tests/test_rotational_mesh_evidence.py")
-    cases = []
+    cases: list[tuple[np.ndarray, np.ndarray]] = []
     for missing in (None, 0, 1, 2, 3):
         cases.append(fixtures["mesh"](missing))
     for edge in range(3):
@@ -144,14 +152,18 @@ def main() -> None:
         if rng.integers(2):
             shuffled_faces = np.vstack((shuffled_faces, shuffled_faces[rng.integers(len(f))]))
         cases.append((noisy, shuffled_faces))
-    kwargs = {"axis_origin": [0, 0, 0], "axis_direction": [0, 0, 1], "tolerance": .01}
+    kwargs: dict[str, Any] = {"axis_origin": [0, 0, 0], "axis_direction": [0, 0, 1], "tolerance": .01}
 
-    def outcome(fn, v, f, strict):
+    def outcome(
+        fn: Callable[..., Any], v: np.ndarray, f: np.ndarray, strict: bool
+    ) -> tuple[str | tuple[str, str], list[tuple[str, str]]]:
         with warnings.catch_warnings(record=True) as caught, np.errstate(all="raise" if strict else "warn"):
             warnings.simplefilter("always")
             try:
                 result = fn(v, f, **kwargs)
-                value = json.dumps(result, sort_keys=True, default=lambda x: x.tolist())
+                value: str | tuple[str, str] = json.dumps(
+                    result, sort_keys=True, default=lambda x: x.tolist()
+                )
             except Exception as exc:
                 value = (type(exc).__name__, str(exc))
         return value, [(type(item.message).__name__, str(item.message)) for item in caught]
@@ -172,6 +184,8 @@ def main() -> None:
         import trimesh
 
         mesh = trimesh.load(args.fixture, file_type="ply", force="mesh", process=True)
+        if not isinstance(mesh, trimesh.Trimesh):
+            raise TypeError("Expected the fixture to load as one triangle mesh")
         vertices = np.asarray(mesh.vertices, dtype=np.float64)
         vertices = (vertices - (vertices.min(axis=0) + vertices.max(axis=0)) / 2) * (
             10.0 / np.ptp(vertices, axis=0).max()
@@ -183,17 +197,19 @@ def main() -> None:
         faces = faces[valid]
         faces = faces[np.linspace(0, len(faces) - 1, min(800, len(faces)), dtype=int)]
     elif args.dense:
-        vertices, faces = [], []
+        vertex_rows: list[np.ndarray] = []
+        face_rows: list[list[int]] = []
         tri = np.array([[2., .3, 0.], [2.001, .3, 0.], [2., .301, 0.]])
         for sector in range(4):
             a = sector * np.pi / 2
             rotation = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
-            offset = len(vertices)
-            vertices.extend(tri @ rotation.T)
-            faces.extend([[offset, offset + 1, offset + 2]] * 100)
-        vertices, faces = np.asarray(vertices), np.asarray(faces, dtype=np.int64)
+            offset = len(vertex_rows)
+            vertex_rows.extend(tri @ rotation.T)
+            face_rows.extend([[offset, offset + 1, offset + 2]] * 100)
+        vertices, faces = np.asarray(vertex_rows), np.asarray(face_rows, dtype=np.int64)
     else:
-        vertices, faces = [], []
+        vertex_rows = []
+        face_rows = []
         for z in np.arange(200) * .1:
             tri = np.array([[2., .3, z], [2.1, .4, z], [2., .4, z + .02]])
             for sector in range(4):
@@ -201,19 +217,21 @@ def main() -> None:
                     continue
                 a = sector * np.pi / 2
                 rotation = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
-                faces.append([len(vertices), len(vertices) + 1, len(vertices) + 2])
-                vertices.extend(tri @ rotation.T)
-        vertices, faces = np.asarray(vertices), np.asarray(faces, dtype=np.int64)
-    timings = {name: [] for name in funcs}
-    expected = None
+                face_rows.append([len(vertex_rows), len(vertex_rows) + 1, len(vertex_rows) + 2])
+                vertex_rows.extend(tri @ rotation.T)
+        vertices, faces = np.asarray(vertex_rows), np.asarray(face_rows, dtype=np.int64)
+    timings: dict[str, list[float]] = {name: [] for name in funcs}
+    expected: tuple[str | tuple[str, str], list[tuple[str, str]]] | None = None
     for i in range(5):
-        for name in (("baseline", "candidate") if i % 2 == 0 else ("candidate", "baseline")):
+        for backend_name in (("baseline", "candidate") if i % 2 == 0 else ("candidate", "baseline")):
             start = time.perf_counter()
-            value = outcome(funcs[name], vertices, faces, False)
-            timings[name].append((time.perf_counter() - start) * 1000)
+            value = outcome(funcs[backend_name], vertices, faces, False)
+            timings[backend_name].append((time.perf_counter() - start) * 1000)
             if expected is not None and value != expected:
                 raise AssertionError("Benchmark parity mismatch")
             expected = value
+    if expected is None or not isinstance(expected[0], str):
+        raise AssertionError("Benchmark did not produce a JSON result")
     result = json.loads(expected[0])
     if args.missing_sector and not result["added_triangles"]:
         raise AssertionError("Expected rotational repairs were not generated")
