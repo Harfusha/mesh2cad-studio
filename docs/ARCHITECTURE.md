@@ -40,9 +40,11 @@ SMART reconstruction constructs and exports the OpenCASCADE solid and reopens th
 
 Desktop and PCVR should present one project and reconstruction workflow through the shared Python API. The desktop client is the Tauri-hosted Studio; the PCVR client is Unity/C# and uses the same project, stage, candidate and workflow state, with VR capture and preview endpoints for device-specific operations. Keep rendering, input and spatial overlays native to each client. Keep stage names, readiness rules, candidate lineage and localized terminology coherent across the separate UI catalogs. This shares product behavior while fitting each device's interaction model.
 
-The shared stage endpoint reads the latest project stage event through a partial
-SQLite index. Project store schema v3 adds the index during the normal migration
-and retains the pre-upgrade database in the existing migration backup.
+The shared stage GET reads the latest project stage event through a partial
+SQLite index. A successful POST acknowledges the transition it committed, even
+if another client advances the shared stage before the response arrives. Project
+store schema v3 adds the index during the normal migration and retains the
+pre-upgrade database in the existing migration backup.
 
 Browser UI source is TypeScript. `tsconfig.build.json` compiles the app entry and viewer helpers into JavaScript assets under ignored `web/dist/`; browsers and WebViews execute that output. Keep authored logic in `.ts`/`.mts` and update generated asset references through the build contract.
 

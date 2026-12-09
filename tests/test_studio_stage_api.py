@@ -1,6 +1,14 @@
 from __future__ import annotations
 
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
 import pytest
+from fastapi.testclient import TestClient
+
+from scan2cad_recovery.store import Store
 
 pytestmark = pytest.mark.integration
 
@@ -114,3 +122,35 @@ def test_studio_stage_error_guards(fixture_client):
     stage = client.get(f"/api/v1/projects/{pid}/studio/stage").json()
     assert stage["stage"] == "scan"
     assert stage["stage_index"] == 0
+
+
+
+def test_studio_stage_post_reports_its_own_committed_transition(
+    fixture_client: tuple[TestClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = fixture_client
+    project = client.post("/api/v1/projects", json={"name": "Concurrent stage transitions"})
+    assert project.status_code == 201, project.text
+    project_id = project.json()["id"]
+    stage_path = f"/api/v1/projects/{project_id}/studio/stage"
+    original_transaction = Store.transaction
+
+    @contextmanager
+    def transaction_with_second_writer(store: Store) -> Iterator[sqlite3.Connection]:
+        with original_transaction(store) as connection:
+            yield connection
+        with original_transaction(store) as connection:
+            store.event(
+                connection,
+                project_id,
+                "STUDIO_STAGE_TRANSITION",
+                {"stage": "cad", "stage_index": 2, "source": "pcvr"},
+            )
+
+    monkeypatch.setattr(Store, "transaction", transaction_with_second_writer)
+    response = client.post(stage_path, json={"stage": "clean", "source": "desktop"})
+    assert response.status_code == 200, response.text
+    assert (response.json()["stage"], response.json()["source"]) == ("clean", "desktop")
+    latest = client.get(stage_path).json()
+    assert (latest["stage"], latest["source"]) == ("cad", "pcvr")

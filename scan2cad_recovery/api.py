@@ -94,6 +94,23 @@ if TYPE_CHECKING:
     from .smart_cad_engine import SmartGPUEngine
 
 
+class StudioPipelineStage(TypedDict):
+    index: int
+    name: str
+    title: str
+    description: str
+
+
+class StudioStageResponse(TypedDict):
+    project_id: str
+    stage: str
+    stage_index: int
+    source: str
+    active_tools: list[str]
+    updated_at: str
+    pipeline: list[StudioPipelineStage]
+
+
 class ReconstructionEngineOptions(TypedDict, total=False):
     checkpoint_store: ReconstructionCheckpointStore
     progress_callback: Callable[[dict[str, Any]], None]
@@ -5220,23 +5237,10 @@ def create_app(
             store.event(c, pid, "SCAN_CLEANING_REJECTED", {"workflow_id": workflow_id})
         return {"status": "DISMISSED", "workflow_id": workflow_id, "revision": revision}
 
-    @app.get(
-        "/api/v1/projects/{pid}/studio/stage",
-        dependencies=[Depends(auth)],
-        response_model=None,
-    )
-    def get_studio_stage(pid: str) -> dict[str, Any]:
-        with store.connect() as c:
-            proj = c.execute(
-                "SELECT id, name FROM projects WHERE id=?", (pid,)
-            ).fetchone()
-            if proj is None:
-                raise HTTPException(404, detail={"code": "PROJECT_NOT_FOUND"})
-            row = c.execute(
-                "SELECT payload, created_at FROM events WHERE project_id=? AND type='STUDIO_STAGE_TRANSITION' ORDER BY sequence DESC LIMIT 1",
-                (pid,),
-            ).fetchone()
-        pipeline = [
+    def studio_stage_response(
+        pid: str, stage: str, stage_index: int, source: str, updated_at: str
+    ) -> StudioStageResponse:
+        pipeline: list[StudioPipelineStage] = [
             {
                 "index": 0,
                 "name": "scan",
@@ -5273,6 +5277,32 @@ def create_app(
                 "export_cad",
             ],
         }
+        return {
+            "project_id": pid,
+            "stage": stage,
+            "stage_index": stage_index,
+            "source": source,
+            "active_tools": stage_tools.get(stage, stage_tools["scan"]),
+            "updated_at": updated_at,
+            "pipeline": pipeline,
+        }
+
+    @app.get(
+        "/api/v1/projects/{pid}/studio/stage",
+        dependencies=[Depends(auth)],
+        response_model=None,
+    )
+    def get_studio_stage(pid: str) -> StudioStageResponse:
+        with store.connect() as c:
+            proj = c.execute(
+                "SELECT id, name FROM projects WHERE id=?", (pid,)
+            ).fetchone()
+            if proj is None:
+                raise HTTPException(404, detail={"code": "PROJECT_NOT_FOUND"})
+            row = c.execute(
+                "SELECT payload, created_at FROM events WHERE project_id=? AND type='STUDIO_STAGE_TRANSITION' ORDER BY sequence DESC LIMIT 1",
+                (pid,),
+            ).fetchone()
         if row is not None:
             data = json.loads(row["payload"])
             stage = data.get("stage", "scan")
@@ -5285,22 +5315,14 @@ def create_app(
             source = "initial"
             updated_at = utc()
 
-        return {
-            "project_id": pid,
-            "stage": stage,
-            "stage_index": stage_index,
-            "source": source,
-            "active_tools": stage_tools.get(stage, stage_tools["scan"]),
-            "updated_at": updated_at,
-            "pipeline": pipeline,
-        }
+        return studio_stage_response(pid, stage, stage_index, source, updated_at)
 
     @app.post(
         "/api/v1/projects/{pid}/studio/stage",
         dependencies=[Depends(auth)],
         response_model=None,
     )
-    def set_studio_stage(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    def set_studio_stage(pid: str, body: dict[str, object]) -> StudioStageResponse:
         if not isinstance(body, dict):
             raise HTTPException(422, detail={"code": "INVALID_STAGE_PAYLOAD"})
         stage_name = body.get("stage", "scan")
@@ -5329,9 +5351,9 @@ def create_app(
             if proj is None:
                 raise HTTPException(404, detail={"code": "PROJECT_NOT_FOUND"})
             payload = {"stage": stage, "stage_index": stage_index, "source": source}
-            store.event(c, pid, "STUDIO_STAGE_TRANSITION", payload)
+            updated_at = store.event(c, pid, "STUDIO_STAGE_TRANSITION", payload)
 
-        return get_studio_stage(pid)
+        return studio_stage_response(pid, stage, stage_index, source, updated_at)
 
     @app.post(
         "/api/v1/projects/{pid}/clean",

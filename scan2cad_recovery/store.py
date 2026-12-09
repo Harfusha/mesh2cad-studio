@@ -102,11 +102,13 @@ class Store:
         project_id: str,
         kind: str,
         detail: dict[str, Any],
-    ) -> None:
+    ) -> str:
+        created_at = utc()
         c.execute(
             "INSERT INTO events(project_id,type,payload,created_at) VALUES(?,?,?,?)",
-            (project_id, kind, json.dumps(detail, sort_keys=True), utc()),
+            (project_id, kind, json.dumps(detail, sort_keys=True), created_at),
         )
+        return created_at
 
     def row(
         self, c: sqlite3.Connection, table: str, id: str, project_id: str
