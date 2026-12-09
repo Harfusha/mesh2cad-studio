@@ -123,16 +123,10 @@ namespace Scan2CAD
         private IEnumerator PostStageToBackend(StudioStage stage, StudioStage previousStage, int generation)
         {
             if (captureBridge == null || string.IsNullOrEmpty(captureBridge.ProjectId)) yield break;
+            string? stageName = QuestGuidedWorkflow.StageApiName((int)stage);
+            if (stageName == null) yield break;
             pendingStageWrites++;
             string requestedProject = captureBridge.ProjectId;
-            string stageName = stage switch
-            {
-                StudioStage.Scan => "scan",
-                StudioStage.Clean => "clean",
-                StudioStage.Cad => "cad",
-                StudioStage.InspectExport => "inspect_export",
-                _ => "scan"
-            };
             string json = "{\"stage\":\"" + stageName + "\",\"stage_index\":" + (int)stage + ",\"source\":\"pcvr\"}";
             string url = captureBridge.LoopbackBackend.TrimEnd('/') + "/api/v1/projects/" +
                          UnityWebRequest.EscapeURL(requestedProject) + "/studio/stage";
@@ -190,10 +184,13 @@ namespace Scan2CAD
 
                     StudioStageSnapshot snapshot = JsonUtility.FromJson<StudioStageSnapshot>(req.downloadHandler.text);
                     if (snapshot == null || snapshot.project_id != requestedProject ||
-                        !TryParseStage(snapshot, out StudioStage stage) || stage == currentStage)
+                        !QuestGuidedWorkflow.IsSavedApiStage(snapshot.stage, snapshot.stage_index, snapshot.source))
                     {
                         continue;
                     }
+
+                    StudioStage stage = (StudioStage)snapshot.stage_index;
+                    if (stage == currentStage) continue;
 
                     if (StageBlockedReason(stage) != null)
                     {
@@ -213,26 +210,13 @@ namespace Scan2CAD
             }
         }
 
-        private static bool TryParseStage(StudioStageSnapshot snapshot, out StudioStage stage)
-        {
-            stage = (StudioStage)snapshot.stage_index;
-            string expectedName = stage switch
-            {
-                StudioStage.Scan => "scan",
-                StudioStage.Clean => "clean",
-                StudioStage.Cad => "cad",
-                StudioStage.InspectExport => "inspect_export",
-                _ => null
-            };
-            return expectedName != null && snapshot.stage == expectedName;
-        }
-
         [Serializable]
         private sealed class StudioStageSnapshot
         {
             public string project_id;
             public string stage;
             public int stage_index;
+            public string source;
         }
     }
 }

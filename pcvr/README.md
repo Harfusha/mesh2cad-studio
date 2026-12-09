@@ -170,8 +170,9 @@ candidate must exist before a stage becomes available. Visiting a stage does not
 complete its work.
 
 When desktop Studio and PCVR use the same project and local backend, stage
-selection is shared. Each client reads remote stage changes within about two
-seconds; this shares workflow position, not every native control or capability.
+selection is shared. Each client checks for saved changes about every two
+seconds. If no shared stage has been saved, the client keeps the step it chose
+when opening the project.
 
 Adaptive workflow controls use the project-scoped REST routes. Pause and cancel
 are graceful requests that settle after the active pipeline reaches a checkpoint;

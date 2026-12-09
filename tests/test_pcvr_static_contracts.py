@@ -726,12 +726,13 @@ def test_studio_stage_vocabulary_matches_api_desktop_and_pcvr() -> None:
     api = (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
     desktop = (ROOT / "web" / "app" / "studio-stage-sync.mts").read_text(encoding="utf-8")
     orchestrator = _cs_source("QuestStudioOrchestrator.cs")
+    guidance = _cs_source("QuestGuidedWorkflow.cs")
     expected = [("Scan", "scan"), ("Clean", "clean"), ("Cad", "cad"), ("InspectExport", "inspect_export")]
 
     api_match = re.search(r"valid_stages\s*=\s*\(([^)]*)\)", api)
     desktop_match = re.search(r"const stages\s*=\s*\[([^\]]*)\]\s*as const", desktop)
     enum_match = re.search(r"public enum StudioStage\s*\{([^}]*)\}", orchestrator)
-    stage_map_match = re.search(r"string stageName = stage switch\s*\{([^}]*)\}", orchestrator)
+    stage_map_match = re.search(r"StageApiName\(int stage\) => stage switch\s*\{([^}]*)\}", guidance)
     assert api_match is not None
     assert desktop_match is not None
     assert enum_match is not None
@@ -743,14 +744,17 @@ def test_studio_stage_vocabulary_matches_api_desktop_and_pcvr() -> None:
         (name, int(index))
         for name, index in re.findall(r"^\s*(\w+)\s*=\s*(\d+)", enum_match.group(1), re.MULTILINE)
     ]
-    pcvr_stages = re.findall(
-        r'StudioStage\.(\w+)\s*=>\s*"([^"\n]+)"', stage_map_match.group(1)
-    )
+    pcvr_stages = [
+        (int(index), name)
+        for index, name in re.findall(r'(\d+)\s*=>\s*"([^"\n]+)"', stage_map_match.group(1))
+    ]
     expected_names = [name for _, name in expected]
     assert api_stages == expected_names
     assert desktop_stages == expected_names
     assert pcvr_indices == [(name, index) for index, (name, _) in enumerate(expected)]
-    assert pcvr_stages == expected
+    assert pcvr_stages == list(enumerate(expected_names))
+    assert "QuestGuidedWorkflow.StageApiName((int)stage)" in orchestrator
+    assert "QuestGuidedWorkflow.IsSavedApiStage(snapshot.stage, snapshot.stage_index, snapshot.source)" in orchestrator
 
 
 def test_pending_stage_write_blocks_overlapping_pcvr_stage_changes() -> None:

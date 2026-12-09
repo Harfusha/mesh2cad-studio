@@ -26,6 +26,19 @@ namespace Scan2CAD.PCVR
         {
             0 => "add_scans", 1 => "prepare", 2 => "build", 3 => "review", _ => "add_scans"
         };
+
+        public static string? StageApiName(int stage) => stage switch
+        {
+            0 => "scan",
+            1 => "clean",
+            2 => "cad",
+            3 => "inspect_export",
+            _ => null
+        };
+
+        public static bool IsSavedApiStage(string? name, int stage, string? source) =>
+            source != "initial" && name != null && name == StageApiName(stage);
+
         public static string? BlockedReason(
             int requestedStage, int currentStage, QuestWorkflowReadiness state, bool stageWritePending = false)
         {

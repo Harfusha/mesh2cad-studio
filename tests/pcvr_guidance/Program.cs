@@ -31,6 +31,12 @@ for (int stage = 0; stage < 4; stage++)
 }
 Check(QuestGuidedWorkflow.Previous(0) == 0, "Back at first step stays at first step");
 Check(QuestGuidedWorkflow.Next(3) == 3, "Next at final step stays at final step");
+Check(!QuestGuidedWorkflow.IsSavedApiStage("scan", 0, "initial"), "A project with no shared stage keeps its locally restored step");
+Check(QuestGuidedWorkflow.IsSavedApiStage("scan", 0, "desktop"), "An explicit desktop change to Add scans is applied");
+Check(QuestGuidedWorkflow.IsSavedApiStage("inspect_export", 3, "pcvr"), "Saved Review stages can be restored");
+Check(!QuestGuidedWorkflow.IsSavedApiStage("cad", 1, "desktop"), "A stage name must match its index");
+Check(!QuestGuidedWorkflow.IsSavedApiStage("scan", 4, "desktop"), "An out-of-range index cannot be applied");
+Check(!QuestGuidedWorkflow.IsSavedApiStage(null, 0, "desktop"), "A missing stage name cannot be applied");
 Check(QuestGuidedWorkflow.BlockedReason(1, 0, State(project: false)) == "project_first", "Preparation needs a project");
 Check(QuestGuidedWorkflow.BlockedReason(1, 0, State(source: false)) == "select_source", "Preparation needs a source");
 Check(QuestGuidedWorkflow.BlockedReason(1, 0, State(scale: false)) == null, "Unscaled scans can enter Prepare");
