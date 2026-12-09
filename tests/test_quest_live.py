@@ -4,8 +4,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 from starlette.websockets import WebSocketDisconnect
 
@@ -15,13 +18,14 @@ from scan2cad_recovery.quest_capture import CaptureError
 pytestmark = pytest.mark.integration
 
 AUTH = {"Authorization": "Bearer " + "T" * 48}
+FixtureClient = tuple[TestClient, Path]
 
 
-def pose(x=0.0, z=0.0):
+def pose(x: float = 0.0, z: float = 0.0) -> list[float]:
     return [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, z, 0, 0, 0, 1]
 
 
-def project(client):
+def project(client: TestClient) -> tuple[str, str]:
     pid = client.post("/api/v1/projects", json={"name": "Quest realtime"}).json()["id"]
     scan = client.post(
         f"/api/v1/projects/{pid}/upload?expected_revision=0&filename=scan.ply",
@@ -31,7 +35,7 @@ def project(client):
     return pid, scan.json()["asset_id"]
 
 
-def start(asset, revision=1):
+def start(asset: str, revision: int = 1) -> dict[str, Any]:
     return {
         "type": "start", "expected_revision": revision,
         "scan_asset_id": asset, "motion_mode": "MANUAL_KEYFRAME",
@@ -39,7 +43,7 @@ def start(asset, revision=1):
     }
 
 
-def pair(index=0):
+def pair(index: int = 0) -> dict[str, Any]:
     ts = 1_800_000_000_000_000 + index * 100_000
     frames = []
     for eye, x in (("left", 0.0), ("right", 0.06)):
@@ -61,7 +65,9 @@ def pair(index=0):
     return {"type": "pair", "frames": frames}
 
 
-def test_live_capture_returns_feedback_and_finalizes_without_cad_mutation(fixture_client):
+def test_live_capture_returns_feedback_and_finalizes_without_cad_mutation(
+    fixture_client: FixtureClient,
+) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -94,7 +100,9 @@ def test_live_capture_returns_feedback_and_finalizes_without_cad_mutation(fixtur
     assert len(client.get(f"/api/v1/projects/{pid}/assets").json()) == 1
 
 
-def test_live_capture_applies_and_can_remove_region_without_restarting(fixture_client):
+def test_live_capture_applies_and_can_remove_region_without_restarting(
+    fixture_client: FixtureClient,
+) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -113,7 +121,7 @@ def test_live_capture_applies_and_can_remove_region_without_restarting(fixture_c
         assert ws.receive_json()["pair_count"] == 1
 
 
-def test_live_capture_incremental_flush_and_revision(fixture_client):
+def test_live_capture_incremental_flush_and_revision(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -134,7 +142,7 @@ def test_live_capture_incremental_flush_and_revision(fixture_client):
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 3
 
 
-def test_live_capture_fails_closed_on_digest_and_timing(fixture_client):
+def test_live_capture_fails_closed_on_digest_and_timing(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -157,7 +165,9 @@ def test_live_capture_fails_closed_on_digest_and_timing(fixture_client):
         assert error["code"] == "QUEST_STEREO_NOT_SYNCHRONIZED"
 
 
-def test_live_capture_websocket_rejects_unauthenticated_session(fixture_client):
+def test_live_capture_websocket_rejects_unauthenticated_session(
+    fixture_client: FixtureClient,
+) -> None:
     client, _ = fixture_client
     pid, _ = project(client)
     with pytest.raises(WebSocketDisconnect):
@@ -168,7 +178,7 @@ def test_live_capture_websocket_rejects_unauthenticated_session(fixture_client):
             ws.receive_json()
 
 
-def test_live_capture_prevents_wrong_project_revision(fixture_client):
+def test_live_capture_prevents_wrong_project_revision(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -179,7 +189,7 @@ def test_live_capture_prevents_wrong_project_revision(fixture_client):
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
 
-def test_quest_source_overlay_reuses_verified_scan_preview(fixture_client):
+def test_quest_source_overlay_reuses_verified_scan_preview(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     url = f"/api/v1/projects/{pid}/quest/source-preview?asset_id={aid}&max_points=120"
@@ -211,7 +221,7 @@ def test_quest_source_overlay_reuses_verified_scan_preview(fixture_client):
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
 
 
-def test_static_live_mode_refuses_target_motion(fixture_client):
+def test_static_live_mode_refuses_target_motion(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -237,7 +247,7 @@ def test_static_live_mode_refuses_target_motion(fixture_client):
     assert len(captures[0]["payload"]["camera_frames"]) == 2
 
 
-def test_live_moving_mode_requires_real_marker_configuration(fixture_client):
+def test_live_moving_mode_requires_real_marker_configuration(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -248,7 +258,7 @@ def test_live_moving_mode_requires_real_marker_configuration(fixture_client):
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
 
-def test_live_disconnect_commits_validated_pending_keyframes(fixture_client):
+def test_live_disconnect_commits_validated_pending_keyframes(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -269,7 +279,9 @@ def test_live_disconnect_commits_validated_pending_keyframes(fixture_client):
     assert captured[0]["status"] == "REVIEW_REQUIRED"
 
 
-def test_live_capture_rejects_replayed_stereo_frame_but_keeps_prior_evidence(fixture_client):
+def test_live_capture_rejects_replayed_stereo_frame_but_keeps_prior_evidence(
+    fixture_client: FixtureClient,
+) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -292,7 +304,9 @@ def test_live_capture_rejects_replayed_stereo_frame_but_keeps_prior_evidence(fix
     assert len(captures[0]["payload"]["camera_frames"]) == 2
 
 
-def test_live_capture_rejects_partial_eye_replay_with_new_other_eye(fixture_client):
+def test_live_capture_rejects_partial_eye_replay_with_new_other_eye(
+    fixture_client: FixtureClient,
+) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -314,7 +328,9 @@ def test_live_capture_rejects_partial_eye_replay_with_new_other_eye(fixture_clie
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
 
 
-def test_live_suspect_camera_rig_does_not_emit_stereo_geometry(fixture_client):
+def test_live_suspect_camera_rig_does_not_emit_stereo_geometry(
+    fixture_client: FixtureClient,
+) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -340,7 +356,8 @@ def test_live_suspect_camera_rig_does_not_emit_stereo_geometry(fixture_client):
 
 
 def test_live_session_fuses_review_points_across_incremental_photo_batches(
-        fixture_client, monkeypatch):
+    fixture_client: FixtureClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The final review cloud includes all accepted keyframes, not last six."""
     import scan2cad_recovery.quest_live as live
 
@@ -357,7 +374,12 @@ def test_live_session_fuses_review_points_across_incremental_photo_batches(
     )
     assert calibration.status_code == 200, calibration.text
 
-    def observed_sparse(left, right, _left_image, _right_image):
+    def observed_sparse(
+        left: dict[str, Any],
+        right: dict[str, Any],
+        _left_image: bytes,
+        _right_image: bytes,
+    ) -> dict[str, Any]:
         i = (left["timestamp_us"] - 1_800_000_000_000_000) // 100_000
         flat = [float(coord) for point in range(10)
                 for coord in (i * 30 + point * 3, 0., 0.)]
@@ -406,7 +428,7 @@ def test_live_session_fuses_review_points_across_incremental_photo_batches(
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 4
 
 
-def test_valid_start_accepts_in_hand_modes():
+def test_valid_start_accepts_in_hand_modes() -> None:
     from scan2cad_recovery.quest_live import _valid_start
     asset = "asset-0123456789abcdef01234567"
     for mode in ("BARE_HAND_KEYFRAME", "FIDUCIAL_PUCK", "CONTROLLER_ANCHOR"):
@@ -420,7 +442,7 @@ def test_valid_start_accepts_in_hand_modes():
         assert m == mode
 
 
-def test_live_capture_rejects_motion_blur(fixture_client):
+def test_live_capture_rejects_motion_blur(fixture_client: FixtureClient) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -438,7 +460,9 @@ def test_live_capture_rejects_motion_blur(fixture_client):
         assert feedback["reason"] == "MOTION_BLUR_DETECTED"
 
 
-def test_adaptive_finish_previews_and_creates_a_supplement_without_touching_source(fixture_client, monkeypatch):
+def test_adaptive_finish_previews_and_creates_a_supplement_without_touching_source(
+    fixture_client: FixtureClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import numpy as np
 
     from scan2cad_recovery import quest_live as live
@@ -464,7 +488,7 @@ def test_adaptive_finish_previews_and_creates_a_supplement_without_touching_sour
     one_angle = border[:60].copy()
     one_angle[:, 2] = scan[:, 2].max() + 4
 
-    def stereo(left, *_):
+    def stereo(left: dict[str, Any], *_args: Any) -> dict[str, Any]:
         samples = points + one_angle.ravel().tolist() if left["camera_to_stage"][0][3] > .2 else points
         return {
             "status": "EXPERIMENTAL_STEREO_POINTS", "coordinate_frame": "UNITY_OBJECT_LOCAL_MM",
@@ -532,7 +556,9 @@ def test_adaptive_finish_previews_and_creates_a_supplement_without_touching_sour
     assert proposal.json()["status"] == "REVIEW_REQUIRED"
 
 
-def test_markerless_capture_uses_calibrated_source_and_saves_only_tracked_frames(fixture_client, monkeypatch):
+def test_markerless_capture_uses_calibrated_source_and_saves_only_tracked_frames(
+    fixture_client: FixtureClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import numpy as np
 
     pytest.importorskip("cv2")
@@ -563,7 +589,7 @@ def test_markerless_capture_uses_calibrated_source_and_saves_only_tracked_frames
     offset = np.array([.01, -.02, .03])
     observations = iter((points, None, points @ rotation.T + offset))
 
-    def stereo(*args, stage_features=False):
+    def stereo(*args: Any, stage_features: bool = False) -> dict[str, Any]:
         assert stage_features
         cloud = next(observations)
         if cloud is None:
@@ -596,13 +622,19 @@ def test_markerless_capture_uses_calibrated_source_and_saves_only_tracked_frames
     assert np.asarray(result["camera_frames"][-1]["object_to_stage"]) == pytest.approx(expected, abs=1e-8)
 
 
-def test_pose_only_packets_update_rotation_without_saving_camera_frames(fixture_client, monkeypatch):
+def test_pose_only_packets_update_rotation_without_saving_camera_frames(
+    fixture_client: FixtureClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import quest_live as live
 
     client, _ = fixture_client
     pid, aid = project(client)
 
-    def track(frames, blobs, marker):
+    def track(
+        frames: list[dict[str, Any]],
+        blobs: dict[str, bytes],
+        marker: dict[str, Any],
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         return frames, {"status": "STEREO_MARKER_TRACKED_REVIEW", "object_to_stage": pose(.1, -.2)}
 
     monkeypatch.setattr(live, "track_stereo_marker", track)
@@ -622,7 +654,9 @@ def test_pose_only_packets_update_rotation_without_saving_camera_frames(fixture_
         assert finish["workflow_id"] is None and finish["revision"] == 1
 
 
-def test_handheld_fit_keeps_reference_offset_and_rejects_lost_tag(fixture_client, monkeypatch):
+def test_handheld_fit_keeps_reference_offset_and_rejects_lost_tag(
+    fixture_client: FixtureClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import numpy as np
 
     from scan2cad_recovery import quest_live as live
@@ -634,7 +668,11 @@ def test_handheld_fit_keeps_reference_offset_and_rejects_lost_tag(fixture_client
     turned_tag = np.array([[0, 0, 1, 0.2], [0, 1, 0, 0], [-1, 0, 0, 0.3], [0, 0, 0, 1]])
     detections = iter((None, first_tag, turned_tag, None))
 
-    def track(frames, blobs, marker):
+    def track(
+        frames: list[dict[str, Any]],
+        blobs: dict[str, bytes],
+        marker: dict[str, Any],
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         detection = next(detections)
         if detection is None:
             return frames, {"status": "TRACKING_LOST"}
@@ -679,7 +717,9 @@ def test_handheld_fit_keeps_reference_offset_and_rejects_lost_tag(fixture_client
     )
 
 
-def test_live_capture_hybrid_tracking_fallback(fixture_client, monkeypatch):
+def test_live_capture_hybrid_tracking_fallback(
+    fixture_client: FixtureClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, _ = fixture_client
     pid, aid = project(client)
 
@@ -695,7 +735,9 @@ def test_live_capture_hybrid_tracking_fallback(fixture_client, monkeypatch):
     from scan2cad_recovery import quest_live as live
     call_count = 0
 
-    def mock_track(p, blobs, m):
+    def mock_track(
+        p: list[dict[str, Any]], blobs: dict[str, bytes], m: dict[str, Any]
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         nonlocal call_count
         call_count += 1
         if call_count == 1:
