@@ -278,8 +278,14 @@ def wait_for_browser_condition(
             return bool(locator.count() > 0)
         if ".naturalWidth" in source:
             expected_width = int(capture(r"(?:===|>=|>)\s*(\d+)", group=1))
+            operator = capture(r"(===|>=|>)\s*\d+")
             try:
-                return bool(locator.evaluate("el => el.naturalWidth") == expected_width)
+                actual_width = locator.evaluate("el => el.naturalWidth")
+                if operator == ">=":
+                    return bool(actual_width >= expected_width)
+                if operator == ">":
+                    return bool(actual_width > expected_width)
+                return bool(actual_width == expected_width)
             except Exception:
                 return False
         if ".width > 0" in source:
@@ -339,4 +345,3 @@ def wait_for_browser_condition(
                     observed = f"<{type(error).__name__}: {error}>"
             raise AssertionError(f"Timed out waiting for browser condition: {expression}; observed={observed[:500]}")
         page.wait_for_timeout(100)
-
