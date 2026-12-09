@@ -88,6 +88,9 @@ namespace Scan2CAD.PCVR
             return "/api/v1/workflows/" + Uri.EscapeDataString(workflowId) + "/" + action;
         }
 
+        public static string DesktopStudioPath(string projectId) => "/studio/" +
+            (string.IsNullOrEmpty(projectId) ? "" : "?project_id=" + Uri.EscapeDataString(projectId));
+
         public static string JobStatusKey(string? status) => status switch
         {
             "RUNNING" => "job_running", "PAUSED" => "job_paused", "PAUSE_REQUESTED" => "job_pausing",

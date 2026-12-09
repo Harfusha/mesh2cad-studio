@@ -275,6 +275,15 @@ def test_adaptive_workflow_controls_use_project_scoped_routes():
     )
 
 
+def test_desktop_studio_handoff_uses_the_selected_project():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    handoff = workspace.split("public void OpenFullStudioOnDesktop()", 1)[1].split(
+        "public void ResetView()", 1
+    )[0]
+    assert "QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId)" in handoff
+    assert 'Application.OpenURL(root + QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId))' in handoff
+
+
 def test_unity_manifest_and_generated_scene_path_are_consistent():
     manifest = json.loads(
         (ROOT / "pcvr" / "Packages" / "manifest.json").read_text("utf-8")

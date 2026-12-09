@@ -559,7 +559,7 @@ const projectLists=createProjectListController({
  isProjectFeedbackCurrent:projectFeedbackController.isCurrentGeneration,projectErrorMessage
 });
 const {renderProjectChoices,refreshProjectLibrary}=projectLists;
-if($('projects-overview'))void refreshProjectLibrary();
+const projectLibraryReady=$('projects-overview')?refreshProjectLibrary():Promise.resolve();
 window.addEventListener('scan2cad:projects-view',()=>void refreshProjectLibrary());
 $('projects-overview-search')?.addEventListener('input',()=>renderProjectsOverview(state.projects));
 $('projects-overview-clear')?.addEventListener('click',()=>{
@@ -680,6 +680,8 @@ const openProject=createProjectOpener({
  applyProjectSnapshot,translate:(key,values)=>t(key,values),projectErrorMessage,
  studioView:()=>document.body.dataset['studioView'],report
 });
+const projectHandoffId=new URLSearchParams(location.search).get('project_id');
+if(projectHandoffId)void projectLibraryReady.then(()=>openProject(projectHandoffId,{enterWorkspace:true}));
 if($('wizard-project-select'))$('wizard-project-select').onchange=()=>openProject($('wizard-project-select').value);
 if($('wizard-model-select'))$('wizard-model-select').onchange=()=>{
  savedProjectGeneration++;candidateSelectionGeneration++;resetCandidatePreview();$('wizard-open-model').disabled=!$('wizard-model-select').value;

@@ -137,8 +137,9 @@ The native project picker reads local Scan2CAD projects. Manual IDs are optional
 
 Preselection requires all three real values and a current revision. The project
 picker handles selection and revision refresh without those variables. **Open on
-PC** opens the same local Studio in the Windows browser; Meta Link Desktop can
-show that window in the headset.
+PC** opens the same local Studio in the Windows browser and carries the active
+project ID so Studio reopens that project; no session token is put in the URL.
+Meta Link Desktop can show that window in the headset.
 
 ## Guided interface and language
 

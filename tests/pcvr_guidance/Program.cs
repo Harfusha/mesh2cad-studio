@@ -85,6 +85,9 @@ Check(QuestGuidedWorkflow.WorkflowActionPath("project/1", "wf/1", "ADAPTIVE_RECO
     "/api/v1/projects/project%2F1/workflows/wf%2F1/cancel", "Adaptive cancel is project-scoped");
 Check(QuestGuidedWorkflow.WorkflowActionPath("project/1", "wf/1", "REVERSE_ENGINEERING", "cancel") ==
     "/api/v1/workflows/wf%2F1/cancel", "Ordinary workflow lifecycle keeps generic route");
+Check(QuestGuidedWorkflow.DesktopStudioPath("") == "/studio/", "Desktop handoff opens Studio without an active project");
+Check(QuestGuidedWorkflow.DesktopStudioPath("project/1") == "/studio/?project_id=project%2F1",
+    "Desktop handoff preserves the active project and escapes its identifier");
 bool adaptiveActionRejected = false;
 try { QuestGuidedWorkflow.WorkflowActionPath("project", "wf", "DESIGN_AROUND", "delete", true); }
 catch (ArgumentException) { adaptiveActionRejected = true; }
