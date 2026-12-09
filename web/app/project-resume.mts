@@ -8,6 +8,8 @@ export interface ProjectResumeSnapshot {
 }
 
 interface ResumeGroup { key: string; count: number; target: string }
+export type AdaptiveWorkflowAction = "pause" | "resume" | "cancel";
+interface AdaptiveWorkflowControl { workflowId: string; actions: AdaptiveWorkflowAction[] }
 interface ProjectResumeDependencies {
   document: Document;
   panel(): HTMLElement | null;
@@ -16,6 +18,7 @@ interface ProjectResumeDependencies {
   setSavedSnapshot(snapshot: unknown): void;
   currentProjectId(): string | undefined;
   hasWorkspaceContent(): boolean;
+  controlWorkflow(projectId: string, workflowId: string, action: AdaptiveWorkflowAction): void;
   pendingAlignments(workflows: readonly unknown[]): number;
   pendingEdits(workflows: readonly unknown[]): number;
   bindText(target: Element, render: () => string): void;
@@ -24,6 +27,41 @@ interface ProjectResumeDependencies {
   sourcesToggle(): HTMLElement | null;
   savedProjects(): HTMLDetailsElement | null;
   target(id: string): HTMLElement | null;
+}
+
+const ADAPTIVE_ACTION_KEYS: Record<AdaptiveWorkflowAction, string> = {
+  pause: "home.adaptiveWorkflowPause",
+  resume: "home.adaptiveWorkflowResume",
+  cancel: "home.adaptiveWorkflowCancel",
+};
+
+function adaptiveWorkflowControls(workflows: readonly unknown[]): AdaptiveWorkflowControl[] {
+  const controls: AdaptiveWorkflowControl[] = [];
+  for (const value of workflows) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    const workflow = value as Record<string, unknown>;
+    const payload = typeof workflow["payload"] === "object" && workflow["payload"] !== null
+      && !Array.isArray(workflow["payload"]) ? workflow["payload"] as Record<string, unknown> : null;
+    if (workflow["type"] !== "ADAPTIVE_RECONSTRUCTION"
+      && payload?.["mode"] !== "ADAPTIVE_RECONSTRUCTION") continue;
+    const workflowId = workflow["id"];
+    if (typeof workflowId !== "string" || workflowId.length === 0) continue;
+    let actions: AdaptiveWorkflowAction[];
+    switch (workflow["status"]) {
+      case "RUNNING": actions = ["pause", "cancel"]; break;
+      case "QUEUED":
+      case "PAUSE_REQUESTED":
+      case "PAUSED":
+      case "INTERRUPTED":
+      case "WAITING_FOR_INPUT":
+      case "REVIEW_REQUIRED": actions = ["cancel"]; break;
+      default: actions = [];
+    }
+    if (workflow["status"] === "PAUSED" || workflow["status"] === "INTERRUPTED")
+      actions.unshift("resume");
+    if (actions.length > 0) controls.push({ workflowId, actions });
+  }
+  return controls;
 }
 
 export function parseProjectResumeSnapshot(value: unknown): ProjectResumeSnapshot | null {
@@ -61,7 +99,7 @@ export function createProjectResumeRenderer(deps: ProjectResumeDependencies) {
       ? (value as Record<string, unknown>)["projectId"] : undefined;
     const projectId = typeof projectIdValue === "string" ? projectIdValue : undefined;
     const current = projectId !== undefined && projectId === deps.currentProjectId();
-    panel.hidden = !current || deps.hasWorkspaceContent();
+    panel.hidden = !current;
     if (!current) {
       actions.replaceChildren();
       delete actions.dataset["signature"];
@@ -73,6 +111,8 @@ export function createProjectResumeRenderer(deps: ProjectResumeDependencies) {
       delete actions.dataset["signature"];
       return;
     }
+    const adaptiveControls = adaptiveWorkflowControls(snapshot.workflows);
+    panel.hidden = deps.hasWorkspaceContent() && adaptiveControls.length === 0;
     const groups: ResumeGroup[] = [
       { key: "home.resumeQuestions", count: snapshot.questions.filter(question => question.status === "PENDING").length, target: "wizard-saved-questions" },
       { key: "home.resumeAlignments", count: deps.pendingAlignments(snapshot.workflows), target: "wizard-multiscan-select" },
@@ -80,8 +120,8 @@ export function createProjectResumeRenderer(deps: ProjectResumeDependencies) {
       { key: "home.resumeModels", count: snapshot.candidates.length, target: "wizard-model-select" },
       { key: "home.resumeScans", count: snapshot.assets.length, target: "wizard-scan-select" },
     ].filter(group => group.count > 0);
-    panel.hidden ||= groups.length === 0;
-    const signature = JSON.stringify([snapshot.projectId, groups]);
+    panel.hidden ||= groups.length === 0 && adaptiveControls.length === 0;
+    const signature = JSON.stringify([snapshot.projectId, groups, adaptiveControls]);
     if (actions.dataset["signature"] === signature) return;
     actions.dataset["signature"] = signature;
     actions.replaceChildren();
@@ -102,6 +142,18 @@ export function createProjectResumeRenderer(deps: ProjectResumeDependencies) {
         focus?.focus({ preventScroll: true });
       };
       actions.append(button);
+    }
+    for (const [index, control] of adaptiveControls.entries()) {
+      for (const action of control.actions) {
+        const button = deps.document.createElement("button");
+        button.type = "button";
+        button.className = "quiet-button";
+        button.dataset["adaptiveWorkflowId"] = control.workflowId;
+        button.dataset["workflowAction"] = action;
+        deps.bindText(button, () => deps.translate(ADAPTIVE_ACTION_KEYS[action], { number: index + 1 }));
+        button.onclick = () => deps.controlWorkflow(snapshot.projectId, control.workflowId, action);
+        actions.append(button);
+      }
     }
   };
 }

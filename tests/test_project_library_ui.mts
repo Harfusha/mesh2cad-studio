@@ -255,6 +255,7 @@ function fixture(): Fixture {
     setSavedSnapshot: snapshot => { context.savedResumeSnapshot = snapshot; },
     currentProjectId: () => context.state.project?.id,
     hasWorkspaceContent: () => Boolean(context.state.asset || context.state.candidate),
+    controlWorkflow: () => {},
     pendingAlignments: () => 0,
     pendingEdits: () => 0,
     bindText: (target, render) => context.bindText(target as unknown as MockNode, render),
@@ -500,6 +501,7 @@ test("project resume renders grouped counts and opens the saved-work destination
     setSavedSnapshot: value => { stored = value; },
     currentProjectId: () => "active",
     hasWorkspaceContent: () => workspaceContent,
+    controlWorkflow: () => {},
     pendingAlignments: () => 1,
     pendingEdits: () => 2,
     bindText: (target, draw) => { (target as unknown as OverviewElement).text = draw(); },
@@ -535,6 +537,51 @@ test("project resume renders grouped counts and opens the saved-work destination
   workspaceContent = true;
   render(snapshot);
   assert.equal(panel.hidden, true);
+});
+
+test("project resume exposes lifecycle controls for active adaptive workflows", () => {
+  const panel = new OverviewElement("section");
+  const actions = new OverviewElement("div");
+  const document = { createElement: (tag: string) => new OverviewElement(tag) } as unknown as Document;
+  const snapshot = parseProjectResumeSnapshot({
+    projectId: "active", assets: [], candidates: [], questions: [],
+    workflows: [
+      { id: "mode-running", type: "DESIGN_AROUND", status: "RUNNING", payload: { mode: "ADAPTIVE_RECONSTRUCTION" } },
+      { id: "paused", type: "ADAPTIVE_RECONSTRUCTION", status: "PAUSED", payload: {} },
+      { id: "stopping", type: "ADAPTIVE_RECONSTRUCTION", status: "CANCEL_REQUESTED", payload: {} },
+      { id: "ordinary", type: "SMART_GPU_RECONSTRUCTION", status: "RUNNING", payload: {} },
+      { id: "complete", type: "ADAPTIVE_RECONSTRUCTION", status: "COMPLETED", payload: {} },
+    ],
+  });
+  assert.ok(snapshot);
+  const controls: Array<[string, string, string]> = [];
+  const render = createProjectResumeRenderer({
+    document,
+    panel: () => panel as unknown as HTMLElement,
+    actions: () => actions as unknown as HTMLElement,
+    savedSnapshot: () => snapshot,
+    setSavedSnapshot: () => {},
+    currentProjectId: () => "active",
+    hasWorkspaceContent: () => true,
+    controlWorkflow: (projectId, workflowId, action) => controls.push([projectId, workflowId, action]),
+    pendingAlignments: () => 0,
+    pendingEdits: () => 0,
+    bindText: (target, draw) => { (target as unknown as OverviewElement).text = draw(); },
+    translate: (key, values) => `${key}:${String(values?.["number"] ?? "")}`,
+    editorWorkspace: () => null,
+    sourcesToggle: () => null,
+    savedProjects: () => null,
+    target: () => null,
+  });
+
+  render();
+  assert.equal(panel.hidden, false);
+  assert.deepEqual(actions.children.map(button => [button.dataset["adaptiveWorkflowId"], button.dataset["workflowAction"]]), [
+    ["mode-running", "pause"], ["mode-running", "cancel"], ["paused", "resume"], ["paused", "cancel"],
+  ]);
+  assert.equal(actions.children[0]?.text, "home.adaptiveWorkflowPause:1");
+  actions.children[0]?.onclick?.();
+  assert.deepEqual(controls, [["active", "mode-running", "pause"]]);
 });
 
 test("project-list API parsing rejects malformed items at the trust boundary", () => {

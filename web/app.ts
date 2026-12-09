@@ -107,7 +107,7 @@ import { createProjectOverviewRenderer } from './app/project-overview.mjs';
 import { createProjectChoiceLabeler } from './app/project-choice.mjs';
 import { createProjectFeedbackController } from './app/project-feedback.mjs';
 import { createProjectActionSynchronizer } from './app/project-actions.mjs';
-import { createProjectResumeRenderer } from './app/project-resume.mjs';
+import { createProjectResumeRenderer, type AdaptiveWorkflowAction } from './app/project-resume.mjs';
 import { cleaningHistoryOptions, createCleaningHistoryRefreshAction, createSavedItemsRefresher, createSavedItemsRenderer } from './app/saved-items.mjs';
 import { createSavedSurfaceQuestionRenderer } from './app/saved-questions.mjs';
 import { createCandidateListController } from './app/candidate-list.mjs';
@@ -230,6 +230,7 @@ const renderProjectResume=createProjectResumeRenderer({
  document,panel:()=>$('wizard-resume'),actions:()=>$('wizard-resume-actions'),
   savedSnapshot:()=>savedResumeSnapshot,setSavedSnapshot:(snapshot:unknown)=>{savedResumeSnapshot=snapshot;},
  currentProjectId:()=>state.project?.id,hasWorkspaceContent:()=>Boolean(state.asset||state.candidate||state.reconstructionJob),
+ controlWorkflow:(projectId,workflowId,action)=>controlAdaptiveWorkflow(projectId,workflowId,action),
  pendingAlignments:workflows=>listPendingMultiscanReviews(workflows).length,
  pendingEdits:workflows=>cleaningHistoryOptions(workflows,(key)=>t(key),getIntlLocale()).length,
  bindText,translate:(key,values)=>t(key,values),
@@ -534,6 +535,15 @@ const run=createRunErrorReporting({
  friendlyErrorMessage:error=>errorCopy.friendlyErrorMessage(error),
  fallbackMessage:()=>t('workflow.failure')
 });
+function controlAdaptiveWorkflow(projectId:string,workflowId:string,action:AdaptiveWorkflowAction):void{
+ const generation=projectSelectionGeneration;
+ const isCurrent=()=>projectSelectionGeneration===generation&&state.project?.id===projectId;
+ void run(async()=>{
+  if(!isCurrent())return;
+  await api(`/projects/${encodeURIComponent(projectId)}/workflows/${encodeURIComponent(workflowId)}/${action}`,'POST');
+  if(isCurrent())await refreshCurrentSavedItems();
+ });
+}
 const renderProjectsOverview=createProjectOverviewRenderer({
  document,list:()=>$('projects-overview-list'),status:()=>$('projects-overview-status'),
  search:()=>$('projects-overview-search'),clearButton:()=>$('projects-overview-clear'),onboarding:()=>$('projects-onboarding'),
