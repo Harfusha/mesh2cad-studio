@@ -23,7 +23,7 @@ def _cs_source(name: str) -> str:
     return (UNITY / name).read_text(encoding="utf-8")
 
 
-def test_quest_localization_catalog_has_two_nonempty_translations_per_key():
+def test_quest_localization_catalog_has_two_nonempty_translations_per_key() -> None:
     source = _cs_source("QuestUiText.cs")
     catalog = source.split(
         "private static readonly Dictionary<string, string[]> Catalog = new Dictionary<string, string[]>",
@@ -43,7 +43,7 @@ def test_quest_localization_catalog_has_two_nonempty_translations_per_key():
     assert all(english.strip() and czech.strip() for _, english, czech in entries)
 
 
-def test_guidance_harness_enforces_nullable_and_analyzers():
+def test_guidance_harness_enforces_nullable_and_analyzers() -> None:
     project_path = ROOT / "tests" / "pcvr_guidance" / "GuidanceChecks.csproj"
     project = project_path.read_text(encoding="utf-8")
     assert "<Nullable>enable</Nullable>" in project
@@ -53,23 +53,23 @@ def test_guidance_harness_enforces_nullable_and_analyzers():
     assert 'QuestAlignmentControls.cs" Link="QuestAlignmentControls.cs"' in project
 
 
-def test_calibration_settings_enables_nullable_context():
+def test_calibration_settings_enables_nullable_context() -> None:
     assert _cs_source("QuestCalibrationSettings.cs").startswith("#nullable enable\n")
 
 
-def test_guided_workflow_enables_nullable_warnings():
+def test_guided_workflow_enables_nullable_warnings() -> None:
     assert _cs_source("QuestGuidedWorkflow.cs").startswith("#nullable enable\n")
 
 
-def test_ui_text_enables_nullable_warnings():
+def test_ui_text_enables_nullable_warnings() -> None:
     assert _cs_source("QuestUiText.cs").startswith("#nullable enable\n")
 
 
-def test_workspace_state_enables_nullable_warnings():
+def test_workspace_state_enables_nullable_warnings() -> None:
     assert _cs_source("QuestWorkspaceState.cs").startswith("#nullable enable\n")
 
 
-def test_alignment_controls_annotate_optional_unity_references():
+def test_alignment_controls_annotate_optional_unity_references() -> None:
     source = _cs_source("QuestAlignmentControls.cs")
     assert source.startswith("#nullable enable\n")
     assert "private Transform? alignedObject = null;" in source
@@ -77,11 +77,11 @@ def test_alignment_controls_annotate_optional_unity_references():
     assert "internal Transform? Head => head;" in source
 
 
-def test_tagless_anchor_enables_nullable_context():
+def test_tagless_anchor_enables_nullable_context() -> None:
     assert _cs_source("QuestTaglessAnchor.cs").startswith("#nullable enable\n")
 
 
-def test_meta_xr_humanoid_dependencies_enable_unity_animation_module():
+def test_meta_xr_humanoid_dependencies_enable_unity_animation_module() -> None:
     manifest_path = ROOT / "pcvr" / "Packages" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
@@ -89,7 +89,7 @@ def test_meta_xr_humanoid_dependencies_enable_unity_animation_module():
         assert manifest["dependencies"].get(f"com.unity.modules.{module}") == "1.0.0"
 
 
-def test_manual_region_brush_requires_calibrated_source_frame():
+def test_manual_region_brush_requires_calibrated_source_frame() -> None:
     overlay = _cs_source("QuestSourceScanOverlay.cs")
     bridge = _cs_source("QuestCaptureBridge.cs")
     assert "data.frame_id != \"SCAN_CALIBRATED\"" in overlay
@@ -103,7 +103,7 @@ def test_manual_region_brush_requires_calibrated_source_frame():
     assert 'body.get("coordinate_frame_id") != "SCAN_CALIBRATED"' in api
 
 
-def test_pcvr_inspection_uses_real_distance_comparison_without_certifying_it():
+def test_pcvr_inspection_uses_real_distance_comparison_without_certifying_it() -> None:
     hud = _cs_source("QuestCaptureHud.cs")
     heatmap = _cs_source("QuestHeatmapViewer.cs")
     assert "ShowHeatmap()" in hud
@@ -114,13 +114,13 @@ def test_pcvr_inspection_uses_real_distance_comparison_without_certifying_it():
     assert '"pcvr_ready": True' in api
 
 
-def test_pcvr_explains_immutable_calibration_reimport_requirement():
+def test_pcvr_explains_immutable_calibration_reimport_requirement() -> None:
     bridge = _cs_source("QuestCaptureBridge.cs")
     assert "CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED" in bridge
     assert "reimport it as a new source to recalibrate" in bridge
 
 
-def test_analysis_review_consent_is_bound_to_source_selection_generation():
+def test_analysis_review_consent_is_bound_to_source_selection_generation() -> None:
     bridge = _cs_source("QuestCaptureBridge.cs")
     assert "pendingAnalysisSelectionGeneration" in bridge
     assert "selectionGeneration != requestedGeneration" in bridge
@@ -128,7 +128,7 @@ def test_analysis_review_consent_is_bound_to_source_selection_generation():
     assert "selectionGeneration++" in bridge
 
 
-def test_pcvr_initial_calibration_uses_two_picked_source_coordinates():
+def test_pcvr_initial_calibration_uses_two_picked_source_coordinates() -> None:
     workspace = _cs_source("QuestVrWorkspace.cs")
     viewport = _cs_source("QuestVrModelViewport.cs")
     caliper = _cs_source("QuestVirtualCaliper.cs")
@@ -194,7 +194,7 @@ def _balanced_csharp(source: str) -> None:
     assert not stack, f"Unclosed C# delimiters: {stack}"
 
 
-def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
+def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces() -> None:
     files = sorted((ROOT / "pcvr" / "Assets").rglob("*.cs"))
     assert len(files) >= 12, "Required Unity modules missing"
     for path in files:
@@ -228,7 +228,9 @@ def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
         ("orchestrator", "QuestStudioOrchestrator.cs"),
     ],
 )
-def test_scene_builder_assigns_only_existing_serialized_fields(component, file):
+def test_scene_builder_assigns_only_existing_serialized_fields(
+    component: str, file: str
+) -> None:
     source = BUILDER.read_text(encoding="utf-8")
     fields = re.findall(
         r"Assign\(\s*" + re.escape(component) + r'\s*,\s*"([a-zA-Z_]\w*)"',
@@ -243,7 +245,7 @@ def test_scene_builder_assigns_only_existing_serialized_fields(component, file):
         ), f"{component}.{field} missing in {file}"
 
 
-def test_runtime_actions_are_bound_to_existing_methods():
+def test_runtime_actions_are_bound_to_existing_methods() -> None:
     source = _cs_source("QuestCaptureHud.cs")
     callbacks = re.findall(r"\b(workspace|capture)\?\.([A-Z]\w+)\s*\(", source)
     assert len(callbacks) >= 15
@@ -254,7 +256,7 @@ def test_runtime_actions_are_bound_to_existing_methods():
         )
 
 
-def test_workspace_has_independent_inspection_and_capture_transforms():
+def test_workspace_has_independent_inspection_and_capture_transforms() -> None:
     viewport = _cs_source("QuestVrModelViewport.cs")
     workspace = _cs_source("QuestVrWorkspace.cs")
     bridge = _cs_source("QuestCaptureBridge.cs")
@@ -269,7 +271,7 @@ def test_workspace_has_independent_inspection_and_capture_transforms():
     assert "lastCapturedRightTimestampUs" in bridge
 
 
-def test_adaptive_workflow_controls_use_project_scoped_routes():
+def test_adaptive_workflow_controls_use_project_scoped_routes() -> None:
     workspace = _cs_source("QuestVrWorkspace.cs")
     assert "public bool adaptive;" in workspace
     assert re.search(
@@ -284,7 +286,7 @@ def test_adaptive_workflow_controls_use_project_scoped_routes():
     )
 
 
-def test_desktop_studio_handoff_uses_the_selected_project():
+def test_desktop_studio_handoff_uses_the_selected_project() -> None:
     workspace = _cs_source("QuestVrWorkspace.cs")
     handoff = workspace.split("public void OpenFullStudioOnDesktop()", 1)[1].split(
         "public void ResetView()", 1
@@ -293,7 +295,7 @@ def test_desktop_studio_handoff_uses_the_selected_project():
     assert 'Application.OpenURL(root + QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId))' in handoff
 
 
-def test_unity_manifest_and_generated_scene_path_are_consistent():
+def test_unity_manifest_and_generated_scene_path_are_consistent() -> None:
     manifest = json.loads(
         (ROOT / "pcvr" / "Packages" / "manifest.json").read_text("utf-8")
     )
@@ -311,7 +313,7 @@ def test_unity_manifest_and_generated_scene_path_are_consistent():
     assert "PassthroughCameraAccess.CameraPositionType.Right" in builder
 
 
-def test_pcvr_preflight_names_each_missing_scene_component():
+def test_pcvr_preflight_names_each_missing_scene_component() -> None:
     build = _cs_source("Editor/QuestPcvrBuild.cs")
 
     assert 'missing.Add("OVRManager")' in build
@@ -325,7 +327,7 @@ def test_pcvr_preflight_names_each_missing_scene_component():
     assert 'string.Join(", ", missing)' in build
 
 
-def test_two_cameras_are_snapshotted_before_jpeg_encoding():
+def test_two_cameras_are_snapshotted_before_jpeg_encoding() -> None:
     bridge = _cs_source("QuestCaptureBridge.cs")
     left = bridge.index("var leftSnapshot = leftPixels.ToArray();")
     right = bridge.index("var rightSnapshot = rightPixels.ToArray();")
@@ -339,7 +341,7 @@ def test_two_cameras_are_snapshotted_before_jpeg_encoding():
     )
 
 
-def test_overlay_discards_stale_asynchronous_project_results():
+def test_overlay_discards_stale_asynchronous_project_results() -> None:
     overlay = _cs_source("QuestSourceScanOverlay.cs")
     assert "requestGeneration++" in overlay
     assert "generation != requestGeneration" in overlay
@@ -347,14 +349,14 @@ def test_overlay_discards_stale_asynchronous_project_results():
     assert "ClearOverlay();" in overlay
 
 
-def test_live_server_checks_replayed_camera_timestamps():
+def test_live_server_checks_replayed_camera_timestamps() -> None:
     server = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
     assert 'last_accepted_timestamp_us: dict[str, int] = {"left": 0, "right": 0}' in server
     assert "QUEST_STEREO_FRAME_REPLAYED" in server
     assert 'last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]' in server
 
 
-def test_live_revision_recovery_and_rig_diagnostic_guards():
+def test_live_revision_recovery_and_rig_diagnostic_guards() -> None:
     workspace = _cs_source("QuestVrWorkspace.cs")
     stream = _cs_source("QuestRealtimeStreamer.cs")
     bridge = _cs_source("QuestCaptureBridge.cs")
@@ -369,7 +371,7 @@ def test_live_revision_recovery_and_rig_diagnostic_guards():
     assert "panel.SetActive(!hidden && !compact)" in hud
 
 
-def test_rig_quality_is_advisory_and_untrusted_points_are_gated():
+def test_rig_quality_is_advisory_and_untrusted_points_are_gated() -> None:
     server = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
     assert '"geometry_verified": False' in server
     assert "def _stereo_rig_quality(" in server
@@ -377,7 +379,7 @@ def test_rig_quality_is_advisory_and_untrusted_points_are_gated():
     assert '"reason": "CAMERA_RIG_SUSPECT"' in server
 
 
-def test_rotating_target_overlay_does_not_freeze_on_last_tracked_pose():
+def test_rotating_target_overlay_does_not_freeze_on_last_tracked_pose() -> None:
     stream = _cs_source("QuestRealtimeStreamer.cs")
     assert 'response.tracking?.status is "STEREO_MARKER_TRACKED_REVIEW"' in stream
     assert '"STEREO_FEATURES_TRACKED_REVIEW" or "STEREO_FEATURES_PREVIEW_ONLY"' in stream
@@ -390,7 +392,7 @@ def test_rotating_target_overlay_does_not_freeze_on_last_tracked_pose():
     assert "track_object_features = trackFeatures" in stream
 
 
-def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
+def test_passthrough_hud_defaults_to_compact_and_expands_on_demand() -> None:
     hud = _cs_source("QuestCaptureHud.cs")
     builder = BUILDER.read_text(encoding="utf-8")
     assert "private bool startCompact = true;" in hud
@@ -404,7 +406,7 @@ def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
     assert 'new GameObject("Cockpit panel"' not in builder
 
 
-def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
+def test_exactly_one_capture_controller_input_owner_and_offline_save_button() -> None:
     alignment = _cs_source("QuestAlignmentControls.cs")
     hud = _cs_source("QuestCaptureHud.cs")
     builder = BUILDER.read_text(encoding="utf-8")
@@ -422,7 +424,7 @@ def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
     assert "if (capture != null && capture.FrameCount > 0) UploadOffline();" in action
 
 
-def test_compact_hud_exposes_offline_pair_count_and_upload_state():
+def test_compact_hud_exposes_offline_pair_count_and_upload_state() -> None:
     hud = _cs_source("QuestCaptureHud.cs")
     assert "capture.FrameCount / 2" in hud
     assert "capture.IsOfflineUploading" in hud
@@ -431,7 +433,7 @@ def test_compact_hud_exposes_offline_pair_count_and_upload_state():
     assert "public void UploadOffline()" in hud
 
 
-def test_evidence_point_budgets_agree_across_server_unity_and_immutable_ply():
+def test_evidence_point_budgets_agree_across_server_unity_and_immutable_ply() -> None:
     backend = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
     fusion = (ROOT / "scan2cad_recovery" / "quest_fusion.py").read_text(
         encoding="utf-8"
@@ -449,7 +451,7 @@ def test_evidence_point_budgets_agree_across_server_unity_and_immutable_ply():
     assert "fusion.add(preview[" in backend
 
 
-def test_native_model_preview_rejects_untrusted_or_missing_geometry_arrays():
+def test_native_model_preview_rejects_untrusted_or_missing_geometry_arrays() -> None:
     workspace = _cs_source("QuestVrWorkspace.cs")
     assert "preview.xyz_vertices != null && preview.xyz_points != null" in workspace
     assert "preview.triangle_indices != null" in workspace
@@ -459,7 +461,7 @@ def test_native_model_preview_rejects_untrusted_or_missing_geometry_arrays():
     assert "preview.point_count * 3 == preview.xyz_points.Length" in workspace
 
 
-def test_headless_pcvr_builder_has_nonblocking_unity_and_windows_build_gates():
+def test_headless_pcvr_builder_has_nonblocking_unity_and_windows_build_gates() -> None:
     builder = BUILDER.read_text(encoding="utf-8")
     script = (ROOT / "scripts" / "build_pcvr_windows.ps1").read_text(encoding="utf-8")
     build = (UNITY / "Editor" / "QuestPcvrBuild.cs").read_text(encoding="utf-8")
@@ -476,7 +478,7 @@ def test_headless_pcvr_builder_has_nonblocking_unity_and_windows_build_gates():
     assert "SCAN2CAD_SESSION_TOKEN" in script
 
 
-def test_offline_capture_keeps_queued_images_until_import_is_confirmed():
+def test_offline_capture_keeps_queued_images_until_import_is_confirmed() -> None:
     bridge = _cs_source("QuestCaptureBridge.cs")
     assert "Choose a project and calibrated source before capturing" in bridge
     assert 'response.status != "REVIEW_REQUIRED"' in bridge
@@ -488,7 +490,7 @@ def test_offline_capture_keeps_queued_images_until_import_is_confirmed():
     assert bridge.index("images.Clear();", success) > success
 
 
-def test_realtime_preview_voxel_index_respects_display_memory_budget():
+def test_realtime_preview_voxel_index_respects_display_memory_budget() -> None:
     streamer = _cs_source("QuestRealtimeStreamer.cs")
     assert "i < values.Length && points.Count < maxDisplayedPoints" in streamer
     assert "Mathf.FloorToInt(p.x / 0.002f)" in streamer
@@ -498,7 +500,7 @@ def test_realtime_preview_voxel_index_respects_display_memory_budget():
     assert "occupiedCells.Clear();" in streamer
 
 
-def test_workspace_catalog_rejects_malformed_or_cross_project_json():
+def test_workspace_catalog_rejects_malformed_or_cross_project_json() -> None:
     workspace = _cs_source("QuestVrWorkspace.cs")
     assert "catch (ArgumentException) { }" in workspace
     assert "parsed.project_id == bridge.ProjectId" in workspace
@@ -508,7 +510,7 @@ def test_workspace_catalog_rejects_malformed_or_cross_project_json():
     assert "runningCatalog = false;" in workspace
 
 
-def test_tracked_object_cannot_reappear_by_mode_toggle_without_new_marker_lock():
+def test_tracked_object_cannot_reappear_by_mode_toggle_without_new_marker_lock() -> None:
     workspace = _cs_source("QuestVrWorkspace.cs")
     stream = _cs_source("QuestRealtimeStreamer.cs")
     assert "realtime.IsTrackingSuspended" in workspace
@@ -516,7 +518,7 @@ def test_tracked_object_cannot_reappear_by_mode_toggle_without_new_marker_lock()
     assert "overlaySuspendedByTracker = true;" in stream
 
 
-def test_physical_capture_freezes_manual_alignment_before_saving_frames():
+def test_physical_capture_freezes_manual_alignment_before_saving_frames() -> None:
     alignment = _cs_source("QuestAlignmentControls.cs")
     workspace = _cs_source("QuestVrWorkspace.cs")
     bridge = _cs_source("QuestCaptureBridge.cs")
@@ -531,7 +533,7 @@ def test_physical_capture_freezes_manual_alignment_before_saving_frames():
     assert stream.index("!bridge.LockPhysicalPlacement()") < stream.index("new ClientWebSocket()")
 
 
-def test_optical_calibration_and_auto_snap_static_contracts():
+def test_optical_calibration_and_auto_snap_static_contracts() -> None:
     align = _cs_source("QuestAlignmentControls.cs")
     assert "SnapRotationToNearest" in align
     assert "DropToTablePlane" in align
@@ -551,7 +553,7 @@ def test_optical_calibration_and_auto_snap_static_contracts():
     assert "o.color = hasColor > 0.01 ? v.color : _Color;" in shader
 
 
-def test_quest_in_hand_capture_component_contract():
+def test_quest_in_hand_capture_component_contract() -> None:
     inhand = _cs_source("QuestInHandCapture.cs")
     assert "public enum InHandMode" in inhand
     assert "BareHandKeyframe" in inhand
@@ -568,7 +570,7 @@ def test_quest_in_hand_capture_component_contract():
     assert "BARE_HAND_KEYFRAME" in streamer
 
 
-def test_quest_direct_modeler_and_passthrough_contracts():
+def test_quest_direct_modeler_and_passthrough_contracts() -> None:
     modeler = _cs_source("QuestDirectModeler.cs")
     assert "class QuestDirectModeler" in modeler
     assert "snapStepMm" in modeler
@@ -588,7 +590,7 @@ def test_quest_direct_modeler_and_passthrough_contracts():
     assert "SnapToSurfaceRay" in anchor
 
 
-def test_quest_wrist_menu_and_virtual_caliper_contracts():
+def test_quest_wrist_menu_and_virtual_caliper_contracts() -> None:
     menu = _cs_source("QuestWristMenu.cs")
     assert "class QuestWristMenu" in menu
     assert "enum StudioMode" not in menu
@@ -618,7 +620,7 @@ def test_quest_wrist_menu_and_virtual_caliper_contracts():
     assert "TriggerExport(string format, string candidateId)" in bridge
 
 
-def test_virtual_caliper_only_reformats_label_when_its_state_changes():
+def test_virtual_caliper_only_reformats_label_when_its_state_changes() -> None:
     caliper = _cs_source("QuestVirtualCaliper.cs")
     updater = caliper.split("public void UpdateMeasurement()", 1)[1].split(
         "public void SubmitCalibrationMeasurement()", 1
@@ -628,7 +630,7 @@ def test_virtual_caliper_only_reformats_label_when_its_state_changes():
     assert updater.count("measurementText.text =") == 1
 
 
-def test_quest_crop_box_and_point_brush_contracts():
+def test_quest_crop_box_and_point_brush_contracts() -> None:
     assert not (ROOT / "pcvr/Assets/Scan2CAD/Quest3DCropBox.cs").exists()
     for path in (
         ROOT / "pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs",
@@ -652,7 +654,7 @@ def test_quest_crop_box_and_point_brush_contracts():
     assert "visibleIndices" in overlay
 
 
-def test_quest_heatmap_viewer_and_shader_contracts():
+def test_quest_heatmap_viewer_and_shader_contracts() -> None:
     heatmap = _cs_source("QuestHeatmapViewer.cs")
     assert "class QuestHeatmapViewer" in heatmap
     assert "toleranceMm" in heatmap
@@ -668,7 +670,7 @@ def test_quest_heatmap_viewer_and_shader_contracts():
     assert "MeshTopology.Points" in viewport
 
 
-def test_quest_heatmap_uses_candidate_bound_unsigned_ply_points():
+def test_quest_heatmap_uses_candidate_bound_unsigned_ply_points() -> None:
     heatmap = _cs_source("QuestHeatmapViewer.cs")
     viewport = _cs_source("QuestVrModelViewport.cs")
     assert "metrology/heatmap.ply" in heatmap
@@ -688,7 +690,7 @@ def test_quest_heatmap_uses_candidate_bound_unsigned_ply_points():
     assert '"pcvr_ready": True' in (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
 
 
-def test_quest_undo_manager_and_feature_lines_contracts():
+def test_quest_undo_manager_and_feature_lines_contracts() -> None:
     undo = _cs_source("QuestUndoManager.cs")
     assert "class QuestUndoManager" in undo
     assert "maxUndoSteps" in undo
@@ -705,7 +707,7 @@ def test_quest_undo_manager_and_feature_lines_contracts():
     assert "ClearLines" in lines
 
 
-def test_quest_studio_orchestrator_and_stepper_ribbon_contracts():
+def test_quest_studio_orchestrator_and_stepper_ribbon_contracts() -> None:
     orch = _cs_source("QuestStudioOrchestrator.cs")
     assert "class QuestStudioOrchestrator" in orch
     assert "enum StudioStage" in orch
@@ -746,7 +748,7 @@ def test_quest_studio_orchestrator_and_stepper_ribbon_contracts():
     assert "% 4" not in orch
 
 
-def test_passthrough_empty_and_black_frames_show_link_setup_advice():
+def test_passthrough_empty_and_black_frames_show_link_setup_advice() -> None:
     bridge = _cs_source("QuestCaptureBridge.cs")
     hud = _cs_source("QuestCaptureHud.cs")
 
@@ -764,13 +766,13 @@ def test_passthrough_empty_and_black_frames_show_link_setup_advice():
     assert "Meta Quest Link PC" in _cs_source("QuestUiText.cs")
 
 
-def test_quest_capture_hud_serialized_fields_are_unique():
+def test_quest_capture_hud_serialized_fields_are_unique() -> None:
     hud = _cs_source("QuestCaptureHud.cs")
     assert hud.count("private QuestCalibrationSettings calibrationSettings;") == 1
     assert hud.count("private QuestJigCalibrationGuide jigGuide;") == 1
 
 
-def test_quest_wrist_menu_routes_operations_through_the_guided_hud():
+def test_quest_wrist_menu_routes_operations_through_the_guided_hud() -> None:
     wrist = _cs_source("QuestWristMenu.cs")
     assert "using Scan2CAD.PCVR;" in wrist
     assert "hud.RunWristAction()" in wrist
@@ -781,7 +783,7 @@ def test_quest_wrist_menu_routes_operations_through_the_guided_hud():
     assert "AvailableFamilies" not in wrist
 
 
-def test_scan2cad_adapters_import_pcvr_namespace():
+def test_scan2cad_adapters_import_pcvr_namespace() -> None:
     for file in (
         "QuestVirtualCaliper.cs",
         "QuestDirectModeler.cs",
@@ -797,7 +799,7 @@ def test_scan2cad_adapters_import_pcvr_namespace():
     )
 
 
-def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
+def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata() -> None:
     build = _cs_source("Editor/QuestPcvrBuild.cs")
     scene_builder = _cs_source("Editor/QuestPcvrSceneBuilder.cs")
     script = (ROOT / "scripts" / "build_pcvr_windows.ps1").read_text(encoding="utf-8")
@@ -835,7 +837,7 @@ def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
     assert "using UnityEngine.XR.Management;" in build
 
 
-def test_tauri_pcvr_launch_clears_unselected_project_environment():
+def test_tauri_pcvr_launch_clears_unselected_project_environment() -> None:
     source = (ROOT / "src-tauri/src/main.rs").read_text(encoding="utf-8")
     assert "fn configure_pcvr_environment" in source
     environment = source.split("fn configure_pcvr_environment", 1)[1].split("\n}", 1)[0]
@@ -847,7 +849,7 @@ def test_tauri_pcvr_launch_clears_unselected_project_environment():
         assert f'.env_remove("{name}")' in environment
 
 
-def test_tauri_and_unity_share_project_asset_revision_handoff():
+def test_tauri_and_unity_share_project_asset_revision_handoff() -> None:
     tauri = (ROOT / "src-tauri/src/main.rs").read_text(encoding="utf-8")
     environment = tauri.split("fn configure_pcvr_environment", 1)[1].split("\n}", 1)[0]
     bootstrap = _cs_source("QuestSessionBootstrap.cs")
@@ -878,7 +880,7 @@ def test_tauri_and_unity_share_project_asset_revision_handoff():
     assert "pcvr_environment_sets_the_validated_project_handoff" in tauri
 
 
-def test_pcvr_session_pairing_never_starts_the_camera_stream():
+def test_pcvr_session_pairing_never_starts_the_camera_stream() -> None:
     bootstrap = (ROOT / "pcvr/Assets/Scan2CAD/QuestSessionBootstrap.cs").read_text(encoding="utf-8")
     assert "#nullable enable" in bootstrap
     assert "bridge.ConfigureConnection(token)" in bootstrap
