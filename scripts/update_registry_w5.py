@@ -6,6 +6,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 json_path = root / "docs" / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.json"
+MD_OUT = root / "docs" / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.md"
 data = json.loads(json_path.read_text(encoding="utf-8"))
 
 poc_path = root / "reports" / "w5_research_pocs.json"
@@ -68,7 +69,6 @@ json_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", enco
 print("Updated JSON registry successfully with Wave W5.")
 
 # Re-generate markdown summary
-from build_audit_registry import MD_OUT
 
 resolved_r = sum(1 for r in data.get("delta_backlog_r", []) if r.get("status") == "RESOLVED")
 feasible_c = sum(1 for c in data.get("innovative_c", []) if c.get("verdict") == "FEASIBLE")

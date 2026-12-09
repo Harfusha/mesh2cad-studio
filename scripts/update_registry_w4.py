@@ -6,6 +6,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 json_path = root / "docs" / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.json"
+MD_OUT = root / "docs" / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.md"
 data = json.loads(json_path.read_text(encoding="utf-8"))
 
 w4_findings = {
@@ -76,7 +77,6 @@ json_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", enco
 print("Updated JSON registry successfully.")
 
 # Re-generate markdown summary
-from build_audit_registry import MD_OUT
 
 md_lines = [
     "# Scan2Cad Studio — Registr auditních nálezů a požadavků",
