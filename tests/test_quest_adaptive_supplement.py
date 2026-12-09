@@ -9,13 +9,13 @@ from scan2cad_recovery.quest_adaptive_supplement import AdaptiveSupplement
 pytestmark = pytest.mark.unit
 
 
-def _view(x, z):
+def _view(x: float, z: float) -> dict[str, np.ndarray]:
     camera = np.eye(4)
     camera[:3, 3] = [x, 0, z]
     return {"camera_to_stage": camera, "object_to_stage": np.eye(4)}
 
 
-def test_supplement_requires_independent_views_and_connected_observations():
+def test_supplement_requires_independent_views_and_connected_observations() -> None:
     y = np.arange(-12, 13, 3)
     source = np.asarray([[x, t, 0] for x in range(-24, 1, 3) for t in y])
     extension = np.asarray([[x, t, 0] for x in range(3, 19, 3) for t in y])
@@ -38,7 +38,7 @@ def test_supplement_requires_independent_views_and_connected_observations():
     assert session.next_view()["coverage_verified"] is False
 
 
-def test_coverage_overlay_distinguishes_single_view_and_open_edges_from_supported_points():
+def test_coverage_overlay_distinguishes_single_view_and_open_edges_from_supported_points() -> None:
     source = np.asarray([[x, y, 0] for x in range(-24, 1, 3) for y in range(-12, 13, 3)])
     additions = np.asarray([[x, y, 0] for x in range(3, 10, 3) for y in range(-12, 13, 3)])
     edges = np.asarray([[0, -6, 0], [-24, -6, 0]])
@@ -62,7 +62,7 @@ def test_coverage_overlay_distinguishes_single_view_and_open_edges_from_supporte
     assert len(session.confirmed_points()) >= 30
 
 
-def test_supplement_corroborates_a_surface_across_voxel_boundaries():
+def test_supplement_corroborates_a_surface_across_voxel_boundaries() -> None:
     source = np.asarray([[x, y, 0] for x in range(-24, 1, 3) for y in range(-12, 13, 3)])
     part = np.asarray([[x - .3, y, 0] for x in range(6, 13, 3) for y in range(-12, 13, 3)])
     session = AdaptiveSupplement(source)
