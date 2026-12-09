@@ -16,8 +16,14 @@ SCRIPT = ROOT / "scripts" / "build_pcvr_windows.ps1"
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 
 
+def _powershell_executable() -> str:
+    if POWERSHELL is None:
+        pytest.skip("Windows PowerShell is unavailable")
+    return POWERSHELL
+
+
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
-def test_hash_cmdlet_is_loaded_when_module_autoload_is_disabled(tmp_path):
+def test_hash_cmdlet_is_loaded_when_module_autoload_is_disabled(tmp_path: Path) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     import_line = next(line for line in source.splitlines() if line.startswith('Import-Module "$PSHOME\\Modules\\Microsoft.PowerShell.Utility'))
     runner = tmp_path / "load-utility-module.ps1"
@@ -28,7 +34,7 @@ def test_hash_cmdlet_is_loaded_when_module_autoload_is_disabled(tmp_path):
         encoding="utf-8",
     )
     result = subprocess.run(
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        [_powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
         capture_output=True,
         text=True,
         timeout=15,
@@ -48,7 +54,9 @@ def test_hash_cmdlet_is_loaded_when_module_autoload_is_disabled(tmp_path):
         ("hang", "timed out", "KILLED=4242"),
     ],
 )
-def test_unity_method_waits_and_fails_closed(tmp_path, mode, expected, killed):
+def test_unity_method_waits_and_fails_closed(
+    tmp_path: Path, mode: str, expected: str, killed: str
+) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Write-UnityLogTail {")
     end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
@@ -127,7 +135,7 @@ $logArgument = $script:FakeArguments[[Array]::IndexOf($script:FakeArguments, '-l
         path.write_text(path.name, encoding="utf-8")
     runner.write_text(function_source + "\n" + harness, encoding="utf-8")
     result = subprocess.run(
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        [_powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
         capture_output=True,
         text=True,
         timeout=15,
@@ -152,7 +160,9 @@ $logArgument = $script:FakeArguments[[Array]::IndexOf($script:FakeArguments, '-l
 
 
 @pytest.mark.skipif(os.name != "nt" or POWERSHELL is None, reason="Windows PowerShell is unavailable")
-def test_process_start_retains_native_exit_codes_in_windows_powershell_51(tmp_path):
+def test_process_start_retains_native_exit_codes_in_windows_powershell_51(
+    tmp_path: Path,
+) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Start-UnityProcess {")
     end = source.index("\nfunction Invoke-UnityMethod", start)
@@ -184,7 +194,7 @@ foreach ($expected in @(0, 23)) {
     runner = tmp_path / "native exit codes.ps1"
     runner.write_text("$ErrorActionPreference = 'Stop'\n" + function_source + "\n" + harness, encoding="utf-8")
     result = subprocess.run(
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        [_powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
         capture_output=True,
         text=True,
         timeout=45,
@@ -196,7 +206,7 @@ foreach ($expected in @(0, 23)) {
     assert "NATIVE_EXIT_CODES=0,23" in output
 
 
-def test_windows_pcvr_build_kills_owned_tree_without_deleting_prior_outputs():
+def test_windows_pcvr_build_kills_owned_tree_without_deleting_prior_outputs() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     assert "taskkill.exe" in source and "/T /F" in source and '/PID $($Process.Id)' in source
     assert "-Wait -PassThru" not in source
@@ -208,7 +218,7 @@ def test_windows_pcvr_build_kills_owned_tree_without_deleting_prior_outputs():
     )
 
 
-def test_unity_methods_share_one_total_deadline():
+def test_unity_methods_share_one_total_deadline() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     deadline = "$script:UnityDeadlineTimer = [System.Diagnostics.Stopwatch]::StartNew()"
     assert source.count(deadline) == 1
@@ -221,7 +231,7 @@ def test_unity_methods_share_one_total_deadline():
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
-def test_unity_method_does_not_start_after_shared_deadline(tmp_path):
+def test_unity_method_does_not_start_after_shared_deadline(tmp_path: Path) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Write-UnityLogTail {")
     end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
@@ -246,7 +256,7 @@ catch { "ERROR=$($_.Exception.Message)" }
     assert "START_CALLS=0" in output
 
 
-def test_unity_wait_uses_remaining_shared_deadline(tmp_path):
+def test_unity_wait_uses_remaining_shared_deadline(tmp_path: Path) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Write-UnityLogTail {")
     end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
@@ -277,7 +287,7 @@ try { Invoke-UnityMethod -Method 'Fake.Build' -Name 'deadline' } catch { "ERROR=
     runner = tmp_path / "deadline.ps1"
     runner.write_text(source[start:end] + "\n" + harness, encoding="utf-8")
     result = subprocess.run(
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        [_powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
         capture_output=True,
         text=True,
         timeout=15,
@@ -291,7 +301,7 @@ try { Invoke-UnityMethod -Method 'Fake.Build' -Name 'deadline' } catch { "ERROR=
     assert 0 < wait <= 5000, output
 
 
-def test_unity_tree_termination_bounds_taskkill_and_verifies_exit():
+def test_unity_tree_termination_bounds_taskkill_and_verifies_exit() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Stop-UnityProcessTree {")
     end = source.index("\nfunction Write-UnityLogTail", start)
@@ -303,7 +313,7 @@ def test_unity_tree_termination_bounds_taskkill_and_verifies_exit():
     assert "taskkill failed" in function_source
 
 
-def test_unity_tree_termination_checks_live_process_identity_before_taskkill():
+def test_unity_tree_termination_checks_live_process_identity_before_taskkill() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Stop-UnityProcessTree {")
     end = source.index("\nfunction Write-UnityLogTail", start)
@@ -317,7 +327,7 @@ def test_unity_tree_termination_checks_live_process_identity_before_taskkill():
     assert "descendant state cannot be confirmed stopped" in function_source[:taskkill]
 
 
-def _pcvr_artifacts(directory, value=None):
+def _pcvr_artifacts(directory: Path, value: bytes | None = None) -> list[bytes]:
     paths = [
         directory / "Scan2CAD_VR.exe",
         directory / "Scan2CAD_VR_Data" / "payload.dat",
@@ -330,11 +340,11 @@ def _pcvr_artifacts(directory, value=None):
     return [path.read_bytes() for path in paths]
 
 
-def _run_pcvr_harness(tmp_path, script):
+def _run_pcvr_harness(tmp_path: Path, script: str) -> str:
     runner = tmp_path / "pcvr harness.ps1"
     runner.write_text("$ErrorActionPreference = 'Stop'\n" + script, encoding="utf-8")
     result = subprocess.run(
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        [_powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
         capture_output=True,
         text=True,
         timeout=30,
@@ -348,7 +358,7 @@ def _run_pcvr_harness(tmp_path, script):
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
 @pytest.mark.skipif(shutil.which("git") is None, reason="Git is unavailable")
-def test_source_provenance_tracks_commit_and_dirty_tree(tmp_path):
+def test_source_provenance_tracks_commit_and_dirty_tree(tmp_path: Path) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     marker = "function Get-SourceProvenance {"
     assert marker in source, "PCVR build manifest must bind the output to its source revision"
@@ -386,7 +396,7 @@ $dirty = Get-SourceProvenance -RepositoryRoot $repo
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
 @pytest.mark.skipif(shutil.which("git") is None, reason="Git is unavailable")
-def test_failed_unity_build_is_confined_to_stage(tmp_path):
+def test_failed_unity_build_is_confined_to_stage(tmp_path: Path) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True, text=True)
     subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "PCVR test"], check=True)
@@ -448,7 +458,9 @@ catch {
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
 @pytest.mark.parametrize("archive_conflict", [False, True])
-def test_pcvr_publication_keeps_complete_output_on_success_or_rollback(tmp_path, archive_conflict):
+def test_pcvr_publication_keeps_complete_output_on_success_or_rollback(
+    tmp_path: Path, archive_conflict: bool
+) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Publish-PCVRBuild {")
     end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
@@ -493,7 +505,9 @@ try {
 
 
 @pytest.mark.skipif(os.name != "nt" or POWERSHELL is None, reason="Windows PowerShell is unavailable")
-def test_unity_process_tree_helper_terminates_only_test_owned_processes(tmp_path):
+def test_unity_process_tree_helper_terminates_only_test_owned_processes(
+    tmp_path: Path,
+) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     start = source.index("function Stop-UnityProcessTree {")
     end = source.index("\nfunction Invoke-UnityMethod", start)
@@ -551,7 +565,7 @@ try {
     runner = tmp_path / "terminate fake tree.ps1"
     runner.write_text(function_source + "\n" + harness, encoding="utf-8")
     result = subprocess.run(
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+        [_powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
         capture_output=True,
         text=True,
         timeout=20,
