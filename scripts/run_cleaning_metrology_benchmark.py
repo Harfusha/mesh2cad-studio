@@ -11,6 +11,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any, NotRequired, TypedDict, cast
 
 import numpy as np
 import trimesh
@@ -25,7 +26,19 @@ from scan2cad_recovery.symmetry_analysis import detect_bilateral_symmetry
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans"
 
-ALL_BENCHMARK_TARGETS = [
+
+class BenchmarkTarget(TypedDict):
+    filename: str
+    name: str
+    category: str
+    noise_sigma: float
+    outlier_ratio: float
+    check_symmetry: NotRequired[bool]
+    check_holes: NotRequired[bool]
+    strict_tol: NotRequired[float]
+
+
+ALL_BENCHMARK_TARGETS: list[BenchmarkTarget] = [
     {
         "filename": "20mm-xyz-cube.stl",
         "name": "Calibration Cube (20mm)",
@@ -175,14 +188,17 @@ ALL_BENCHMARK_TARGETS = [
 ]
 
 
-def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
-    results = []
+def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
     for target in ALL_BENCHMARK_TARGETS:
         p = fixtures_dir / target["filename"]
         if not p.is_file():
             continue
 
-        mesh = trimesh.load(str(p), force="mesh", skip_materials=True)
+        mesh = cast(
+            trimesh.Trimesh,
+            trimesh.load(str(p), force="mesh", skip_materials=True),
+        )
         if hasattr(mesh, "faces") and len(mesh.faces) > 0:
             sampled_pts, _ = trimesh.sample.sample_surface(mesh, 2000, seed=42)
             gt_pts = np.asarray(sampled_pts, dtype=np.float64)
@@ -255,7 +271,7 @@ def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
     return results
 
 
-def print_markdown_report(results: list[dict]):
+def print_markdown_report(results: list[dict[str, Any]]) -> None:
     print("\n# Striktní obousměrný metrologický benchmark (20 stažených 3D modelů)\n")
     print("## Tabulka 1: Striktní rozměrová shoda (Materiál navíc vs. Chybějící geometrie)\n")
     print("| # | Model | Toleranční pole | Přebytek ($A \\to B$) Shoda | Chybějící ($B \\to A$) Pokrytí | Striktní shoda (%) | Stav |")
