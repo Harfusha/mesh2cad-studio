@@ -145,6 +145,7 @@ module = [
     "scan2cad_recovery.dfm_analyzer",
     "scan2cad_recovery.dxf_exporter",
     "scan2cad_recovery.fast_cad_engine",
+    "scan2cad_recovery.smart_cad_engine",
     "scan2cad_recovery.feature_standardizer",
     "scan2cad_recovery.feature_tree_exporter",
     "scan2cad_recovery.flange_geometry",
