@@ -61,6 +61,11 @@ def test_guided_workflow_enables_nullable_warnings() -> None:
     assert _cs_source("QuestGuidedWorkflow.cs").startswith("#nullable enable\n")
 
 
+def test_guided_workflow_imports_system_types_used_by_route_helpers() -> None:
+    source = _cs_source("QuestGuidedWorkflow.cs")
+    assert re.search(r"^using System;$", source, re.MULTILINE)
+
+
 def test_ui_text_enables_nullable_warnings() -> None:
     assert _cs_source("QuestUiText.cs").startswith("#nullable enable\n")
 

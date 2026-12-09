@@ -1,5 +1,7 @@
 #nullable enable
 
+using System;
+
 namespace Scan2CAD.PCVR
 {
     /// <summary>Presentation readiness; backend validation remains authoritative.</summary>
