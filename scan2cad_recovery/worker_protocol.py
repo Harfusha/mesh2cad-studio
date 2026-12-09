@@ -290,7 +290,9 @@ class JobCancelledError(Exception):
     pass
 
 
-def _resume_suspended_process(process: subprocess.Popen[str]) -> None:
+def _resume_suspended_process(
+    process: subprocess.Popen[str] | subprocess.Popen[bytes],
+) -> None:
     class THREADENTRY32(ctypes.Structure):
         _fields_ = [
             ("dwSize", ctypes.c_uint32),

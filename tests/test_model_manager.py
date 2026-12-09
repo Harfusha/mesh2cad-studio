@@ -618,5 +618,47 @@ def test_llama_server_skips_request_when_gpu_admission_denied(monkeypatch):
     assert server.query_completion("prompt") == ""
 
 
+def test_llama_query_completion_rejects_non_string_content(monkeypatch):
+    import json
+    from contextlib import nullcontext
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
+    from scan2cad_recovery.model_manager import LlamaServerLifecycle
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {"choices": [{"message": {"content": 42}}]}
+            ).encode()
+
+    monkeypatch.setattr(
+        GPUScheduler,
+        "lease_vram",
+        classmethod(lambda cls, required_vram_mb=1024: nullcontext("cuda")),
+    )
+    monkeypatch.setattr(model_manager, "cuda_is_usable", lambda: False)
+    monkeypatch.setattr(
+        model_manager, "safe_local_urlopen", lambda *_args, **_kwargs: Response()
+    )
+    server = object.__new__(LlamaServerLifecycle)
+    server.host = "127.0.0.1"
+    server.port = 8080
+
+    assert server.query_completion("prompt") == ""
+
+
+def test_model_manifest_rejects_missing_digest(tmp_path):
+    manifest = tmp_path / "models.json"
+    manifest.write_text('{"models":{"broken":{}}}', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="MODEL_MANIFEST_INVALID_DIGEST"):
+        ModelRegistry(root=tmp_path).load_manifest(manifest)
+
+
 
 

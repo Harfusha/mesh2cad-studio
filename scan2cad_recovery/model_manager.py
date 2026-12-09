@@ -10,9 +10,12 @@ from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 import threading
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 from .gpu_runtime import cuda_is_usable
 from .network_policy import safe_local_urlopen
+
+if TYPE_CHECKING:
+    from .job_objects import JobObjectGuard
 
 
 _nvml_lock = threading.Lock()
@@ -231,14 +234,14 @@ class LlamaServerLifecycle:
         self.root = root or Path.cwd()
         self.port = port
         self.host = host
-        self.process: subprocess.Popen | None = None
+        self.process: subprocess.Popen[bytes] | None = None
         log_dir = Path(
             os.environ.get("SCAN2CAD_LLAMA_LOG_DIR") or (self.root / "state" / "logs")
         )
         self.log_path = log_dir / "llama-server.log"
         self._log_lock = threading.Lock()
         self._output_thread: threading.Thread | None = None
-        self._process_guard = None
+        self._process_guard: JobObjectGuard | None = None
         self._lifecycle_lock = threading.RLock()
         self._atexit_registered = False
         self.owns_process = False
@@ -247,7 +250,7 @@ class LlamaServerLifecycle:
         self.server_bin = self._find_server_binary()
         self.model_path = self._find_default_model()
 
-    def _drain_server_output(self, stream) -> None:
+    def _drain_server_output(self, stream: BinaryIO) -> None:
         """Continuously drain combined stdout/stderr into a bounded rotating log."""
         try:
             while True:
@@ -422,7 +425,14 @@ class LlamaServerLifecycle:
             )
 
     def _start_locked(
-        self, ngl, ctx_size, cache_type_k, cache_type_v, flash_attn, wait_online_s, cancel_event
+        self,
+        ngl: int,
+        ctx_size: int,
+        cache_type_k: str,
+        cache_type_v: str,
+        flash_attn: bool,
+        wait_online_s: float,
+        cancel_event: threading.Event | None,
     ) -> bool:
         if not math.isfinite(wait_online_s) or wait_online_s < 0:
             self.last_start_status = "INVALID_TIMEOUT"
@@ -524,7 +534,7 @@ class LlamaServerLifecycle:
         self.stop()
         return False
 
-    def _spawn_owned_server(self, cmd):
+    def _spawn_owned_server(self, cmd: list[str]) -> subprocess.Popen[bytes]:
         """Assign a suspended Windows child before allowing any execution."""
         if os.name != "nt":
             return subprocess.Popen(
@@ -537,7 +547,7 @@ class LlamaServerLifecycle:
         guard = JobObjectGuard(memory_budget_mb=0)
         if not guard.job_handle:
             raise OSError("LLAMA_PROCESS_TREE_GUARD_UNAVAILABLE")
-        child = None
+        child: subprocess.Popen[bytes] | None = None
         try:
             child = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -561,12 +571,12 @@ class LlamaServerLifecycle:
         self._process_guard = guard
         return child
 
-    def stop(self):
+    def stop(self) -> None:
         """Terminate only the owned local runtime; leave external servers alone."""
         with self._lifecycle_lock:
             self._stop_locked()
 
-    def _stop_locked(self):
+    def _stop_locked(self) -> None:
         process = self.process
         guard = self._process_guard
         self._process_guard = None
@@ -656,7 +666,8 @@ class LlamaServerLifecycle:
                 )
                 with safe_local_urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode())
-                    return data["choices"][0]["message"]["content"]
+                    content = data["choices"][0]["message"]["content"]
+                    return content if isinstance(content, str) else ""
         except Exception:
             return ""
 
@@ -700,7 +711,7 @@ class ModelRegistry:
         if manifest_path:
             self.load_manifest(manifest_path)
 
-    def _register_defaults(self):
+    def _register_defaults(self) -> None:
         # Register standard offline profiles per spec §32.1 & §32.3 (16GB VRAM RTX 5070 Ti Profile)
         self.register(
             ModelEntry(
@@ -837,7 +848,7 @@ class ModelRegistry:
             )
         )
 
-    def register(self, entry: ModelEntry):
+    def register(self, entry: ModelEntry) -> None:
         self.models[entry.model_id] = entry
 
     def import_gguf(
@@ -880,10 +891,20 @@ class ModelRegistry:
         if not p.is_absolute():
             p = self.root / p
         if p.is_file():
-            data = json.loads(p.read_text(encoding="utf-8"))
-            models_dict = data.get("models", data)
+            data: object = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("MODEL_MANIFEST_INVALID")
+            models_dict: object = data.get("models", data)
+            if not isinstance(models_dict, dict):
+                raise ValueError("MODEL_MANIFEST_INVALID")
             for mid, mdata in models_dict.items():
-                sha = mdata.get("sha256") if isinstance(mdata, dict) else str(mdata)
+                if not isinstance(mid, str):
+                    raise ValueError("MODEL_MANIFEST_INVALID")
+                sha: object = (
+                    mdata.get("sha256") if isinstance(mdata, dict) else str(mdata)
+                )
+                if not isinstance(sha, str):
+                    raise ValueError("MODEL_MANIFEST_INVALID_DIGEST")
                 clean_sha = sha.strip().lower().removeprefix("sha256:")
                 self.manifest[mid] = clean_sha
                 if mid in self.models:
@@ -1641,13 +1662,15 @@ class ModelRegistry:
                                 },
                             }
                         ).encode("utf-8")
-                        req = urllib.request.Request(
+                        request = urllib.request.Request(
                             "http://127.0.0.1:11434/api/generate",
                             data=req_data,
                             headers={"Content-Type": "application/json"},
                         )
-                        with safe_local_urlopen(req, timeout=timeout) as resp:
-                            data = json.loads(resp.read().decode())
+                        with safe_local_urlopen(
+                            request, timeout=timeout
+                        ) as http_response:
+                            data = json.loads(http_response.read().decode())
                             return {
                                 "response": data.get("response", ""),
                                 "provider": "ollama",
@@ -1714,13 +1737,15 @@ class ModelRegistry:
                                     },
                                 }
                             ).encode("utf-8")
-                            req = urllib.request.Request(
+                            request = urllib.request.Request(
                                 "http://127.0.0.1:11434/api/generate",
                                 data=req_data,
                                 headers={"Content-Type": "application/json"},
                             )
-                            with safe_local_urlopen(req, timeout=timeout) as resp:
-                                data = json.loads(resp.read().decode())
+                            with safe_local_urlopen(
+                                request, timeout=timeout
+                            ) as http_response:
+                                data = json.loads(http_response.read().decode())
                                 return {
                                     "response": data.get("response", ""),
                                     "provider": "ollama",
@@ -1761,7 +1786,8 @@ class ModelRegistry:
             allow_fallback=allow_fallback,
             expected_sha256=expected_sha256,
         )
-        return res.get("response", "")
+        response = res.get("response", "")
+        return response if isinstance(response, str) else ""
 
     def query_vision_with_metadata(
         self,
