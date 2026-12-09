@@ -12,13 +12,16 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import trimesh
 
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.reconstruction import geometric_evidence
+
+if TYPE_CHECKING:
+    from tests.test_general_primitive_evidence import _extruded_rounded_profile
 
 
 def main() -> None:
@@ -27,7 +30,7 @@ def main() -> None:
     path = parser.parse_args().dll.resolve()
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root / "tests"))
-    from test_general_primitive_evidence import _extruded_rounded_profile
+    from test_general_primitive_evidence import _extruded_rounded_profile  # type: ignore[import-not-found]
 
     bunny = cast(
         trimesh.Trimesh,

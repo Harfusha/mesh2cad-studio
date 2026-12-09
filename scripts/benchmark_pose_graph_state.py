@@ -10,13 +10,16 @@ import platform
 import statistics
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
 import scan2cad_recovery.multiscan_registration as registration
-from benchmark_pose_graph_residuals import make_case
+if TYPE_CHECKING or __package__:
+    from scripts.benchmark_pose_graph_residuals import make_case
+else:
+    from benchmark_pose_graph_residuals import make_case
 
 least_squares: Any = getattr(registration, "least_squares")
 

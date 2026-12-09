@@ -7,14 +7,17 @@ import json
 import statistics
 import time
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 
 import numpy as np
 import scipy.spatial  # type: ignore[import-untyped]
 import trimesh
 import vtk  # type: ignore[import-untyped]  # noqa: F401
 
-from benchmark_qef_edge_grouping_e2e import cube_surface
+if TYPE_CHECKING or __package__:
+    from scripts.benchmark_qef_edge_grouping_e2e import cube_surface
+else:
+    from benchmark_qef_edge_grouping_e2e import cube_surface
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.adaptive.backends import surface_backends as backends
 

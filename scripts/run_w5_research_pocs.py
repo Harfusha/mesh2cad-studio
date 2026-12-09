@@ -28,13 +28,25 @@ import math
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, cast
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
 import cadquery as cq
 import trimesh
+
+
+class CaptureMemoryEntry(TypedDict):
+    geometry_hash: str
+    part_family: str
+    recommended_pipeline: str
+    success_rate: float
+
+
+class CaptureMemoryCatalog(TypedDict):
+    catalog_version: int
+    entries: list[CaptureMemoryEntry]
 
 
 def run_all_pocs() -> dict[str, Any]:
@@ -315,7 +327,7 @@ def run_all_pocs() -> dict[str, Any]:
     wp = cq.Workplane("XY").box(80, 40, 5).faces(">Z").workplane()
     for cx, cy in [(-30, -10), (-30, 10), (30, -10), (30, 10)]:
         wp = wp.moveTo(cx, cy).hole(5.0)
-    solid_synth = wp.val()
+    solid_synth = cast(cq.Shape, wp.val())
     is_valid_synth = bool(solid_synth.isValid())
     faces_synth = len(wp.faces().vals())
     passed_c11 = bool(is_valid_synth and faces_synth == 10)
@@ -359,7 +371,7 @@ def run_all_pocs() -> dict[str, Any]:
     # C-13: Local Capture Memory & Digital Twin Catalog
     # -------------------------------------------------------------------------
     print("\n[C-13] Running Local Capture Memory Catalog...")
-    memory_catalog = {
+    memory_catalog: CaptureMemoryCatalog = {
         "catalog_version": 1,
         "entries": [
             {
@@ -421,7 +433,7 @@ def run_all_pocs() -> dict[str, Any]:
     clearance_envelope_mm = 0.30
     cradle_block = cq.Workplane("XY").box(40, 40, 25).translate((0, 0, 12.5))
     mating_pocket = cradle_block.faces(">Z").workplane().hole(float((15.0 + clearance_envelope_mm) * 2.0), 16.0)
-    cradle_solid = mating_pocket.val()
+    cradle_solid = cast(cq.Shape, mating_pocket.val())
     is_valid_cradle = bool(cradle_solid.isValid())
     passed_c15 = bool(is_valid_cradle and cradle_solid.Volume() > 0)
 

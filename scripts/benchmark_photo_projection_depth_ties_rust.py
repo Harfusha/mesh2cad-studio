@@ -7,10 +7,13 @@ import platform
 import statistics
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from unittest.mock import patch
 
-from benchmark_photo_projection_raster_rust import _scene, _timed_run
+if TYPE_CHECKING or __package__:
+    from scripts.benchmark_photo_projection_raster_rust import _scene, _timed_run
+else:
+    from benchmark_photo_projection_raster_rust import _scene, _timed_run
 from scan2cad_recovery import photo_projection, rust_geometry
 
 

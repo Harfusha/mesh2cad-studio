@@ -10,13 +10,16 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 from collections.abc import Callable
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import numpy as np
 import trimesh
 
-from benchmark_photo_projection_raster_rust import _run, _scene
+if TYPE_CHECKING or __package__:
+    from scripts.benchmark_photo_projection_raster_rust import _run, _scene
+else:
+    from benchmark_photo_projection_raster_rust import _run, _scene
 from scan2cad_recovery import photo_projection, rust_geometry
 
 

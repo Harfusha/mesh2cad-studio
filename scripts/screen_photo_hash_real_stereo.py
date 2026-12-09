@@ -10,7 +10,7 @@ import statistics
 import textwrap
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -20,7 +20,10 @@ from scan2cad_recovery.adaptive.photogrammetry import (
     PhotogrammetryEngine,
     PhotogrammetryResult,
 )
-from screen_photo_duplicate_hash import signature
+if TYPE_CHECKING or __package__:
+    from scripts.screen_photo_duplicate_hash import signature
+else:
+    from screen_photo_duplicate_hash import signature
 
 
 def main() -> None:

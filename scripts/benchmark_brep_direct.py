@@ -7,7 +7,7 @@ import json
 import statistics
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import cadquery as cq
 import numpy as np
@@ -16,7 +16,10 @@ from OCP.TopAbs import TopAbs_Orientation  # type: ignore[import-untyped]
 from OCP.TopLoc import TopLoc_Location  # type: ignore[import-untyped]
 
 from scan2cad_recovery import viewer_preview
-from benchmark_brep_premesh import shape_and_bindings
+if TYPE_CHECKING or __package__:
+    from scripts.benchmark_brep_premesh import shape_and_bindings
+else:
+    from benchmark_brep_premesh import shape_and_bindings
 
 ViewerTessellation = Callable[
     [Any, list[dict[str, Any]]],

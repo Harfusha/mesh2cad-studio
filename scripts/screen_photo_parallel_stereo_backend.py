@@ -7,7 +7,7 @@ import json
 import statistics
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -16,8 +16,12 @@ from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequ
 from scan2cad_recovery.adaptive import photogrammetry as module
 from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryEngine
 from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryResult
-from screen_photo_duplicate_hash import signature
-from screen_stereo_parallel_matchers import StereoFunction, build_candidate
+if TYPE_CHECKING or __package__:
+    from scripts.screen_photo_duplicate_hash import signature
+    from scripts.screen_stereo_parallel_matchers import StereoFunction, build_candidate
+else:
+    from screen_photo_duplicate_hash import signature
+    from screen_stereo_parallel_matchers import StereoFunction, build_candidate
 
 
 def main() -> None:

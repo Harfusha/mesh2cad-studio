@@ -8,7 +8,7 @@ import statistics
 import time
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 import numpy as np
 
@@ -17,7 +17,10 @@ from scan2cad_recovery.adaptive.backends.photogrammetry_backend import (
     PhotogrammetryBackend,
 )
 from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest
-from screen_hull_conditional_projection import build_baseline
+if TYPE_CHECKING or __package__:
+    from scripts.screen_hull_conditional_projection import build_baseline
+else:
+    from screen_hull_conditional_projection import build_baseline
 
 
 def canonical(value: Any) -> Any:
