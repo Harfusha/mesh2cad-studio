@@ -5,12 +5,11 @@ export interface FourPartReviewDependencies {
   translate(key: string, values?: Record<string, string | number>): string;
 }
 
-interface AxisValue {
-  origin: unknown;
-  direction: unknown;
-}
-
 type Point3 = [number, number, number];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
 function parsePoint3(value: unknown): Point3 | null {
   if (!Array.isArray(value) || value.length !== 3 || !value.every(item => typeof item === 'number' && Number.isFinite(item))) {
@@ -20,9 +19,9 @@ function parsePoint3(value: unknown): Point3 | null {
 }
 
 export interface AxisProposalResult {
-  initial_axis?: AxisValue | null;
-  gizmo_center?: AxisValue | null;
-  axis?: AxisValue | null;
+  initial_axis?: unknown;
+  gizmo_center?: unknown;
+  axis?: unknown;
   coordinate_space?: string | null;
   gizmo?: string | null;
   suggested_adjustment?: {
@@ -43,14 +42,8 @@ export interface AxisProposalDependencies extends FourPartReviewDependencies {
   updateAxisGizmoPreview(): void;
 }
 
-interface CrossValue {
-  origin: unknown;
-  axis: unknown;
-  normals: readonly unknown[];
-}
-
 export interface CrossProposalResult {
-  cross?: CrossValue | null;
+  cross?: unknown;
   coordinate_space?: string | null;
   quadrant_counts?: readonly unknown[] | null;
   quadrant_similarity?: readonly unknown[] | null;
@@ -102,9 +95,9 @@ export function renderFourPartReview(
 
 export function renderAxisProposal(deps: AxisProposalDependencies, result: AxisProposalResult): boolean {
   const initial = result.initial_axis || result.gizmo_center || result.axis;
-  if (!initial) return false;
-  const origin = parsePoint3(initial.origin);
-  const direction = parsePoint3(initial.direction);
+  if (!isRecord(initial)) return false;
+  const origin = parsePoint3(initial['origin']);
+  const direction = parsePoint3(initial['direction']);
   if (!origin || !direction) return false;
 
   deps.axisState.axisOrigin = origin;
@@ -113,11 +106,12 @@ export function renderAxisProposal(deps: AxisProposalDependencies, result: AxisP
   const coordinateSpace = result.coordinate_space || 'SOURCE_UNITS';
   deps.applyCoordinateSpace(coordinateSpace);
   const unit = () => deps.coordinateUnitLabel(coordinateSpace);
+  const proposedAxis = isRecord(result.axis) ? result.axis : null;
   deps.bindText(deps.element('clean-axis-center'), () =>
     `${result.gizmo === 'line' ? deps.translate('copy.axis.point') : deps.translate('app.renderAxisProposal.cross.center')}`
-    + ` (${unit()}): ${deps.formatVector(initial.origin)}. `
+    + ` (${unit()}): ${deps.formatVector(initial['origin'])}. `
     + deps.translate('app.renderAxisProposal.adjusted.proposal', {
-      p1: deps.formatVector(result.axis?.origin || initial.origin),
+      p1: deps.formatVector(proposedAxis?.['origin'] || initial['origin']),
     }));
 
   const adjustment = result.suggested_adjustment || {};
@@ -136,12 +130,12 @@ export function renderAxisProposal(deps: AxisProposalDependencies, result: AxisP
 
 export function renderCrossProposal(deps: CrossProposalDependencies, result: CrossProposalResult): boolean {
   const cross = result.cross;
-  if (!cross) return false;
-  if (!Array.isArray(cross.normals) || cross.normals.length !== 2) return false;
-  const origin = parsePoint3(cross.origin);
-  const axis = parsePoint3(cross.axis);
-  const normalU = parsePoint3(cross.normals[0]);
-  const normalV = parsePoint3(cross.normals[1]);
+  if (!isRecord(cross)) return false;
+  if (!Array.isArray(cross['normals']) || cross['normals'].length !== 2) return false;
+  const origin = parsePoint3(cross['origin']);
+  const axis = parsePoint3(cross['axis']);
+  const normalU = parsePoint3(cross['normals'][0]);
+  const normalV = parsePoint3(cross['normals'][1]);
   if (!origin || !axis || !normalU || !normalV) return false;
 
   deps.axisState.axisOrigin = origin;

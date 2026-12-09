@@ -1920,10 +1920,10 @@ function renderCleaningReview(result: CleaningWorkflowResponse){
    bindText($('clean-review'),()=>cleaningGuidance(result)+guidance()+confidence());
   }
   if(result.kind==='MIRROR_CROSS'&&result.cross){
-   renderCrossProposal(result as unknown as Parameters<typeof renderCrossProposalModule>[1]);
+   renderCrossProposal(result);
    $('clean-axis-controls').hidden=false;$('clean-adjust').hidden=!result.workflow_id;
   }else if(result.kind==='ROTATIONAL_AXIS'&&result.axis){
-   renderAxisProposal(result as unknown as Parameters<typeof renderAxisProposalModule>[1]);
+   renderAxisProposal(result);
    $('clean-axis-controls').hidden=false;$('clean-adjust').hidden=!result.workflow_id;
   }else if(result.kind==='MIRROR_PLANE'&&result.plane){
    const plane=result.plane;
