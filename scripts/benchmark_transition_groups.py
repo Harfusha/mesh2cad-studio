@@ -9,14 +9,18 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import numpy as np
+from numpy.typing import NDArray
 import trimesh
 
 from scan2cad_recovery.reconstruction import geometric_evidence
 
 
-def weighted_average(values, weights):
+def weighted_average(
+    values: NDArray[np.floating[Any]], weights: NDArray[np.floating[Any]]
+) -> NDArray[np.floating[Any]]:
     dtype = (np.result_type(values.dtype, weights.dtype, "f8")
              if np.issubdtype(values.dtype, np.integer) or np.issubdtype(values.dtype, np.bool_)
              else np.result_type(values.dtype, weights.dtype))
@@ -24,14 +28,18 @@ def weighted_average(values, weights):
     total = expanded.sum(axis=0, dtype=dtype)
     if np.any(total == 0.0):
         raise ZeroDivisionError("Weights sum to zero, can't be normalized")
-    return np.multiply(values, expanded, dtype=dtype).sum(axis=0) / total
+    return cast(
+        NDArray[np.floating[Any]],
+        np.multiply(values, expanded, dtype=dtype).sum(axis=0) / total,
+    )
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("groups", "pairs", "averages", "contacts"), default="groups")
     mode = parser.parse_args().mode
-    original = geometric_evidence._detect_mesh_transition_evidence
+    original: Callable[..., Any] = geometric_evidence._detect_mesh_transition_evidence
+    candidate: Callable[..., Any] = original
     code = inspect.getsource(original)
     old = """    precomputed = {}
     for label in np.unique(flat_labels):
@@ -51,7 +59,7 @@ def main():
         if len(face_indices) < 2:
             continue
 """
-    namespace = dict(vars(geometric_evidence))
+    namespace: dict[str, Any] = dict(vars(geometric_evidence))
     if mode == "contacts":
         candidate_loop = "    for candidate in candidates.values():\n"
         preparation = """    contact_index = None
@@ -134,8 +142,13 @@ def main():
         for dtype in (np.float32, np.float64):
             for size in (2, 3, 17, 1000):
                 for _ in range(10):
-                    values = (rng.normal(size=(size, 3)) * 1e5).astype(dtype)
-                    weights = rng.random(size).astype(dtype)
+                    values = cast(
+                        NDArray[np.floating[Any]],
+                        (rng.normal(size=(size, 3)) * 1e5).astype(dtype),
+                    )
+                    weights = cast(
+                        NDArray[np.floating[Any]], rng.random(size).astype(dtype)
+                    )
                     np.testing.assert_array_equal(weighted_average(values, weights), np.average(values, axis=0, weights=weights))
     elif mode == "pairs":
         old_pairs = """    patch_pairs = set()
@@ -190,13 +203,19 @@ def main():
         _, after = tail.split(end, 1)
         exec(compile(before + old + end + after, geometric_evidence.__file__, "exec"), namespace)
         original, candidate = namespace["_detect_mesh_transition_evidence"], original
-    bunny = trimesh.load(Path(__file__).resolve().parents[1] / "fixtures/real_scans/bunny.ply", process=True)
+    bunny = cast(
+        trimesh.Trimesh,
+        trimesh.load(
+            Path(__file__).resolve().parents[1] / "fixtures/real_scans/bunny.ply",
+            process=True,
+        ),
+    )
     box = trimesh.creation.box(extents=(20, 40, 6)).subdivide().subdivide()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-    from test_general_primitive_evidence import _extruded_rounded_profile
+    from test_general_primitive_evidence import _extruded_rounded_profile  # type: ignore[import-not-found]  # tests/ is added to sys.path above.
 
-    rounded = _extruded_rounded_profile(groove=False)
-    groove = _extruded_rounded_profile(groove=True)
+    rounded = cast(trimesh.Trimesh, _extruded_rounded_profile(groove=False))
+    groove = cast(trimesh.Trimesh, _extruded_rounded_profile(groove=True))
     sphere = trimesh.creation.icosphere(subdivisions=4, radius=20)
     n = 140
     x, y = np.meshgrid(np.arange(n), np.arange(n))
@@ -205,15 +224,18 @@ def main():
     faces = np.vstack((np.column_stack((a, a + 1, a + n)),
                        np.column_stack((a + 1, a + n + 1, a + n))))
     plane = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
-    many_parts = trimesh.util.concatenate([
-        rounded.copy().apply_translation((i * 100, 0, 0)) for i in range(65)
-    ])
-    report = {}
+    many_parts = cast(
+        trimesh.Trimesh,
+        trimesh.util.concatenate(
+            [rounded.copy().apply_translation((i * 100, 0, 0)) for i in range(65)]
+        ),
+    )
+    report: dict[str, Any] = {}
     for name, mesh in (("bunny", bunny), ("box", box), ("rounded", rounded), ("groove", groove), ("sphere", sphere), ("plane", plane), ("many_parts", many_parts)):
         args = (np.asarray(mesh.vertices), np.asarray(mesh.faces), np.asarray(mesh.area_faces),
                 np.asarray(mesh.face_adjacency), np.asarray(mesh.face_normals), 1.0, 0.1)
-        samples = {"baseline": [], "candidate": []}
-        reference = None
+        samples: dict[str, list[float]] = {"baseline": [], "candidate": []}
+        reference: str | None = None
         for iteration in range(5):
             order = (("baseline", original), ("candidate", candidate))
             for label, fn in (order if iteration % 2 == 0 else reversed(order)):
