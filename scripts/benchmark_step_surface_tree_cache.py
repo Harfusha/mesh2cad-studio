@@ -11,10 +11,12 @@ import platform
 import statistics
 import subprocess
 import time
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import numpy as np
-import scipy
+import numpy.typing as npt
+import scipy  # type: ignore[import-untyped]
 
 from scan2cad_recovery.general_reconstruction import _step_surface_geometry_report
 
@@ -22,7 +24,7 @@ from scan2cad_recovery.general_reconstruction import _step_surface_geometry_repo
 SOURCE = "scan2cad_recovery/general_reconstruction.py"
 
 
-def _head_implementation():
+def _head_implementation() -> Callable[..., dict[str, Any]]:
     source = subprocess.check_output(
         ["git", "show", f"HEAD:{SOURCE}"], text=True, encoding="utf-8"
     )
@@ -33,44 +35,46 @@ def _head_implementation():
         if isinstance(node, ast.FunctionDef)
         and node.name == "_step_surface_geometry_report"
     )
-    namespace = {"np": np, "Any": Any, "math": math}
+    namespace: dict[str, Any] = {"np": np, "Any": Any, "math": math}
     exec(compile(ast.Module(body=[function], type_ignores=[]), SOURCE, "exec"), namespace)
-    return namespace[function.name]
+    return cast(Callable[..., dict[str, Any]], namespace[function.name])
 
 
 class _Point:
-    def __init__(self, values):
+    def __init__(self, values: npt.NDArray[np.float64]) -> None:
         self.values = values
 
-    def toTuple(self):
-        return tuple(self.values)
+    def toTuple(self) -> tuple[float, ...]:
+        return tuple(float(value) for value in self.values)
 
 
 class _Vertex:
-    def __init__(self, values):
+    def __init__(self, values: npt.NDArray[np.float64]) -> None:
         self.values = values
 
-    def Center(self):
+    def Center(self) -> _Point:
         return _Point(self.values)
 
 
 class _Face:
-    def __init__(self, row):
+    def __init__(self, row: npt.NDArray[np.float64]) -> None:
         self.row = row
 
-    def Vertices(self):
+    def Vertices(self) -> list[_Vertex]:
         return [_Vertex(point) for point in self.row]
 
 
 class _Shape:
-    def __init__(self, rows):
+    def __init__(self, rows: list[npt.NDArray[np.float64]]) -> None:
         self.rows = rows
 
-    def Faces(self):
+    def Faces(self) -> list[_Face]:
         return [_Face(row) for row in self.rows]
 
 
-def _fixture(face_count: int, center_collision: bool):
+def _fixture(
+    face_count: int, center_collision: bool
+) -> tuple[npt.NDArray[np.float64], list[list[int]], _Shape]:
     rows = []
     xy = np.asarray([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]])
     for index in range(face_count):
@@ -85,9 +89,9 @@ def _fixture(face_count: int, center_collision: bool):
     return vertices, groups, _Shape(rows)
 
 
-def benchmark(repeats: int = 5):
+def benchmark(repeats: int = 5) -> dict[str, Any]:
     baseline = _head_implementation()
-    results = []
+    results: list[dict[str, Any]] = []
     for face_count, center_collision in (
         (16, False),
         (64, False),
@@ -101,7 +105,8 @@ def benchmark(repeats: int = 5):
         actual = _step_surface_geometry_report(vertices, groups, shape, tolerance=1e-7)
         if actual != expected:
             raise AssertionError(f"Parity mismatch at faces={face_count}")
-        baseline_samples, candidate_samples = [], []
+        baseline_samples: list[float] = []
+        candidate_samples: list[float] = []
         for repeat in range(repeats):
             variants = (
                 ((baseline, baseline_samples), (_step_surface_geometry_report, candidate_samples))
@@ -142,7 +147,7 @@ def benchmark(repeats: int = 5):
     }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument(
