@@ -94,3 +94,15 @@ def test_studio_stage_error_guards(fixture_client):
     )
     assert resp.status_code == 422
     assert resp.json()["detail"]["code"] == "INVALID_STAGE_INDEX"
+
+    for stage_index in (0, True, 1.0):
+        resp = client.post(
+            f"/api/v1/projects/{pid}/studio/stage",
+            json={"stage": "clean", "stage_index": stage_index},
+        )
+        assert resp.status_code == 422
+        assert resp.json()["detail"]["code"] == "INVALID_STAGE_INDEX"
+
+    stage = client.get(f"/api/v1/projects/{pid}/studio/stage").json()
+    assert stage["stage"] == "scan"
+    assert stage["stage_index"] == 0

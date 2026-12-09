@@ -5308,9 +5308,14 @@ def create_app(
         if stage not in valid_stages:
             raise HTTPException(422, detail={"code": "INVALID_STAGE_NAME"})
         stage_index = body.get("stage_index")
+        expected_stage_index = valid_stages.index(stage)
         if stage_index is None:
-            stage_index = valid_stages.index(stage)
-        elif stage_index not in (0, 1, 2, 3):
+            stage_index = expected_stage_index
+        elif (
+            isinstance(stage_index, bool)
+            or not isinstance(stage_index, int)
+            or stage_index != expected_stage_index
+        ):
             raise HTTPException(422, detail={"code": "INVALID_STAGE_INDEX"})
         source = str(body.get("source", "desktop"))[:32]
 
