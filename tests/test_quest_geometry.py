@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from io import BytesIO
+from typing import Any, NoReturn
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -19,12 +21,20 @@ from scan2cad_recovery.quest_capture_region import CaptureRegion
 pytestmark = pytest.mark.unit
 
 
-def _matrix(x=0., y=0., z=0.):
+def _matrix(x: float = 0., y: float = 0., z: float = 0.) -> list[list[float]]:
     return [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]]
 
 
-def _camera(eye, x, *, z=0., width=640, height=480, focal=500.,
-            object_z=.6):
+def _camera(
+    eye: str,
+    x: float,
+    *,
+    z: float = 0.,
+    width: int = 640,
+    height: int = 480,
+    focal: float = 500.,
+    object_z: float = .6,
+) -> dict[str, Any]:
     return {
         "file": f"frames/test_{eye}.jpg",
         "eye": eye, "timestamp_us": 1_800_000_000_000_000,
@@ -37,13 +47,13 @@ def _camera(eye, x, *, z=0., width=640, height=480, focal=500.,
     }
 
 
-def _jpeg(img):
+def _jpeg(img: npt.NDArray[Any]) -> bytes:
     memory = BytesIO()
     Image.fromarray(img).save(memory, format="JPEG", quality=95)
     return memory.getvalue()
 
 
-def test_sparse_stereo_recovers_synthetic_planar_feature_geometry():
+def test_sparse_stereo_recovers_synthetic_planar_feature_geometry() -> None:
     pytest.importorskip("cv2")
     rng = np.random.default_rng(123)
     left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
@@ -65,7 +75,7 @@ def test_sparse_stereo_recovers_synthetic_planar_feature_geometry():
     assert max(np.max(abs(points), axis=0)) < 400
 
 
-def test_sparse_region_restores_keypoint_offsets_and_rejects_points_behind_box():
+def test_sparse_region_restores_keypoint_offsets_and_rejects_points_behind_box() -> None:
     pytest.importorskip("cv2")
     rng = np.random.default_rng(42)
     left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
@@ -85,7 +95,7 @@ def test_sparse_region_restores_keypoint_offsets_and_rejects_points_behind_box()
     assert provisional_stereo_points(*parameters, region=CaptureRegion.parse(far))["point_count"] == 0
 
 
-def test_markerless_tracker_follows_a_rotating_texture_in_synthetic_stereo_images():
+def test_markerless_tracker_follows_a_rotating_texture_in_synthetic_stereo_images() -> None:
     cv2 = pytest.importorskip("cv2")
     from scan2cad_recovery.quest_object_tracking import QuestObjectTracker
 
@@ -93,7 +103,7 @@ def test_markerless_tracker_follows_a_rotating_texture_in_synthetic_stereo_image
     left = cv2.GaussianBlur(left, (5, 5), 1.1)
     cameras = _camera("left", -.03), _camera("right", .03)
 
-    def observe(image):
+    def observe(image: npt.NDArray[np.uint8]) -> tuple[Any, Any]:
         right = np.zeros_like(image)
         right[:, :-50] = image[:, 50:]
         observation = provisional_stereo_points(*cameras, _jpeg(image), _jpeg(right), stage_features=True)
@@ -115,7 +125,7 @@ def test_markerless_tracker_follows_a_rotating_texture_in_synthetic_stereo_image
     assert recovered[:3, 3] == pytest.approx(initial[:3, 3], abs=.009)
 
 
-def test_sparse_stereo_rejects_unsynchronized_or_degenerate_pairs():
+def test_sparse_stereo_rejects_unsynchronized_or_degenerate_pairs() -> None:
     frame1, frame2 = _camera("left", -.03), _camera("right", .03)
     blank = _jpeg(np.full((480, 640), 255, dtype=np.uint8))
     frame2["timestamp_us"] += 100_000
@@ -129,9 +139,11 @@ def test_sparse_stereo_rejects_unsynchronized_or_degenerate_pairs():
         assert response["reason"] == "STEREO_BASELINE_OUT_OF_RANGE"
 
 
-def test_marker_settings_fail_closed_on_unrigid_or_invalid_offsets():
+def test_marker_settings_fail_closed_on_unrigid_or_invalid_offsets() -> None:
     settings = {"id": 0, "size_mm": 60., "object_to_marker": _matrix()}
-    assert parse_marker_settings(settings)["id"] == 0
+    parsed = parse_marker_settings(settings)
+    assert parsed is not None
+    assert parsed["id"] == 0
     for key, value in (("id", -1), ("size_mm", 0), ("size_mm", float("nan"))):
         with pytest.raises(CaptureError):
             parse_marker_settings({**settings, key: value})
@@ -141,7 +153,9 @@ def test_marker_settings_fail_closed_on_unrigid_or_invalid_offsets():
         parse_marker_settings({**settings, "object_to_marker": twisted})
 
 
-def _draw_apriltag(eye_x, *, yaw_deg=0., stage_marker_x=0.):
+def _draw_apriltag(
+    eye_x: float, *, yaw_deg: float = 0., stage_marker_x: float = 0.
+) -> bytes:
     import cv2
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     bitmap = cv2.aruco.generateImageMarker(dictionary, 0, 320)
@@ -174,12 +188,13 @@ def _draw_apriltag(eye_x, *, yaw_deg=0., stage_marker_x=0.):
     return _jpeg(image)
 
 
-def test_marker_tracker_resolves_a_moving_part_relative_to_stereo_cameras():
+def test_marker_tracker_resolves_a_moving_part_relative_to_stereo_cameras() -> None:
     cv2 = pytest.importorskip("cv2")
     if not hasattr(cv2, "aruco"):
         pytest.skip("OpenCV aruco module not installed")
     settings = parse_marker_settings(
         {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    assert settings is not None
     frames = [
         _camera("left", -.03, width=1280, height=960, focal=1000., object_z=.6),
         _camera("right", .03, width=1280, height=960, focal=1000., object_z=.6),
@@ -199,12 +214,13 @@ def test_marker_tracker_resolves_a_moving_part_relative_to_stereo_cameras():
     assert abs(updated[0]["object_to_stage"][2][3] - .6) < .02
 
 
-def test_marker_tracking_rejects_marker_missing_in_second_camera():
+def test_marker_tracking_rejects_marker_missing_in_second_camera() -> None:
     cv2 = pytest.importorskip("cv2")
     if not hasattr(cv2, "aruco"):
         pytest.skip("OpenCV aruco module not installed")
     settings = parse_marker_settings(
         {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    assert settings is not None
     frames = [
         _camera("left", -.03, width=1280, height=960, focal=1000.),
         _camera("right", .03, width=1280, height=960, focal=1000.),
@@ -219,13 +235,14 @@ def test_marker_tracking_rejects_marker_missing_in_second_camera():
 
 
 @pytest.mark.parametrize("yaw_deg", (15., 30., 45., 60.))
-def test_stereo_tracker_recovers_rotated_marker_pose(yaw_deg):
+def test_stereo_tracker_recovers_rotated_marker_pose(yaw_deg: float) -> None:
     """Rotating the physical object must rotate its recovered local frame."""
     cv2 = pytest.importorskip("cv2")
     if not hasattr(cv2, "aruco"):
         pytest.skip("OpenCV contrib ArUco unavailable")
     settings = parse_marker_settings(
         {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    assert settings is not None
     frames = [
         _camera("left", -.03, width=1280, height=960, focal=1000.),
         _camera("right", .03, width=1280, height=960, focal=1000.),
@@ -252,12 +269,13 @@ def test_stereo_tracker_recovers_rotated_marker_pose(yaw_deg):
     assert status["geometry_verified"] is False
 
 
-def test_stereo_tracker_rejects_inconsistent_rotating_object_pose():
+def test_stereo_tracker_rejects_inconsistent_rotating_object_pose() -> None:
     cv2 = pytest.importorskip("cv2")
     if not hasattr(cv2, "aruco"):
         pytest.skip("OpenCV contrib ArUco unavailable")
     settings = parse_marker_settings(
         {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    assert settings is not None
     frames = [
         _camera("left", -.03, width=1280, height=960, focal=1000.),
         _camera("right", .03, width=1280, height=960, focal=1000.),
@@ -275,7 +293,7 @@ def test_stereo_tracker_rejects_inconsistent_rotating_object_pose():
     assert status["translation_disagreement_mm"] > 40
 
 
-def test_rotating_textured_target_end_to_end_marker_and_stereo_reconstruction():
+def test_rotating_textured_target_end_to_end_marker_and_stereo_reconstruction() -> None:
     """Synthetic Quest pair exercises both tracking and camera projection.
 
     An 80mm AprilTag occupies the centre of a 240mm textured plane, physically
@@ -313,6 +331,7 @@ def test_rotating_textured_target_end_to_end_marker_and_stereo_reconstruction():
     settings = parse_marker_settings(
         {"id": 0, "size_mm": 80., "object_to_marker": _matrix()}
     )
+    assert settings is not None
     frames, images = [], {}
     for eye, eye_x in (("left", -.03), ("right", .03)):
         frame = _camera(
@@ -351,7 +370,7 @@ def test_rotating_textured_target_end_to_end_marker_and_stereo_reconstruction():
     assert np.max(np.abs(local_points)) < 400
 
 
-def test_epipolar_rejects_wrong_vertical_correspondence_before_triangulation():
+def test_epipolar_rejects_wrong_vertical_correspondence_before_triangulation() -> None:
     """Badly offset stereo images cannot produce a plausible surface cloud."""
     pytest.importorskip("cv2")
     rng = np.random.default_rng(123)
@@ -370,7 +389,7 @@ def test_epipolar_rejects_wrong_vertical_correspondence_before_triangulation():
     assert result["geometry_changed"] is False
 
 
-def test_known_camera_epipolar_geometry_handles_toed_in_stereo_rig():
+def test_known_camera_epipolar_geometry_handles_toed_in_stereo_rig() -> None:
     """Pure NumPy regression: real rig orientation + unequal lens intrinsics."""
     left, right = _camera("left", -.03), _camera("right", .03)
     angle = np.deg2rad(8.)
@@ -410,10 +429,12 @@ def test_known_camera_epipolar_geometry_handles_toed_in_stereo_rig():
     ).any()
 
 
-def test_opencv_native_exception_fails_closed_in_stereo_preview(monkeypatch):
+def test_opencv_native_exception_fails_closed_in_stereo_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     cv2 = pytest.importorskip("cv2")
     original = cv2.ORB_create
-    def raise_native_error(*args, **kwargs):
+    def raise_native_error(*args: Any, **kwargs: Any) -> NoReturn:
         raise cv2.error("TEST_NATIVE_OPENCV_ERROR")
     monkeypatch.setattr(cv2, "ORB_create", raise_native_error)
     try:
@@ -429,12 +450,14 @@ def test_opencv_native_exception_fails_closed_in_stereo_preview(monkeypatch):
         monkeypatch.setattr(cv2, "ORB_create", original)
 
 
-def test_opencv_native_exception_fails_closed_in_tag_detection(monkeypatch):
+def test_opencv_native_exception_fails_closed_in_tag_detection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     cv2 = pytest.importorskip("cv2")
     if not hasattr(cv2, "aruco"):
         pytest.skip("OpenCV contrib ArUco unavailable")
     original = cv2.solvePnP
-    def raise_native_error(*args, **kwargs):
+    def raise_native_error(*args: Any, **kwargs: Any) -> NoReturn:
         raise cv2.error("TEST_NATIVE_OPENCV_ERROR")
     monkeypatch.setattr(cv2, "solvePnP", raise_native_error)
     try:
@@ -447,6 +470,7 @@ def test_opencv_native_exception_fails_closed_in_tag_detection(monkeypatch):
         settings = parse_marker_settings({
             "id": 0, "size_mm": 80., "object_to_marker": _matrix(),
         })
+        assert settings is not None
         unchanged, tracking = track_stereo_marker(frames, blobs, settings)
         assert unchanged is frames
         assert tracking["status"] == "TRACKING_LOST"
@@ -455,7 +479,7 @@ def test_opencv_native_exception_fails_closed_in_tag_detection(monkeypatch):
         monkeypatch.setattr(cv2, "solvePnP", original)
 
 
-def test_multi_marker_tracking_selects_visible_tag():
+def test_multi_marker_tracking_selects_visible_tag() -> None:
     cv2 = pytest.importorskip("cv2")
     if not hasattr(cv2, "aruco"):
         pytest.skip("OpenCV contrib ArUco unavailable")

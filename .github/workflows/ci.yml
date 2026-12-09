@@ -60,7 +60,7 @@ jobs:
         run: uv run --locked mypy --strict tests/test_mcp_server.py tests/test_workflow_lifecycle_contract.py
       - name: Check strict PCVR guidance test types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict tests/test_pcvr_guided_presentation.py tests/test_pcvr_static_contracts.py tests/test_quest_workspace.py tests/test_quest_adaptive_supplement.py tests/test_quest_calibration.py tests/test_quest_capture_region.py tests/test_quest_fusion.py tests/test_quest_capture.py tests/test_quest_symmetry.py tests/test_quest_dense_preview.py tests/test_quest_observations.py tests/test_quest_pack_numbers.py tests/test_quest_in_hand.py tests/test_quest_object_tracking.py
+        run: uv run --locked mypy --strict tests/test_pcvr_guided_presentation.py tests/test_pcvr_static_contracts.py tests/test_quest_workspace.py tests/test_quest_adaptive_supplement.py tests/test_quest_calibration.py tests/test_quest_capture_region.py tests/test_quest_fusion.py tests/test_quest_capture.py tests/test_quest_symmetry.py tests/test_quest_dense_preview.py tests/test_quest_observations.py tests/test_quest_pack_numbers.py tests/test_quest_in_hand.py tests/test_quest_object_tracking.py tests/test_quest_geometry.py
       - name: Check strict Rust benchmark reporting types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_sensor_ray_rust_screen.py scripts/benchmark_step_surface_rust_screen.py scripts/benchmark_step_surface_tree_cache.py tests/test_benchmark_sensor_ray_rust_screen.py tests/test_benchmark_step_surface_fallback.py tests/test_benchmark_step_surface_tree_cache.py
