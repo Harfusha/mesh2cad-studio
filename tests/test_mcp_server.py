@@ -1,14 +1,27 @@
 """Unit tests for Scan2CAD Studio MCP Server (§33.2)."""
 from __future__ import annotations
+
 from pathlib import Path
 import json
 import os
 import sys
+from mcp.types import CallToolResult, TextContent
 import pytest
 from conftest import ROOT, PLY
 from scan2cad_recovery.store import Store, ident
 import scan2cad_recovery.mcp_server as ms
 pytestmark = pytest.mark.unit
+
+
+def _mcp_text(response: CallToolResult) -> str:
+    if not response.content or not isinstance(response.content[0], TextContent):
+        raise AssertionError("Expected an MCP text response")
+    return response.content[0].text
+
+
+def test_mcp_text_rejects_nontext_response() -> None:
+    with pytest.raises(AssertionError, match="Expected an MCP text response"):
+        _mcp_text(CallToolResult(content=[]))
 
 
 @pytest.fixture(autouse=True)
@@ -793,7 +806,7 @@ def test_scan_to_cad_tool_available_over_mcp_stdio(tmp_path):
                 assert "project_inspect_reference_photo_markings" in {tool.name for tool in advertised.tools}
                 response = await session.call_tool('scan_to_cad', {'confirm_reconstruction':False})
                 assert not response.isError
-                result = json.loads(response.content[0].text)
+                result = json.loads(_mcp_text(response))
                 assert result['status'] == 'NEEDS_CONFIRMATION'
                 assert result['question']
     anyio.run(run)
@@ -819,23 +832,23 @@ def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path):
                 tools = {tool.name for tool in (await session.list_tools()).tools}
                 assert 'project_annotate_reference_photo' in tools
                 assert 'project_list_photo_annotations' in tools
-                imported = json.loads((await session.call_tool('scan_import', {'input_path': str(PLY)})).content[0].text)
+                imported = json.loads(_mcp_text(await session.call_tool('scan_import', {'input_path': str(PLY)})))
                 assert imported['status'] in {'IMPORTED', 'NEEDS_USER_INPUT'}
-                photo_result = json.loads((await session.call_tool('project_add_reference_photo', {
+                photo_result = json.loads(_mcp_text(await session.call_tool('project_add_reference_photo', {
                     'project_id': imported['project_id'], 'input_path': str(photo),
                     'expected_revision': imported['revision'],
-                })).content[0].text)
+                })))
                 assert photo_result['status'] == 'ATTACHED'
-                created = json.loads((await session.call_tool('project_annotate_reference_photo', {
+                created = json.loads(_mcp_text(await session.call_tool('project_annotate_reference_photo', {
                     'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
                     'expected_revision': photo_result['revision'], 'region_type': 'fixture',
                     'polygon': [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]], 'note': 'Přípravek',
-                })).content[0].text)
+                })))
                 assert created['status'] == 'ANNOTATED'
                 assert created['projection_status'] == 'NOT_REGISTERED'
-                listed = json.loads((await session.call_tool('project_list_photo_annotations', {
+                listed = json.loads(_mcp_text(await session.call_tool('project_list_photo_annotations', {
                     'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
-                })).content[0].text)
+                })))
                 assert listed['status'] == 'OK'
                 assert listed['geometry_changed'] is False
                 assert listed['annotations'][0]['note'] == 'Přípravek'
@@ -875,41 +888,41 @@ def test_photo_camera_pose_estimation_works_over_mcp_stdio(tmp_path):
                 tools = {tool.name for tool in (await session.list_tools()).tools}
                 assert 'project_estimate_photo_camera_pose' in tools
                 assert 'project_photo_region_projection' in tools
-                imported = json.loads((await session.call_tool('scan_import', {
-                    'input_path': str(PLY), 'project_name': 'Photo pose MCP'})).content[0].text)
+                imported = json.loads(_mcp_text(await session.call_tool('scan_import', {
+                    'input_path': str(PLY), 'project_name': 'Photo pose MCP'})))
                 assert imported['project_id'] and imported['asset_id']
-                calibrated = json.loads((await session.call_tool('scan_set_scale', {
+                calibrated = json.loads(_mcp_text(await session.call_tool('scan_set_scale', {
                     'project_id': imported['project_id'], 'asset_id': imported['asset_id'],
                     'expected_revision': imported['revision'], 'scale_mm_per_source_unit': 1.0,
                     'reference_id': 'test confirmed millimetres', 'source_coordinate_unit': 'mm',
-                })).content[0].text)
+                })))
                 assert calibrated['status'] == 'CALIBRATED'
-                photo_result = json.loads((await session.call_tool('project_add_reference_photo', {
+                photo_result = json.loads(_mcp_text(await session.call_tool('project_add_reference_photo', {
                     'project_id': imported['project_id'], 'input_path': str(photo),
                     'expected_revision': calibrated['revision'],
-                })).content[0].text)
+                })))
                 assert photo_result['status'] == 'ATTACHED'
-                annotated = json.loads((await session.call_tool('project_annotate_reference_photo', {
+                annotated = json.loads(_mcp_text(await session.call_tool('project_annotate_reference_photo', {
                     'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
                     'expected_revision': photo_result['revision'], 'region_type': 'target_part',
                     'polygon': [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
                     'scan_correspondences': ties, 'asset_id': imported['asset_id'],
-                })).content[0].text)
+                })))
                 assert annotated['status'] == 'ANNOTATED'
                 arguments = {
                     'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
                     'expected_revision': annotated['revision'],
                 }
-                proposal = json.loads((await session.call_tool(
-                    'project_estimate_photo_camera_pose', arguments)).content[0].text)
+                proposal = json.loads(_mcp_text(await session.call_tool(
+                    'project_estimate_photo_camera_pose', arguments)))
                 assert proposal['status'] in {'READY_FOR_REVIEW', 'LOW_CONFIDENCE'}
                 assert proposal['asset_id'] == imported['asset_id']
                 assert proposal['geometry_changed'] is False
-                repeated = json.loads((await session.call_tool(
-                    'project_estimate_photo_camera_pose', arguments)).content[0].text)
+                repeated = json.loads(_mcp_text(await session.call_tool(
+                    'project_estimate_photo_camera_pose', arguments)))
                 assert repeated['status'] == proposal['status']
-                overlay = json.loads((await session.call_tool(
-                    'project_photo_region_projection', arguments)).content[0].text)
+                overlay = json.loads(_mcp_text(await session.call_tool(
+                    'project_photo_region_projection', arguments)))
                 assert overlay['geometry_changed'] is False
                 assert overlay['candidate_created'] is False
     anyio.run(run)
@@ -2050,19 +2063,19 @@ def test_freeform_draft_available_over_mcp_stdio(tmp_path):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 imported_response = await session.call_tool("scan_import", {"input_path": str(path)})
-                imported = json.loads(imported_response.content[0].text)
+                imported = json.loads(_mcp_text(imported_response))
                 assert imported["status"] == "IMPORTED"
                 calibrated_response = await session.call_tool("scan_set_scale", {
                     "project_id": imported["project_id"], "asset_id": imported["asset_id"],
                     "expected_revision": imported["revision"], "scale_mm_per_source_unit": 1.0,
                     "reference_id": "test scanner scale",
                 })
-                calibrated = json.loads(calibrated_response.content[0].text)
+                calibrated = json.loads(_mcp_text(calibrated_response))
                 assert calibrated["status"] == "CALIBRATED"
                 response = await session.call_tool("scan_assess", {
                     "project_id": imported["project_id"], "asset_id": imported["asset_id"],
                 })
-                assessment = json.loads(response.content[0].text)
+                assessment = json.loads(_mcp_text(response))
                 assert assessment["geometry_review"]["status"] == "UNCLASSIFIED_MESH_DRAFT_AVAILABLE"
                 assert assessment["draft_available"] is True
                 assert assessment["recommended_action"] == "scan_to_cad"
@@ -2143,54 +2156,54 @@ def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_pat
                 first_response = await session.call_tool("scan_import", {
                     "input_path": str(first_path), "project_name": "MCP multiscan test"
                 })
-                first = json.loads(first_response.content[0].text)
+                first = json.loads(_mcp_text(first_response))
                 assert first["status"] == "IMPORTED"
                 first_scale_response = await session.call_tool("scan_set_scale", {
                     "project_id": first["project_id"], "asset_id": first["asset_id"],
                     "expected_revision": first["revision"],
                     "scale_mm_per_source_unit": 1.0, "reference_id": "synthetic MCP test",
                 })
-                first_scale = json.loads(first_scale_response.content[0].text)
+                first_scale = json.loads(_mcp_text(first_scale_response))
                 assert first_scale["status"] == "CALIBRATED"
 
                 second_response = await session.call_tool("project_add_scan", {
                     "project_id": first["project_id"], "input_path": str(second_path),
                     "expected_revision": first_scale["revision"],
                 })
-                second = json.loads(second_response.content[0].text)
+                second = json.loads(_mcp_text(second_response))
                 assert second["status"] == "IMPORTED"
                 second_scale_response = await session.call_tool("scan_set_scale", {
                     "project_id": first["project_id"], "asset_id": second["asset_id"],
                     "expected_revision": second["revision"],
                     "scale_mm_per_source_unit": 1.0, "reference_id": "synthetic MCP test",
                 })
-                second_scale = json.loads(second_scale_response.content[0].text)
+                second_scale = json.loads(_mcp_text(second_scale_response))
                 assert second_scale["status"] == "CALIBRATED"
 
                 before_response = await session.call_tool("project_get_context", {
                     "project_id": first["project_id"]
                 })
-                before = json.loads(before_response.content[0].text)
+                before = json.loads(_mcp_text(before_response))
                 original_hashes = {asset["id"]: asset["sha256"] for asset in before["assets"]}
                 asset_ids = [first["asset_id"], second["asset_id"]]
                 proposal_response = await session.call_tool("multiscan_propose", {
                     "project_id": first["project_id"], "asset_ids": asset_ids,
                     "expected_revision": second_scale["revision"],
                 })
-                proposal = json.loads(proposal_response.content[0].text)
+                proposal = json.loads(_mcp_text(proposal_response))
                 assert proposal["status"] == "REVIEW_REQUIRED"
                 assert proposal["candidate_created"] is False
 
                 status_response = await session.call_tool("multiscan_status", {
                     "project_id": first["project_id"], "workflow_id": proposal["workflow_id"]
                 })
-                status = json.loads(status_response.content[0].text)
+                status = json.loads(_mcp_text(status_response))
                 assert status["status"] == "REVIEW_REQUIRED"
 
                 preview_response = await session.call_tool("multiscan_preview", {
                     "project_id": first["project_id"], "workflow_id": proposal["workflow_id"]
                 })
-                preview = json.loads(preview_response.content[0].text)
+                preview = json.loads(_mcp_text(preview_response))
                 assert preview["status"] == "REVIEW_REQUIRED"
                 preview_data = preview["preview"]
                 assert preview_data["status"] == "PREVIEW_ONLY"
@@ -2202,7 +2215,7 @@ def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_pat
                     "expected_revision": status["revision"], "asset_id": second["asset_id"],
                     "rotation_delta_deg": [0.0, 0.0, 0.0], "translation_delta": [0.0, 0.0, 0.0],
                 })
-                adjusted = json.loads(adjust_response.content[0].text)
+                adjusted = json.loads(_mcp_text(adjust_response))
                 assert adjusted["status"] == "REVIEW_REQUIRED"
                 assert adjusted["alignment_state"] == "USER_ADJUSTED"
                 assert adjusted["candidate_created"] is False
@@ -2211,7 +2224,7 @@ def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_pat
                     "project_id": first["project_id"], "workflow_id": proposal["workflow_id"],
                     "expected_revision": adjusted["revision"], "confirmed": True,
                 })
-                confirmed = json.loads(confirmed_response.content[0].text)
+                confirmed = json.loads(_mcp_text(confirmed_response))
                 assert confirmed["status"] == "CONFIRMED"
                 assert confirmed["candidate_created"] is False
                 assert confirmed["derived_asset_id"]
@@ -2219,7 +2232,7 @@ def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_pat
                 after_response = await session.call_tool("project_get_context", {
                     "project_id": first["project_id"]
                 })
-                after = json.loads(after_response.content[0].text)
+                after = json.loads(_mcp_text(after_response))
                 after_hashes = {asset["id"]: asset["sha256"] for asset in after["assets"]}
                 assert all(after_hashes[asset_id] == original_hashes[asset_id]
                            for asset_id in asset_ids)
@@ -2297,7 +2310,7 @@ def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path):
                     "enable_design_intent": False,
                 })
                 assert not response.isError
-                result = json.loads(response.content[0].text)
+                result = json.loads(_mcp_text(response))
                 assert result["status"] == "OPEN_SURFACE_DRAFT"
                 assert result["stage_timings_seconds"]["total"] > 0
                 assert result["mesh_preprocessing"]["vertex_deduplication_backend"] in {"cpu", "cuda"}
@@ -2389,7 +2402,7 @@ def test_scan_share_scale_is_available_over_mcp_stdio(tmp_path):
                     "project_name": "Shared scale MCP",
                 })
                 assert not imported.isError
-                project = json.loads(imported.content[0].text)
+                project = json.loads(_mcp_text(imported))
                 assert "project_id" in project, project
 
                 direct = await session.call_tool("scan_set_scale", {
@@ -2399,14 +2412,14 @@ def test_scan_share_scale_is_available_over_mcp_stdio(tmp_path):
                     "scale_mm_per_source_unit": 1.0,
                     "reference_id": "measured fixture reference",
                 })
-                assert json.loads(direct.content[0].text)["status"] == "CALIBRATED"
+                assert json.loads(_mcp_text(direct))["status"] == "CALIBRATED"
 
                 target = await session.call_tool("project_add_scan", {
                     "project_id": project["project_id"],
                     "input_path": str(source_path),
                     "expected_revision": 2,
                 })
-                target_result = json.loads(target.content[0].text)
+                target_result = json.loads(_mcp_text(target))
                 assert target_result["status"] == "IMPORTED"
 
                 shared = await session.call_tool("scan_share_scale", {
@@ -2417,7 +2430,7 @@ def test_scan_share_scale_is_available_over_mcp_stdio(tmp_path):
                     "confirmed": True,
                 })
                 assert not shared.isError
-                result = json.loads(shared.content[0].text)
+                result = json.loads(_mcp_text(shared))
                 assert result["status"] == "USER_CONFIRMED"
                 assert result["method"] == "USER_CONFIRMED_SAME_SCALE_AS"
                 assert result["scale_mm_per_source_unit"] == 1.0
