@@ -10,6 +10,7 @@ import base64,os,shutil,socket,subprocess,sys,time
 import re
 from urllib.parse import urlsplit
 from pathlib import Path
+from typing import Any
 import httpx
 import pytest
 from PIL import Image
@@ -23,7 +24,9 @@ from scan2cad_recovery.importers import write_binary_ply
 pytestmark = pytest.mark.browser
 
 
-def wait_for_browser_condition(page, expression, *, arg=None, timeout=30_000):
+def wait_for_browser_condition(
+    page: Any, expression: str, *, arg: Any = None, timeout: int = 30_000
+) -> None:
     """Poll a small set of DOM assertions through Playwright locators.
 
     wait_for_function injects a script and needs unsafe-eval under the app's

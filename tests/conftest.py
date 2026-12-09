@@ -1,5 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
+from typing import Any
 import os, re, time
 import pytest, shutil
 from fastapi.testclient import TestClient
@@ -50,7 +51,7 @@ def _find_playwright_chromium():
     return executable if Path(executable).is_file() else None
 
 
-def find_chrome():
+def find_chrome() -> str | None:
     configured = os.environ.get('SCAN2CAD_BROWSER_EXECUTABLE')
     if configured and not Path(configured).is_file():
         raise RuntimeError('CONFIGURED_CHROMIUM_NOT_FOUND')
@@ -169,7 +170,7 @@ def select_saved_project_in_browser(page, project_id):
         })""")
         raise AssertionError(f'saved project selection did not settle: {state!r}') from exc
 
-def open_existing_project_in_browser(page, project_id):
+def open_existing_project_in_browser(page: Any, project_id: str) -> None:
     page.locator('#studio-language').select_option('cs')
     page.locator('#studio-primary-nav a[href="#projects-overview"]').click()
     select_saved_project_in_browser(page, project_id)
@@ -186,7 +187,7 @@ def open_existing_project_in_browser(page, project_id):
     page.locator('#scan-cleaning-panel > summary').wait_for(state='visible')
 
 
-def select_saved_scan_in_browser(page, asset_id):
+def select_saved_scan_in_browser(page: Any, asset_id: str) -> None:
     page.locator('#step-node-1').click()
     page.locator('#wizard-scan-select').select_option(asset_id)
     page.locator('#wizard-open-scan').click()

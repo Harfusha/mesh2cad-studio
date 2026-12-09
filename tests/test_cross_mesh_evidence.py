@@ -1,11 +1,14 @@
 import numpy as np
+from numpy.typing import NDArray
 import pytest
 
 from scan2cad_recovery.scan_cleaning import propose_cross_mesh
 pytestmark = pytest.mark.unit
 
 
-def mesh(missing=True,missing_quadrant=0):
+def mesh(
+    missing: bool = True, missing_quadrant: int = 0
+) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
     vertices=[];faces=[]
     for offset in (0., 3.):
         base=np.array([[2.+offset, 3., 0.], [2.3+offset, 3., 0.], [2.+offset, 3.3, 0.]])

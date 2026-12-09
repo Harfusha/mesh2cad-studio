@@ -5,6 +5,8 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -18,8 +20,10 @@ from test_scan_cleaning_mcp import _project_with_scans
 pytestmark = pytest.mark.browser
 
 
-def test_cross_mesh_evidence_remains_an_estimated_preview(tmp_path, monkeypatch):
-    import trimesh
+def test_cross_mesh_evidence_remains_an_estimated_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import trimesh  # type: ignore[import-not-found]
     from test_cross_mesh_evidence import mesh
     playwright=pytest.importorskip('playwright.sync_api');chrome=find_chrome()
     if not chrome:pytest.skip('Chromium unavailable')
@@ -63,7 +67,9 @@ def test_cross_mesh_evidence_remains_an_estimated_preview(tmp_path, monkeypatch)
         server.terminate();server.wait(timeout=10)
 
 
-def test_cross_review_can_create_open_step_in_browser(tmp_path,monkeypatch):
+def test_cross_review_can_create_open_step_in_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import trimesh
     from test_cross_mesh_evidence import mesh
     playwright=pytest.importorskip('playwright.sync_api');chrome=find_chrome()
@@ -110,7 +116,7 @@ def test_cross_review_can_create_open_step_in_browser(tmp_path,monkeypatch):
             with page.expect_download() as downloaded:
                 page.locator('#clean-download a').click()
             step=tmp_path/'cross-result.step';downloaded.value.save_as(step)
-            import cadquery as cq
+            import cadquery as cq  # type: ignore[import-not-found]
             shape=cq.importers.importStep(str(step)).val()
             assert shape.isValid() and len(shape.Faces())==len(faces)+1
             browser.close()
@@ -118,7 +124,9 @@ def test_cross_review_can_create_open_step_in_browser(tmp_path,monkeypatch):
         server.terminate();server.wait(timeout=10)
 
 
-def test_dense_cross_preview_shows_reduction_or_fails_closed(tmp_path,monkeypatch):
+def test_dense_cross_preview_shows_reduction_or_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import trimesh
     from test_cross_mesh_evidence import mesh
     playwright=pytest.importorskip('playwright.sync_api');chrome=find_chrome()
@@ -171,7 +179,9 @@ def test_dense_cross_preview_shows_reduction_or_fails_closed(tmp_path,monkeypatc
         server.terminate();server.wait(timeout=10)
 
 
-def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch):
+def test_mirror_cross_is_distinct_and_adjustable_in_studio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     playwright = pytest.importorskip('playwright.sync_api')
     chrome = find_chrome()
     if chrome is None:
