@@ -28,7 +28,7 @@ import math
 import sys
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 import cadquery as cq
 import numpy as np
@@ -214,7 +214,10 @@ def inject_defects(
 
 def gen_stepped_shaft(stages: list[tuple[float, float]], bore: float = 0.0) -> cq.Workplane:
     """Generates a multi-stage cylindrical shaft with optional center bore."""
-    res = None
+    if not stages:
+        raise ValueError("A stepped shaft requires at least one stage")
+
+    res: cq.Workplane | None = None
     curr_z = 0.0
     for length, diam in stages:
         part = cq.Workplane("XY").transformed(offset=(0, 0, curr_z)).circle(diam / 2.0).extrude(length)
@@ -222,6 +225,8 @@ def gen_stepped_shaft(stages: list[tuple[float, float]], bore: float = 0.0) -> c
         curr_z += length
     if bore > 0.0 and res is not None:
         res = res.faces(">Z").hole(bore, curr_z)
+    if res is None:
+        raise AssertionError("Non-empty stages must produce a workplane")
     return res
 
 
@@ -620,8 +625,6 @@ def run_pipeline(force: bool = False, limit: int | None = None) -> Path:
         gt_file = GT_DIR / f"{mid}_{fn}"
         scan_file = SCANS_DIR / f"{mid}_scan.ply"
 
-        mesh: trimesh.Trimesh | None = None
-
         # Generate CadQuery model or use downloaded remote file
         if cq_gen is not None and (force or not gt_file.is_file()):
             try:
@@ -651,19 +654,21 @@ def run_pipeline(force: bool = False, limit: int | None = None) -> Path:
             else:
                 mesh = loaded
 
-            if hasattr(mesh, "faces") and len(mesh.faces) > 0:
-                sampled, _ = trimesh.sample.sample_surface(mesh, 2000, seed=42 + i)
+            faces = getattr(mesh, "faces", None)
+            vertices = getattr(mesh, "vertices", None)
+            if faces is not None and len(faces) > 0:
+                sampled, _ = trimesh.sample.sample_surface(cast(trimesh.Trimesh, mesh), 2000, seed=42 + i)
                 gt_pts = np.asarray(sampled, dtype=np.float64)
-            elif hasattr(mesh, "vertices") and len(mesh.vertices) > 0:
-                gt_pts = np.asarray(mesh.vertices, dtype=np.float64)
+            elif vertices is not None and len(vertices) > 0:
+                gt_pts = np.asarray(vertices, dtype=np.float64)
                 if len(gt_pts) > 2000:
                     idx = np.random.default_rng(42 + i).choice(len(gt_pts), size=2000, replace=False)
                     gt_pts = gt_pts[idx]
             else:
                 logger.error("Mesh %s has no vertices or faces", gt_file)
                 continue
-        except Exception as e:
-            logger.error("Failed loading mesh %s: %s", gt_file, e)
+        except Exception as exc:
+            logger.error("Failed loading mesh %s: %s", gt_file, exc)
             continue
 
         extents = gt_pts.max(axis=0) - gt_pts.min(axis=0)
@@ -693,7 +698,7 @@ def run_pipeline(force: bool = False, limit: int | None = None) -> Path:
             )
             write_ply_pointcloud(scan_file, scan_pts)
         else:
-            scan_pts = trimesh.load(str(scan_file)).vertices
+            scan_pts = cast(trimesh.Trimesh, trimesh.load(str(scan_file))).vertices
 
         gt_hash = sha256_of_file(gt_file)
         gt_ply_hash = sha256_of_file(gt_ply_file)
@@ -725,10 +730,10 @@ def run_pipeline(force: bool = False, limit: int | None = None) -> Path:
     cat_counts: dict[str, int] = {}
     tier_counts: dict[str, int] = {}
     defect_counts: dict[str, int] = {}
-    for e in registry_entries:
-        cat_counts[e["category"]] = cat_counts.get(e["category"], 0) + 1
-        tier_counts[e["quality_tier"]] = tier_counts.get(e["quality_tier"], 0) + 1
-        defect_counts[e["defect_type"]] = defect_counts.get(e["defect_type"], 0) + 1
+    for entry in registry_entries:
+        cat_counts[entry["category"]] = cat_counts.get(entry["category"], 0) + 1
+        tier_counts[entry["quality_tier"]] = tier_counts.get(entry["quality_tier"], 0) + 1
+        defect_counts[entry["defect_type"]] = defect_counts.get(entry["defect_type"], 0) + 1
 
     registry_data = {
         "schema_version": 1,
