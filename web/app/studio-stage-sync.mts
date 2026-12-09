@@ -17,6 +17,12 @@ export function studioStepFromStage(value: unknown): number | null {
   return record["stage"] === stages[index] ? index + 1 : null;
 }
 
+function isRejectedStageWrite(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("status" in error)) return false;
+  const { status } = error;
+  return typeof status === "number" && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 export function createStudioStageSynchronizer(dependencies: StudioStageSyncDependencies) {
   let observedProjectId: string | null = null;
   let observedStep: number | null = null;
@@ -66,7 +72,13 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
           lastErrorProjectId = null;
         }
       } catch (error: unknown) {
-        if (isCurrentStage() && dependencies.isActive()) reportError(projectId, error);
+        if (isCurrentStage()) {
+          if (isRejectedStageWrite(error)) {
+            pendingStage = null;
+            observedStep = null;
+          }
+          if (dependencies.isActive()) reportError(projectId, error);
+        }
       } finally {
         pendingWrites -= 1;
       }

@@ -50,3 +50,38 @@ def test_desktop_open_preserves_saved_pcvr_stage_until_user_changes_it(guided_pa
     saved = client.get(stage_path).json()
     assert (saved["stage"], saved["stage_index"], saved["source"]) == ("scan", 0, "desktop")
     assert not errors
+
+
+
+def test_desktop_reads_pcvr_stage_after_its_own_stage_write_is_rejected(guided_page: Any) -> None:
+    page, client, errors = guided_page
+    page.locator('#studio-primary-nav a[data-view="projects"]').click()
+    page.locator("#projects-overview-name").fill("Rejected desktop stage")
+    page.locator('#projects-overview-create button[type="submit"]').click()
+    page.locator('#editor-workspace[data-workflow-stage="1"]').wait_for()
+    project_id = page.evaluate("window.state.project.id")
+    stage_path = f"/api/v1/projects/{project_id}/studio/stage"
+    origin = {"Origin": str(client.base_url).rstrip("/")}
+    assert client.post(
+        stage_path,
+        json={"stage": "cad", "stage_index": 2, "source": "pcvr"},
+        headers=origin,
+    ).is_success
+    page.locator('#editor-workspace[data-workflow-stage="3"]').wait_for()
+
+    denied = []
+
+    def reject_desktop_post(route: Any) -> None:
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        denied.append(route.request.post_data_json)
+        route.fulfill(status=409, json={"detail": {"code": "PROJECT_REVISION_CONFLICT"}})
+
+    page.route(f"**{stage_path}", reject_desktop_post)
+    page.locator("#step-node-1").click()
+    page.locator('#editor-workspace[data-workflow-stage="1"]').wait_for()
+    page.locator('#editor-workspace[data-workflow-stage="3"]').wait_for(timeout=8_000)
+
+    assert denied == [{"stage": "scan", "stage_index": 0, "source": "desktop"}]
+    assert not errors

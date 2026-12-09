@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createApiClient } from "../web/app/api-client.mts";
 import { createStudioStageSynchronizer, studioStepFromStage } from "../web/app/studio-stage-sync.mts";
 
 test("maps only matching, supported backend stage values", () => {
@@ -205,3 +206,33 @@ test("serializes a pending-stage retry before a newer local stage", async () => 
   resolveLatest({});
   await newer;
 });
+
+
+for (const status of [401, 409, 422, 408, 429, 503]) {
+  const retryable = status === 408 || status === 429 || status === 503;
+  test(`stage polling after a failed POST with HTTP ${status}`, async () => {
+    const methods: (string | undefined)[] = [];
+    const errors: unknown[] = [];
+    let step = 2;
+    const api = createApiClient(async (_input, init) => {
+      methods.push(init?.method);
+      if (methods.length === 1) return new Response("{}", { status });
+      return Response.json({ project_id: "project-a", stage: "cad", stage_index: 2, source: "pcvr" });
+    });
+    const sync = createStudioStageSynchronizer({
+      projectId: () => "project-a",
+      currentStep: () => step,
+      setStep: (next) => { step = next; },
+      isActive: () => true,
+      request: api,
+      onError: (error) => { errors.push(error); },
+    });
+
+    await sync.localStepChanged(step);
+    await sync.poll();
+
+    assert.deepEqual(methods, ["POST", retryable ? "POST" : "GET"]);
+    assert.equal(step, retryable ? 2 : 3);
+    assert.equal(errors.length, 1);
+  });
+}
