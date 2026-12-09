@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Callable, cast
 from unittest.mock import patch
 
 import numpy as np
@@ -194,6 +194,7 @@ def _map_case(
         raise ValueError(f"Unsupported map candidate: {candidate}")
     evidence_maps: dict[str, evidence_map.EvidenceMap] = {}
     timings: dict[str, list[float]] = {"python": [], candidate: []}
+    native_candidate_runs = 0
     for backend in timings:
         for _ in range(3):
             evidence = evidence_map.EvidenceMap(
@@ -209,14 +210,38 @@ def _map_case(
                     return_value=None,
                 ):
                     evidence._carve_sensor_rays(origin, points, "bench", "cal")
-            elif backend == "cuda":
+            else:
+                native_function = cast(
+                    Callable[
+                        [np.ndarray, np.ndarray, float, float],
+                        tuple[np.ndarray, np.ndarray] | None,
+                    ],
+                    getattr(evidence_map, f"sensor_ray_voxels_{candidate}"),
+                )
+
+                def count_native_result(
+                    native_points: np.ndarray,
+                    native_origin: np.ndarray,
+                    voxel_size: float,
+                    inv_voxel_size: float,
+                ) -> tuple[np.ndarray, np.ndarray] | None:
+                    nonlocal native_candidate_runs
+                    result = native_function(
+                        native_points, native_origin, voxel_size, inv_voxel_size
+                    )
+                    if result is not None:
+                        native_candidate_runs += 1
+                    return result
+
+                other_backend = "cuda" if candidate == "rust" else "rust"
                 with patch(
-                    "scan2cad_recovery.adaptive.evidence_map.sensor_ray_voxels_rust",
+                    f"scan2cad_recovery.adaptive.evidence_map.sensor_ray_voxels_{candidate}",
+                    side_effect=count_native_result,
+                ), patch(
+                    f"scan2cad_recovery.adaptive.evidence_map.sensor_ray_voxels_{other_backend}",
                     return_value=None,
                 ):
                     evidence._carve_sensor_rays(origin, points, "bench", "cal")
-            else:
-                evidence._carve_sensor_rays(origin, points, "bench", "cal")
             timings[backend].append(time.perf_counter() - started)
             evidence_maps[backend] = evidence
     python_map = evidence_maps["python"]
@@ -233,15 +258,25 @@ def _map_case(
         raise AssertionError("full EvidenceMap conflict records differ")
     python_median = statistics.median(timings["python"])
     candidate_median = statistics.median(timings[candidate])
-    return {
+    result: dict[str, Any] = {
         "candidate": candidate,
         "sampled_rays": len(points),
         "free_voxels": len(candidate_map.voxels),
         "exact_map_parity": True,
         "python_median_s": python_median,
         "candidate_median_s": candidate_median,
-        "speedup": python_median / candidate_median,
+        "native_candidate_runs": native_candidate_runs,
+        "result_source": (
+            candidate
+            if native_candidate_runs == len(timings[candidate])
+            else "python_fallback"
+            if native_candidate_runs == 0
+            else "mixed_native_fallback"
+        ),
     }
+    if native_candidate_runs == len(timings[candidate]):
+        result["speedup"] = python_median / candidate_median
+    return result
 
 
 def _cuda_case(
