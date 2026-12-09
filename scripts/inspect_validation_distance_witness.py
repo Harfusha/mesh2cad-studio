@@ -82,12 +82,12 @@ def main() -> None:
             trimesh.Trimesh,
             trimesh.load(fixture, file_type="ply", force="mesh", process=True),
         )
-        points = np.asarray(mesh.vertices, dtype=np.float64)[:: max(1, len(mesh.vertices) // 500)][
+        points = np.asarray(mesh.vertices)[:: max(1, len(mesh.vertices) // 500)][
             :500
         ].copy()
         points += np.random.default_rng(42).normal(0, 0.001, size=points.shape)
         point = points[result["worst_point_index"]]
-        triangles = np.asarray(mesh.triangles, dtype=np.float64)
+        triangles = np.asarray(mesh.triangles)
         repeated = np.broadcast_to(point, (len(triangles), 3)).copy()
         native = rust_geometry.point_triangle_distances_rust(repeated, triangles)
         assert native is not None
