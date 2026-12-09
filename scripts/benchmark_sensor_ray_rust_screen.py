@@ -107,7 +107,9 @@ def _python(points: np.ndarray, origin: np.ndarray, voxel: float) -> list[list[t
     return result
 
 
-def _rust(lib: ctypes.CDLL, points: np.ndarray, origin: np.ndarray, voxel: float) -> list[list[tuple[int, int, int]]]:
+def _rust(
+    lib: ctypes.CDLL, points: np.ndarray, origin: np.ndarray, voxel: float
+) -> tuple[list[list[tuple[int, int, int]]], str | None]:
     points = np.ascontiguousarray(points, dtype=np.float32)
     origin = np.ascontiguousarray(origin, dtype=np.float32)
     n = math.ceil(len(points) / max(1, len(points) // 500))
@@ -121,7 +123,7 @@ def _rust(lib: ctypes.CDLL, points: np.ndarray, origin: np.ndarray, voxel: float
         counts.ctypes.data_as(ctypes.POINTER(ctypes.c_size_t)),
     )
     if rc == -2:
-        return _python(sampled, origin, voxel)
+        return _python(sampled, origin, voxel), "long_range_ray_limit"
     if rc != 0:
         raise RuntimeError(f"Rust returned {rc}")
     result: list[list[tuple[int, int, int]]] = []
@@ -131,7 +133,7 @@ def _rust(lib: ctypes.CDLL, points: np.ndarray, origin: np.ndarray, voxel: float
             for row in coords[i, : int(count)]
         ]
         result.append(ray)
-    return result
+    return result, None
 
 
 def _case(
@@ -142,15 +144,31 @@ def _case(
     lib: ctypes.CDLL,
 ) -> dict[str, Any]:
     expected = _python(points, origin, voxel)
-    actual = _rust(lib, points, origin, voxel)
+    actual, fallback_reason = _rust(lib, points, origin, voxel)
     if actual != expected:
         for i, (a, b) in enumerate(zip(actual, expected)):
             if a != b:
                 mismatch = next((j for j, pair in enumerate(zip(a, b)) if pair[0] != pair[1]), None)
-                return {"name": name, "exact_parity": False, "first_mismatch_ray": i, "first_mismatch_step": mismatch,
+                return {"name": name, "native_rust_executed": fallback_reason is None,
+                        "result_source": "rust" if fallback_reason is None else "python_fallback",
+                        "fallback_reason": fallback_reason,
+                        "exact_output_parity": False, "first_mismatch_ray": i, "first_mismatch_step": mismatch,
                         "rust_coord": a[mismatch] if mismatch is not None else None,
                         "python_coord": b[mismatch] if mismatch is not None else None}
-        return {"name": name, "exact_parity": False, "ray_count_rust": len(actual), "ray_count_python": len(expected)}
+        return {"name": name, "native_rust_executed": fallback_reason is None,
+                "result_source": "rust" if fallback_reason is None else "python_fallback",
+                "fallback_reason": fallback_reason,
+                "exact_output_parity": False, "ray_count_rust": len(actual), "ray_count_python": len(expected)}
+    if fallback_reason is not None:
+        return {
+            "name": name,
+            "native_rust_executed": False,
+            "result_source": "python_fallback",
+            "fallback_reason": fallback_reason,
+            "exact_output_parity": True,
+            "sampled_rays": len(expected),
+            "unique_voxels": sum(map(len, expected)),
+        }
     python_times = []
     rust_times = []
     for _ in range(5):
@@ -160,7 +178,9 @@ def _case(
         "name": name,
         "sampled_rays": len(expected),
         "unique_voxels": sum(map(len, expected)),
-        "exact_parity": True,
+        "native_rust_executed": True,
+        "result_source": "rust",
+        "exact_output_parity": True,
         "python_median_s": statistics.median(python_times),
         "rust_ffi_and_decode_median_s": statistics.median(rust_times),
         "speedup": statistics.median(python_times) / statistics.median(rust_times),
@@ -355,7 +375,7 @@ def main() -> None:
                 "clipped": _cuda_case(clipped_points, origin, 1.0),
             }
         report = {
-            "schema_version": 1,
+            "schema_version": 2,
             "scope": "Rust coordinate generation + ctypes output allocation/decode, plus full EvidenceMap mutation comparison",
             "results": results,
             "full_map_candidate": full_map,
