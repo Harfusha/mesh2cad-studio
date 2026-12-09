@@ -96,6 +96,54 @@ test("ignores a response that does not identify the requested project", async ()
   assert.equal(step, 1);
 });
 
+for (const method of ["GET", "POST"] as const) {
+  test(`ignores a failed ${method} after leaving its project`, async () => {
+    let projectId = "project-a";
+    let rejectRequest!: (error: Error) => void;
+    const errors: unknown[] = [];
+    const sync = createStudioStageSynchronizer({
+      projectId: () => projectId,
+      currentStep: () => 1,
+      setStep: () => assert.fail("the old project cannot change the stage"),
+      isActive: () => true,
+      request: (_path, actualMethod) => {
+        assert.equal(actualMethod, method);
+        return new Promise((_resolve, reject) => { rejectRequest = reject; });
+      },
+      onError: (error) => { errors.push(error); },
+    });
+
+    const pending = method === "GET" ? sync.poll() : sync.localStepChanged(2);
+    await Promise.resolve();
+    projectId = "project-b";
+    rejectRequest(new Error("old project request failed"));
+    await pending;
+
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("ignores a remote stage received after leaving the workspace", async () => {
+  let active = true;
+  const appliedSteps: number[] = [];
+  let resolveRequest!: (response: unknown) => void;
+  const sync = createStudioStageSynchronizer({
+    projectId: () => "project-a",
+    currentStep: () => 1,
+    setStep: (step) => { appliedSteps.push(step); },
+    isActive: () => active,
+    request: () => new Promise((resolve) => { resolveRequest = resolve; }),
+    onError: () => assert.fail("unexpected stage sync error"),
+  });
+
+  const pending = sync.poll();
+  active = false;
+  resolveRequest({ project_id: "project-a", stage: "cad", stage_index: 2 });
+  await pending;
+
+  assert.deepEqual(appliedSteps, []);
+});
+
 test("serializes a pending-stage retry before a newer local stage", async () => {
   let step = 1;
   const postedStages: number[] = [];

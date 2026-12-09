@@ -50,18 +50,22 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
     pendingStage = { projectId, step };
     pendingWrites += 1;
     writeQueue = writeQueue.then(async () => {
+      const stage = pendingStage;
+      const isCurrentStage = (): boolean =>
+        pendingStage === stage && dependencies.projectId() === projectId;
       try {
-        const stage = pendingStage;
-        if (!stage || stage.projectId !== projectId || dependencies.projectId() !== projectId) return;
+        if (!stage || stage.projectId !== projectId || !isCurrentStage()) return;
         await dependencies.request(route(projectId), "POST", {
           stage: stages[stage.step - 1],
           stage_index: stage.step - 1,
           source: "desktop",
         });
-        if (pendingStage === stage) pendingStage = null;
-        lastErrorProjectId = null;
+        if (isCurrentStage()) {
+          pendingStage = null;
+          lastErrorProjectId = null;
+        }
       } catch (error: unknown) {
-        reportError(projectId, error);
+        if (isCurrentStage() && dependencies.isActive()) reportError(projectId, error);
       } finally {
         pendingWrites -= 1;
       }
@@ -87,9 +91,12 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
 
     requestInFlight = true;
     const requestVersion = version;
+    const isCurrentPoll = (): boolean =>
+      projectId === dependencies.projectId() && requestVersion === version &&
+      dependencies.isActive() && pendingWrites === 0;
     try {
       const response = await dependencies.request(route(projectId), "GET");
-      if (projectId !== dependencies.projectId() || requestVersion !== version || pendingWrites > 0) return;
+      if (!isCurrentPoll()) return;
       if (typeof response !== "object" || response === null ||
         !("project_id" in response) || response.project_id !== projectId) return;
       const step = studioStepFromStage(response);
@@ -105,7 +112,7 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
         }
       }
     } catch (error: unknown) {
-      reportError(projectId, error);
+      if (isCurrentPoll()) reportError(projectId, error);
     } finally {
       requestInFlight = false;
     }
