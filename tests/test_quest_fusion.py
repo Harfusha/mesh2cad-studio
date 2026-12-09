@@ -13,7 +13,7 @@ def _points(xstart: float, count: int = 10) -> list[float]:
     return [float(v) for i in range(count) for v in (xstart + 3*i, 0., 0.)]
 
 
-def test_review_fusion_accumulates_multiple_views_and_deduplicates():
+def test_review_fusion_accumulates_multiple_views_and_deduplicates() -> None:
     fusion = BoundedReviewFusion(max_points=50)
     assert fusion.add(_points(0)) == 10
     assert fusion.add(_points(0)) == 0
@@ -28,7 +28,7 @@ def test_review_fusion_accumulates_multiple_views_and_deduplicates():
     assert len(fusion.snapshot()) == 60
 
 
-def test_review_fusion_memory_cap_retains_multiple_camera_view_regions():
+def test_review_fusion_memory_cap_retains_multiple_camera_view_regions() -> None:
     fusion = BoundedReviewFusion(max_points=200)
     a = [float(v) for i in range(1000)
          for v in (float((i % 100) * 3 - 150), float(i // 100 * 3 - 50), 0.)]
@@ -46,7 +46,7 @@ def test_review_fusion_memory_cap_retains_multiple_camera_view_regions():
     assert (coords[:, 2] == 10).any()
 
 
-def test_review_fusion_results_are_deterministic_under_input_order_changes():
+def test_review_fusion_results_are_deterministic_under_input_order_changes() -> None:
     a, b = _points(10), _points(120)
     first = BoundedReviewFusion(max_points=8)
     second = BoundedReviewFusion(max_points=8)
@@ -61,12 +61,12 @@ def test_review_fusion_results_are_deterministic_under_input_order_changes():
     [0., 1.], [float("nan"), 0, 0], [0, 0, 401],
     [0, float("inf"), 0], [0., 0., 0.] * 2401,
 ])
-def test_review_fusion_rejects_unbounded_or_invalid_evidence(bad):
+def test_review_fusion_rejects_unbounded_or_invalid_evidence(bad: list[float]) -> None:
     with pytest.raises(ValueError, match="REVIEW_FUSION_INPUT_INVALID"):
         BoundedReviewFusion().add(bad)
 
 
-def test_review_fusion_hash_collision_keeps_same_voxel_regardless_of_camera_order():
+def test_review_fusion_hash_collision_keeps_same_voxel_regardless_of_camera_order() -> None:
     """Valid 2mm voxels (-1,199,0) and (1,-199,0) collide in 32-bit XOR hash."""
     a = [-2., 398., 0.]
     b = [2., -398., 0.]
