@@ -47,7 +47,11 @@ def preview(
     source = "ALL_RAW_PLY_POINTS"
     open_boundary = None
     sampled_mesh = None
-    if kind in ("obj", "stl") or (kind == "ply" and max_mesh_faces > 0):
+    load_ply_mesh = (
+        kind == "ply" and max_mesh_faces > 0
+        and (preview_faces is None or preview_faces.size > 0)
+    )
+    if kind in ("obj", "stl") or load_ply_mesh:
         import trimesh
 
         # Binary STL stores three independent vertex records per triangle.

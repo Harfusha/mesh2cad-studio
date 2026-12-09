@@ -719,6 +719,9 @@ def read_ply_with_metadata(
         "origin_offset": origin_offset,
     }
     if _capture_preview_faces:
+        # Distinguish a validated vertex-only file from a mesh needing the fallback loader.
+        if len(elements) == 1 and all(prop[0] == "scalar" for prop in vertex["properties"]):
+            preview_faces = np.empty((0, 3), dtype=np.int64)
         metadata["preview_faces"] = preview_faces
     return points, metadata
 
@@ -915,7 +918,7 @@ def load_scan(path: Path, kind: str) -> np.ndarray:
 
 
 def load_ply_for_preview(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
-    """Capture canonical PLY triangles during the validated point read when available."""
+    """Return captured triangles, an empty array for vertex-only PLY, or None for fallback."""
     return cast(tuple[np.ndarray, np.ndarray | None], _load_scan(path, "ply", _capture_preview_faces=True))
 
 

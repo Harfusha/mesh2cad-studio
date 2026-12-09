@@ -244,13 +244,23 @@ def test_vr_mesh_opt_in_emits_real_existing_triangles_without_filling_faces(tmp_
     assert vr["bounds"] == desktop["bounds"]
 
 
-def test_vr_mesh_opt_in_keeps_point_only_ply_as_points():
+def test_vr_mesh_opt_in_keeps_point_only_ply_as_points(monkeypatch):
+    import builtins
+
     desktop = preview(PLY, "ply", 1., 200)
+    original_import = builtins.__import__
+
+    def check_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "trimesh":
+            pytest.fail("the points-only PLY was loaded again as a mesh")
+        return original_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", check_import)
     vr = preview(PLY, "ply", 1., 200, max_mesh_faces=2400)
     assert vr["status"] == "PREVIEW_ONLY"
     assert "display_faces" not in vr
     assert "display_vertices" not in vr
-    assert vr["display_points"] == desktop["display_points"]
+    assert vr == desktop
     assert vr["open_boundary"] is None
 
 
