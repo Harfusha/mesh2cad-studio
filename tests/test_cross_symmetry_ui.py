@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -28,14 +28,14 @@ pytestmark = pytest.mark.browser
 def test_cross_mesh_evidence_remains_an_estimated_preview(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import trimesh  # type: ignore[import-not-found]
+    import trimesh
     from test_cross_mesh_evidence import mesh
     playwright=pytest.importorskip('playwright.sync_api');chrome=find_chrome()
     if not chrome:pytest.skip('Chromium unavailable')
     _,project,_,_,_=_project_with_scans(tmp_path)
     monkeypatch.setattr(mcp_server,'_data_dir',tmp_path);monkeypatch.setattr(mcp_server,'_store_instance',None)
     vertices,faces=mesh();path=tmp_path/'mesh.stl'
-    trimesh.Trimesh(vertices=vertices,faces=faces,process=False).export(path)
+    cast(Any, trimesh.Trimesh(vertices=vertices,faces=faces,process=False)).export(path)
     scan=mcp_server.project_add_scan(project,str(path),3)
     proposal=mcp_server.symmetry_repair_propose(project,scan['asset_id'],'MIRROR_CROSS',scan['revision'],
         cross_origin=[0,0,0],normal_u=[1,0,0],normal_v=[0,1,0])
@@ -121,8 +121,8 @@ def test_cross_review_can_create_open_step_in_browser(
             with page.expect_download() as downloaded:
                 page.locator('#clean-download a').click()
             step=tmp_path/'cross-result.step';downloaded.value.save_as(step)
-            import cadquery as cq  # type: ignore[import-not-found]
-            shape=cq.importers.importStep(str(step)).val()
+            import cadquery as cq
+            shape = cast(Any, cq.importers.importStep(str(step)).val())
             assert shape.isValid() and len(shape.Faces())==len(faces)+1
             browser.close()
     finally:
@@ -141,7 +141,7 @@ def test_dense_cross_preview_shows_reduction_or_fails_closed(
     vertices,faces=mesh()
     source=trimesh.util.concatenate((trimesh.creation.icosphere(subdivisions=5),
                                      trimesh.Trimesh(vertices=vertices,faces=faces,process=False)))
-    path=tmp_path/'dense.stl';source.export(path)
+    path=tmp_path/'dense.stl';cast(Any, source).export(path)
     scan=mcp_server.project_add_scan(project,str(path),3)
     cal=mcp_server.scan_set_scale(project,scan['asset_id'],scan['revision'],1.,'test scanner units')
     proposal=mcp_server.symmetry_repair_propose(project,scan['asset_id'],'MIRROR_CROSS',cal['revision'],
