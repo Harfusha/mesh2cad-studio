@@ -68,6 +68,14 @@ def test_workspace_state_enables_nullable_warnings():
     assert _cs_source("QuestWorkspaceState.cs").startswith("#nullable enable\n")
 
 
+def test_alignment_controls_annotate_optional_unity_references():
+    source = _cs_source("QuestAlignmentControls.cs")
+    assert source.startswith("#nullable enable\n")
+    assert "private Transform? alignedObject;" in source
+    assert "private Transform? head;" in source
+    assert "internal Transform? Head => head;" in source
+
+
 def test_tagless_anchor_enables_nullable_context():
     assert _cs_source("QuestTaglessAnchor.cs").startswith("#nullable enable\n")
 
