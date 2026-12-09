@@ -4,9 +4,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+from pathlib import Path
+from typing import Any
 import numpy as np
 import pytest
 from PIL import Image
+from fastapi.testclient import TestClient
 
 from conftest import PLY
 from scan2cad_recovery.quest_capture import CaptureError
@@ -17,7 +20,7 @@ pytestmark = pytest.mark.integration
 AUTH = {"Authorization": "Bearer " + "T" * 48}
 
 
-def _matrix(x=0.0, y=0.0, z=0.0):
+def _matrix(x: float = 0.0, y: float = 0.0, z: float = 0.0) -> list[list[float]]:
     return [
         [1.0, 0.0, 0.0, x],
         [0.0, 1.0, 0.0, y],
@@ -26,7 +29,7 @@ def _matrix(x=0.0, y=0.0, z=0.0):
     ]
 
 
-def _flat_matrix(x=0.0, y=0.0, z=0.0):
+def _flat_matrix(x: float = 0.0, y: float = 0.0, z: float = 0.0) -> list[float]:
     return [
         1.0, 0.0, 0.0, x,
         0.0, 1.0, 0.0, y,
@@ -35,7 +38,7 @@ def _flat_matrix(x=0.0, y=0.0, z=0.0):
     ]
 
 
-def _setup_project(client):
+def _setup_project(client: TestClient) -> tuple[str, str]:
     res = client.post("/api/v1/projects", json={"name": "InHand PCVR Test"})
     assert res.status_code == 201, res.text
     pid = res.json()["id"]
@@ -48,7 +51,13 @@ def _setup_project(client):
     return pid, scan.json()["asset_id"]
 
 
-def _make_pair(index=0, obj_x=0.0, obj_y=0.0, obj_z=0.6, skin_color=False):
+def _make_pair(
+    index: int = 0,
+    obj_x: float = 0.0,
+    obj_y: float = 0.0,
+    obj_z: float = 0.6,
+    skin_color: bool = False,
+) -> dict[str, Any]:
     ts = 1_800_000_000_000_000 + index * 100_000
     frames = []
     color = (190, 130, 100) if skin_color else (index % 256, 120, 150)
@@ -69,7 +78,9 @@ def _make_pair(index=0, obj_x=0.0, obj_y=0.0, obj_z=0.6, skin_color=False):
     return {"type": "pair", "frames": frames}
 
 
-def test_in_hand_controller_anchor_allows_moving_pose(fixture_client):
+def test_in_hand_controller_anchor_allows_moving_pose(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, _ = fixture_client
     pid, aid = _setup_project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -100,7 +111,9 @@ def test_in_hand_controller_anchor_allows_moving_pose(fixture_client):
         assert finish["type"] == "finished"
 
 
-def test_in_hand_fiducial_puck_multi_marker_start(fixture_client):
+def test_in_hand_fiducial_puck_multi_marker_start(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, _ = fixture_client
     pid, aid = _setup_project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
@@ -122,14 +135,21 @@ def test_in_hand_fiducial_puck_multi_marker_start(fixture_client):
         assert ready["status"] == "LIVE_CAPTURE_READY"
 
 
-def test_in_hand_bare_hand_keyframe_filters_skin_and_fuses(fixture_client, monkeypatch):
+def test_in_hand_bare_hand_keyframe_filters_skin_and_fuses(
+    fixture_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import quest_live as live
 
     client, _ = fixture_client
     pid, aid = _setup_project(client)
 
     # Mock provisional stereo points: 10 object points + 5 skin/far points
-    def mock_stereo(left, right, _left_img, _right_img):
+    def mock_stereo(
+        left: dict[str, Any],
+        right: dict[str, Any],
+        _left_img: bytes,
+        _right_img: bytes,
+    ) -> dict[str, Any]:
         # 10 points within 100mm, 5 points at 400mm (envelope > 300mm should strip them)
         near = [[float(i * 5), float(i * 2), 0.0] for i in range(10)]
         far = [[400.0, 0.0, 0.0] for _ in range(5)]
