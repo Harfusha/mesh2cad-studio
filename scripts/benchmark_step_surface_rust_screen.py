@@ -8,9 +8,13 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Sequence
+from typing import Any, Protocol, cast
+
 import numpy as np
-import scipy
-from scipy.spatial import cKDTree
+import numpy.typing as npt
+import scipy  # type: ignore[import-untyped]
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 from scan2cad_recovery.general_reconstruction import (
     _step_surface_geometry_report as baseline,
 )
@@ -43,7 +47,28 @@ lib.s2c_step_face_pair_deviations.argtypes = [
 lib.s2c_step_face_pair_deviations.restype = ctypes.c_int
 
 
-def rust_candidate(vertices, groups, shape, tolerance):
+class StepPoint(Protocol):
+    def toTuple(self) -> tuple[float, ...]: ...
+
+
+class StepVertex(Protocol):
+    def Center(self) -> StepPoint: ...
+
+
+class StepFace(Protocol):
+    def Vertices(self) -> Sequence[StepVertex]: ...
+
+
+class StepShape(Protocol):
+    def Faces(self) -> Sequence[StepFace]: ...
+
+
+def rust_candidate(
+    vertices: npt.NDArray[Any],
+    groups: list[list[int]],
+    shape: StepShape,
+    tolerance: float,
+) -> dict[str, bool | int | float | None]:
     source = [
         np.unique(np.asarray(vertices)[np.asarray(g, dtype=np.int64)], axis=0)
         for g in groups
@@ -74,13 +99,13 @@ def rust_candidate(vertices, groups, shape, tolerance):
         }
     centers = np.asarray([r.mean(axis=0) for r in source])
     tree = cKDTree(centers)
-    candidates = []
+    candidates: list[list[int]] = []
     for row in imported:
-        cand = tree.query_ball_point(row.mean(axis=0), r=tolerance * 4)
+        cand: list[int] = list(tree.query_ball_point(row.mean(axis=0), r=tolerance * 4))
         if not cand:
             _, nearest = tree.query(row.mean(axis=0), k=min(8, len(source)))
-            cand = np.atleast_1d(nearest).astype(int).tolist()
-        candidates.append([int(i) for i in cand if len(source[int(i)]) == len(row)])
+            cand = cast(list[int], np.atleast_1d(nearest).astype(np.int64).tolist())
+        candidates.append([index for index in cand if len(source[index]) == len(row)])
     pairs = [(imp, src) for imp, items in enumerate(candidates) for src in items]
     if not pairs:
         return {
@@ -113,7 +138,7 @@ def rust_candidate(vertices, groups, shape, tolerance):
     )
     if rc != 0:
         return baseline(vertices, groups, shape, tolerance=tolerance)
-    by_import = [[] for _ in imported]
+    by_import: list[list[tuple[int, float]]] = [[] for _ in imported]
     for pair, score in zip(pairs, scores):
         by_import[pair[0]].append((pair[1], float(score)))
     matched = np.zeros(len(source), dtype=bool)
@@ -139,46 +164,49 @@ def rust_candidate(vertices, groups, shape, tolerance):
             continue
         matched[best] = True
         max_dev = max(max_dev, exact)
+    missing_count = cast(int, np.count_nonzero(~matched))
     return {
         "matches": unmatched == 0 and bool(np.all(matched)),
-        "unmatched_face_count": int(max(unmatched, np.count_nonzero(~matched))),
+        "unmatched_face_count": max(unmatched, missing_count),
         "max_vertex_deviation_mm": float(max_dev),
     }
 
 
 class P:
-    def __init__(self, p):
+    def __init__(self, p: npt.NDArray[np.float64]) -> None:
         self.p = p
 
-    def toTuple(self):
-        return tuple(self.p)
+    def toTuple(self) -> tuple[float, ...]:
+        return tuple(float(value) for value in self.p)
 
 
 class V:
-    def __init__(self, p):
+    def __init__(self, p: npt.NDArray[np.float64]) -> None:
         self.p = p
 
-    def Center(self):
+    def Center(self) -> P:
         return P(self.p)
 
 
 class F:
-    def __init__(self, row):
+    def __init__(self, row: npt.NDArray[np.float64]) -> None:
         self.row = row
 
-    def Vertices(self):
+    def Vertices(self) -> list[V]:
         return [V(p) for p in self.row]
 
 
 class S:
-    def __init__(self, rows):
+    def __init__(self, rows: list[npt.NDArray[np.float64]]) -> None:
         self.rows = rows
 
-    def Faces(self):
+    def Faces(self) -> list[F]:
         return [F(r) for r in self.rows]
 
 
-def fixture(n, collision):
+def fixture(
+    n: int, collision: bool
+) -> tuple[npt.NDArray[np.float64], list[list[int]], S]:
     xy = np.asarray([[-1.0, -0.5], [1.0, -0.5], [1.2, 0.7], [-0.8, 1.1]])
     rows = []
     for i in range(n):
@@ -193,7 +221,7 @@ def fixture(n, collision):
     return vertices, groups, S(rows)
 
 
-out = []
+out: list[dict[str, Any]] = []
 for n, coll in [
     (16, False),
     (64, False),
@@ -206,8 +234,8 @@ for n, coll in [
     expected = baseline(v, g, s, tolerance=1e-7)
     actual = rust_candidate(v, g, s, 1e-7)
     assert actual == expected, (n, coll, expected, actual)
-    a = []
-    b = []
+    a: list[float] = []
+    b: list[float] = []
     for r in range(5):
         variants = (
             ((baseline, a), (rust_candidate, b))
