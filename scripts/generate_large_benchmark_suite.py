@@ -23,7 +23,7 @@ import math
 import shutil
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import trimesh
@@ -63,7 +63,7 @@ def generate_procedural_cad_models(output_dir: Path) -> list[dict[str, Any]]:
         return []
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    generated = []
+    generated: list[dict[str, Any]] = []
 
     # ---------------------------------------------------------
     # 1. Mechanical Prismatic (18 variants)
@@ -288,25 +288,31 @@ def generate_procedural_cad_models(output_dir: Path) -> list[dict[str, Any]]:
         })
 
     # U-Channels
-    for uc_idx, (w, h, l, t) in enumerate([
+    u_channel_dimensions: list[tuple[float, float, float, float]] = [
         (40, 30, 80, 4),
         (50, 40, 100, 5),
         (35, 25, 70, 3.5),
         (60, 45, 120, 6),
         (45, 35, 90, 4.5),
-    ]):
+    ]
+    for uc_idx, (
+        channel_width,
+        channel_height,
+        channel_length,
+        wall_thickness,
+    ) in enumerate(u_channel_dimensions):
         chan = (
             cq.Workplane("YZ")
-            .moveTo(-w/2.0, h)
-            .lineTo(-w/2.0, 0)
-            .lineTo(w/2.0, 0)
-            .lineTo(w/2.0, h)
-            .lineTo(w/2.0 - t, h)
-            .lineTo(w/2.0 - t, t)
-            .lineTo(-w/2.0 + t, t)
-            .lineTo(-w/2.0 + t, h)
+            .moveTo(-channel_width/2.0, channel_height)
+            .lineTo(-channel_width/2.0, 0)
+            .lineTo(channel_width/2.0, 0)
+            .lineTo(channel_width/2.0, channel_height)
+            .lineTo(channel_width/2.0 - wall_thickness, channel_height)
+            .lineTo(channel_width/2.0 - wall_thickness, wall_thickness)
+            .lineTo(-channel_width/2.0 + wall_thickness, wall_thickness)
+            .lineTo(-channel_width/2.0 + wall_thickness, channel_height)
             .close()
-            .extrude(l)
+            .extrude(channel_length)
         )
         fname = f"sheet_u_channel_{uc_idx+1}.stl"
         p = output_dir / fname
@@ -385,15 +391,20 @@ def generate_procedural_cad_models(output_dir: Path) -> list[dict[str, Any]]:
         })
 
     # Spherical shells with cutout
-    for sp_idx, (r, t) in enumerate([
+    shell_dimensions: list[tuple[float, float]] = [
         (30, 4),
         (45, 5),
         (25, 3.5),
         (50, 6),
         (38, 4.5),
-    ]):
-        sphere = cq.Workplane("XY").newObject([cq.Solid.makeSphere(r)]).cut(
-            cq.Workplane("XY").transformed(offset=(0, 0, r/2)).box(r*3, r*3, r)
+    ]
+    for sp_idx, (shell_radius, shell_thickness) in enumerate(shell_dimensions):
+        sphere = cq.Workplane("XY").newObject(
+            [cq.Solid.makeSphere(shell_radius)]
+        ).cut(
+            cq.Workplane("XY")
+            .transformed(offset=(0, 0, shell_radius / 2))
+            .box(shell_radius * 3, shell_radius * 3, shell_radius)
         )
         fname = f"curved_dome_shell_{sp_idx+1}.stl"
         p = output_dir / fname
@@ -401,9 +412,13 @@ def generate_procedural_cad_models(output_dir: Path) -> list[dict[str, Any]]:
         generated.append({
             "filename": fname,
             "category": "curved_revolute",
-            "name": f"Hemispherical Dome Shell R{r} t={t}",
+            "name": f"Hemispherical Dome Shell R{shell_radius} t={shell_thickness}",
             "primitive_types": ["sphere", "plane"],
-            "nominal_dimensions": {"extent_mm": float(r * 2), "radius_mm": float(r), "thickness_mm": float(t)},
+            "nominal_dimensions": {
+                "extent_mm": float(shell_radius * 2),
+                "radius_mm": float(shell_radius),
+                "thickness_mm": float(shell_thickness),
+            },
         })
 
     # ---------------------------------------------------------
@@ -607,7 +622,7 @@ def generate_scan_defect_profiles(
     - Tier 2: Consumer Handheld (Creality Ferret / Revopoint: 0.05mm noise, 6% outliers)
     - Tier 3: Severe Handheld Defect (0.15mm noise, 12% outliers, 15% occlusion blind spots)
     """
-    total_entries = []
+    total_entries: list[dict[str, Any]] = []
 
     for entry in models:
         fname = entry["filename"]
@@ -616,7 +631,10 @@ def generate_scan_defect_profiles(
             continue
 
         try:
-            mesh = trimesh.load(str(base_p), force="mesh", skip_materials=True)
+            mesh = cast(
+                trimesh.Trimesh,
+                trimesh.load(str(base_p), force="mesh", skip_materials=True),
+            )
             if hasattr(mesh, "faces") and len(mesh.faces) > 0:
                 sampled_pts, _ = trimesh.sample.sample_surface(mesh, 2000, seed=42)
                 gt_pts = np.asarray(sampled_pts, dtype=np.float64)
@@ -665,7 +683,7 @@ def generate_scan_defect_profiles(
     return total_entries
 
 
-def build_large_scale_benchmark_suite():
+def build_large_scale_benchmark_suite() -> dict[str, Any]:
     t0 = time.time()
     logger.info("Initializing Large-Scale Metrology Benchmark Suite in %s", TARGET_BENCHMARK_DIR)
     TARGET_BENCHMARK_DIR.mkdir(parents=True, exist_ok=True)
