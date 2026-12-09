@@ -348,9 +348,18 @@ namespace Scan2CAD.PCVR
             ? catalog.workflows[Mathf.Clamp(selectedWorkflowIndex, 0, catalog.workflows.Length - 1)] : null;
         public bool HasWorkflows => SelectedWorkflow != null;
         public bool HasMultipleWorkflows => (catalog?.workflows?.Length ?? 0) > 1;
-        public string SelectedJobLabel => SelectedWorkflow == null ? QuestUiText.T("no_jobs") :
-            QuestUiText.T("job_identity", selectedWorkflowIndex + 1, catalog.workflows.Length,
-                QuestUiText.T(QuestGuidedWorkflow.JobStatusKey(SelectedWorkflow.status)));
+        public string SelectedJobLabel
+        {
+            get
+            {
+                WorkflowItem? workflow = SelectedWorkflow;
+                if (workflow == null) return QuestUiText.T("no_jobs");
+                string? sourceName = Array.Find(catalog.assets ?? Array.Empty<SourceItem>(),
+                    item => item.asset_id == workflow.asset_id)?.label;
+                return QuestGuidedWorkflow.JobIdentityLabel(
+                    workflow.type, workflow.status, sourceName, workflow.workflow_id);
+            }
+        }
         public bool IsJobCancellationArmed => SelectedWorkflow != null &&
             cancelArmedWorkflow == SelectedWorkflow.workflow_id && Time.unscaledTime <= cancelArmedUntil;
         public bool CanControlSelectedJob(string action) => IsInspectionMode && !IsBusy &&

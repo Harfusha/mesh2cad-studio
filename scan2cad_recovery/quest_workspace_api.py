@@ -300,8 +300,12 @@ def register_quest_workspace_routes(
                 "WHEN json_valid(payload) THEN CASE "
                 "WHEN json_extract(payload,'$.mode')='ADAPTIVE_RECONSTRUCTION' THEN 1 ELSE 0 END "
                 "ELSE 0 END AS adaptive, "
-                "CASE WHEN type='SMART_GPU_RECONSTRUCTION' AND json_valid(payload) "
-                "THEN json_extract(payload,'$.asset_id') END AS asset_id, "
+                "CASE WHEN json_valid(payload) THEN CASE "
+                "WHEN type='SMART_GPU_RECONSTRUCTION' THEN json_extract(payload,'$.asset_id') "
+                "WHEN type='ADAPTIVE_RECONSTRUCTION' OR json_extract(payload,'$.mode')='ADAPTIVE_RECONSTRUCTION' "
+                "THEN COALESCE(json_extract(payload,'$.primary_asset_id'), "
+                "json_extract(payload,'$.source_asset_id'), json_extract(payload,'$.parameters.asset_id')) "
+                "END END AS asset_id, "
                 "CASE WHEN type='SMART_GPU_RECONSTRUCTION' AND status='COMPLETED' AND json_valid(payload) "
                 "THEN json_extract(payload,'$.result.candidate_id') END AS result_candidate_id "
                 "FROM workflows WHERE project_id=? "
@@ -355,7 +359,7 @@ def register_quest_workspace_routes(
                             "asset_id": x["asset_id"],
                             "result_candidate_id": x["result_candidate_id"],
                         }
-                        if x["type"] == "SMART_GPU_RECONSTRUCTION"
+                        if x["asset_id"] is not None
                         else {}
                     ),
                 }

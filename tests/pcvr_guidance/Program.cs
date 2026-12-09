@@ -73,6 +73,10 @@ Check(QuestGuidedWorkflow.CanControlJob("DESIGN_AROUND", "RUNNING", "pause", tru
 Check(QuestGuidedWorkflow.CanControlJob("DESIGN_AROUND", "PAUSED", "resume", true), "Mode-selected adaptive jobs can be resumed");
 Check(QuestGuidedWorkflow.CanControlJob("DESIGN_AROUND", "RUNNING", "cancel", true), "Mode-selected adaptive jobs can be cancelled");
 Check(!QuestGuidedWorkflow.CanControlJob("ADAPTIVE_RECONSTRUCTION", "CANCEL_REQUESTED", "cancel"), "Adaptive cancellation cannot be requested repeatedly");
+Check(QuestGuidedWorkflow.JobIdentityLabel("DESIGN_AROUND", "INTERRUPTED", "part.stl", "wf-123") ==
+    "DESIGN_AROUND · Interrupted\npart.stl · wf-123", "Selected adaptive workflow shows scan, status and stable ID");
+Check(QuestGuidedWorkflow.JobIdentityLabel("DESIGN_AROUND", "RUNNING", null, "wf-456") ==
+    "DESIGN_AROUND · Running\nwf-456", "Workflow without a known scan still shows stable ID and status");
 var alignment = new QuestAlignmentControls();
 Check(alignment.Head is null, "Missing headset transform remains nullable before Unity wiring");
 alignment.SnapRotationToNearest();

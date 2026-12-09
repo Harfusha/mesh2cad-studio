@@ -54,7 +54,7 @@ namespace Scan2CAD.PCVR
             { "model_position", new[] { "{0}/{1} · {2}", "{0}/{1} · {2}" } },
             { "model_version", new[] { "CAD model {0}", "CAD model {0}" } },
             { "no_jobs", new[] { "No background jobs", "Žádné úlohy na pozadí" } },
-            { "job_identity", new[] { "Job {0} of {1} · {2}", "Úloha {0} z {1} · {2}" } },
+            { "job_identity", new[] { "{0} · {1}\n{2}", "{0} · {1}\n{2}" } },
             { "job_running", new[] { "Running", "Probíhá" } },
             { "job_paused", new[] { "Paused", "Pozastaveno" } },
             { "job_pausing", new[] { "Pausing…", "Pozastavuje se…" } },

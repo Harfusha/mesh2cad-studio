@@ -289,6 +289,10 @@ def test_adaptive_workflow_controls_use_project_scoped_routes() -> None:
         r"selected\.type,\s*action,\s*selected\.adaptive\s*\)",
         workspace,
     )
+    assert re.search(
+        r"JobIdentityLabel\(\s*workflow\.type,\s*workflow\.status,\s*sourceName,\s*workflow\.workflow_id\s*\)",
+        workspace,
+    )
 
 
 def test_desktop_studio_handoff_uses_the_selected_project() -> None:

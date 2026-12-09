@@ -101,5 +101,12 @@ namespace Scan2CAD.PCVR
             "FAILED" => "job_failed", "FAILED_TERMINAL" => "job_failed", "FAILED_RETRYABLE" => "job_failed",
             "PENDING" => "job_queued", "QUEUED" => "job_queued", _ => "job_unknown"
         };
+
+        public static string JobIdentityLabel(string type, string? status, string? assetLabel, string workflowId)
+        {
+            string identity = string.IsNullOrEmpty(assetLabel) ? workflowId : assetLabel + " · " + workflowId;
+            return QuestUiText.T("job_identity", type,
+                QuestUiText.T(JobStatusKey(status)), identity);
+        }
     }
 }

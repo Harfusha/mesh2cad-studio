@@ -134,14 +134,16 @@ def test_vr_catalog_returns_current_sources_workflows_and_revision(
 def test_vr_catalog_marks_adaptive_workflows_including_mode_selected_types(
     fixture_client: tuple[TestClient, Path],
 ) -> None:
-    client, data_dir = fixture_client
-    pid = client.post("/api/v1/projects", json={"name": "Adaptive controls"}).json()["id"]
+    client, pid, asset_id = _project(fixture_client)
     now = utc()
     rows: tuple[tuple[str, str, dict[str, Any]], ...] = (
         ("wf-adaptive-type", "ADAPTIVE_RECONSTRUCTION", {"mode": "ADAPTIVE_RECONSTRUCTION"}),
-        ("wf-adaptive-mode", "DESIGN_AROUND", {"mode": "ADAPTIVE_RECONSTRUCTION"}),
+        ("wf-adaptive-mode", "DESIGN_AROUND", {
+            "mode": "ADAPTIVE_RECONSTRUCTION", "primary_asset_id": asset_id,
+        }),
         ("wf-ordinary", "REVERSE_ENGINEERING", {"parameters": {}}),
     )
+    data_dir = fixture_client[1]
     with Store(data_dir).transaction() as connection:
         for workflow_id, workflow_type, payload in rows:
             connection.execute(
@@ -152,12 +154,13 @@ def test_vr_catalog_marks_adaptive_workflows_including_mode_selected_types(
 
     response = client.get(f"/api/v1/projects/{pid}/quest/workspace/catalog")
     assert response.status_code == 200, response.text
-    adaptive = {item["workflow_id"]: item["adaptive"] for item in response.json()["workflows"]}
-    assert adaptive == {
+    workflows = {item["workflow_id"]: item for item in response.json()["workflows"]}
+    assert {workflow_id: item["adaptive"] for workflow_id, item in workflows.items()} == {
         "wf-adaptive-type": True,
         "wf-adaptive-mode": True,
         "wf-ordinary": False,
     }
+    assert workflows["wf-adaptive-mode"]["asset_id"] == asset_id
 
 
 def test_vr_symmetry_reviews_and_persists_each_axis_without_moving_source(
