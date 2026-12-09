@@ -57,7 +57,7 @@ jobs:
         run: uv run --locked pytest --collect-only -q --no-testmon
       - name: Check strict MCP server test types
         if: matrix.suite == 'non-browser'
-        run: uv run --locked mypy --strict tests/test_mcp_server.py
+        run: uv run --locked mypy --strict tests/test_mcp_server.py tests/test_workflow_lifecycle_contract.py
       - name: Check undefined Python names
         if: matrix.suite == 'non-browser'
         run: uv run --locked ruff check . --output-format concise
