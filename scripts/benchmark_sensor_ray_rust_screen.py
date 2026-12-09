@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
@@ -78,7 +79,7 @@ def _python(points: np.ndarray, origin: np.ndarray, voxel: float) -> list[list[t
     for pt in points[::step]:
         direction = pt - origin
         dist = float(np.linalg.norm(direction))
-        ray = []
+        ray: list[tuple[int, int, int]] = []
         if not math.isfinite(dist) or dist < voxel * 2.0:
             result.append(ray)
             continue
@@ -93,7 +94,11 @@ def _python(points: np.ndarray, origin: np.ndarray, voxel: float) -> list[list[t
             if not cur_t < max_t:
                 break
             sample = origin + unit * cur_t
-            coord = tuple(int(math.floor(float(sample[i] * (1.0 / voxel)))) for i in range(3))
+            coord = (
+                int(math.floor(float(sample[0] * (1.0 / voxel)))),
+                int(math.floor(float(sample[1] * (1.0 / voxel)))),
+                int(math.floor(float(sample[2] * (1.0 / voxel)))),
+            )
             if coord not in visited:
                 visited.add(coord)
                 ray.append(coord)
@@ -119,10 +124,23 @@ def _rust(lib: ctypes.CDLL, points: np.ndarray, origin: np.ndarray, voxel: float
         return _python(sampled, origin, voxel)
     if rc != 0:
         raise RuntimeError(f"Rust returned {rc}")
-    return [list(map(tuple, coords[i, : int(count)].tolist())) for i, count in enumerate(counts)]
+    result: list[list[tuple[int, int, int]]] = []
+    for i, count in enumerate(counts):
+        ray = [
+            (int(row[0]), int(row[1]), int(row[2]))
+            for row in coords[i, : int(count)]
+        ]
+        result.append(ray)
+    return result
 
 
-def _case(name: str, points: np.ndarray, origin: np.ndarray, voxel: float, lib: ctypes.CDLL) -> dict:
+def _case(
+    name: str,
+    points: np.ndarray,
+    origin: np.ndarray,
+    voxel: float,
+    lib: ctypes.CDLL,
+) -> dict[str, Any]:
     expected = _python(points, origin, voxel)
     actual = _rust(lib, points, origin, voxel)
     if actual != expected:
@@ -149,11 +167,13 @@ def _case(name: str, points: np.ndarray, origin: np.ndarray, voxel: float, lib: 
     }
 
 
-def _map_case(points: np.ndarray, origin: np.ndarray, candidate: str = "rust") -> dict:
+def _map_case(
+    points: np.ndarray, origin: np.ndarray, candidate: str = "rust"
+) -> dict[str, Any]:
     if candidate not in ("rust", "cuda"):
         raise ValueError(f"Unsupported map candidate: {candidate}")
-    evidence_maps = {}
-    timings = {"python": [], candidate: []}
+    evidence_maps: dict[str, evidence_map.EvidenceMap] = {}
+    timings: dict[str, list[float]] = {"python": [], candidate: []}
     for backend in timings:
         for _ in range(3):
             evidence = evidence_map.EvidenceMap(
@@ -204,7 +224,9 @@ def _map_case(points: np.ndarray, origin: np.ndarray, candidate: str = "rust") -
     }
 
 
-def _cuda_case(points: np.ndarray, origin: np.ndarray, voxel: float) -> dict:
+def _cuda_case(
+    points: np.ndarray, origin: np.ndarray, voxel: float
+) -> dict[str, Any]:
     try:
         import torch
     except ImportError:
@@ -239,16 +261,16 @@ def _cuda_case(points: np.ndarray, origin: np.ndarray, voxel: float) -> dict:
         origin_gpu = torch.as_tensor(origin, device="cuda")
         coords_gpu = torch.floor(
             (origin_gpu[None, None, :] + unit_gpu[:, None, :] * time_gpu[:, :, None])
-            * np.float32(1.0 / voxel)
+            * cast(float, np.float32(1.0 / voxel))
         ).to(torch.int32)
         torch.cuda.synchronize()
         coords = coords_gpu.cpu().numpy()
-        result = []
+        result: list[list[tuple[int, int, int]]] = []
         for i, count in enumerate(counts):
             visited = set()
-            ray = []
+            ray: list[tuple[int, int, int]] = []
             for raw in coords[i, : int(count)]:
-                coord = tuple(map(int, raw))
+                coord = (int(raw[0]), int(raw[1]), int(raw[2]))
                 if coord not in visited:
                     visited.add(coord)
                     ray.append(coord)
@@ -299,9 +321,9 @@ def main() -> None:
         lib.s2c_ray_coords.restype = ctypes.c_int
         origin = np.array([0.0, 0.0, -50.0], dtype=np.float32)
         rng = np.random.default_rng(2401)
-        results = []
-        typical_points = None
-        clipped_points = None
+        results: list[dict[str, Any]] = []
+        typical_points: np.ndarray | None = None
+        clipped_points: np.ndarray | None = None
         try:
             for name, max_distance, voxel in [("short", 40.0, 1.0), ("typical", 600.0, 1.0), ("clipped", 5000.0, 1.0)]:
                 directions = rng.normal(size=(500, 3)).astype(np.float32)
@@ -319,9 +341,10 @@ def main() -> None:
                 ctypes.windll.kernel32.FreeLibrary.argtypes = (ctypes.c_void_p,)
                 ctypes.windll.kernel32.FreeLibrary.restype = ctypes.c_int
                 ctypes.windll.kernel32.FreeLibrary(lib._handle)
+        assert typical_points is not None and clipped_points is not None
         if args.map_only == "typical-rust":
             full_map = _map_case(typical_points, origin, "rust")
-            cuda = {}
+            cuda: dict[str, Any] = {}
         elif args.map_only == "clipped-cuda":
             full_map = _map_case(clipped_points, origin, "cuda")
             cuda = {}
