@@ -92,14 +92,21 @@ function parseSavedItemsSnapshot(value: unknown): SavedItemsSnapshot {
   const projectId = record["projectId"];
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("Invalid saved-items project ID.");
   const assets = parseRecords(record["assets"], "assets").map((asset, index): SavedItemsAsset => {
-    if (typeof asset["asset_id"] !== "string" || asset["asset_id"].length === 0) throw new TypeError(`Invalid saved asset at index ${index}.`);
+    const assetId = asset["asset_id"];
+    if (typeof assetId !== "string" || assetId.length === 0) throw new TypeError(`Invalid saved asset at index ${index}.`);
     const name = asset["original_name"];
     const calibrated = asset["calibrated"];
     const sourceKind = asset["source_kind"];
     if (name !== undefined && name !== null && typeof name !== "string") throw new TypeError(`Invalid saved asset name at index ${index}.`);
     if (calibrated !== undefined && calibrated !== null && typeof calibrated !== "boolean") throw new TypeError(`Invalid saved asset calibration at index ${index}.`);
     if (sourceKind !== undefined && sourceKind !== null && typeof sourceKind !== "string") throw new TypeError(`Invalid saved asset kind at index ${index}.`);
-    return asset as unknown as SavedItemsAsset;
+    return {
+      ...asset,
+      asset_id: assetId,
+      ...(name === undefined ? {} : { original_name: name }),
+      ...(calibrated === undefined ? {} : { calibrated }),
+      ...(sourceKind === undefined ? {} : { source_kind: sourceKind }),
+    };
   });
   const candidates = parseRecords(record["candidates"], "candidates").map((candidate, index): SavedItemsCandidate => {
     if (typeof candidate["candidate_id"] !== "string" || candidate["candidate_id"].length === 0) throw new TypeError(`Invalid saved candidate at index ${index}.`);
