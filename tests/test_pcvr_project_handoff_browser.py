@@ -22,7 +22,10 @@ def test_studio_handoff_query_reopens_the_same_project(guided_page: Any) -> None
     parts = urlsplit(page.url)
     handoff_url = urlunsplit((parts.scheme, parts.netloc, "/studio/", urlencode({"project_id": project_id}), ""))
     page.goto(handoff_url, wait_until="domcontentloaded")
-    page.wait_for_function("id => window.state.project?.id === id", arg=project_id)
+    page.wait_for_function(
+        "id => window.state.project?.id === id && document.querySelector('#project-list')?.value === id",
+        arg=project_id,
+    )
     page.locator("#editor-panel").wait_for(state="visible")
 
     assert page.locator("#project-list").input_value() == project_id
