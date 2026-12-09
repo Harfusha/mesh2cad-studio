@@ -87,3 +87,48 @@ def test_visual_hull_retains_cpu_fallback_when_cuda_probe_fails(monkeypatch):
         [mask, mask], cameras, ((-30, -30, -30), (30, 30, 30)), voxel_resolution_mm=2.0
     )
     assert np.array_equal(actual, expected)
+
+
+def test_cpu_visual_hull_projects_only_front_points_for_sparse_views(monkeypatch):
+    from scan2cad_recovery.adaptive import photogrammetry as module
+
+    camera = _camera(np.zeros(5), 0.0)
+    camera.t_vec[2, 0] = 20.0
+    cv2 = module._require_cv2()
+    project_points = cv2.projectPoints
+    projected_counts: list[int] = []
+
+    def observe_project_points(points, *args, **kwargs):
+        projected_counts.append(len(points))
+        return project_points(points, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, "projectPoints", observe_project_points)
+    mask = np.full((64, 64), 255, dtype=np.uint8)
+    PhotogrammetryEngine().compute_visual_hull(
+        [mask], [camera], ((-10, -10, -30), (10, 10, 20)), voxel_resolution_mm=5.0
+    )
+
+    assert projected_counts == [150]
+
+
+def test_cpu_visual_hull_sparse_projection_matches_full_projection(monkeypatch):
+    from scan2cad_recovery.adaptive import photogrammetry as module
+    from scripts.screen_hull_conditional_projection import build_baseline
+
+    monkeypatch.setattr(module, "_compute_visual_hull_cuda", lambda *_args: None)
+    camera = _camera(np.zeros(5), 0.0)
+    camera.t_vec[2, 0] = 20.0
+    mask = np.full((64, 64), 255, dtype=np.uint8)
+    masks = [mask]
+    cameras = [camera]
+    bounds = ((-10.0, -10.0, -30.0), (10.0, 10.0, 20.0))
+    engine = PhotogrammetryEngine()
+
+    expected = build_baseline()(
+        engine, masks, cameras, bounds, voxel_resolution_mm=5.0
+    )
+    actual = engine.compute_visual_hull(
+        masks, cameras, bounds, voxel_resolution_mm=5.0
+    )
+
+    assert np.array_equal(actual, expected)

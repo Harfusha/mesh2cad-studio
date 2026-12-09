@@ -17,7 +17,7 @@ def main() -> None:
 import ctypes, hashlib, json, sys, time
 import numpy as np
 from scan2cad_recovery.adaptive import photogrammetry as module
-from scripts.screen_hull_conditional_projection import build_candidate
+from scripts.screen_hull_conditional_projection import build_baseline
 class Counters(ctypes.Structure):
  _fields_=[('cb',ctypes.c_ulong),('PageFaultCount',ctypes.c_ulong)]+[(n,ctypes.c_size_t) for n in ('PeakWorkingSetSize','WorkingSetSize','QuotaPeakPagedPoolUsage','QuotaPagedPoolUsage','QuotaPeakNonPagedPoolUsage','QuotaNonPagedPoolUsage','PagefileUsage','PeakPagefileUsage')]
 current=ctypes.windll.kernel32.GetCurrentProcess; current.restype=ctypes.c_void_p
@@ -25,7 +25,7 @@ query=ctypes.windll.psapi.GetProcessMemoryInfo; query.argtypes=[ctypes.c_void_p,
 module._compute_visual_hull_cuda=lambda *args: None
 camera=module.CameraParameters(k_matrix=np.array([[80.,0,64],[0,80.,64],[0,0,1.]]),dist_coeffs=np.array([.03,-.01,.001,-.002,.005]),r_mat=np.eye(3),t_vec=np.array([[0.],[0.],[float(sys.argv[2])]]),image_size=(128,128))
 mask=np.full((128,128),255,dtype=np.uint8)
-method=module.PhotogrammetryEngine.compute_visual_hull if sys.argv[1]=='original' else build_candidate()
+method=build_baseline() if sys.argv[1]=='original' else module.PhotogrammetryEngine.compute_visual_hull
 start=time.perf_counter(); result=method(module.PhotogrammetryEngine(),[mask]*4,[camera]*4,((-60,-60,-60),(60,60,60)),voxel_resolution_mm=2.,max_grid_voxels=400000); elapsed=(time.perf_counter()-start)*1000
 c=Counters(); c.cb=ctypes.sizeof(c)
 if not query(current(),ctypes.byref(c),c.cb): raise OSError('GetProcessMemoryInfo failed')

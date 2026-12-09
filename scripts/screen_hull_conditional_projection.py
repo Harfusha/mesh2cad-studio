@@ -17,18 +17,10 @@ import numpy as np
 from scan2cad_recovery.adaptive import photogrammetry as module
 
 
-def build_candidate() -> Callable[..., np.ndarray]:
+def build_baseline() -> Callable[..., np.ndarray]:
     original = module.PhotogrammetryEngine.compute_visual_hull
     source = textwrap.dedent(inspect.getsource(original))
-    old = """        proj, _ = cv2.projectPoints(
-            grid_pts.astype(np.float64),
-            rvec,
-            cam.t_vec,
-            cam.k_matrix,
-            cam.dist_coeffs,
-        )
-        proj_2d = proj.reshape(-1, 2)"""
-    new = """        subset = np.count_nonzero(in_front) * 4 < len(grid_pts) * 3
+    old = """        subset = np.count_nonzero(in_front) * 4 < len(grid_pts) * 3
         points = grid_pts[in_front] if subset else grid_pts
         proj, _ = cv2.projectPoints(
             points.astype(np.float64),
@@ -42,19 +34,27 @@ def build_candidate() -> Callable[..., np.ndarray]:
             proj_2d[in_front] = proj.reshape(-1, 2)
         else:
             proj_2d = proj.reshape(-1, 2)"""
+    new = """        proj, _ = cv2.projectPoints(
+            grid_pts.astype(np.float64),
+            rvec,
+            cam.t_vec,
+            cam.k_matrix,
+            cam.dist_coeffs,
+        )
+        proj_2d = proj.reshape(-1, 2)"""
     assert source.count(old) == 1
     namespace = dict(original.__globals__)
     namespace["_compute_visual_hull_cuda"] = lambda *args: None
     exec(source.replace(old, new), namespace)
-    candidate = namespace.get("compute_visual_hull")
-    if not callable(candidate):
-        raise TypeError("Generated visual-hull candidate is not callable.")
-    return cast(Callable[..., np.ndarray], candidate)
+    baseline = namespace.get("compute_visual_hull")
+    if not callable(baseline):
+        raise TypeError("Generated visual-hull baseline is not callable.")
+    return cast(Callable[..., np.ndarray], baseline)
 
 
 def main() -> None:
-    original = module.PhotogrammetryEngine.compute_visual_hull
-    candidate = build_candidate()
+    production = module.PhotogrammetryEngine.compute_visual_hull
+    baseline = build_baseline()
     rng = np.random.default_rng(42)
     masks = [(rng.random((128, 128)) > 0.15).astype(np.uint8) * 255 for _ in range(4)]
     engine = module.PhotogrammetryEngine()
@@ -74,7 +74,7 @@ def main() -> None:
                 for offset in (-8.0, -2.0, 3.0, 9.0)
             ]
             bounds = ((-60.0, -60.0, -60.0), (60.0, 60.0, 60.0))
-            expected = original(
+            expected = production(
                 engine,
                 masks,
                 cameras,
@@ -82,9 +82,9 @@ def main() -> None:
                 voxel_resolution_mm=2.0,
                 max_grid_voxels=400_000,
             )
-            samples: dict[str, list[float]] = {"original": [], "candidate": []}
-            for i in range(3):
-                order = (("original", original), ("candidate", candidate))
+            samples: dict[str, list[float]] = {"production": [], "baseline": []}
+            for i in range(7):
+                order = (("production", production), ("baseline", baseline))
                 for label, func in order if i % 2 == 0 else reversed(order):
                     start = time.perf_counter()
                     actual = func(
@@ -129,7 +129,7 @@ def main() -> None:
                 test_masks.append(rng.integers(0, 256, shape, dtype=np.uint8))
             bounds = ((-20.0, -20.0, -20.0), (20.0, 20.0, 20.0))
             outcomes: list[tuple[Any, ...]] = []
-            for func in (original, candidate):
+            for func in (production, baseline):
                 try:
                     result = func(
                         engine,

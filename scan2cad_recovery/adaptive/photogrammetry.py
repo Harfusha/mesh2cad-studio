@@ -1275,14 +1275,20 @@ class PhotogrammetryEngine:
                 continue
 
             rvec, _ = cv2.Rodrigues(cam.r_mat)
+            subset = np.count_nonzero(in_front) * 4 < len(grid_pts) * 3
+            points = grid_pts[in_front] if subset else grid_pts
             proj, _ = cv2.projectPoints(
-                grid_pts.astype(np.float64),
+                points.astype(np.float64),
                 rvec,
                 cam.t_vec,
                 cam.k_matrix,
                 cam.dist_coeffs,
             )
-            proj_2d = proj.reshape(-1, 2)
+            if subset:
+                proj_2d = np.full((len(grid_pts), 2), np.nan)
+                proj_2d[in_front] = proj.reshape(-1, 2)
+            else:
+                proj_2d = proj.reshape(-1, 2)
 
             h, w = mask.shape[:2]
             in_view = (

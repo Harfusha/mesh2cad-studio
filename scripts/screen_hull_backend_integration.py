@@ -17,7 +17,7 @@ from scan2cad_recovery.adaptive.backends.photogrammetry_backend import (
     PhotogrammetryBackend,
 )
 from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequest
-from screen_hull_conditional_projection import build_candidate
+from screen_hull_conditional_projection import build_baseline
 
 
 def canonical(value: Any) -> Any:
@@ -87,19 +87,19 @@ def main() -> None:
     )
     backend = PhotogrammetryBackend()
     backend._engine = Engine()
-    original = module.PhotogrammetryEngine.compute_visual_hull
+    production = module.PhotogrammetryEngine.compute_visual_hull
     cuda = module._compute_visual_hull_cuda
-    candidate_builder: Callable[[], Any] = build_candidate
-    candidate = candidate_builder()
-    timings: dict[str, list[float]] = {"original": [], "candidate": []}
+    baseline_builder: Callable[[], Any] = build_baseline
+    baseline = baseline_builder()
+    timings: dict[str, list[float]] = {"production": [], "baseline": []}
     expected = None
     try:
         module._compute_visual_hull_cuda = lambda *args: None
         for i in range(3):
             for label, func in (
-                (("original", original), ("candidate", candidate))
+                (("production", production), ("baseline", baseline))
                 if i % 2 == 0
-                else (("candidate", candidate), ("original", original))
+                else (("baseline", baseline), ("production", production))
             ):
                 setattr(module.PhotogrammetryEngine, "compute_visual_hull", func)
                 start = time.perf_counter()
@@ -114,7 +114,7 @@ def main() -> None:
                 else:
                     assert encoded == expected
     finally:
-        setattr(module.PhotogrammetryEngine, "compute_visual_hull", original)
+        setattr(module.PhotogrammetryEngine, "compute_visual_hull", production)
         module._compute_visual_hull_cuda = cuda
     evidence = {
         "workload": "synthetic four-photo real backend, stub stereo, real CPU hull",
