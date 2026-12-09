@@ -5303,7 +5303,10 @@ def create_app(
     def set_studio_stage(pid: str, body: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(body, dict):
             raise HTTPException(422, detail={"code": "INVALID_STAGE_PAYLOAD"})
-        stage = body.get("stage", "scan").lower()
+        stage_name = body.get("stage", "scan")
+        if not isinstance(stage_name, str):
+            raise HTTPException(422, detail={"code": "INVALID_STAGE_NAME"})
+        stage = stage_name.lower()
         valid_stages = ("scan", "clean", "cad", "inspect_export")
         if stage not in valid_stages:
             raise HTTPException(422, detail={"code": "INVALID_STAGE_NAME"})
