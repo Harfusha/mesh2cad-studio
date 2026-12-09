@@ -22,6 +22,29 @@ from .upload_guard import validate_scan_signature
 MAX_PREVIEW_MESH_VERTICES = 1_000_000
 
 
+def _preview_boundary_edges(faces: np.ndarray, vertex_count: int) -> np.ndarray | None:
+    if faces.ndim != 2 or faces.shape[1] != 3 or len(faces) == 0:
+        return None
+
+    boundary = None
+    if len(faces) >= 10_000:
+        from .rust_geometry import preview_boundary_keys_rust
+
+        boundary = preview_boundary_keys_rust(faces, vertex_count)
+    if boundary is None:
+        if faces.min() < 0 or faces.max() >= vertex_count:
+            return None
+        keys = np.empty(faces.shape, dtype=np.int64)
+        for column, (left, right) in enumerate(((0, 1), (1, 2), (2, 0))):
+            a, b = faces[:, left], faces[:, right]
+            keys[:, column] = np.minimum(a, b) | (np.maximum(a, b) << 32)
+        unique, counts = np.unique(keys, return_counts=True)
+        boundary = unique[counts == 1]
+
+    # Match the order of Trimesh's packed rows before the viewer samples edges.
+    return np.column_stack((boundary & 0xFFFFFFFF, boundary >> 32)).astype(np.int64, copy=False)
+
+
 def preview(
     path: Path,
     kind: str,
@@ -90,8 +113,11 @@ def preview(
             upper = np.maximum(upper, exact.max(axis=0))
             source = "EXACT_MESH_VERTEX_ENVELOPE"
         if mesh is not None and hasattr(mesh, "faces") and len(mesh.faces):
-            counts = np.bincount(mesh.edges_unique_inverse)
-            edges = mesh.edges_unique[counts == 1]
+            mesh_faces = np.asarray(mesh.faces, dtype=np.int64)
+            edges = _preview_boundary_edges(mesh_faces, len(vertices))
+            if edges is None:
+                counts = np.bincount(mesh.edges_unique_inverse)
+                edges = mesh.edges_unique[counts == 1]
             edge_count = len(edges)
             if edge_count > 256:
                 edges = edges[np.linspace(0, edge_count - 1, 256, dtype=np.int64)]
@@ -111,7 +137,7 @@ def preview(
                 # Keep the interactive view conversion bounded even when
                 # an imported scan has millions of triangles. These are
                 # existing faces, not synthetic hole-filling.
-                vr_faces = np.asarray(mesh.faces, dtype=np.int64)
+                vr_faces = mesh_faces
                 source_faces = int(len(vr_faces))
                 if source_faces > 500_000:
                     vr_faces = vr_faces[

@@ -452,6 +452,13 @@ def _get_rust_lib() -> ctypes.CDLL | None:
         ]
         lib.s2c_rust_feature_edge_groups.restype = c_int
 
+        preview_boundary = getattr(lib, "s2c_rust_preview_boundary_keys", None)
+        if preview_boundary is not None:
+            preview_boundary.argtypes = [
+                POINTER(c_int64), c_size_t, c_size_t, POINTER(c_uint64), c_size_t, POINTER(c_size_t),
+            ]
+            preview_boundary.restype = c_int
+
         lib.s2c_rust_validate_ascii_ply_triangles.argtypes = [c_char_p, c_size_t, c_size_t, c_uint64]
         lib.s2c_rust_validate_ascii_ply_triangles.restype = c_int
 
@@ -511,6 +518,31 @@ def feature_edge_groups_rust(faces: np.ndarray) -> np.ndarray | None:
         if status != 0 or count.value > len(output):
             return None
         return output[:count.value]
+    except (MemoryError, OverflowError, TypeError, ValueError, OSError):
+        return None
+
+
+def preview_boundary_keys_rust(faces: np.ndarray, vertex_count: int) -> np.ndarray | None:
+    """Return compact open-edge keys, or let callers use their CPU fallback."""
+    native = getattr(_get_rust_lib(), "s2c_rust_preview_boundary_keys", None)
+    if native is None:
+        return None
+    if (
+        faces.ndim != 2 or faces.shape[1] != 3 or faces.dtype != np.int64
+        or not 1 <= len(faces) <= 2_000_000 or not 3 <= vertex_count <= 1_000_000
+    ):
+        return None
+    try:
+        faces = np.ascontiguousarray(faces)
+        keys = np.empty(faces.size, dtype=np.uint64)
+        count = c_size_t()
+        status = native(
+            faces.ctypes.data_as(POINTER(c_int64)), faces.size, vertex_count,
+            keys.ctypes.data_as(POINTER(c_uint64)), keys.size, ctypes.byref(count),
+        )
+        if status != 0 or count.value > keys.size:
+            return None
+        return keys[:count.value]
     except (MemoryError, OverflowError, TypeError, ValueError, OSError):
         return None
 

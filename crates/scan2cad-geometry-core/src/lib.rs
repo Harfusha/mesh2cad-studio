@@ -2122,6 +2122,73 @@ pub unsafe extern "C" fn s2c_rust_feature_edge_groups(
     0
 }
 
+/// Return sorted keys for edges incident to exactly one triangle.
+/// The high 32 bits hold the larger vertex index, matching Trimesh preview order.
+///
+/// # Safety
+/// Arrays must be valid, aligned, non-overlapping, and have their specified lengths.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_preview_boundary_keys(
+    faces: *const i64,
+    faces_len: usize,
+    vertex_count: usize,
+    output: *mut u64,
+    output_len: usize,
+    count: *mut usize,
+) -> c_int {
+    if faces.is_null()
+        || output.is_null()
+        || count.is_null()
+        || !(faces as usize).is_multiple_of(std::mem::align_of::<i64>())
+        || !(output as usize).is_multiple_of(std::mem::align_of::<u64>())
+        || !(count as usize).is_multiple_of(std::mem::align_of::<usize>())
+        || !(3..=1_000_000).contains(&vertex_count)
+        || faces_len == 0
+        || !faces_len.is_multiple_of(3)
+        || faces_len > 6_000_000
+        || output_len < faces_len
+    {
+        return -1;
+    }
+
+    let faces = unsafe { std::slice::from_raw_parts(faces, faces_len) };
+    let keys = unsafe { std::slice::from_raw_parts_mut(output, faces_len) };
+    for (face, row) in faces
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(keys.as_chunks_mut::<3>().0)
+    {
+        let [a, b, c] = *face;
+        if [a, b, c]
+            .into_iter()
+            .any(|index| !(0..vertex_count as i64).contains(&index))
+        {
+            return -1;
+        }
+        let key = |x: i64, y: i64| ((x.max(y) as u64) << 32) | x.min(y) as u64;
+        *row = [key(a, b), key(b, c), key(c, a)];
+    }
+    keys.sort_unstable();
+
+    let mut found = 0;
+    let mut start = 0;
+    while start < keys.len() {
+        let key = keys[start];
+        let mut end = start + 1;
+        while end < keys.len() && keys[end] == key {
+            end += 1;
+        }
+        if end == start + 1 {
+            keys[found] = key;
+            found += 1;
+        }
+        start = end;
+    }
+    unsafe { *count = found };
+    0
+}
+
 /// Compute boundary graph counts directly from labeled triangles.
 /// Returns 1 for degenerate triangles or edges shared by different owners.
 ///
@@ -5326,6 +5393,52 @@ mod tests {
             },
             -1
         );
+    }
+
+    #[test]
+    fn preview_boundary_keys_exclude_shared_edges_and_keep_packed_order() {
+        let faces = [3i64, 1, 2, 1, 3, 4, 3, 1, 5];
+        let mut output = [0u64; 9];
+        let mut count = 0usize;
+        assert_eq!(
+            unsafe {
+                s2c_rust_preview_boundary_keys(
+                    faces.as_ptr(),
+                    faces.len(),
+                    6,
+                    output.as_mut_ptr(),
+                    output.len(),
+                    &mut count,
+                )
+            },
+            0
+        );
+        assert_eq!(
+            output[..count],
+            [
+                (2 << 32) | 1,
+                (3 << 32) | 2,
+                (4 << 32) | 1,
+                (4 << 32) | 3,
+                (5 << 32) | 1,
+                (5 << 32) | 3
+            ]
+        );
+        for (vertex_count, output_len) in [(5, 9), (6, 8)] {
+            assert_eq!(
+                unsafe {
+                    s2c_rust_preview_boundary_keys(
+                        faces.as_ptr(),
+                        faces.len(),
+                        vertex_count,
+                        output.as_mut_ptr(),
+                        output_len,
+                        &mut count,
+                    )
+                },
+                -1
+            );
+        }
     }
 
     #[test]

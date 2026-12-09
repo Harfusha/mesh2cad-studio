@@ -238,3 +238,30 @@ def test_preview_reuses_captured_faces_with_exact_parity(tmp_path, native, monke
     monkeypatch.setattr(trimesh, "load", lambda *_args, **_kwargs: pytest.fail("unexpected fallback"))
     actual = preview_worker.preview(path, "ply", scale, 100, max_mesh_faces=12)
     assert actual == baseline
+
+
+@pytest.mark.parametrize("use_native", [False, True])
+def test_preview_boundary_edges_match_trimesh_order(use_native, request, monkeypatch):
+    import trimesh
+    from scan2cad_recovery.preview_worker import _preview_boundary_edges
+
+    faces = np.arange(30_000, dtype=np.int64).reshape(-1, 3)[::-1].copy()
+    faces[0] = [3, 1, 2]
+    faces[1] = [1, 3, 4]
+    faces[2] = [3, 1, 5]
+    mesh = trimesh.Trimesh(vertices=np.zeros((30_000, 3)), faces=faces, process=False)
+    expected = mesh.edges_unique[np.bincount(mesh.edges_unique_inverse) == 1]
+    if use_native:
+        request.getfixturevalue("native")
+        original = rust_geometry.preview_boundary_keys_rust
+
+        def require_native(faces, vertex_count):
+            keys = original(faces, vertex_count)
+            assert keys is not None
+            return keys
+
+        monkeypatch.setattr(rust_geometry, "preview_boundary_keys_rust", require_native)
+    else:
+        monkeypatch.setattr(rust_geometry, "preview_boundary_keys_rust", lambda *_: None)
+
+    np.testing.assert_array_equal(_preview_boundary_edges(faces, len(mesh.vertices)), expected)
