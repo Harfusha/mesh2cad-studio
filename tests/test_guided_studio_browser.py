@@ -808,6 +808,7 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     assert page.locator("#wizard-success-title").inner_text().startswith("Open surface")
     assert "Geometry: Open surface" in page.locator("#lineage").text_content()
     assert page.locator("#candidate-confirm").is_hidden()
+    page.wait_for_function("() => !document.querySelector('#viewer-mode-model').disabled")
     page.evaluate("window.scan2cadViewer.clearCadPreview()")
     assert page.locator("#viewer-mode-model").is_disabled()
     reveal_studio_control(page, "#load-exports").click()

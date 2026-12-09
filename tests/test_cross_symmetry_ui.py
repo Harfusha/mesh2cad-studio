@@ -358,7 +358,7 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
                 const mode = document.querySelector('#viewer-heatmap-mode');
                 mode.value = 'scan'; mode.dispatchEvent(new Event('change', {bubbles:true}));
             }""")
-            assert software_page.evaluate("""() => {
+            software_page.wait_for_function("""() => {
                 const c=document.querySelector('#scan-viewport'),p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
                 for(let i=0;i<p.length;i+=4)if(p[i]===255&&p[i+1]===230&&p[i+2]===38)return true;return false;
             }""")
