@@ -18,6 +18,31 @@ test("no first-party JavaScript source remains", () => {
   assert.deepEqual(files, []);
 });
 
+test("HTML loads only compiled JavaScript and has no inline scripts", () => {
+  const violations: string[] = [];
+
+  for (const file of ts.sys.readDirectory(resolve("web"), [".html"], ["dist/**"])) {
+    const text = ts.sys.readFile(file);
+    if (text === undefined) continue;
+
+    for (const match of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+      const [, attributes, body] = match;
+      const source = /\bsrc\s*=\s*(["'])([^"']+)\1/i.exec(attributes)?.[2];
+      if (
+        source === undefined ||
+        !source.startsWith("/studio/dist/") ||
+        !/\.(?:mjs|js)$/.test(source) ||
+        body.trim() !== ""
+      ) {
+        violations.push(file);
+      }
+    }
+    if (/\son[a-z][\w:-]*\s*=|\bjavascript\s*:/i.test(text)) violations.push(file);
+  }
+
+  assert.deepEqual(violations, []);
+});
+
 test("first-party TypeScript sources avoid explicit any", () => {
   const violations: string[] = [];
 
