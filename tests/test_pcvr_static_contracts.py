@@ -60,6 +60,10 @@ def test_guided_workflow_enables_nullable_warnings():
     assert _cs_source("QuestGuidedWorkflow.cs").startswith("#nullable enable\n")
 
 
+def test_ui_text_enables_nullable_warnings():
+    assert _cs_source("QuestUiText.cs").startswith("#nullable enable\n")
+
+
 def test_tagless_anchor_enables_nullable_context():
     assert _cs_source("QuestTaglessAnchor.cs").startswith("#nullable enable\n")
 
