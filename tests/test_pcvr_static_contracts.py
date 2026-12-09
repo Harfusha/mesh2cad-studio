@@ -56,6 +56,10 @@ def test_calibration_settings_enables_nullable_context():
     assert _cs_source("QuestCalibrationSettings.cs").startswith("#nullable enable\n")
 
 
+def test_guided_workflow_enables_nullable_warnings():
+    assert _cs_source("QuestGuidedWorkflow.cs").startswith("#nullable enable\n")
+
+
 def test_tagless_anchor_enables_nullable_context():
     assert _cs_source("QuestTaglessAnchor.cs").startswith("#nullable enable\n")
 

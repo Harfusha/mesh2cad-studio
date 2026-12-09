@@ -1,4 +1,4 @@
-#nullable enable annotations
+#nullable enable
 
 namespace Scan2CAD.PCVR
 {
