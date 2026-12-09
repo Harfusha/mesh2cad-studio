@@ -787,6 +787,11 @@ namespace Scan2CAD.PCVR
                         LastStatus = "Analysis proposal does not match the selected source and family.";
                         yield break;
                     }
+                    if (!QuestWorkspaceRefresh.IsNextMutationRevision(requestedRevision, proposal.revision))
+                    {
+                        LastStatus = "Analysis response has an invalid project revision.";
+                        yield break;
+                    }
                     expectedRevision = proposal.revision;
                     pendingAnalysis = proposal;
                     pendingAnalysisProject = requestedProject;
@@ -1464,6 +1469,7 @@ namespace Scan2CAD.PCVR
         private IEnumerator CalibrationRoutine(string requestedProject, string assetId,
             int requestedRevision, float scaleMmPerSourceUnit, Action<bool> completed)
         {
+            int requestedGeneration = selectionGeneration;
             string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(requestedProject) + "/calibrate";
             string payload = JsonUtility.ToJson(new CalibrationRequest
             {
@@ -1481,15 +1487,25 @@ namespace Scan2CAD.PCVR
                 if (!string.IsNullOrEmpty(bearerToken))
                     req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
                 yield return req.SendWebRequest();
+                if (projectId != requestedProject || selectionGeneration != requestedGeneration)
+                {
+                    completed?.Invoke(false);
+                    yield break;
+                }
                 if (req.result == UnityWebRequest.Result.Success)
                 {
                     RevisionResponse result = JsonUtility.FromJson<RevisionResponse>(req.downloadHandler.text);
-                    bool sameProject = projectId == requestedProject;
-                    if (sameProject && expectedRevision == requestedRevision && result != null)
-                        expectedRevision = result.revision;
+                    if (result == null || result.status != "USER_CONFIRMED" ||
+                        !QuestWorkspaceRefresh.IsNextMutationRevision(requestedRevision, result.revision))
+                    {
+                        LastStatus = "Calibration response has invalid confirmation or project revision.";
+                        completed?.Invoke(false);
+                        yield break;
+                    }
+                    expectedRevision = Math.Max(expectedRevision, result.revision);
                     LastStatus = "Initial source calibration confirmed: " +
                         scaleMmPerSourceUnit.ToString("F6") + " mm/source unit";
-                    completed?.Invoke(sameProject);
+                    completed?.Invoke(true);
                 }
                 else if (req.responseCode == 409 && req.downloadHandler != null &&
                          req.downloadHandler.text.Contains("CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED"))

@@ -151,6 +151,12 @@ Check(!QuestWorkspaceRefresh.CanAcceptCatalog("p1", "p2", 99, 12, true), "Old pr
 Check(!QuestWorkspaceRefresh.CanAcceptCatalog("p1", "p1", 11, 12, true), "Catalog revisions cannot roll back a completed operation");
 Check(!QuestWorkspaceRefresh.CanAcceptCatalog("p1", "p1", 12, 12, false), "A tool or proposal opened during the request protects its context");
 Check(!QuestWorkspaceRefresh.CanAcceptCatalog("", "", 12, 12, true), "No project is not a valid request identity");
+Check(QuestWorkspaceRefresh.IsNextMutationRevision(0, 1), "The first mutation advances revision zero");
+Check(QuestWorkspaceRefresh.IsNextMutationRevision(12, 13), "A successful mutation advances exactly one revision");
+Check(!QuestWorkspaceRefresh.IsNextMutationRevision(12, 0), "A missing revision must not reset a project");
+Check(!QuestWorkspaceRefresh.IsNextMutationRevision(12, 12), "An unchanged revision cannot acknowledge a mutation");
+Check(!QuestWorkspaceRefresh.IsNextMutationRevision(12, 14), "An unrelated revision must not acknowledge a mutation");
+Check(!QuestWorkspaceRefresh.IsNextMutationRevision(int.MaxValue, int.MinValue), "Revision increments cannot wrap");
 
 string[] modelIds = { "source-a", "source-b", "candidate-1" };
 Check(QuestWorkspaceRefresh.ResolveSelection(modelIds, "source-b", null, "source-a") == 1, "Catalog refresh preserves current selection by ID");

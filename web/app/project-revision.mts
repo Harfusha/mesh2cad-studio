@@ -36,6 +36,7 @@ export function createProjectRevisionController(deps: ProjectRevisionDependencie
     const currentProject = deps.currentProject();
     if (!currentProject) throw new TypeError("An open project is required to update its revision.");
     const nextRevision = parseRevision(value);
+    if (nextRevision < currentProject.revision) return;
     currentProject.revision = nextRevision;
 
     const editor = deps.element("editor-panel") as (Element & { dataset?: DOMStringMap }) | null;

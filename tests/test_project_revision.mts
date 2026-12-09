@@ -58,3 +58,22 @@ test("revision controller requires an open project and rejects invalid revisions
   assert.throws(() => harness.controller.updateRevision(-1), /revision/i);
   assert.throws(() => harness.controller.updateRevision(Number.NaN), /revision/i);
 });
+
+
+test("a late response cannot rewind the open project's revision", () => {
+  const harness = createHarness({ id: "project-first", name: "First", revision: 10 });
+  harness.controller.updateRevision(12);
+  harness.controller.updateRevision(11);
+
+  assert.equal(harness.controller.revision(), 12);
+  assert.equal(harness.editor.dataset["pcvrRevision"], "12");
+  assert.equal(harness.projectNode.textContent, "First · revize 12");
+  assert.equal(harness.option.textContent, "First · rev 12");
+
+  harness.setProject({ id: "project-second", name: "Second", revision: 1 });
+  harness.projectList.value = "project-second";
+  harness.controller.updateRevision(1);
+  assert.equal(harness.controller.revision(), 1);
+  assert.equal(harness.editor.dataset["pcvrRevision"], "1");
+  assert.equal(harness.option.textContent, "Second · rev 1");
+});

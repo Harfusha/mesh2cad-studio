@@ -49,6 +49,9 @@ namespace Scan2CAD.PCVR
             int knownRevision, bool contextIsIdle) => contextIsIdle && requestedProject == currentProject &&
             !string.IsNullOrEmpty(currentProject) && responseRevision >= knownRevision;
 
+        public static bool IsNextMutationRevision(int requested, int acknowledged) =>
+            requested >= 0 && acknowledged == (long)requested + 1;
+
         public static int ResolveSelection(IReadOnlyList<string> models, string current, string? preferred, string? captureSource)
         {
             foreach (string? target in new[] { preferred, current, captureSource })
