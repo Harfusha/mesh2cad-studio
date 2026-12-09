@@ -252,6 +252,5 @@ module = [
     "scan2cad_recovery.cad_compiler",
     "scan2cad_recovery.model_manager",
     "scan2cad_recovery.gpu_scheduler",
-    "scan2cad_recovery.gpu_runtime",
 ]
 ignore_errors = true
