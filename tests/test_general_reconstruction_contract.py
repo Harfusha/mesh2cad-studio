@@ -19,5 +19,7 @@ pytestmark = pytest.mark.unit
         "_detect_mesh_transition_evidence",
     ),
 )
-def test_reconstruction_entrypoint_does_not_reexport_internal_helpers(name):
+def test_reconstruction_entrypoint_does_not_reexport_internal_helpers(
+    name: str,
+) -> None:
     assert not hasattr(general_reconstruction, name)

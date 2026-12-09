@@ -7,7 +7,7 @@ from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
 pytestmark = pytest.mark.unit
 
 
-def test_add_observation_accepts_numpy_camera_position_metadata():
+def test_add_observation_accepts_numpy_camera_position_metadata() -> None:
     observation = Observation(
         id="camera-array",
         asset_hash="camera-array-hash",

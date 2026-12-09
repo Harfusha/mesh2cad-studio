@@ -10,7 +10,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_mcp_public_tool_names_schemas_and_descriptions_are_stable():
+def test_mcp_public_tool_names_schemas_and_descriptions_are_stable() -> None:
     from scan2cad_recovery import mcp_server
 
     tools = asyncio.run(mcp_server.mcp.list_tools())

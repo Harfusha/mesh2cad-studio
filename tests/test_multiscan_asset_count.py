@@ -1,3 +1,6 @@
+from pathlib import Path
+from typing import Any
+
 import pytest
 pytestmark = pytest.mark.integration
 
@@ -12,8 +15,8 @@ pytestmark = pytest.mark.integration
     ],
 )
 def test_multiscan_api_rejects_counts_outside_two_to_eight_or_duplicate_assets(
-    fixture_client, asset_ids
-):
+    fixture_client: tuple[Any, Path], asset_ids: list[str]
+) -> None:
     client, _root = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Scan count guard"}).json()
     response = client.post(

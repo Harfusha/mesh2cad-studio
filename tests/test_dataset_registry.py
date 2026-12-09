@@ -18,7 +18,7 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def test_dataset_registry_class_coverage_is_explicit_and_fail_closed():
+def test_dataset_registry_class_coverage_is_explicit_and_fail_closed() -> None:
     registry = json.loads((ROOT / "fixtures" / "dataset_registry.json").read_text(encoding="utf-8"))
     class_rows = {row["dataset_class"]: row for row in registry["dataset_classes"]}
     datasets = {row["dataset_id"]: row for row in registry["datasets"]}
