@@ -1,20 +1,20 @@
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from scan2cad_recovery import api as api_module
 from scan2cad_recovery.api import create_app
-from scan2cad_recovery.store import utc
+from scan2cad_recovery.store import Store, utc
 
 pytestmark = pytest.mark.integration
 
 
-def _insert_running_workflow(store):
+def _insert_running_workflow(store: Store) -> str:
     project_id = "project-lifecycle-test"
     workflow_id = "workflow-lifecycle-test"
     now = utc()
@@ -40,14 +40,18 @@ def _insert_running_workflow(store):
     return workflow_id
 
 
-def _workflow_status(store, workflow_id):
+def _workflow_status(store: Store, workflow_id: str) -> str:
     with store.connect() as connection:
-        return connection.execute(
+        row = connection.execute(
             "SELECT status FROM workflows WHERE id=?", (workflow_id,)
-        ).fetchone()[0]
+        ).fetchone()
+    assert row is not None
+    return str(row[0])
 
 
-def test_workspace_recovery_is_exclusive_and_restarts_after_clean_stop(tmp_path):
+def test_workspace_recovery_is_exclusive_and_restarts_after_clean_stop(
+    tmp_path: Path,
+) -> None:
     workspace = tmp_path / "workspace"
     first = create_app(workspace, token="A" * 48)
     with TestClient(first):
@@ -66,11 +70,7 @@ def test_workspace_recovery_is_exclusive_and_restarts_after_clean_stop(tmp_path)
         )
 
 
-def test_new_process_recovers_mode_selected_adaptive_workflow(tmp_path):
-    import json
-
-    from scan2cad_recovery.store import Store, utc
-
+def test_new_process_recovers_mode_selected_adaptive_workflow(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     store = Store(workspace)
     now = utc()
@@ -135,6 +135,7 @@ asyncio.run(main())
                     "SELECT status,payload FROM workflows WHERE id=?",
                     ("workflow-design-around-adaptive",),
                 ).fetchone()
+                assert row is not None
                 events = connection.execute(
                     "SELECT type,payload FROM events WHERE project_id=? ORDER BY rowid",
                     ("project-design-around",),
@@ -170,24 +171,26 @@ asyncio.run(main())
     assert process.returncode == 0, f"API child failed to stop cleanly: {stderr!r}"
 
 
-def test_api_lifespans_allow_distinct_workspaces(tmp_path):
+def test_api_lifespans_allow_distinct_workspaces(tmp_path: Path) -> None:
     first = create_app(tmp_path / "first", token="A" * 48)
     second = create_app(tmp_path / "second", token="B" * 48)
     with TestClient(first), TestClient(second):
         assert first.state.project_store.root != second.state.project_store.root
 
 
-def test_workspace_lock_is_shared_across_different_temp_roots(tmp_path, monkeypatch):
+def test_workspace_lock_is_shared_across_different_temp_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first_temp = tmp_path / "temp-first"
     second_temp = tmp_path / "temp-second"
     first_temp.mkdir()
     second_temp.mkdir()
-    monkeypatch.setattr(api_module.tempfile, "gettempdir", lambda: str(first_temp))
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(first_temp))
     workspace = tmp_path / "workspace"
     first = create_app(workspace, token="A" * 48)
     with TestClient(first):
         workflow_id = _insert_running_workflow(first.state.project_store)
-        monkeypatch.setattr(api_module.tempfile, "gettempdir", lambda: str(second_temp))
+        monkeypatch.setattr(tempfile, "gettempdir", lambda: str(second_temp))
         second = create_app(workspace, token="B" * 48)
         with pytest.raises(RuntimeError, match="API_WORKSPACE_ALREADY_RUNNING"):
             with TestClient(second):
@@ -195,7 +198,9 @@ def test_workspace_lock_is_shared_across_different_temp_roots(tmp_path, monkeypa
         assert _workflow_status(first.state.project_store, workflow_id) == "RUNNING"
 
 
-def test_workspace_lock_is_released_when_owner_process_dies(tmp_path):
+def test_workspace_lock_is_released_when_owner_process_dies(
+    tmp_path: Path,
+) -> None:
     from scan2cad_recovery.workspace_api_lock import WorkspaceApiLock
 
     workspace = tmp_path / "workspace"
