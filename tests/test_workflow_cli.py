@@ -4,8 +4,13 @@ import json
 import socket
 import threading
 import time
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, cast
 
+import httpx
+from mcp.types import TextContent
 import pytest
 import uvicorn
 
@@ -17,12 +22,14 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
-def api_server():
-    seen = []
+def api_server() -> Iterator[tuple[str, list[tuple[str, str | None]]]]:
+    seen: list[tuple[str, str | None]] = []
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
+        def do_GET(self) -> None:
             seen.append((self.path, self.headers.get("Authorization")))
+            status: int
+            body: dict[str, Any]
             if self.headers.get("Authorization") != "Bearer cli-secret":
                 status, body = 401, {"detail": {"code": "UNAUTHORIZED"}}
             else:
@@ -44,8 +51,10 @@ def api_server():
             self.end_headers()
             self.wfile.write(payload)
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             seen.append((self.path, self.headers.get("Authorization")))
+            status: int
+            body: dict[str, Any]
             if "/bad-status/" in self.path:
                 self.connection.sendall(b"bad status\r\n")
                 self.close_connection = True
@@ -100,7 +109,7 @@ def api_server():
             self.end_headers()
             self.wfile.write(payload)
 
-        def log_message(self, *_args):
+        def log_message(self, _format: str, *args: object) -> None:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -115,7 +124,13 @@ def api_server():
 
 
 @pytest.mark.parametrize("action,status", [("pause", "PAUSED"), ("resume", "RUNNING"), ("cancel", "CANCEL_REQUESTED")])
-def test_workflow_action_passes_id_and_returns_server_status(api_server, monkeypatch, capsys, action, status):
+def test_workflow_action_passes_id_and_returns_server_status(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    action: str,
+    status: str,
+) -> None:
     endpoint, seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
 
@@ -126,7 +141,11 @@ def test_workflow_action_passes_id_and_returns_server_status(api_server, monkeyp
     assert seen == [(f"/api/v1/workflows/wf%2F1/{action}", "Bearer cli-secret")]
 
 
-def test_server_error_and_auth_status_are_preserved(api_server, monkeypatch, capsys):
+def test_server_error_and_auth_status_are_preserved(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     endpoint, _seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "wrong-token")
 
@@ -137,12 +156,16 @@ def test_server_error_and_auth_status_are_preserved(api_server, monkeypatch, cap
     }
 
 
-def test_adaptive_unsupported_error_is_preserved(api_server, monkeypatch):
+def test_adaptive_unsupported_error_is_preserved(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     endpoint, _seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
 
     status, result = workflow_cli._request(endpoint, "cli-secret", "adaptive", "pause")
     assert status == 1
+    assert isinstance(result, dict)
     assert result["body"] == {"detail": {"code": "WORKFLOW_LIFECYCLE_UNSUPPORTED"}}
 
 
@@ -151,8 +174,11 @@ def test_adaptive_unsupported_error_is_preserved(api_server, monkeypatch):
     [("pause", "PAUSED"), ("resume", "RUNNING"), ("cancel", "CANCEL_REQUESTED")],
 )
 def test_mcp_targeted_workflow_uses_authenticated_api_owner(
-    api_server, monkeypatch, action, status
-):
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+    status: str,
+) -> None:
     from scan2cad_recovery import mcp_server
 
     endpoint, seen = api_server
@@ -168,7 +194,10 @@ def test_mcp_targeted_workflow_uses_authenticated_api_owner(
     ]
 
 
-def test_mcp_targeted_workflow_checks_project_before_control(api_server, monkeypatch):
+def test_mcp_targeted_workflow_checks_project_before_control(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import mcp_server
 
     endpoint, seen = api_server
@@ -185,7 +214,10 @@ def test_mcp_targeted_workflow_checks_project_before_control(api_server, monkeyp
     assert seen[0][0] == "/api/v1/projects/other-project/workflows/wf%2F1"
 
 
-def test_mcp_targeted_adaptive_workflow_uses_project_route(api_server, monkeypatch):
+def test_mcp_targeted_adaptive_workflow_uses_project_route(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import mcp_server
 
     endpoint, seen = api_server
@@ -205,12 +237,22 @@ def test_mcp_targeted_adaptive_workflow_uses_project_route(api_server, monkeypat
     ]
 
 
-def test_mcp_redacts_token_in_unexpected_workflow_type(monkeypatch):
+def test_mcp_redacts_token_in_unexpected_workflow_type(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import mcp_server
 
     monkeypatch.setenv("SCAN2CAD_API_ENDPOINT", "http://127.0.0.1:8000")
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
-    def request(_endpoint, _token, _workflow_id, _action, _project_id=None, *, method="POST"):
+    def request(
+        _endpoint: str,
+        _token: str,
+        _workflow_id: str,
+        _action: str,
+        _project_id: str | None = None,
+        *,
+        method: str = "POST",
+    ) -> tuple[int, dict[str, Any]]:
         if method == "GET":
             return 0, {"body": {
                 "project_id": "project", "workflow_id": "workflow", "type": "cli-secret",
@@ -224,7 +266,9 @@ def test_mcp_redacts_token_in_unexpected_workflow_type(monkeypatch):
     assert "cli-secret" not in json.dumps(result)
 
 
-def test_mcp_targeted_workflow_fails_closed_without_api_config(monkeypatch):
+def test_mcp_targeted_workflow_fails_closed_without_api_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import mcp_server
 
     monkeypatch.delenv("SCAN2CAD_API_ENDPOINT", raising=False)
@@ -246,14 +290,20 @@ def test_mcp_targeted_workflow_fails_closed_without_api_config(monkeypatch):
     "http://127.0.0.1:8000?query=1",
     "http://127.0.0.1:8000#fragment",
 ])
-def test_rejects_non_verified_loopback_endpoint(endpoint, monkeypatch):
+def test_rejects_non_verified_loopback_endpoint(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "secret")
     with pytest.raises(SystemExit) as failure:
         workflow_cli.main(["pause", "wf", "--endpoint", endpoint])
     assert failure.value.code == 2
 
 
-def test_redirect_does_not_forward_token(api_server, monkeypatch, capsys):
+def test_redirect_does_not_forward_token(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     endpoint, seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
 
@@ -262,7 +312,9 @@ def test_redirect_does_not_forward_token(api_server, monkeypatch, capsys):
     assert "cli-secret" not in capsys.readouterr().out
 
 
-def test_token_missing_and_never_printed(monkeypatch, capsys):
+def test_token_missing_and_never_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.delenv("SCAN2CAD_SESSION_TOKEN", raising=False)
     assert workflow_cli.main(["pause", "wf", "--endpoint", "http://127.0.0.1:8000"]) == 2
     captured = capsys.readouterr()
@@ -270,7 +322,11 @@ def test_token_missing_and_never_printed(monkeypatch, capsys):
     assert "Bearer" not in captured.err
 
 
-def test_server_response_cannot_echo_token(api_server, monkeypatch, capsys):
+def test_server_response_cannot_echo_token(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     endpoint, _seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
     assert workflow_cli.main(["pause", "echo", "--endpoint", endpoint]) == 1
@@ -280,7 +336,12 @@ def test_server_response_cannot_echo_token(api_server, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("secret", ['quote"and\\slash', "séc-ret"])
-def test_escaped_token_is_redacted_from_error_body_keys_and_values(api_server, monkeypatch, capsys, secret):
+def test_escaped_token_is_redacted_from_error_body_keys_and_values(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    secret: str,
+) -> None:
     endpoint, _seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", secret)
 
@@ -291,7 +352,11 @@ def test_escaped_token_is_redacted_from_error_body_keys_and_values(api_server, m
 
 
 @pytest.mark.parametrize("secret", ["token\rvalue", "token\nvalue"])
-def test_token_line_break_is_rejected_without_traceback_or_leak(monkeypatch, capsys, secret):
+def test_token_line_break_is_rejected_without_traceback_or_leak(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    secret: str,
+) -> None:
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", secret)
 
     assert workflow_cli.main(["pause", "wf", "--endpoint", "http://127.0.0.1:8000"]) == 2
@@ -301,7 +366,11 @@ def test_token_line_break_is_rejected_without_traceback_or_leak(monkeypatch, cap
 
 
 @pytest.mark.parametrize("secret", ["token\u0100", "token🔑"])
-def test_unsupported_unicode_token_is_rejected_without_traceback_or_leak(monkeypatch, capsys, secret):
+def test_unsupported_unicode_token_is_rejected_without_traceback_or_leak(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    secret: str,
+) -> None:
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", secret)
 
     assert workflow_cli.main(["pause", "wf", "--endpoint", "http://127.0.0.1:8000"]) == 2
@@ -310,7 +379,11 @@ def test_unsupported_unicode_token_is_rejected_without_traceback_or_leak(monkeyp
     assert "unsupported characters" in output.err
 
 
-def test_oversized_response_is_bounded_and_reported(api_server, monkeypatch, capsys):
+def test_oversized_response_is_bounded_and_reported(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     endpoint, _seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
 
@@ -323,7 +396,13 @@ def test_oversized_response_is_bounded_and_reported(api_server, monkeypatch, cap
 
 
 @pytest.mark.parametrize("workflow_id,error", [("slow", "READ_TIMEOUT"), ("reset", "CONNECTION_ERROR"), ("bad-status", "CONNECTION_ERROR")])
-def test_read_timeout_and_connection_reset_are_bounded(api_server, monkeypatch, capsys, workflow_id, error):
+def test_read_timeout_and_connection_reset_are_bounded(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    workflow_id: str,
+    error: str,
+) -> None:
     endpoint, _seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
     monkeypatch.setattr(workflow_cli, "_HTTP_TIMEOUT_SECONDS", 0.05)
@@ -333,11 +412,21 @@ def test_read_timeout_and_connection_reset_are_bounded(api_server, monkeypatch, 
 
 
 @pytest.mark.parametrize("action", ["pause", "cancel"])
-def test_project_option_targets_adaptive_lifecycle_routes(action, monkeypatch, capsys):
+def test_project_option_targets_adaptive_lifecycle_routes(
+    action: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
     seen = []
 
-    def request(_endpoint, token, workflow_id, selected_action, project_id=None):
+    def request(
+        _endpoint: str,
+        token: str,
+        workflow_id: str,
+        selected_action: str,
+        project_id: str | None = None,
+    ) -> tuple[int, dict[str, str]]:
         seen.append((token, workflow_id, selected_action, project_id))
         return 0, {"workflow_id": workflow_id, "status": "CANCELLED"}
 
@@ -349,18 +438,22 @@ def test_project_option_targets_adaptive_lifecycle_routes(action, monkeypatch, c
     assert json.loads(capsys.readouterr().out) == {"workflow_id": "wf", "status": "CANCELLED"}
 
 
-def test_launcher_dispatches_workflow(monkeypatch):
+def test_launcher_dispatches_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(workflow_cli, "main", lambda args: args)
-    assert launcher.main(["workflow", "pause", "wf-1"]) == ["pause", "wf-1"]
+    dispatch = cast(Any, launcher.main)
+    assert dispatch(["workflow", "pause", "wf-1"]) == ["pause", "wf-1"]
 
 
-def test_endpoint_is_required():
+def test_endpoint_is_required() -> None:
     with pytest.raises(SystemExit) as failure:
         workflow_cli.main(["pause", "wf"])
     assert failure.value.code == 2
 
 
-def test_proxy_environment_cannot_intercept_bearer_request(api_server, monkeypatch):
+def test_proxy_environment_cannot_intercept_bearer_request(
+    api_server: tuple[str, list[tuple[str, str | None]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     endpoint, seen = api_server
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
     for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
@@ -373,12 +466,18 @@ def test_proxy_environment_cannot_intercept_bearer_request(api_server, monkeypat
 
 
 @pytest.mark.integration
-def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
+def test_cli_uses_real_app_lifecycle_routes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     token = "workflow-cli-integration-token-1234567890"
     worker_called = threading.Event()
-    worker_calls = []
+    worker_calls: list[tuple[str, str]] = []
 
-    def simulated_adaptive_worker(_store, project_id, workflow_id):
+    def simulated_adaptive_worker(
+        _store: Any, project_id: str, workflow_id: str
+    ) -> dict[str, str]:
         worker_calls.append((project_id, workflow_id))
         worker_called.set()
         return {"workflow_id": workflow_id, "status": "RUNNING", "resume_mode": "PENDING"}
@@ -634,7 +733,7 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.integration
-def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
+def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path: Path) -> None:
     import asyncio
     import os
     import sys
@@ -694,7 +793,7 @@ def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
         "w", encoding="utf-8"
     )
 
-    async def exercise_stdio():
+    async def exercise_stdio() -> None:
         child_handle = None
         kernel = None
         params = StdioServerParameters(
@@ -734,6 +833,7 @@ def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
                         {"project_id": "project-main", "workflow_id": "wf-smart"},
                     )
                     assert not cancel.isError and cancel.content, cancel
+                    assert isinstance(cancel.content[0], TextContent)
                     assert json.loads(cancel.content[0].text) == {
                         "id": "wf-smart",
                         "status": "CANCELLED",
@@ -744,6 +844,7 @@ def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
                         {"project_id": "project-main", "workflow_id": "wf-smart-other"},
                     )
                     assert not foreign.isError and foreign.content, foreign
+                    assert isinstance(foreign.content[0], TextContent)
                     assert json.loads(foreign.content[0].text) == {
                         "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
                         "project_id": "project-main",
@@ -753,6 +854,7 @@ def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
                         {"project_id": "project-main", "workflow_id": "wf-adaptive"},
                     )
                     assert not adaptive.isError and adaptive.content, adaptive
+                    assert isinstance(adaptive.content[0], TextContent)
                     assert json.loads(adaptive.content[0].text) == {
                         "workflow_id": "wf-adaptive",
                         "status": "CANCELLED",
@@ -761,10 +863,12 @@ def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
         finally:
             if child_handle:
                 try:
+                    assert kernel is not None
                     assert kernel.WaitForSingleObject(child_handle, 5000) == 0, (
                         f"MCP stdio child process {child_pid} survived transport shutdown"
                     )
                 finally:
+                    assert kernel is not None
                     kernel.CloseHandle(child_handle)
             elif os.name != "nt" and child_pid_file.is_file():
                 child_pid = int(child_pid_file.read_text(encoding="ascii"))
@@ -818,7 +922,9 @@ def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
 
 
 @pytest.mark.integration
-def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
+def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import asyncio
     import os
     import sys
@@ -835,20 +941,20 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
     checkpoint_saved = threading.Event()
     checkpoint_resumed = threading.Event()
     stop_test_engine = threading.Event()
-    engine_stops = []
-    checkpoints_seen = []
+    engine_stops: list[str | None] = []
+    checkpoints_seen: list[str | None] = []
 
     class BlockedCheckpointEngine:
         def process_and_reconstruct(
             self,
-            _source,
-            _output,
+            _source: Path,
+            _output: Path,
             *,
-            checkpoint_store,
-            progress_callback,
-            control_callback,
-            **_kwargs,
-        ):
+            checkpoint_store: Any,
+            progress_callback: Any,
+            control_callback: Any,
+            **_kwargs: Any,
+        ) -> dict[str, Any]:
             latest = checkpoint_store.load_latest()
             stage = latest[0] if latest else None
             checkpoints_seen.append(stage)
@@ -917,18 +1023,24 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
     kernel = None
     child_pid = None
 
-    def wait_for_status(client, status_url, expected, timeout=10):
+    def wait_for_status(
+        client: httpx.Client,
+        status_url: str,
+        expected: str,
+        timeout: float = 10,
+    ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             response = client.get(status_url)
             assert response.status_code == 200, response.text
             state = response.json()
             if state["status"] == expected:
+                assert isinstance(state, dict)
                 return state
             time.sleep(0.02)
         raise AssertionError(f"Workflow did not reach {expected}: {state}")
 
-    def wait_for_worker_exit(workflow_id, timeout=5):
+    def wait_for_worker_exit(workflow_id: str, timeout: float = 5) -> None:
         name = f"scan2cad-reconstruction-{workflow_id}"
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -937,7 +1049,9 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
             time.sleep(0.02)
         pytest.fail(f"Reconstruction worker {workflow_id} did not exit")
 
-    async def exercise_mcp(workflow_id, project_id, status_url):
+    async def exercise_mcp(
+        workflow_id: str, project_id: str, status_url: str
+    ) -> None:
         nonlocal child_handle, child_pid, kernel
         params = StdioServerParameters(
             command=sys.executable,
@@ -972,13 +1086,16 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
                         child_handle = kernel.OpenProcess(0x00100000, False, child_pid)
                         assert child_handle, "Could not open MCP child for exit verification"
 
-                    async def control(action):
+                    async def control(action: str) -> dict[str, Any]:
                         result = await session.call_tool(
                             f"workflow_{action}",
                             {"project_id": project_id, "workflow_id": workflow_id},
                         )
                         assert not result.isError and result.content, result
-                        return json.loads(result.content[0].text)
+                        assert isinstance(result.content[0], TextContent)
+                        payload = json.loads(result.content[0].text)
+                        assert isinstance(payload, dict)
+                        return payload
 
                     assert checkpoint_saved.wait(10), "Engine did not save its first checkpoint"
                     checkpoint_file = (
@@ -1014,10 +1131,12 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(tmp_path, monkeypatch):
         finally:
             if child_handle:
                 try:
+                    assert kernel is not None
                     assert kernel.WaitForSingleObject(child_handle, 5000) == 0, (
                         f"MCP stdio child process {child_pid} survived transport shutdown"
                     )
                 finally:
+                    assert kernel is not None
                     kernel.CloseHandle(child_handle)
             elif os.name != "nt" and child_pid is not None:
                 deadline = time.monotonic() + 5
