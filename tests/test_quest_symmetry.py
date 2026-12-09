@@ -9,7 +9,7 @@ from scan2cad_recovery.quest_symmetry import symmetry_candidates
 pytestmark = pytest.mark.unit
 
 
-def test_finds_rotated_axes_and_scores_an_edited_axis_against_the_model():
+def test_finds_rotated_axes_and_scores_an_edited_axis_against_the_model() -> None:
     angles = np.arange(60) * (2 * np.pi / 60)
     points = np.array(
         [[14 * np.cos(a), 14 * np.sin(a), z] for z in range(-20, 21, 5) for a in angles]
