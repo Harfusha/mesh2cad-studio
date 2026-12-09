@@ -11,7 +11,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("scan_count,limit", [(3, 5), (3, 1), (7, 10), (8, 15)])
-def test_balanced_sampling_respects_limit_with_remainder(scan_count, limit):
+def test_balanced_sampling_respects_limit_with_remainder(scan_count: int, limit: int) -> None:
     points = np.column_stack((np.arange(20, dtype=float), np.zeros((20, 2))))
     rows = [{"points": points + [0, index, 0]} for index in range(scan_count)]
     sampled, meta = _balanced_multiscan_points(
@@ -22,7 +22,7 @@ def test_balanced_sampling_respects_limit_with_remainder(scan_count, limit):
     assert max(counts) - min(counts) <= 1
 
 
-def test_balanced_sampling_redistributes_small_scan_quota():
+def test_balanced_sampling_redistributes_small_scan_quota() -> None:
     points = np.column_stack((np.arange(20, dtype=float), np.zeros((20, 2))))
     rows = [{"points": points[:2]}, {"points": points}, {"points": points}]
     sampled, meta = _balanced_multiscan_points(rows, [np.eye(4)] * 3, max_points=10)
@@ -30,7 +30,7 @@ def test_balanced_sampling_redistributes_small_scan_quota():
     assert meta["sampled_point_counts"] == [2, 4, 4]
 
 
-def test_balanced_sampling_limit_with_numpy_fallback(monkeypatch):
+def test_balanced_sampling_limit_with_numpy_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     monkeypatch.setattr(multiscan_workflow, "voxel_downsample_rust", lambda *_: None)
@@ -41,7 +41,7 @@ def test_balanced_sampling_limit_with_numpy_fallback(monkeypatch):
     assert meta["sampled_point_counts"] == [167, 167, 166]
 
 
-def test_balanced_sampling_caps_all_small_remainders():
+def test_balanced_sampling_caps_all_small_remainders() -> None:
     points = np.column_stack((np.arange(5, dtype=float), np.zeros((5, 2))))
     for scan_count in range(2, 9):
         rows = [{"points": points} for _ in range(scan_count)]
@@ -54,7 +54,7 @@ def test_balanced_sampling_caps_all_small_remainders():
 
 
 @pytest.mark.slow
-def test_seven_large_scans_respect_default_limit_and_are_repeatable():
+def test_seven_large_scans_respect_default_limit_and_are_repeatable() -> None:
     rng = np.random.default_rng(20261204)
     rows = [{"points": rng.normal(size=(70_000, 3)) + [index * 100, 0, 0]} for index in range(7)]
     transforms = [np.eye(4) for _ in rows]
