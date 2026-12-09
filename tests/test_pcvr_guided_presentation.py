@@ -21,14 +21,23 @@ def catalog() -> dict[str, tuple[str, str]]:
     return {key: (json.loads(en), json.loads(cs)) for key, en, cs in records}
 
 
-def test_catalog_has_equal_interpolation_arguments_in_both_languages():
+def _match(pattern: str, source: str, flags: int = 0) -> re.Match[str]:
+    match = re.search(pattern, source, flags)
+    assert match is not None, pattern
+    return match
+
+
+def _placeholders(value: str) -> list[str]:
+    return re.findall(r'\{(\d+)(?::[^}]+)?\}', value)
+
+
+def test_catalog_has_equal_interpolation_arguments_in_both_languages() -> None:
     for key, (english, czech) in catalog().items():
         assert english.strip() and czech.strip(), key
-        placeholders = lambda value: re.findall(r'\{(\d+)(?::[^}]+)?\}', value)
-        assert sorted(placeholders(english)) == sorted(placeholders(czech)), key
+        assert sorted(_placeholders(english)) == sorted(_placeholders(czech)), key
 
 
-def test_all_explicit_ui_translation_references_exist():
+def test_all_explicit_ui_translation_references_exist() -> None:
     messages = catalog()
     for path in SOURCES.glob('*.cs'):
         source = path.read_text(encoding="utf-8")
@@ -41,7 +50,7 @@ def test_all_explicit_ui_translation_references_exist():
         assert set(keys) <= messages.keys(), (path.name, set(keys) - messages.keys())
 
 
-def test_compact_hud_surfaces_pairing_and_capture_status():
+def test_compact_hud_surfaces_pairing_and_capture_status() -> None:
     hud = (SOURCES / "QuestCaptureHud.cs").read_text(encoding="utf-8")
     compact = hud.split("private string CompactInstruction()", 1)[1].split("private string CompactIdentity()", 1)[0]
     assert compact.index('QuestUiText.T("pair_first")') < compact.index('QuestUiText.T("project_first")')
@@ -50,14 +59,14 @@ def test_compact_hud_surfaces_pairing_and_capture_status():
     assert 'status.text = compactStatus.text = QuestUiText.T("export_saved")' in hud
 
 
-def test_scene_keeps_service_references_and_removes_serialized_button_wall():
+def test_scene_keeps_service_references_and_removes_serialized_button_wall() -> None:
     scene = (ROOT / 'pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity').read_text(encoding="utf-8")
     blocks = re.split(r'^--- !u!', scene, flags=re.MULTILINE)[1:]
-    ids = {int(re.match(r'\d+ &(\d+)', block)[1]) for block in blocks}
-    hud_guid = re.search(r'^guid: (\w+)', (SOURCES / 'QuestCaptureHud.cs.meta').read_text(), re.MULTILINE)[1]
+    ids = {int(_match(r'\d+ &(\d+)', block)[1]) for block in blocks}
+    hud_guid = _match(r'^guid: (\w+)', (SOURCES / 'QuestCaptureHud.cs.meta').read_text(), re.MULTILINE)[1]
     hud = next(block for block in blocks if 'guid: ' + hud_guid in block)
     for field in ('realtime', 'workspace', 'capture', 'sourceOverlay', 'orchestrator', 'hudPointer'):
-        target = int(re.search(r'^  ' + field + r': \{fileID: (\d+)\}', hud, re.MULTILINE)[1])
+        target = int(_match(r'^  ' + field + r': \{fileID: (\d+)\}', hud, re.MULTILINE)[1])
         assert target in ids, field
     assert 'm_Name: Cockpit panel\n' not in scene
     assert 'm_Name: Compact passthrough HUD\n' not in scene
@@ -67,11 +76,12 @@ def test_scene_keeps_service_references_and_removes_serialized_button_wall():
             assert int(child) in ids, f"Dangling scene child {child}"
 
 
-def test_new_scripts_have_unique_unity_metadata():
-    guids = {}
+def test_new_scripts_have_unique_unity_metadata() -> None:
+    guids: dict[str, Path] = {}
     for meta in SOURCES.rglob('*.cs.meta'):
         match = re.search(r'^guid: ([0-9a-f]{32})$', meta.read_text(), re.MULTILINE)
         assert match, meta
+        assert match is not None
         guid = match[1]
         assert guid not in guids, (meta, guids.get(guid))
         guids[guid] = meta
@@ -79,7 +89,7 @@ def test_new_scripts_have_unique_unity_metadata():
         assert (SOURCES / f'{name}.cs.meta').is_file()
 
 
-def test_ui_pointer_cancels_without_firing_when_focus_or_target_is_lost():
+def test_ui_pointer_cancels_without_firing_when_focus_or_target_is_lost() -> None:
     source = (SOURCES / 'QuestVrHudPointer.cs').read_text()
     assert 'ReleasePress(false)' in source
     assert 'allowClick && pressed == release && pressed.activeInHierarchy' in source
@@ -92,7 +102,7 @@ def test_ui_pointer_cancels_without_firing_when_focus_or_target_is_lost():
         assert 'uiPointer.IsPointingAtUI' in source, name
 
 
-def test_units_are_explicit_and_bound_to_the_current_source_revision():
+def test_units_are_explicit_and_bound_to_the_current_source_revision() -> None:
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
     assert 'private float selectedUnitScale;' in hud
     assert 'unitProjectId == capture.ProjectId' in hud
@@ -102,7 +112,7 @@ def test_units_are_explicit_and_bound_to_the_current_source_revision():
     assert 'if (!UnitSelectionCurrent)' in hud
 
 
-def test_review_text_has_bounded_pages_and_explicit_actions():
+def test_review_text_has_bounded_pages_and_explicit_actions() -> None:
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
     assert 'reviewPages.AddRange(QuestHudText.Pages(text))' in hud
     assert 'reviewText.text = reviewPages.Count == 0 ? "" : reviewPages[reviewPage]' in hud
@@ -113,7 +123,7 @@ def test_review_text_has_bounded_pages_and_explicit_actions():
     assert 'CancelObservationReview' in hud
 
 
-def test_review_confirmation_requires_the_visible_review_panel():
+def test_review_confirmation_requires_the_visible_review_panel() -> None:
     hud = (SOURCES / "QuestCaptureHud.cs").read_text(encoding="utf-8")
     action = hud.split("public void PrimaryAction()", 1)[1].split("private void RefreshPresentation()", 1)[0]
     assert action.index("RequiresReview && !ReviewVisible") < action.index("RequiresReview && !ReviewFullyShown")
@@ -122,7 +132,7 @@ def test_review_confirmation_requires_the_visible_review_panel():
     assert "reviewPanel.activeInHierarchy && reviewPages.Count > 0" in hud
 
 
-def test_headset_workspace_modes_keep_task_review_and_tools_on_separate_surfaces():
+def test_headset_workspace_modes_keep_task_review_and_tools_on_separate_surfaces() -> None:
     hud = (SOURCES / "QuestCaptureHud.cs").read_text(encoding="utf-8")
     assert "enum Surface { Task, Tools, Navigation, Details }" in hud
     assert "taskPanel.SetActive(surface == Surface.Task && !showReview)" in hud
@@ -133,7 +143,7 @@ def test_headset_workspace_modes_keep_task_review_and_tools_on_separate_surfaces
     assert "if (RequiresReview) OpenWorkspace(); else PrimaryAction();" in hud
 
 
-def test_observation_review_cannot_transfer_to_a_different_project_revision_or_capture():
+def test_observation_review_cannot_transfer_to_a_different_project_revision_or_capture() -> None:
     workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
     assert 'catalog.project_id + "|" + catalog.revision + "|" + SelectedObservation.workflow_id + "|" + SelectedObservation.sha256' in workspace
     assert 'acceptArmedContext == ObservationReviewContext' in workspace
@@ -143,7 +153,7 @@ def test_observation_review_cannot_transfer_to_a_different_project_revision_or_c
     assert 'public bool user_confirmed = true;' in workspace
 
 
-def test_controller_shortcuts_respect_ui_focus_and_distance_probe_ownership():
+def test_controller_shortcuts_respect_ui_focus_and_distance_probe_ownership() -> None:
     workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
     undo = (SOURCES / 'QuestUndoManager.cs').read_text()
     assert '!pointingAtUi && controllerModeSwitchEnabled' in workspace
@@ -155,7 +165,7 @@ def test_controller_shortcuts_respect_ui_focus_and_distance_probe_ownership():
     assert 'undoManager.CanUseHistory && undoManager.CanUndo' in wrist
 
 
-def test_project_picker_owns_controller_input_and_has_four_project_slots():
+def test_project_picker_owns_controller_input_and_has_four_project_slots() -> None:
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text(encoding='utf-8')
     wrist = (SOURCES / 'QuestWristMenu.cs').read_text(encoding='utf-8')
     update = hud.split('private void Update()', 1)[1].split('private void ControllerAdvance()', 1)[0]
@@ -172,7 +182,7 @@ def test_project_picker_owns_controller_input_and_has_four_project_slots():
     assert 'hud.OpenProjects()' in wrist
 
 
-def test_project_stage_is_restored_and_background_reconstruction_keeps_picker_available():
+def test_project_stage_is_restored_and_background_reconstruction_keeps_picker_available() -> None:
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text(encoding='utf-8')
     restore = hud.split('private void RestoreTaskStage()', 1)[1].split('private void RefreshPresentation()', 1)[0]
     assert 'projectStages.TryGetValue(lastProject' in restore
@@ -186,7 +196,7 @@ def test_project_stage_is_restored_and_background_reconstruction_keeps_picker_av
     assert 'IsInspectionMode' in can_open and 'Busy' not in can_open
 
 
-def test_job_controls_use_selected_job_state_and_show_confirmation():
+def test_job_controls_use_selected_job_state_and_show_confirmation() -> None:
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
     workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
     assert 'workspace.SelectedJobLabel' in hud
@@ -196,7 +206,7 @@ def test_job_controls_use_selected_job_state_and_show_confirmation():
     assert 'if (!CanControlSelectedJob(action)) return;' in workspace
 
 
-def test_active_tools_are_named_and_can_stop_without_changing_stage():
+def test_active_tools_are_named_and_can_stop_without_changing_stage() -> None:
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
     assert 'private void StopActiveTool()' in hud
     assert 'if (Measuring || Editing) { StopActiveTool(); return; }' in hud
@@ -206,7 +216,7 @@ def test_active_tools_are_named_and_can_stop_without_changing_stage():
     assert 'workspace.ModelPositionLabel' in hud
 
 
-def test_quiet_catalog_refresh_defers_activity_and_does_not_set_foreground_busy():
+def test_quiet_catalog_refresh_defers_activity_and_does_not_set_foreground_busy() -> None:
     workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
     assert 'QuestWorkspaceRefresh.IsBlocking(busy, loadingProjects, runningCatalog, foregroundCatalog, catalogRefreshQueued)' in workspace
@@ -220,7 +230,7 @@ def test_quiet_catalog_refresh_defers_activity_and_does_not_set_foreground_busy(
     assert 'if (!foregroundCatalog) catalogRequest?.Abort();' in fetch
 
 
-def test_every_catalog_selection_change_reconciles_visible_geometry():
+def test_every_catalog_selection_change_reconciles_visible_geometry() -> None:
     workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
     fetch = workspace[workspace.index('private IEnumerator FetchCatalog'):workspace.index('private string SelectedIdentifier')]
     assert fetch.index('string previouslySelected = SelectedIdentifier();') > fetch.index('yield return request.SendWebRequest()')
@@ -235,7 +245,7 @@ def test_every_catalog_selection_change_reconciles_visible_geometry():
     assert 'ModelSelectionChanging?.Invoke(false);' in workspace
 
 
-def test_failed_previews_offer_retry_and_late_results_cannot_cross_selection():
+def test_failed_previews_offer_retry_and_late_results_cannot_cross_selection() -> None:
     workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
     hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
     load = workspace[workspace.index('private IEnumerator LoadSelectedModel'):workspace.index('public void OpenFullStudioOnDesktop')]
@@ -249,7 +259,7 @@ def test_failed_previews_offer_retry_and_late_results_cannot_cross_selection():
     assert 'if (!Busy && HasCandidate && workspace.HasSelectedPreview)' in hud
 
 
-def test_delayed_stage_failure_is_bound_to_the_original_project():
+def test_delayed_stage_failure_is_bound_to_the_original_project() -> None:
     source = (SOURCES / 'QuestStudioOrchestrator.cs').read_text()
     assert 'string requestedProject = captureBridge.ProjectId;' in source
     assert 'QuestWorkspaceRefresh.IsCurrentStageRequest(requestedProject, captureBridge.ProjectId, generation, stageSyncGeneration)' in source
