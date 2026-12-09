@@ -496,6 +496,10 @@ def _grouped_pose_graph_jacobian(
     return jacobian, len(groups)
 
 
+def _should_use_grouped_pose_graph_jacobian(n_views: int, color_count: int) -> bool:
+    return n_views >= 6 and color_count * 10 <= (n_views - 1) * 9
+
+
 def optimize_pose_graph(
     initial_poses: list[np.ndarray | list[list[float]]],
     relative_edges: list[dict[str, Any]],
@@ -660,7 +664,7 @@ def optimize_pose_graph(
             _residuals, n_views, np.column_stack((edge_sources, edge_targets))
         )
         # shortcut: on the measured host grouping needs at least 10% fewer colors; remeasure for other hardware.
-        if color_count * 10 <= (n_views - 1) * 9:
+        if _should_use_grouped_pose_graph_jacobian(n_views, color_count):
             jac = jacobian
     opt = least_squares(
         _residuals,

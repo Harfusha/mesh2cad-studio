@@ -7,22 +7,25 @@ import math
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable
 
 import numpy as np
 
 import scan2cad_recovery.multiscan_registration as registration
 from benchmark_pose_graph_residuals import make_case
 
-original = registration.least_squares
+original: Any = getattr(registration, "least_squares")
 
 
-def dense(fun, x0, **kwargs):
+def dense(
+    fun: Callable[[np.ndarray], np.ndarray], x0: np.ndarray, **kwargs: Any
+) -> Any:
     kwargs["jac"] = "2-point"
     return original(fun, x0, **kwargs)
 
 
-def main():
-    records = []
+def main() -> None:
+    records: list[dict[str, Any]] = []
     for views, rotated, topology in (
         (3, False, "ring"),
         (6, False, "ring"),
@@ -51,21 +54,27 @@ def main():
                         }
                     )
         edge_pairs = np.asarray([(edge["from_idx"], edge["to_idx"]) for edge in edges])
-        candidate = registration._grouped_pose_graph_jacobian(
-            lambda _: None, views, edge_pairs
+        _, color_count = registration._grouped_pose_graph_jacobian(
+            lambda _: np.empty(0, dtype=np.float64), views, edge_pairs
         )
         selected = (
             "grouped"
-            if views >= 6 and candidate.color_count * 10 <= (views - 1) * 9
+            if registration._should_use_grouped_pose_graph_jacobian(
+                views, color_count
+            )
             else "dense"
         )
-        times = {"dense": [], "grouped": []}
-        results = {}
+        times: dict[str, list[float]] = {"dense": [], "grouped": []}
+        results: dict[str, dict[str, Any]] = {}
         for index in range(9):
             for name in (
                 ("dense", "grouped") if index % 2 == 0 else ("grouped", "dense")
             ):
-                registration.least_squares = dense if name == "dense" else original
+                setattr(
+                    registration,
+                    "least_squares",
+                    dense if name == "dense" else original,
+                )
                 try:
                     start = time.perf_counter()
                     result = registration.optimize_pose_graph(
@@ -73,7 +82,7 @@ def main():
                     )
                     times[name].append(time.perf_counter() - start)
                 finally:
-                    registration.least_squares = original
+                    setattr(registration, "least_squares", original)
                 if index == 0:
                     results[name] = result
         a, b = results["dense"], results["grouped"]

@@ -7,9 +7,22 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from scan2cad_recovery.multiscan_registration import optimize_pose_graph
+from scan2cad_recovery.multiscan_registration import (
+    _should_use_grouped_pose_graph_jacobian,
+    optimize_pose_graph,
+)
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    ("views", "color_count", "expected"),
+    [(5, 0, False), (6, 4, True), (6, 5, False), (10, 8, True), (10, 9, False)],
+)
+def test_grouped_pose_graph_jacobian_selection_matches_measured_threshold(
+    views: int, color_count: int, expected: bool
+) -> None:
+    assert _should_use_grouped_pose_graph_jacobian(views, color_count) is expected
 
 
 @pytest.mark.parametrize(
