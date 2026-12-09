@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from conftest import PLY
 from scan2cad_recovery.quest_calibration import (
@@ -16,7 +18,7 @@ from scan2cad_recovery.quest_calibration import (
 pytestmark = pytest.mark.unit
 
 
-def test_optical_calibration_serialization_and_defaults():
+def test_optical_calibration_serialization_and_defaults() -> None:
     calib = OpticalCalibration()
     assert calib.baseline_mm == pytest.approx(63.5)
     assert len(calib.left_distortion) == 5
@@ -38,7 +40,7 @@ def test_optical_calibration_serialization_and_defaults():
     assert loaded.left_distortion[0] == pytest.approx(-0.12)
 
 
-def test_optical_calibration_camera_matrix_and_undistort():
+def test_optical_calibration_camera_matrix_and_undistort() -> None:
     calib = OpticalCalibration(
         left_fx=500.0, left_fy=500.0, left_cx=320.0, left_cy=240.0,
         left_distortion=[-0.1, 0.01, 0.0, 0.0, 0.0],
@@ -55,7 +57,7 @@ def test_optical_calibration_camera_matrix_and_undistort():
     assert undistorted.shape == (480, 640, 3)
 
 
-def test_environment_filter_depth_and_table_plane():
+def test_environment_filter_depth_and_table_plane() -> None:
     env = EnvironmentFilter(
         min_depth_m=0.2, max_depth_m=1.0,
         envelope_radius_m=0.3, clip_table_plane=True,
@@ -77,7 +79,7 @@ def test_environment_filter_depth_and_table_plane():
     assert np.allclose(kept[0], [0.0, 0.05, 0.5])
 
 
-def test_compute_rigid_auto_snap_identity():
+def test_compute_rigid_auto_snap_identity() -> None:
     # Synthetic cube vertices
     cube = np.array([
         [-10., -10., -10.],
@@ -97,7 +99,7 @@ def test_compute_rigid_auto_snap_identity():
     assert np.allclose(T, np.eye(4), atol=1e-3)
 
 
-def test_compute_rigid_auto_snap_known_transform():
+def test_compute_rigid_auto_snap_known_transform() -> None:
     ref = np.array([
         [-20., -15., -10.],
         [20., -15., -10.],
@@ -127,12 +129,12 @@ def test_compute_rigid_auto_snap_known_transform():
     assert np.allclose(T[:3, 3], t_true, atol=0.05)
 
 
-def test_compute_rigid_auto_snap_insufficient_points():
+def test_compute_rigid_auto_snap_insufficient_points() -> None:
     res = compute_rigid_auto_snap([[1., 2., 3.]], [[1., 2., 3.]])
     assert "INSUFFICIENT" in res["status"]
 
 
-def test_auto_snap_local_refinement_uses_visible_subset_without_flipping_the_part():
+def test_auto_snap_local_refinement_uses_visible_subset_without_flipping_the_part() -> None:
     rng = np.random.default_rng(42)
     model = rng.uniform(-50, 50, (600, 3))
     visible = model[model[:, 0] > 22]
@@ -146,7 +148,7 @@ def test_auto_snap_local_refinement_uses_visible_subset_without_flipping_the_par
     np.testing.assert_allclose(pose[:3, 3], shift, atol=.005)
 
 
-def test_compute_tolerance_heatmap_colors():
+def test_compute_tolerance_heatmap_colors() -> None:
     ref = np.array([[0., 0., 0.]])
     obs = np.array([
         [0.05, 0.0, 0.0],   # dist 0.05 <= 0.20 -> Green
@@ -165,7 +167,9 @@ def test_compute_tolerance_heatmap_colors():
     assert colors[2, 0] > colors[2, 1] and colors[2, 0] > colors[2, 2]
 
 
-def test_auto_snap_and_calibration_endpoints(fixture_client):
+def test_auto_snap_and_calibration_endpoints(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, _ = fixture_client
     token = "Bearer " + "T" * 48
     headers = {"Authorization": token}

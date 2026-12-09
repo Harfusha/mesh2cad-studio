@@ -9,7 +9,7 @@ from scan2cad_recovery.quest_capture_region import CaptureRegion
 pytestmark = pytest.mark.unit
 
 
-def test_box_limits_search_and_excludes_background():
+def test_box_limits_search_and_excludes_background() -> None:
     cv2 = pytest.importorskip("cv2")
     frame = np.array([[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0.6], [0, 0, 0, 1]])
     region = CaptureRegion.parse(
@@ -31,17 +31,18 @@ def test_box_limits_search_and_excludes_background():
     assert region.project(cv2, camera * -1, 640, 480) is None
 
 
-def test_region_rejects_non_rigid_or_unbounded_input():
-    data = {
+def test_region_rejects_non_rigid_or_unbounded_input() -> None:
+    data: dict[str, object] = {
         "mode": "box",
         "box_to_stage": np.eye(4).ravel().tolist(),
         "half_size_m": [0.1, 0.15, 0.12],
     }
-    for bad in [
+    invalid_regions: list[dict[str, object]] = [
         {"half_size_m": [0.1, 99, 0.1]},
         {"mode": "infinite"},
         {"mode": "rectangle"},
         {"box_to_stage": (np.eye(4) * 2).ravel().tolist()},
-    ]:
+    ]
+    for bad in invalid_regions:
         with pytest.raises(CaptureError, match="QUEST_CAPTURE_REGION_INVALID"):
             CaptureRegion.parse({**data, **bad})
