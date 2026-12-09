@@ -88,6 +88,14 @@ $env:SCAN2CAD_REQUIRE_BROWSER_E2E = "1"
 uv run --locked pytest -q --no-testmon -m browser --junitxml=reports/junit-browser.xml
 ```
 
+After the Python and frontend setup, use the PowerShell runner for local browser
+tests. It builds the current TypeScript before Chromium loads Studio. Pass a test
+path or node ID to keep the run focused:
+
+```powershell
+./scripts/test_browser.ps1 tests/test_project_library_browser.py::test_created_project_survives_a_failed_list_refresh_without_another_post
+```
+
 The 200% zoom regression uses a temporary Chromium extension to set page zoom and verifies the resulting CSS viewport. Use the Playwright-installed Chromium for this check.
 
 To include the tests that require an explicit Rust library in a local Windows
