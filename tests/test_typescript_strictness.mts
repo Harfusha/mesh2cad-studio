@@ -26,7 +26,10 @@ test("HTML loads only compiled JavaScript and has no inline scripts", () => {
     if (text === undefined) continue;
 
     for (const match of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-      const [, attributes, body] = match;
+      const attributes = match[1];
+      const body = match[2];
+      assert.ok(attributes !== undefined);
+      assert.ok(body !== undefined);
       const source = /\bsrc\s*=\s*(["'])([^"']+)\1/i.exec(attributes)?.[2];
       if (
         source === undefined ||
