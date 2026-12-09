@@ -4,13 +4,14 @@ from __future__ import annotations
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import pytest
+from typing import Any
 
 from test_guided_studio_browser import guided_page
 
 pytestmark = pytest.mark.browser
 
 
-def test_studio_handoff_query_reopens_the_same_project(guided_page):
+def test_studio_handoff_query_reopens_the_same_project(guided_page: Any) -> None:
     page, _client, errors = guided_page
     page.locator('#studio-primary-nav a[data-view="projects"]').click()
     page.locator("#projects-overview-name").fill("PCVR handoff")

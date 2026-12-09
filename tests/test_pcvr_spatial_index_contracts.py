@@ -21,7 +21,7 @@ def _method_body(source: str, signature: str) -> str:
     raise AssertionError(f"Unclosed method body: {signature}")
 
 
-def test_pcvr_point_brush_uses_bounded_grid_and_exact_distance_filter():
+def test_pcvr_point_brush_uses_bounded_grid_and_exact_distance_filter() -> None:
     source = (ROOT / "pcvr/Assets/Scan2CAD/QuestSourceScanOverlay.cs").read_text()
     index_source = (ROOT / "pcvr/Assets/Scan2CAD/PointCloudSpatialIndex.cs").read_text()
     load = _method_body(source, "private IEnumerator Load(")
