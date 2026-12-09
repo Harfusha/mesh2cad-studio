@@ -34,7 +34,7 @@ namespace Scan2CAD
         {
             if (passthroughLayer == null)
             {
-                passthroughLayer = FindFirstObjectByType<OVRPassthroughLayer>();
+                passthroughLayer = FindAnyObjectByType<OVRPassthroughLayer>();
             }
 
             if (passthroughLayer != null && enableOcclusion)

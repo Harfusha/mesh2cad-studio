@@ -587,6 +587,8 @@ def test_quest_direct_modeler_and_passthrough_contracts() -> None:
     assert "class QuestPassthroughOcclusion" in occlusion
     assert "enableOcclusion" in occlusion
     assert "SetOcclusionEnabled" in occlusion
+    assert "FindAnyObjectByType<OVRPassthroughLayer>()" in occlusion
+    assert "FindFirstObjectByType<OVRPassthroughLayer>()" not in occlusion
 
     anchor = _cs_source("QuestTaglessAnchor.cs")
     assert "class QuestTaglessAnchor" in anchor
