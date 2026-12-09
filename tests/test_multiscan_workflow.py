@@ -2,8 +2,9 @@ from pathlib import Path
 import json
 import sqlite3
 from unittest.mock import patch
-from typing import Any
+from typing import Any, Callable, cast
 
+from mcp.types import TextContent
 import numpy as np
 import pytest
 
@@ -23,6 +24,12 @@ from scan2cad_recovery.scan_units import NormalizedScan
 from scan2cad_recovery.store import Conflict, Corrupt, Store, ident, utc
 
 pytestmark = [pytest.mark.integration, pytest.mark.gpu]
+
+
+def _mcp_text(response: Any) -> str:
+    if not response.content or not isinstance(response.content[0], TextContent):
+        raise AssertionError("Expected an MCP text response")
+    return response.content[0].text
 
 
 def _insert_confirmed_calibration(
@@ -645,7 +652,7 @@ def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path: Path) -> None:
     async def call_tool(session: Any, name: Any, arguments: Any) -> Any:
         response = await session.call_tool(name, arguments)
         assert not response.isError
-        return json.loads(response.content[0].text)
+        return json.loads(_mcp_text(response))
 
     async def propose_and_cancel() -> Any:
         params = StdioServerParameters(
@@ -959,7 +966,7 @@ def test_reproposal_includes_late_overlapping_scan_without_rewriting_pending_rev
 ) -> None:
     store, project, ids = _chain_project(tmp_path)
 
-    def unresolved_alignment(*_) -> Any:
+    def unresolved_alignment(*_: Any) -> Any:
         return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0}
 
     with (
@@ -979,7 +986,7 @@ def test_reproposal_includes_late_overlapping_scan_without_rewriting_pending_rev
     assert still_pending["status"] == "REVIEW_REQUIRED"
     assert still_pending["source_asset_ids"] == ids
 
-    def known_overlap(*_) -> Any:
+    def known_overlap(*_: Any) -> Any:
         return {
             "status": "ALIGNED",
             "matrix": np.eye(4).tolist(),
@@ -1111,7 +1118,11 @@ def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(
     ids = [ident("asset"), ident("asset")]
     shape = trimesh.creation.box(extents=[13.0, 7.0, 3.0])
     shape.apply_translation([2.0, -1.0, 4.0])
-    fine_vertices, fine_faces = trimesh.remesh.subdivide(shape.vertices, shape.faces)
+    subdivide = cast(
+        Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]],
+        trimesh.remesh.subdivide,
+    )
+    fine_vertices, fine_faces = subdivide(shape.vertices, shape.faces)
     center = np.flatnonzero(
         (np.abs(fine_vertices[:, 0] - 2.0) < 1e-8)
         & (np.abs(fine_vertices[:, 1] + 1.0) < 1e-8)
@@ -1219,7 +1230,10 @@ def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(
         assert result["point_sampling"]["source_asset_ids"] == ids
     else:
         assert result["mesh_representation"] == "OBSERVED_MESH"
-        loaded = trimesh.load(merged_path, file_type="ply", force="mesh", process=False)
+        loaded = cast(
+            trimesh.Trimesh,
+            trimesh.load(merged_path, file_type="ply", force="mesh", process=False),
+        )
         expected_faces = (
             len(shape.faces) + len(surfaces[1].faces)
             if different_surface
@@ -1315,7 +1329,7 @@ def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path: Path) -> None
                     },
                 )
                 assert not proposed.isError
-                proposal = json.loads(proposed.content[0].text)
+                proposal = json.loads(_mcp_text(proposed))
                 assert proposal["status"] == "REVIEW_REQUIRED", proposal
                 assert proposal["surface_mesh"]["status"] == "READY"
                 assert [source["asset_id"] for source in proposal["sources"]] == ids
@@ -1334,7 +1348,7 @@ def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path: Path) -> None
                         },
                     )
                     assert not adjusted.isError
-                    adjustment = json.loads(adjusted.content[0].text)
+                    adjustment = json.loads(_mcp_text(adjusted))
                     assert adjustment["unresolved_asset_ids"] == [], adjustment
                     expected_revision = adjustment["revision"]
 
@@ -1348,7 +1362,7 @@ def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path: Path) -> None
                     },
                 )
                 assert not confirmed.isError
-                result = json.loads(confirmed.content[0].text)
+                result = json.loads(_mcp_text(confirmed))
                 assert result["status"] == "CONFIRMED", result
                 assert result["mesh_representation"] == "OBSERVED_MESH"
                 assert result["source_asset_ids"] == ids
@@ -1362,7 +1376,10 @@ def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path: Path) -> None
             for asset_id, digest in original_hashes.items()
         )
     merged_path = store.path(project, derived["relative_path"])
-    merged = trimesh.load(merged_path, file_type="ply", force="mesh", process=False)
+    merged = cast(
+        trimesh.Trimesh,
+        trimesh.load(merged_path, file_type="ply", force="mesh", process=False),
+    )
     assert len(merged.faces) >= len(base_mesh.faces)
     assert merged.is_watertight
 
@@ -1827,7 +1844,7 @@ def test_low_confidence_rigid_matrix_is_saved_as_unconfirmed_suggestion(
     suggested = np.eye(4)
     suggested[:3, 3] = [2.0, -1.0, 0.5]
 
-    def uncertain_alignment(*_) -> Any:
+    def uncertain_alignment(*_: Any) -> Any:
         return {
             "status": "NEEDS_REVIEW",
             "reason": "LOW_CONFIDENCE",
@@ -1955,14 +1972,14 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path: Path) ->
                     {"project_id": project, "asset_ids": ids, "expected_revision": 5},
                 )
                 assert not proposal_call.isError
-                proposal = json.loads(proposal_call.content[0].text)
+                proposal = json.loads(_mcp_text(proposal_call))
                 assert proposal["status"] == "REVIEW_REQUIRED"
                 assert proposal["preview"]["units"] == "mm"
                 status_call = await session.call_tool(
                     "multiscan_status",
                     {"project_id": project, "workflow_id": proposal["workflow_id"]},
                 )
-                status = json.loads(status_call.content[0].text)
+                status = json.loads(_mcp_text(status_call))
                 assert status["status"] == "REVIEW_REQUIRED"
                 assert "transforms" not in status
                 assert status["preview"]["status"] == "PREVIEW_ONLY"
@@ -1975,7 +1992,7 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path: Path) ->
                     {"project_id": project, "workflow_id": proposal["workflow_id"]},
                 )
                 assert not preview_call.isError
-                saved_preview = json.loads(preview_call.content[0].text)
+                saved_preview = json.loads(_mcp_text(preview_call))
                 assert saved_preview["status"] == "REVIEW_REQUIRED"
                 assert saved_preview["revision"] == proposal["revision"]
                 assert saved_preview["preview"]["status"] == "PREVIEW_ONLY"
@@ -1989,7 +2006,7 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path: Path) ->
                         "confirmed": True,
                     },
                 )
-                confirmed = json.loads(confirm_call.content[0].text)
+                confirmed = json.loads(_mcp_text(confirm_call))
                 assert confirmed["status"] == "CONFIRMED"
                 assert Path(confirmed["source_path"]).is_file()
 
@@ -2018,7 +2035,7 @@ def test_multiscan_cancel_persists_across_mcp_restart(tmp_path: Path) -> None:
                     "multiscan_propose",
                     {"project_id": project, "asset_ids": ids, "expected_revision": 5},
                 )
-                proposal = json.loads(proposed_call.content[0].text)
+                proposal = json.loads(_mcp_text(proposed_call))
                 assert proposal["status"] == "REVIEW_REQUIRED"
 
         async with stdio_client(params) as (reader, writer):
@@ -2033,13 +2050,13 @@ def test_multiscan_cancel_persists_across_mcp_restart(tmp_path: Path) -> None:
                         "confirmed": False,
                     },
                 )
-                cancelled = json.loads(cancelled_call.content[0].text)
+                cancelled = json.loads(_mcp_text(cancelled_call))
                 assert cancelled["status"] == "CANCELLED"
                 status_call = await session.call_tool(
                     "multiscan_status",
                     {"project_id": project, "workflow_id": proposal["workflow_id"]},
                 )
-                assert json.loads(status_call.content[0].text)["status"] == "CANCELLED"
+                assert json.loads(_mcp_text(status_call))["status"] == "CANCELLED"
                 repeated_call = await session.call_tool(
                     "multiscan_confirm",
                     {
@@ -2049,7 +2066,7 @@ def test_multiscan_cancel_persists_across_mcp_restart(tmp_path: Path) -> None:
                         "confirmed": False,
                     },
                 )
-                repeated = json.loads(repeated_call.content[0].text)
+                repeated = json.loads(_mcp_text(repeated_call))
                 assert repeated["status"] == "CANCELLED"
                 assert repeated["revision"] == cancelled["revision"]
                 rejected_call = await session.call_tool(
@@ -2061,7 +2078,7 @@ def test_multiscan_cancel_persists_across_mcp_restart(tmp_path: Path) -> None:
                         "confirmed": True,
                     },
                 )
-                rejected = json.loads(rejected_call.content[0].text)
+                rejected = json.loads(_mcp_text(rejected_call))
                 assert rejected["status"] == "REFUSED"
                 assert "MULTISCAN_WORKFLOW_NOT_REVIEWABLE" in rejected["error"]
         assert (
@@ -2132,7 +2149,7 @@ def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path: Path) -> None:
                     {"project_id": project, "asset_ids": ids, "expected_revision": 1},
                 )
                 assert not proposed_call.isError
-                proposal = json.loads(proposed_call.content[0].text)
+                proposal = json.loads(_mcp_text(proposed_call))
                 assert proposal["status"] == "REVIEW_REQUIRED"
                 assert proposal["surface_mesh"]["status"] == "READY"
                 assert (
@@ -2154,7 +2171,7 @@ def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path: Path) -> None:
                             "translation_delta": [0.0, 0.0, 0.0],
                         },
                     )
-                    adjusted = json.loads(adjust_call.content[0].text)
+                    adjusted = json.loads(_mcp_text(adjust_call))
                     assert adjusted["status"] == "REVIEW_REQUIRED"
                     assert adjusted["unresolved_asset_ids"] == []
                     current_revision = adjusted["revision"]
@@ -2167,14 +2184,17 @@ def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path: Path) -> None:
                         "confirmed": True,
                     },
                 )
-                confirmed = json.loads(confirm_call.content[0].text)
+                confirmed = json.loads(_mcp_text(confirm_call))
                 assert confirmed["status"] == "CONFIRMED", confirmed
                 assert Path(confirmed["source_path"]).is_file()
-                merged = trimesh.load(
-                    confirmed["source_path"],
-                    file_type="ply",
-                    force="mesh",
-                    process=False,
+                merged = cast(
+                    trimesh.Trimesh,
+                    trimesh.load(
+                        confirmed["source_path"],
+                        file_type="ply",
+                        force="mesh",
+                        process=False,
+                    ),
                 )
                 assert len(merged.faces) > 0
                 assert merged.is_watertight
@@ -2240,7 +2260,7 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path: Path) -> None
                     "multiscan_propose",
                     {"project_id": project, "asset_ids": ids, "expected_revision": 5},
                 )
-                proposed = json.loads(proposed_call.content[0].text)
+                proposed = json.loads(_mcp_text(proposed_call))
                 assert proposed["status"] == "REVIEW_REQUIRED"
                 confirmed_call = await session.call_tool(
                     "multiscan_confirm",
@@ -2251,7 +2271,7 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path: Path) -> None
                         "confirmed": True,
                     },
                 )
-                confirmed = json.loads(confirmed_call.content[0].text)
+                confirmed = json.loads(_mcp_text(confirmed_call))
                 assert confirmed["status"] == "CONFIRMED"
                 candidate_call = await session.call_tool(
                     "scan_to_cad",
@@ -2263,7 +2283,7 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path: Path) -> None
                     },
                 )
                 assert not candidate_call.isError
-                candidate = json.loads(candidate_call.content[0].text)
+                candidate = json.loads(_mcp_text(candidate_call))
                 assert candidate["status"] == "REVIEW_REQUIRED", candidate
                 assert (
                     candidate["multiscan_provenance"]["workflow_id"]
@@ -2365,7 +2385,12 @@ def test_multiscan_candidate_keeps_source_registration_and_unknown_provenance(
 
     class CandidateEngine:
         def process_and_reconstruct(
-            self, source_path: Any, stage: Any, *, scale_mm, enable_design_intent
+            self,
+            source_path: Any,
+            stage: Any,
+            *,
+            scale_mm: float | None,
+            enable_design_intent: bool,
         ) -> Any:
             stage.mkdir(parents=True, exist_ok=True)
             (stage / "model.step").write_text(
@@ -2447,10 +2472,13 @@ def test_multiscan_weld_does_not_collapse_same_scan_vertices_through_another_sca
     ]
     identity = np.eye(4).tolist()
 
-    merged = trimesh.load(
-        io.BytesIO(_merge_observed_meshes(rows, [identity, identity])),
-        file_type="ply",
-        process=False,
+    merged = cast(
+        trimesh.Trimesh,
+        trimesh.load(
+            io.BytesIO(_merge_observed_meshes(rows, [identity, identity])),
+            file_type="ply",
+            process=False,
+        ),
     )
 
     assert len(merged.faces) == 2
@@ -2479,10 +2507,13 @@ def test_multiscan_weld_does_not_join_a_transitive_chain_wider_than_tolerance() 
         )
     identity = np.eye(4).tolist()
 
-    merged = trimesh.load(
-        io.BytesIO(_merge_observed_meshes(rows, [identity] * len(rows))),
-        file_type="ply",
-        process=False,
+    merged = cast(
+        trimesh.Trimesh,
+        trimesh.load(
+            io.BytesIO(_merge_observed_meshes(rows, [identity] * len(rows))),
+            file_type="ply",
+            process=False,
+        ),
     )
     near_origin = np.all(np.abs(merged.vertices) < 1e-5, axis=1)
 
@@ -2499,7 +2530,11 @@ def test_multiscan_mesh_merge_keeps_only_finest_equivalent_surface() -> None:
     )
 
     coarse = trimesh.creation.box(extents=[13.0, 7.0, 3.0])
-    fine_vertices, fine_faces = trimesh.remesh.subdivide(coarse.vertices, coarse.faces)
+    subdivide = cast(
+        Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]],
+        trimesh.remesh.subdivide,
+    )
+    fine_vertices, fine_faces = subdivide(coarse.vertices, coarse.faces)
     fine = trimesh.Trimesh(vertices=fine_vertices, faces=fine_faces, process=False)
     assert (
         _equivalent_tessellated_surface(
@@ -2517,10 +2552,13 @@ def test_multiscan_mesh_merge_keeps_only_finest_equivalent_surface() -> None:
     ]
     identity = np.eye(4).tolist()
 
-    merged = trimesh.load(
-        io.BytesIO(_merge_observed_meshes(rows, [identity, identity])),
-        file_type="ply",
-        process=False,
+    merged = cast(
+        trimesh.Trimesh,
+        trimesh.load(
+            io.BytesIO(_merge_observed_meshes(rows, [identity, identity])),
+            file_type="ply",
+            process=False,
+        ),
     )
 
     assert len(merged.faces) == len(fine.faces)
@@ -2537,7 +2575,11 @@ def test_mesh_equivalence_rejects_a_local_surface_change_with_same_bounds() -> N
     )
 
     coarse = trimesh.creation.box(extents=[13.0, 7.0, 3.0])
-    fine_vertices, fine_faces = trimesh.remesh.subdivide(coarse.vertices, coarse.faces)
+    subdivide = cast(
+        Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]],
+        trimesh.remesh.subdivide,
+    )
+    fine_vertices, fine_faces = subdivide(coarse.vertices, coarse.faces)
     center = np.flatnonzero(
         (np.abs(fine_vertices[:, 0]) < 1e-8)
         & (np.abs(fine_vertices[:, 1]) < 1e-8)
@@ -2669,7 +2711,7 @@ def test_multiscan_small_voxels_do_not_cold_load_rust(monkeypatch: pytest.Monkey
 def test_multiscan_native_voxels_match_numpy_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     import scan2cad_recovery.multiscan_workflow as workflow
 
-    native = workflow.voxel_downsample_rust
+    native = getattr(workflow, "voxel_downsample_rust")
     if native(np.zeros((1, 3)), 1.0) is None:
         pytest.skip("native voxel ABI unavailable")
     rng = np.random.default_rng(20261202)
@@ -2691,11 +2733,11 @@ def test_multiscan_native_voxels_match_numpy_on_scan_fixture(monkeypatch: pytest
     import trimesh
     import scan2cad_recovery.multiscan_workflow as workflow
 
-    native = workflow.voxel_downsample_rust
+    native = getattr(workflow, "voxel_downsample_rust")
     if native(np.zeros((1, 3)), 1.0) is None:
         pytest.skip("native voxel ABI unavailable")
     source = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / name
-    points = np.asarray(trimesh.load(source, process=False).vertices, dtype=np.float64)
+    points = np.asarray(cast(trimesh.Trimesh, trimesh.load(source, process=False)).vertices, dtype=np.float64)
     rows = [{"points": points}, {"points": points}]
     matrix = np.eye(4)
     matrix[:3, 3] = [0.1, -0.2, 0.3]

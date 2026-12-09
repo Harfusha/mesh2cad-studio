@@ -452,7 +452,9 @@ def _equivalent_tessellated_surface(
     return _SurfaceEquivalence.EQUIVALENT
 
 
-def _merge_observed_meshes(rows: list[JsonObject], transforms: list[str]) -> bytes:
+def _merge_observed_meshes(
+    rows: list[JsonObject], transforms: list[list[list[float]] | None]
+) -> bytes:
     """Combine observed triangles; collapse only proven duplicate tessellations."""
     import trimesh
     from scipy.spatial import cKDTree
