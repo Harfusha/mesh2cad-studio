@@ -7,13 +7,14 @@ import json
 import statistics
 import time
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 import trimesh
 
 from scan2cad_recovery import rust_geometry, scan_cleaning
 from scan2cad_recovery.adaptive import validation
+from scan2cad_recovery.adaptive.contracts import Candidate
 
 
 def main() -> None:
@@ -26,41 +27,53 @@ def main() -> None:
     rust_geometry._find_rust_library = lambda: dll
     assert rust_geometry._get_rust_lib() is not None
     fixture = root / "fixtures/real_scans/bunny.ply"
-    source = trimesh.load(fixture, file_type="ply", force="mesh", process=True)
+    source = cast(
+        trimesh.Trimesh,
+        trimesh.load(fixture, file_type="ply", force="mesh", process=True),
+    )
     original_search = scan_cleaning._closest_surface_distances
-    original_tree = scan_cleaning.cKDTree
+    original_tree: Any = getattr(scan_cleaning, "cKDTree")
     original_native = rust_geometry.point_triangle_distances_rust
-    observed = {"tree_builds": 0, "native_calls": 0, "native_fallbacks": 0}
+    observed: dict[str, int] = {"tree_builds": 0, "native_calls": 0, "native_fallbacks": 0}
 
-    def tree(*args, **kwargs):
+    def tree(*args: Any, **kwargs: Any) -> Any:
         observed["tree_builds"] += 1
         return original_tree(*args, **kwargs)
 
-    def native(*args, **kwargs):
+    def native(*args: Any, **kwargs: Any) -> Any:
         value = original_native(*args, **kwargs)
         observed["native_fallbacks" if value is None else "native_calls"] += 1
         return value
 
-    def old_search(points, triangles, *, point_batch_size):
-        result, complete = [], []
+    def old_search(
+        points: np.ndarray,
+        triangles: np.ndarray,
+        *,
+        initial_neighbors: int = 8,
+        max_neighbors: int = 2048,
+        point_batch_size: int | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        assert point_batch_size is not None
+        result: list[np.ndarray] = []
+        complete: list[np.ndarray] = []
         for start in range(0, len(points), point_batch_size):
             d, c = original_search(points[start : start + point_batch_size], triangles)
             result.append(d)
             complete.append(c)
         return np.concatenate(result), np.concatenate(complete)
 
-    scan_cleaning.cKDTree = tree
+    setattr(scan_cleaning, "cKDTree", tree)
     rust_geometry.point_triangle_distances_rust = native
-    results = {}
+    results: dict[str, dict[str, Any]] = {}
     try:
         for size in (512, 2048):
             points = np.asarray(source.vertices)[
                 np.linspace(0, len(source.vertices) - 1, size, dtype=int)
             ].copy()
             points += np.random.default_rng(42).normal(0, 0.001, size=points.shape)
-            timings = {"per_batch": [], "reused": []}
-            builds = {"per_batch": [], "reused": []}
-            reference = None
+            timings: dict[str, list[float]] = {"per_batch": [], "reused": []}
+            builds: dict[str, list[int]] = {"per_batch": [], "reused": []}
+            reference: np.ndarray | None = None
             for i in range(5):
                 for mode in (
                     ("per_batch", "reused") if i % 2 == 0 else ("reused", "per_batch")
@@ -68,13 +81,15 @@ def main() -> None:
                     mesh = trimesh.Trimesh(
                         vertices=source.vertices, faces=source.faces, process=False
                     )
-                    scan_cleaning._closest_surface_distances = (
-                        old_search if mode == "per_batch" else original_search
+                    setattr(
+                        scan_cleaning,
+                        "_closest_surface_distances",
+                        old_search if mode == "per_batch" else original_search,
                     )
                     prior = observed["tree_builds"]
                     start = time.perf_counter()
                     distances = validation._source_surface_distances(
-                        SimpleNamespace(geometry_ref=mesh), points, points
+                        Candidate(id="benchmark", geometry_ref=mesh), points, points
                     )
                     elapsed = (time.perf_counter() - start) * 1000
                     built = observed["tree_builds"] - prior
@@ -86,6 +101,7 @@ def main() -> None:
                     if i:
                         timings[mode].append(elapsed)
                         builds[mode].append(built)
+            assert reference is not None
             results[str(size)] = {
                 "distance_sha256": hashlib.sha256(reference.tobytes()).hexdigest(),
                 "tree_builds": builds,
@@ -94,7 +110,7 @@ def main() -> None:
             }
     finally:
         scan_cleaning._closest_surface_distances = original_search
-        scan_cleaning.cKDTree = original_tree
+        setattr(scan_cleaning, "cKDTree", original_tree)
         rust_geometry.point_triangle_distances_rust = original_native
     assert observed["native_calls"] > 0 and observed["native_fallbacks"] == 0
     report = {
