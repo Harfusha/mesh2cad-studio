@@ -16,6 +16,7 @@ from scan2cad_recovery.rust_geometry import (
     classify_triangle_visibility_batch_rust,
     clip_polygons_to_image_rust,
     clip_rasterize_polygons_to_image_rust,
+    duplicate_photo_face_keys_rust,
     rasterize_triangle_depth_into_rust,
     rasterize_triangles_depth_into_rust,
     rasterize_triangle_samples_rust,
@@ -808,13 +809,15 @@ def _find_depth_ties(
             axis=1,
         )
         flat_keys = sorted_tri_pts.reshape(len(untied_faces), 9)
-        # Sorted neighbors identify all duplicates without building counts or
-        # inverse indices. Comparing full keys preserves vertex associations.
-        face_order = np.lexsort(flat_keys.T[::-1])
-        ordered_keys = flat_keys[face_order]
-        duplicates = np.all(ordered_keys[:-1] == ordered_keys[1:], axis=1)
-        tied_mask[untied_locs[face_order[:-1][duplicates]]] = True
-        tied_mask[untied_locs[face_order[1:][duplicates]]] = True
+        native_duplicates = duplicate_photo_face_keys_rust(flat_keys)
+        if native_duplicates is not None:
+            tied_mask[untied_locs[native_duplicates]] = True
+        else:
+            face_order = np.lexsort(flat_keys.T[::-1])
+            ordered_keys = flat_keys[face_order]
+            duplicates = np.all(ordered_keys[:-1] == ordered_keys[1:], axis=1)
+            tied_mask[untied_locs[face_order[:-1][duplicates]]] = True
+            tied_mask[untied_locs[face_order[1:][duplicates]]] = True
 
     return tied_mask
 

@@ -77,3 +77,34 @@ def test_photo_depth_ties_fall_back_when_installed_dll_lacks_export(monkeypatch)
     )
 
     assert tied.tolist() == [True, True, True]
+
+
+def test_coordinate_duplicate_mask_matches_numpy_and_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scan2cad_recovery import rust_geometry
+
+    release_dll = (
+        Path(__file__).resolve().parents[1]
+        / "crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll"
+    )
+    rng = np.random.default_rng(42)
+    keys = rng.integers(-(2**62), 2**62, size=(256, 9), dtype=np.int64)
+    keys[3:7] = keys[1]
+    keys[16] = keys[12]
+    keys[25] = keys[12]
+    keys = keys[rng.permutation(len(keys))][::-1]
+    _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+
+    with monkeypatch.context() as native:
+        native.setattr(rust_geometry, "_RUST_LIB", None)
+        if release_dll.is_file():
+            native.setattr(rust_geometry, "_find_rust_library", lambda: release_dll)
+        result = rust_geometry.duplicate_photo_face_keys_rust(keys)
+        if result is None:
+            pytest.skip("Rust face-key export unavailable in the selected DLL")
+        np.testing.assert_array_equal(result, counts[inverse] > 1)
+        assert rust_geometry.duplicate_photo_face_keys_rust(keys[:, :8]) is None
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: object())
+    assert rust_geometry.duplicate_photo_face_keys_rust(keys) is None

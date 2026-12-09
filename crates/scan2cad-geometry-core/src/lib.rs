@@ -4674,6 +4674,47 @@ pub unsafe extern "C" fn s2c_rust_classify_photo_depth_ties(
     0
 }
 
+/// Marks all rows that share a complete quantized triangle key.
+///
+/// # Safety
+/// For nonzero count, keys must point to count initialized rows of nine i64s.
+/// The output must provide count writable bytes and must not overlap keys.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_duplicate_photo_face_keys(
+    keys: *const i64,
+    count: usize,
+    duplicate: *mut u8,
+) -> c_int {
+    if count == 0 {
+        return 0;
+    }
+    if keys.is_null()
+        || !keys.is_aligned()
+        || duplicate.is_null()
+        || count > isize::MAX as usize / std::mem::size_of::<[i64; 9]>()
+    {
+        return -1;
+    }
+    let mut order = Vec::new();
+    if order.try_reserve_exact(count).is_err() {
+        return -1;
+    }
+    order.extend(0..count);
+
+    let keys = unsafe { std::slice::from_raw_parts(keys.cast::<[i64; 9]>(), count) };
+    let duplicate = unsafe { std::slice::from_raw_parts_mut(duplicate, count) };
+    duplicate.fill(0);
+    order.sort_unstable_by_key(|&index| &keys[index]);
+    for pair in order.windows(2) {
+        let (left, right) = (pair[0], pair[1]);
+        if keys[left] == keys[right] {
+            duplicate[left] = 1;
+            duplicate[right] = 1;
+        }
+    }
+    0
+}
+
 fn clip_projected_polygon_to_image(
     uv: &[f64],
     depths: &[f64],

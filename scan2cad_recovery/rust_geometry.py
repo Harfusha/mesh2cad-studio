@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 from typing import Any
 import numpy as np
+from numpy.typing import NDArray
 
 
 class BoundingBoxResultC(Structure):
@@ -2306,6 +2307,28 @@ def classify_photo_depth_ties_rust(
         tied.ctypes.data_as(POINTER(c_ubyte)),
     )
     return tied.view(np.bool_) if result == 0 else None
+
+
+def duplicate_photo_face_keys_rust(
+    keys: NDArray[np.int64],
+) -> NDArray[np.bool_] | None:
+    if keys.ndim != 2 or keys.shape[1] != 9 or keys.dtype != np.int64:
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_duplicate_photo_face_keys", None) if lib else None
+    if native is None:
+        return None
+    rows = np.require(keys, requirements=("C", "A"))
+    duplicate: NDArray[np.bool_] = np.empty(len(rows), dtype=np.bool_)
+    if native.argtypes is None:
+        native.argtypes = [POINTER(c_int64), c_size_t, POINTER(c_ubyte)]
+        native.restype = c_int
+    result = native(
+        rows.ctypes.data_as(POINTER(c_int64)),
+        c_size_t(len(rows)),
+        duplicate.ctypes.data_as(POINTER(c_ubyte)),
+    )
+    return duplicate if result == 0 else None
 
 
 def clip_polygons_to_image_rust(
