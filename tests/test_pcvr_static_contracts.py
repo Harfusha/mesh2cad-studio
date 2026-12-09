@@ -251,8 +251,16 @@ def test_workspace_has_independent_inspection_and_capture_transforms():
 def test_adaptive_workflow_controls_use_project_scoped_routes():
     workspace = _cs_source("QuestVrWorkspace.cs")
     assert "public bool adaptive;" in workspace
-    assert "SelectedWorkflow.adaptive" in workspace
-    assert "QuestGuidedWorkflow.WorkflowActionPath(" in workspace
+    assert re.search(
+        r"CanControlJob\(\s*SelectedWorkflow\.type,\s*SelectedWorkflow\.status,\s*"
+        r"action,\s*SelectedWorkflow\.adaptive\s*\)",
+        workspace,
+    )
+    assert re.search(
+        r"WorkflowActionPath\(\s*bridge\.ProjectId,\s*selected\.workflow_id,\s*"
+        r"selected\.type,\s*action,\s*selected\.adaptive\s*\)",
+        workspace,
+    )
 
 
 def test_unity_manifest_and_generated_scene_path_are_consistent():
