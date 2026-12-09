@@ -10,7 +10,7 @@ import base64,os,shutil,socket,subprocess,sys,time
 import re
 from urllib.parse import urlsplit
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 import httpx
 import pytest
 from PIL import Image
@@ -24,7 +24,7 @@ from scan2cad_recovery.importers import write_binary_ply
 pytestmark = pytest.mark.browser
 
 
-def test_chromium_gui_with_same_origin_session(tmp_path):
+def test_chromium_gui_with_same_origin_session(tmp_path: Path) -> None:
     import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -48,7 +48,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
             with playwright.sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
                 context=browser.new_context(accept_downloads=True,viewport={'width':1280,'height':960})
-                def ui_page():
+                def ui_page() -> Any:
                     page=context.new_page()
                     page.goto(base+'/studio/')
                     page.locator('#studio-language').select_option('cs')
@@ -338,8 +338,8 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                     'INSUFFICIENT_DATA':'Nedostatek dat','REVIEW_REQUIRED':'Čeká na kontrolu',
                 }[assessment['validation_status']]
                 assert f'Geometrie: {geometry_label}. Kontrola: {validation_label}.' in page.locator('#lineage').text_content()
-                assessment_case={}
-                def assess_candidate(route):
+                assessment_case: dict[str, Any] = {}
+                def assess_candidate(route: Any) -> None:
                     response=route.fetch()
                     document=response.json()
                     document['result_assessment']={
@@ -434,7 +434,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 updated_file=tmp_path/'rebuilt_via_browser.step'
                 rebuilt_download.value.save_as(updated_file)
                 import cadquery as cq
-                shape=cq.importers.importStep(str(updated_file)).val()
+                shape=cast(Any, cq.importers.importStep(str(updated_file)).val())
                 assert shape.isValid() and len(shape.Solids())==1
                 from math import pi
                 assert shape.Volume()==pytest.approx(80*40*5-4*pi*3**2*5,abs=.001)
@@ -469,7 +469,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 updated_file=tmp_path/'rebuilt_via_browser.step'
                 rebuilt_download.value.save_as(updated_file)
                 import cadquery as cq
-                shape=cq.importers.importStep(str(updated_file)).val()
+                shape=cast(Any, cq.importers.importStep(str(updated_file)).val())
                 assert shape.isValid() and len(shape.Solids())==1
                 from math import pi
                 assert shape.Volume()==pytest.approx(80*40*5-4*pi*3**2*5,abs=.001)
@@ -564,7 +564,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
 
 
 
-def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
+def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path: Path) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -588,11 +588,14 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(viewport={'width':1280,'height':960})
-                uploads=[];upload_responses=[];adjustments=[];persisted={}
+                uploads: list[dict[str, Any]] = []
+                upload_responses: list[Any] = []
+                adjustments: list[dict[str, Any]] = []
+                persisted: dict[str, Any] = {}
                 page.on('response',lambda response:upload_responses.append(response)
                     if response.request.method=='POST' and '/upload?' in response.url else None)
 
-                def propose(route):
+                def propose(route: Any) -> None:
                     import json
                     body=json.loads(route.request.post_data or '{}')
                     sources=[{'asset_id':item['asset_id'],'original_name':item['original_name'],
@@ -622,7 +625,7 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                         'unresolved_asset_ids':ids[1:],'next_question':persisted['next_question'],
                         'preview':preview}))
 
-                def adjustment(route):
+                def adjustment(route: Any) -> None:
                     import json
                     body=json.loads(route.request.post_data or '{}') if route.request.method=='POST' else {}
                     if route.request.method=='POST':
@@ -701,7 +704,7 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
 
 
 
-def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path):
+def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path: Path) -> None:
     import numpy as np
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -795,7 +798,7 @@ def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path
 
 
 
-def test_add_single_scan_in_later_browser_session_and_keep_originals(tmp_path):
+def test_add_single_scan_in_later_browser_session_and_keep_originals(tmp_path: Path) -> None:
     import numpy as np
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -882,7 +885,7 @@ def test_add_single_scan_in_later_browser_session_and_keep_originals(tmp_path):
 
 
 
-def test_open_surface_mesh_is_reviewable_in_browser(tmp_path):
+def test_open_surface_mesh_is_reviewable_in_browser(tmp_path: Path) -> None:
     import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -947,7 +950,7 @@ def test_open_surface_mesh_is_reviewable_in_browser(tmp_path):
 
 
 
-def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
+def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path: Path) -> None:
     import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -977,7 +980,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(accept_downloads=True,viewport={'width':1280,'height':960})
                 reconstruct_responses=[]
-                def capture_reconstruction_response(response):
+                def capture_reconstruction_response(response: Any) -> None:
                     if '/smart-gpu/reconstruct' in response.url:
                         reconstruct_responses.append({'status':response.status,'body':response.text()})
                 page.on('response',capture_reconstruction_response)
@@ -1010,7 +1013,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                 download.value.save_as(downloaded)
                 assert downloaded.stat().st_size>2000
                 import cadquery as cq
-                shape=cq.importers.importStep(str(downloaded)).val()
+                shape=cast(Any, cq.importers.importStep(str(downloaded)).val())
                 assert shape.isValid() and len(shape.Solids())==1
                 page.close()
                 browser.close()
@@ -1021,7 +1024,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
 
 
 
-def test_studio_explains_when_server_lacks_multiscan(tmp_path):
+def test_studio_explains_when_server_lacks_multiscan(tmp_path: Path) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -1061,7 +1064,7 @@ def test_studio_explains_when_server_lacks_multiscan(tmp_path):
 
 
 
-def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_path):
+def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_path: Path) -> None:
     import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -1109,7 +1112,9 @@ def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_pat
 
 
 @pytest.mark.parametrize("failure", ["engine-unavailable", "simplification-refused"])
-def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path, failure):
+def test_chromium_guided_wizard_recovers_when_reconstruction_fails(
+    tmp_path: Path, failure: str
+) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -1134,20 +1139,23 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path, fai
                 page=browser.new_page(viewport={'width':1280,'height':960})
                 page.route('**/api/v1/version',lambda route:route.fulfill(status=200,content_type='application/json',
                 body='{"engine_version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}'))
-                def reconstruction_failure(route):
+                def reconstruction_failure(route: Any) -> None:
                     request=route.request
                     path=urlsplit(request.url).path
                     if request.method=='POST' and path.endswith('/smart-gpu/reconstruction-jobs'):
                         if failure == 'engine-unavailable':
-                            return route.fulfill(status=503,json={'detail':'ENGINE_UNAVAILABLE'})
-                        return route.fulfill(status=202,json={'id':'wf-review-test','status':'RUNNING'})
+                            route.fulfill(status=503,json={'detail':'ENGINE_UNAVAILABLE'})
+                            return
+                        route.fulfill(status=202,json={'id':'wf-review-test','status':'RUNNING'})
+                        return
                     if failure == 'simplification-refused' and path.endswith('/wf-review-test'):
-                        return route.fulfill(status=200,json={
+                        route.fulfill(status=200,json={
                             'id':'wf-review-test','status':'FAILED_TERMINAL',
                             'error':{'code':'SIMPLIFICATION_DEVIATION_TOO_HIGH',
                                      'validation_reason':'BOUNDARY_GEOMETRY_CHANGED'},
                         })
-                    return route.continue_()
+                        return
+                    route.continue_()
                 page.route('**/smart-gpu/reconstruction-jobs**',reconstruction_failure)
                 page.goto(base+'/studio/')
                 page.locator('#studio-language').select_option('cs')
@@ -1177,7 +1185,7 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path, fai
 
 
 
-def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
+def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path: Path) -> None:
     import hashlib
     import trimesh
     from scan2cad_recovery.store import Store
@@ -1216,7 +1224,7 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
                 page=browser.new_page(viewport={'width':1280,'height':960})
                 page.set_default_timeout(30_000)
                 confirm_responses=[]
-                def capture_confirm(response):
+                def capture_confirm(response: Any) -> None:
                     if response.request.method=='POST' and '/multiscan/' in response.url and response.url.endswith('/confirm'):
                         confirm_responses.append(response.json())
                 page.on('response',capture_confirm)
@@ -1281,7 +1289,7 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
                 assert {asset_id:hashlib.sha256(path.read_bytes()).hexdigest()
                         for asset_id,path in source_paths.items()}==original_hashes
                 merged_path=store.path(project['id'],merged_asset['relative_path'])
-                reimported=trimesh.load(merged_path,force='mesh',process=False)
+                reimported=cast(Any, trimesh.load(merged_path,force='mesh',process=False))
                 assert len(reimported.faces)>0
                 assert reimported.is_watertight
                 assert len(after)==3
@@ -1293,7 +1301,9 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
 
 
 
-def test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply(tmp_path, monkeypatch):
+def test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import hashlib
     import threading
     import numpy as np
@@ -1320,7 +1330,7 @@ def test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply(tmp_
     token='browser-mesh-limit-'+('l'*40)
     app=create_app(workspace,token=token)
     server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,log_level='critical'))
-    server.install_signal_handlers=lambda:None
+    cast(Any, server).install_signal_handlers=lambda:None
     server_thread=threading.Thread(target=server.run,daemon=True)
     server_thread.start()
     try:
@@ -1388,7 +1398,7 @@ def test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply(tmp_
         server_thread.join(timeout=10)
 
 
-def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
+def test_chromium_additional_scans_include_saved_project_scans(tmp_path: Path) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -1419,7 +1429,7 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
                 page.on('request',lambda request:browser_requests.append(f'{request.method} {request.url}'))
                 page.on('response',lambda response:browser_responses.append(f'{response.status} {response.request.method} {response.url}'))
                 proposal_bodies=[]
-                def capture_proposal(route):
+                def capture_proposal(route: Any) -> None:
                     import json
                     proposal_bodies.append(json.loads(route.request.post_data))
                     route.fulfill(status=200,content_type='application/json',body='''{
@@ -1431,7 +1441,7 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
                                 "units":"mm","total_sampled_surface_points":1}}
                     ''')
                 page.route('**/api/v1/projects/*/multiscan/propose',capture_proposal)
-                uploads=[]
+                uploads: list[dict[str, Any]] = []
                 shared_scale_responses=[]
                 asset_responses=[]
                 page.on('response',lambda response: uploads.append(response.json())
@@ -1497,7 +1507,7 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
 
 
 
-def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
+def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path: Path) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -1522,9 +1532,13 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(viewport={'width':1280,'height':960})
-                uploads=[];proposals=[]
-                project_list_responses=[];project_create_responses=[];page_errors=[];request_failures=[]
-                def capture_project_list_response(response):
+                uploads: list[dict[str, Any]] = []
+                proposals: list[dict[str, Any]] = []
+                project_list_responses: list[dict[str, Any]] = []
+                project_create_responses: list[dict[str, Any]] = []
+                page_errors: list[str] = []
+                request_failures: list[dict[str, str]] = []
+                def capture_project_list_response(response: Any) -> None:
                     if response.request.method!='GET' or urlsplit(response.url).path!='/api/v1/projects':return
                     event={'status':response.status}
                     try: payload=response.json()
@@ -1632,7 +1646,9 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
 
 
 
-def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowledgement(tmp_path):
+def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowledgement(
+    tmp_path: Path,
+) -> None:
     import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -1670,7 +1686,7 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
                 initial_preview = []
                 preview_url = f"/assets/{asset['asset_id']}/preview?max_points=3000"
 
-                def hold_initial_preview(route):
+                def hold_initial_preview(route: Any) -> None:
                     if route.request.url.endswith(preview_url):
                         initial_preview.append(route)
                     else:
@@ -1742,7 +1758,9 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
 
 
-def test_statistical_outlier_cleaning_shows_before_after_and_keeps_raw_source(tmp_path):
+def test_statistical_outlier_cleaning_shows_before_after_and_keeps_raw_source(
+    tmp_path: Path,
+) -> None:
     import hashlib
     import numpy as np
     import trimesh
@@ -1827,7 +1845,9 @@ def test_statistical_outlier_cleaning_shows_before_after_and_keeps_raw_source(tm
 
 
 
-def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path):
+def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(
+    tmp_path: Path,
+) -> None:
     import numpy as np
     import trimesh
     from scan2cad_recovery.store import Store
@@ -2002,7 +2022,11 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
             wait_for_browser_condition(page,"document.querySelector('#scan-viewport-status').textContent.includes('Možný výsledek:')")
             reveal_studio_control(page, '#clean-show-before').click()
             wait_for_browser_condition(page,"document.querySelector('#scan-viewport-status').textContent.includes('Před úpravou:')")
-            proposal_revision=int(re.search(r'revize (\d+)',page.locator('#project').text_content()).group(1))
+            revision_match = re.search(
+                r'revize (\d+)', page.locator('#project').text_content() or ""
+            )
+            assert revision_match is not None
+            proposal_revision=int(revision_match.group(1))
             page.locator('#clean-region-strokes li button').first.click()
             reveal_studio_control(page, '#clean-adjust').click()
             wait_for_browser_condition(page,f"document.querySelector('#project').textContent.includes('revize {proposal_revision+1}')")
@@ -2015,7 +2039,9 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
 
 
 
-def test_reopening_saved_symmetry_review_uses_current_project_revision(tmp_path):
+def test_reopening_saved_symmetry_review_uses_current_project_revision(
+    tmp_path: Path,
+) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -2072,7 +2098,9 @@ def test_reopening_saved_symmetry_review_uses_current_project_revision(tmp_path)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
 
 
-def set_chromium_page_zoom(context, page, zoom):
+def set_chromium_page_zoom(
+    context: Any, page: Any, zoom: float
+) -> dict[str, float | int]:
     """Set real Chrome page zoom through a temporary extension service worker."""
     workers = context.service_workers
     if not workers:
@@ -2092,10 +2120,13 @@ def set_chromium_page_zoom(context, page, zoom):
         arg={'width': expected_width, 'height': expected_height, 'dpr': zoom},
         timeout=5_000,
     )
-    return page.evaluate('({width: innerWidth, height: innerHeight, dpr: devicePixelRatio})')
+    return cast(
+        dict[str, float | int],
+        page.evaluate('({width: innerWidth, height: innerHeight, dpr: devicePixelRatio})'),
+    )
 
 
-def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
+def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path: Path) -> None:
     playwright = pytest.importorskip('playwright.sync_api')
     chrome = find_chrome()
     if chrome is None:
@@ -2216,7 +2247,7 @@ def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
             server.wait(timeout=10)
 
 
-def test_chromium_discards_copilot_results_after_project_switch(tmp_path):
+def test_chromium_discards_copilot_results_after_project_switch(tmp_path: Path) -> None:
     playwright = pytest.importorskip('playwright.sync_api')
     chrome = find_chrome()
     if chrome is None:
@@ -2338,7 +2369,9 @@ def test_chromium_discards_copilot_results_after_project_switch(tmp_path):
             server.kill()
             server.wait(timeout=10)
 @pytest.mark.parametrize('smart_available', [True, False], ids=['smart-engine', 'cpu-fallback'])
-def test_chromium_reconstruction_job_pause_resume_cancel_controls(tmp_path, smart_available):
+def test_chromium_reconstruction_job_pause_resume_cancel_controls(
+    tmp_path: Path, smart_available: bool
+) -> None:
     import json
 
     playwright = pytest.importorskip('playwright.sync_api')
@@ -2374,17 +2407,19 @@ def test_chromium_reconstruction_job_pause_resume_cancel_controls(tmp_path, smar
                     args=['--no-sandbox', '--disable-dev-shm-usage'],
                 )
                 page = browser.new_page(viewport={'width': 1280, 'height': 960})
-                state = {'status': 'RUNNING', 'resume_reads': None,
-                         'status_history': [], 'actions': []}
+                state: dict[str, Any] = {
+                    'status': 'RUNNING', 'resume_reads': None,
+                    'status_history': [], 'actions': [],
+                }
 
-                def version(route):
+                def version(route: Any) -> None:
                     response = route.fetch()
                     payload = response.json()
                     payload.setdefault('capabilities', {})['smart_reconstruction'] = smart_available
                     payload['capabilities']['cad_reconstruction'] = True
                     route.fulfill(response=response, json=payload)
 
-                def job_api(route):
+                def job_api(route: Any) -> None:
                     request = route.request
                     if request.method == 'POST' and urlsplit(request.url).path.endswith('/reconstruction-jobs'):
                         state['actions'].append('create')
@@ -2423,7 +2458,7 @@ def test_chromium_reconstruction_job_pause_resume_cancel_controls(tmp_path, smar
                         return
                     route.continue_()
 
-                def workflow_api(route):
+                def workflow_api(route: Any) -> None:
                     action = route.request.url.rsplit('/', 1)[-1]
                     state['actions'].append(action)
                     if action == 'pause':
@@ -2498,7 +2533,9 @@ def test_chromium_reconstruction_job_pause_resume_cancel_controls(tmp_path, smar
             server.wait(timeout=10)
 
 
-def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_project(tmp_path):
+def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_project(
+    tmp_path: Path,
+) -> None:
     import trimesh
     playwright = pytest.importorskip('playwright.sync_api')
     chrome = find_chrome()
