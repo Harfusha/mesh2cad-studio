@@ -25,8 +25,9 @@ prostředí. Následující návod používá anglické názvy z výchozího roz
 
 Vytvořte projekt pomocí **Create project**. Pro další práci lze otevřít již
 uložený sken nebo kandidáta; původní sken není potřeba znovu importovat.
-V panelu **Continue this project** lze u rozpracovaného adaptivního workflow
-podle jeho stavu pozastavit běh, pokračovat nebo jej zrušit.
+V panelu **Continue this project** najdete rozpracované adaptivní úlohy podle
+názvu skenu a stavu. Podle stavu lze běh pozastavit, obnovit nebo zrušit;
+během odesílání požadavku jsou ovládací prvky dané úlohy dočasně vypnuté.
 
 ## 1. Add scans — přidejte sken
 

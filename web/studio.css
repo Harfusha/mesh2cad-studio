@@ -382,6 +382,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--studio-color-accent)}
 .wizard-resume-actions{display:grid;gap:7px}
 .wizard-resume-actions button{width:100%;margin:0;min-height:40px;padding:9px 11px;text-align:left;font-size:.8rem;background:var(--studio-color-inset);border-color:var(--studio-color-border)}
 .wizard-resume-actions button:hover{background:var(--studio-color-accent-soft);border-color:var(--studio-color-control)}
+.adaptive-workflow-control{display:grid;gap:6px;padding:8px;border:1px solid var(--studio-color-border);border-radius:8px}
+.adaptive-workflow-identity{font-size:.76rem;line-height:1.45;color:var(--studio-color-muted);overflow-wrap:anywhere}
+.adaptive-workflow-control[aria-busy="true"]{opacity:.72}
 .editor-inspector .wizard-scale-question{font-size:.94rem}
 .editor-inspector .wizard-scale-entry>p,.editor-inspector .wizard-run-note{font-size:.8rem;line-height:1.65}
 .editor-inspector .wizard-details-panel{font-size:.8rem;background:var(--studio-color-inset);border-color:var(--studio-color-border)}

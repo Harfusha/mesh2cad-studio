@@ -231,6 +231,7 @@ const renderProjectResume=createProjectResumeRenderer({
   savedSnapshot:()=>savedResumeSnapshot,setSavedSnapshot:(snapshot:unknown)=>{savedResumeSnapshot=snapshot;},
  currentProjectId:()=>state.project?.id,hasWorkspaceContent:()=>Boolean(state.asset||state.candidate||state.reconstructionJob),
  controlWorkflow:(projectId,workflowId,action)=>controlAdaptiveWorkflow(projectId,workflowId,action),
+ reportWorkflowError:error=>report(()=>projectErrorMessage(error),'error'),
  pendingAlignments:workflows=>listPendingMultiscanReviews(workflows).length,
  pendingEdits:workflows=>cleaningHistoryOptions(workflows,(key)=>t(key),getIntlLocale()).length,
  bindText,translate:(key,values)=>t(key,values),
@@ -535,14 +536,12 @@ const run=createRunErrorReporting({
  friendlyErrorMessage:error=>errorCopy.friendlyErrorMessage(error),
  fallbackMessage:()=>t('workflow.failure')
 });
-function controlAdaptiveWorkflow(projectId:string,workflowId:string,action:AdaptiveWorkflowAction):void{
+async function controlAdaptiveWorkflow(projectId:string,workflowId:string,action:AdaptiveWorkflowAction):Promise<void>{
  const generation=projectSelectionGeneration;
  const isCurrent=()=>projectSelectionGeneration===generation&&state.project?.id===projectId;
- void run(async()=>{
-  if(!isCurrent())return;
-  await api(`/projects/${encodeURIComponent(projectId)}/workflows/${encodeURIComponent(workflowId)}/${action}`,'POST');
-  if(isCurrent())await refreshCurrentSavedItems();
- });
+ if(!isCurrent())return;
+ await api(`/projects/${encodeURIComponent(projectId)}/workflows/${encodeURIComponent(workflowId)}/${action}`,'POST');
+ if(isCurrent())await refreshCurrentSavedItems();
 }
 const renderProjectsOverview=createProjectOverviewRenderer({
  document,list:()=>$('projects-overview-list'),status:()=>$('projects-overview-status'),

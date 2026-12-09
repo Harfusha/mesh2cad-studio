@@ -38,6 +38,8 @@ class OverviewElement {
   dateTime = "";
   type = "";
   text = "";
+  id = "";
+  tabIndex = 0;
   focused = false;
   open = false;
   scrolled = false;
@@ -63,7 +65,11 @@ class OverviewElement {
     while (node && node.tagName !== selector) node = node.parent;
     return node;
   }
-  querySelectorAll<T extends Element = Element>(): NodeListOf<T> {
+  querySelectorAll<T extends Element = Element>(selector = ""): NodeListOf<T> {
+    if (selector.includes("adaptive-workflow")) {
+      const descendants = (nodes: OverviewElement[]): OverviewElement[] => nodes.flatMap(node => [node, ...descendants(node.children)]);
+      return descendants(this.children).filter(node => node.dataset["adaptiveWorkflowId"] || node.dataset["adaptiveWorkflowIdentity"]) as unknown as NodeListOf<T>;
+    }
     const buttons = this.children.flatMap(card => card.children.flatMap(child =>
       child.dataset["openProject"] ? [child] : child.children.filter(item => item.dataset["openProject"])));
     return buttons as unknown as NodeListOf<T>;
@@ -255,7 +261,8 @@ function fixture(): Fixture {
     setSavedSnapshot: snapshot => { context.savedResumeSnapshot = snapshot; },
     currentProjectId: () => context.state.project?.id,
     hasWorkspaceContent: () => Boolean(context.state.asset || context.state.candidate),
-    controlWorkflow: () => {},
+    controlWorkflow: async () => {},
+    reportWorkflowError: () => {},
     pendingAlignments: () => 0,
     pendingEdits: () => 0,
     bindText: (target, render) => context.bindText(target as unknown as MockNode, render),
@@ -501,7 +508,8 @@ test("project resume renders grouped counts and opens the saved-work destination
     setSavedSnapshot: value => { stored = value; },
     currentProjectId: () => "active",
     hasWorkspaceContent: () => workspaceContent,
-    controlWorkflow: () => {},
+    controlWorkflow: async () => {},
+    reportWorkflowError: () => {},
     pendingAlignments: () => 1,
     pendingEdits: () => 2,
     bindText: (target, draw) => { (target as unknown as OverviewElement).text = draw(); },
@@ -542,11 +550,12 @@ test("project resume renders grouped counts and opens the saved-work destination
 test("project resume exposes lifecycle controls for active adaptive workflows", () => {
   const panel = new OverviewElement("section");
   const actions = new OverviewElement("div");
-  const document = { createElement: (tag: string) => new OverviewElement(tag) } as unknown as Document;
+  const documentState = { activeElement: null as Element | null, createElement: (tag: string) => new OverviewElement(tag) };
+  const document = documentState as unknown as Document;
   const snapshot = parseProjectResumeSnapshot({
-    projectId: "active", assets: [], candidates: [], questions: [],
+    projectId: "active", assets: [{ asset_id: "asset-bracket", original_name: "bracket-left.ply" }], candidates: [], questions: [],
     workflows: [
-      { id: "mode-running", type: "DESIGN_AROUND", status: "RUNNING", payload: { mode: "ADAPTIVE_RECONSTRUCTION" } },
+      { id: "mode-running", type: "DESIGN_AROUND", status: "RUNNING", payload: { mode: "ADAPTIVE_RECONSTRUCTION", primary_asset_id: "asset-bracket" } },
       { id: "paused", type: "ADAPTIVE_RECONSTRUCTION", status: "PAUSED", payload: {} },
       { id: "stopping", type: "ADAPTIVE_RECONSTRUCTION", status: "CANCEL_REQUESTED", payload: {} },
       { id: "ordinary", type: "SMART_GPU_RECONSTRUCTION", status: "RUNNING", payload: {} },
@@ -563,11 +572,16 @@ test("project resume exposes lifecycle controls for active adaptive workflows", 
     setSavedSnapshot: () => {},
     currentProjectId: () => "active",
     hasWorkspaceContent: () => true,
-    controlWorkflow: (projectId, workflowId, action) => controls.push([projectId, workflowId, action]),
+    controlWorkflow: async (projectId, workflowId, action) => { controls.push([projectId, workflowId, action]); },
+    reportWorkflowError: () => {},
     pendingAlignments: () => 0,
     pendingEdits: () => 0,
     bindText: (target, draw) => { (target as unknown as OverviewElement).text = draw(); },
-    translate: (key, values) => `${key}:${String(values?.["number"] ?? "")}`,
+    translate: (key, values) => `${({
+      "home.adaptiveWorkflowName": "Adaptive reconstruction",
+      "home.adaptiveWorkflowStatusRunning": "Running",
+      "home.adaptiveWorkflowStatusPaused": "Paused",
+    } as Record<string, string>)[key] ?? key}:${Object.values(values ?? {}).join("|")}`,
     editorWorkspace: () => null,
     sourcesToggle: () => null,
     savedProjects: () => null,
@@ -576,12 +590,74 @@ test("project resume exposes lifecycle controls for active adaptive workflows", 
 
   render();
   assert.equal(panel.hidden, false);
-  assert.deepEqual(actions.children.map(button => [button.dataset["adaptiveWorkflowId"], button.dataset["workflowAction"]]), [
+  assert.deepEqual(actions.children.flatMap(group => group.children.filter(button => button.dataset["workflowAction"])
+    .map(button => [button.dataset["adaptiveWorkflowId"], button.dataset["workflowAction"]])), [
     ["mode-running", "pause"], ["mode-running", "cancel"], ["paused", "resume"], ["paused", "cancel"],
   ]);
-  assert.equal(actions.children[0]?.text, "home.adaptiveWorkflowPause:1");
-  actions.children[0]?.onclick?.();
+  const runningGroup = actions.children.find(group => group.dataset["adaptiveWorkflowId"] === "mode-running");
+  assert.match(runningGroup?.children[0]?.text ?? "", /bracket-left\.ply/);
+  assert.match(runningGroup?.children[0]?.text ?? "", /Running/);
+  assert.equal(runningGroup?.getAttribute("title"), "mode-running");
+  const pause = runningGroup?.children.find(button => button.dataset["workflowAction"] === "pause");
+  assert.equal(pause?.text, "home.adaptiveWorkflowPauseAction:");
+  pause?.onclick?.();
   assert.deepEqual(controls, [["active", "mode-running", "pause"]]);
+});
+
+test("project resume locks one workflow during control and restores focus after completion", async () => {
+  const panel = new OverviewElement("section");
+  const actions = new OverviewElement("div");
+  const documentState = { activeElement: null as Element | null, createElement: (tag: string) => new OverviewElement(tag) };
+  const document = documentState as unknown as Document;
+  const snapshot = parseProjectResumeSnapshot({
+    projectId: "active", assets: [], candidates: [], questions: [],
+    workflows: [
+      { id: "adaptive-a", type: "ADAPTIVE_RECONSTRUCTION", status: "RUNNING", payload: {} },
+      { id: "adaptive-b", type: "ADAPTIVE_RECONSTRUCTION", status: "PAUSED", payload: {} },
+    ],
+  });
+  assert.ok(snapshot);
+  let resolve!: () => void;
+  const request = new Promise<void>(done => { resolve = done; });
+  const controls: string[] = [];
+  const render = createProjectResumeRenderer({
+    document,
+    panel: () => panel as unknown as HTMLElement,
+    actions: () => actions as unknown as HTMLElement,
+    savedSnapshot: () => snapshot,
+    setSavedSnapshot: () => {},
+    currentProjectId: () => "active",
+    hasWorkspaceContent: () => false,
+    controlWorkflow: (_projectId, workflowId) => { controls.push(workflowId); return request; },
+    reportWorkflowError: () => {},
+    pendingAlignments: () => 0,
+    pendingEdits: () => 0,
+    bindText: (target, draw) => { (target as unknown as OverviewElement).text = draw(); },
+    translate: key => key,
+    editorWorkspace: () => null,
+    sourcesToggle: () => null,
+    savedProjects: () => null,
+    target: () => null,
+  });
+
+  render();
+  const groupA = actions.children.find(group => group.dataset["adaptiveWorkflowId"] === "adaptive-a");
+  const pause = groupA?.children.find(button => button.dataset["workflowAction"] === "pause");
+  assert.ok(groupA && pause);
+  documentState.activeElement = pause as unknown as Element;
+  pause.onclick?.();
+
+  const pendingGroupA = actions.children.find(group => group.dataset["adaptiveWorkflowId"] === "adaptive-a");
+  const pendingButtonsA = pendingGroupA?.children.filter(button => button.dataset["workflowAction"]) ?? [];
+  const groupB = actions.children.find(group => group.dataset["adaptiveWorkflowId"] === "adaptive-b");
+  assert.ok(pendingButtonsA.length > 0 && pendingButtonsA.every(button => button.disabled));
+  assert.equal(groupB?.children.find(button => button.dataset["workflowAction"] === "resume")?.disabled, false);
+  assert.deepEqual(controls, ["adaptive-a"]);
+
+  resolve();
+  await request;
+  const completedGroupA = actions.children.find(group => group.dataset["adaptiveWorkflowId"] === "adaptive-a");
+  assert.equal(completedGroupA?.children.find(button => button.dataset["workflowAction"] === "pause")?.focused, true);
 });
 
 test("project-list API parsing rejects malformed items at the trust boundary", () => {

@@ -22,6 +22,9 @@ In Czech, use natural, direct wording: “Vyberte sken”, “Měřítko potvrze
 | Validated closed geometry | Closed solid | Uzavřené těleso |
 | Rules relating dimensions | Dimension rules | Pravidla pro rozměry |
 | Areas excluded from an edit | Protected regions | Chráněné oblasti |
+| Adaptive workflow identity | Adaptive reconstruction · {scan} · {status} · ID {id} | Adaptivní rekonstrukce · {scan} · {status} · ID {id} |
+| Adaptive workflow actions | Pause / Resume / Cancel | Pozastavit / Pokračovat / Zrušit |
+| Adaptive workflow pending action | {action}… | {action}… |
 
 Internal identifiers may still use `candidate`, `asset`, `BREP` or `PART_LOCAL`. Ordinary labels use the terms above. Do not rename stored identifiers to match a translation.
 

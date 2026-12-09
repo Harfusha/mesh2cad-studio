@@ -44,6 +44,11 @@ Implementace a kontrakt potvrzení:
 [multiscan_workflow.py](../scan2cad_recovery/multiscan_workflow.py) a
 [multiscan_registration.py](../scan2cad_recovery/multiscan_registration.py).
 
+Rozpracované adaptivní úlohy lze ovládat v panelu **Continue this project**.
+Každý ovládací prvek uvádí zdrojový sken, stav a stabilní část ID workflow;
+požadavky na pozastavení nebo zrušení se mohou provést až na bezpečné hranici
+výpočetního kroku. Tyto akce nejsou potvrzením fyzické VR přejímky.
+
 ## Čištění, stojan a symetrie
 
 Čisticí nástroje umožňují výběr oblastí, odlehlých bodů, odstranění stojanu a
