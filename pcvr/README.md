@@ -303,6 +303,22 @@ if ($check.ExitCode -ne 0 -or -not (Select-String -LiteralPath $gaugeLog -Simple
 }
 ```
 
+To verify a HUD stage write, use an isolated backend and a synthetic project with
+an uncalibrated source and saved `scan` stage. Select that project/source using
+the [session variables above](#3-select-a-project), then run the Play Mode check
+against a generated PCVR scene. It clicks **Prepare scan** and checks that the
+backend saved `clean` with source `pcvr`.
+
+```powershell
+$stageLog = Join-Path $env:TEMP 'scan2cad-pcvr-stage-check.log'
+$unityArgs = @('-batchmode', '-nographics', '-projectPath', ('"' + (Resolve-Path pcvr) + '"'),
+  '-executeMethod', 'Scan2CAD.EditorTools.QuestStageSyncChecks.Run', '-logFile', ('"' + $stageLog + '"'))
+$check = Start-Process -FilePath $env:SCAN2CAD_UNITY_EDITOR -ArgumentList $unityArgs -Wait -PassThru -WindowStyle Hidden
+if ($check.ExitCode -ne 0 -or -not (Select-String -LiteralPath $stageLog -SimpleMatch 'PCVR HUD stage write verified' -Quiet)) {
+    throw "PCVR stage check failed. See $stageLog"
+}
+```
+
 The [PCVR CI workflow](../.github/workflows/pcvr-geometry.yml) runs synthetic Python
 geometry, source contracts and the .NET helper harness. It does not build a Unity
 player or exercise headset cameras. `verify_pcvr_backend.py` checks authenticated
