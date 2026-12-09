@@ -10,10 +10,12 @@ Renders:
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+from mpl_toolkits.mplot3d import Axes3D  # type: ignore[import-untyped]  # noqa: F401
 import numpy as np
 from pathlib import Path
 import trimesh
@@ -31,7 +33,7 @@ ARTIFACT_DIR = Path(
 )
 
 
-def set_dark_3d_axes(ax, title: str):
+def set_dark_3d_axes(ax: Any, title: str) -> None:
     """Styles 3D axes with a sleek dark CAD aesthetic."""
     ax.set_facecolor("#0f172a")  # Dark slate background
     ax.grid(True, color="#334155", linestyle=":", alpha=0.6)
@@ -45,10 +47,10 @@ def set_dark_3d_axes(ax, title: str):
     ax.set_title(title, color="#f8fafc", fontsize=12, fontweight="bold", pad=12)
 
 
-def render_greek_helmet_comparison(out_path: Path):
+def render_greek_helmet_comparison(out_path: Path) -> None:
     """Renders Greek Helmet before (damaged cheek guard) and after (symmetry healed)."""
     p = FIXTURES_DIR / "greek_helmet.obj"
-    mesh = trimesh.load(str(p), force="mesh")
+    mesh = cast(trimesh.Trimesh, trimesh.load(str(p), force="mesh"))
     pts = np.asarray(mesh.vertices, dtype=np.float64)
 
     # 1. Symmetry analysis
@@ -102,10 +104,10 @@ def render_greek_helmet_comparison(out_path: Path):
     plt.close(fig)
 
 
-def render_wallhole_comparison(out_path: Path):
+def render_wallhole_comparison(out_path: Path) -> None:
     """Renders Wall Hole scan before (perforated hole) and after (hole filled)."""
     p = FIXTURES_DIR / "wallhole.obj"
-    mesh = trimesh.load(str(p), force="mesh")
+    mesh = cast(trimesh.Trimesh, trimesh.load(str(p), force="mesh"))
     pts_raw = np.asarray(mesh.vertices, dtype=np.float64)
     faces_raw = np.asarray(mesh.faces, dtype=np.int64)
 
@@ -153,10 +155,10 @@ def render_wallhole_comparison(out_path: Path):
     plt.close(fig)
 
 
-def render_conrod_comparison(out_path: Path):
+def render_conrod_comparison(out_path: Path) -> None:
     """Renders Engine Connecting Rod before (raw sensor noise + outliers) and after (cleaned)."""
     p = FIXTURES_DIR / "conrod.stl"
-    mesh = trimesh.load(str(p), force="mesh")
+    mesh = cast(trimesh.Trimesh, trimesh.load(str(p), force="mesh"))
     gt_pts = np.asarray(mesh.vertices, dtype=np.float64)
     if len(gt_pts) > 2000:
         idx = np.random.default_rng(42).choice(len(gt_pts), size=2000, replace=False)
@@ -201,7 +203,7 @@ def render_conrod_comparison(out_path: Path):
     plt.close(fig)
 
 
-def render_all_showcase(out_path: Path):
+def render_all_showcase(out_path: Path) -> None:
     """Renders a comprehensive 3-row showcase comparing all three major recovery domains."""
     fig = plt.figure(figsize=(15, 16), facecolor="#020617")
     fig.suptitle(
@@ -214,7 +216,7 @@ def render_all_showcase(out_path: Path):
 
     # Row 1: Helmet
     p1 = FIXTURES_DIR / "greek_helmet.obj"
-    mesh1 = trimesh.load(str(p1), force="mesh")
+    mesh1 = cast(trimesh.Trimesh, trimesh.load(str(p1), force="mesh"))
     pts1 = np.asarray(mesh1.vertices, dtype=np.float64)
     sym = detect_bilateral_symmetry(pts1)
     c1, n1 = np.asarray(sym["plane_point"]), np.asarray(sym["plane_normal"])
@@ -237,7 +239,7 @@ def render_all_showcase(out_path: Path):
 
     # Row 2: Wall hole
     p2 = FIXTURES_DIR / "wallhole.obj"
-    mesh2 = trimesh.load(str(p2), force="mesh")
+    mesh2 = cast(trimesh.Trimesh, trimesh.load(str(p2), force="mesh"))
     pts2 = np.asarray(mesh2.vertices, dtype=np.float64)
     faces2 = np.asarray(mesh2.faces, dtype=np.int64)
     clean2 = auto_clean_hobby_scan(pts2, faces=faces2, fill_holes=True)
@@ -254,7 +256,7 @@ def render_all_showcase(out_path: Path):
 
     # Row 3: Conrod
     p3 = FIXTURES_DIR / "conrod.stl"
-    mesh3 = trimesh.load(str(p3), force="mesh")
+    mesh3 = cast(trimesh.Trimesh, trimesh.load(str(p3), force="mesh"))
     gt3 = np.asarray(mesh3.vertices, dtype=np.float64)
     if len(gt3) > 1500:
         gt3 = gt3[np.random.default_rng(42).choice(len(gt3), size=1500, replace=False)]
@@ -277,7 +279,7 @@ def render_all_showcase(out_path: Path):
     plt.close(fig)
 
 
-def main():
+def main() -> None:
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     print("Generating Greek Helmet comparison...")
     render_greek_helmet_comparison(ARTIFACT_DIR / "comparison_greek_helmet_symmetry.png")
