@@ -197,8 +197,8 @@ namespace Scan2CAD.PCVR
             spatialAnchor = null;
             anchorObject = null;
             anchorReady = false;
-            if (oldAnchor != null) EraseAnchorAsync(oldAnchor, oldObject);
-            else if (!string.IsNullOrEmpty(oldAnchorId)) EraseStoredAnchorAsync(oldAnchorId);
+            if (oldAnchor != null) _ = EraseAnchorAsync(oldAnchor, oldObject);
+            else if (!string.IsNullOrEmpty(oldAnchorId)) _ = EraseStoredAnchorAsync(oldAnchorId);
             if (!string.IsNullOrEmpty(projectId))
             {
                 PlayerPrefs.DeleteKey(ProjectKey);
