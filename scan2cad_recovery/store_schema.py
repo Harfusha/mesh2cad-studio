@@ -12,8 +12,12 @@ from pathlib import Path
 
 from .multiscan_state import alignment_view_records
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SQLITE_BUSY_TIMEOUT_SECONDS = 15
+_STUDIO_STAGE_INDEX = (
+    "CREATE INDEX IF NOT EXISTS idx_events_studio_stage ON events(project_id,sequence) "
+    "WHERE type='STUDIO_STAGE_TRANSITION'"
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL);
@@ -237,9 +241,11 @@ def initialize_database(db: Path, *, upgrade: bool = False) -> None:
             _backup_before_upgrade(db)
             if version == 0:
                 _upgrade_v0(connection)
-            _upgrade_v1(connection)
+            if version < 2:
+                _upgrade_v1(connection)
         else:
             _create_schema(connection)
+        connection.execute(_STUDIO_STAGE_INDEX)
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         connection.commit()
 

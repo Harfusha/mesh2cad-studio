@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import sqlite3
 
 import pytest
@@ -12,6 +13,38 @@ from scan2cad_recovery.store_schema import (
     migrate_project_store,
 )
 pytestmark = pytest.mark.unit
+
+
+def test_upgrade_v2_indexes_only_studio_stage_history(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    with store.connect() as connection:
+        connection.execute("INSERT INTO projects VALUES('p','project',1,'2026-01-01')")
+        connection.executemany(
+            "INSERT INTO events(project_id,type,payload,created_at) VALUES('p',?,?,'2026-01-01')",
+            [
+                ("STUDIO_STAGE_TRANSITION", '{"stage":"clean"}'),
+                ("STUDIO_STAGE_TRANSITION", '{"stage":"cad"}'),
+                ("UNRELATED_EVENT", '{}'),
+            ],
+        )
+        connection.execute("DROP INDEX IF EXISTS idx_events_studio_stage")
+        connection.execute("PRAGMA user_version=2")
+
+    migrate_project_store(tmp_path)
+    query = (
+        "SELECT payload, created_at FROM events "
+        "WHERE project_id=? AND type='STUDIO_STAGE_TRANSITION' ORDER BY sequence DESC LIMIT 1"
+    )
+    with Store(tmp_path).connect() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert connection.execute(query, ("p",)).fetchone()[0] == '{"stage":"cad"}'
+        plan = connection.execute("EXPLAIN QUERY PLAN " + query, ("p",)).fetchall()
+        assert any("idx_events_studio_stage" in row[3] for row in plan)
+        assert connection.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3
+
+    with sqlite3.connect(tmp_path / "project.sqlite.pre-schema-v3.bak") as backup:
+        assert backup.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert backup.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3
 
 
 def test_schema_version_rejects_invalid_sqlite_value():
