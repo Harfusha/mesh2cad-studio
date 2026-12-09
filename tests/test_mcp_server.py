@@ -1,10 +1,13 @@
 """Unit tests for Scan2CAD Studio MCP Server (§33.2)."""
 from __future__ import annotations
 
+from collections.abc import Generator
 from pathlib import Path
 import json
 import os
 import sys
+from typing import cast
+
 from mcp.types import CallToolResult, TextContent
 import pytest
 from conftest import ROOT, PLY
@@ -25,12 +28,14 @@ def test_mcp_text_rejects_nontext_response() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _force_cpu_gpu_admission(monkeypatch):
+def _force_cpu_gpu_admission(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SCAN2CAD_FORCE_CPU", "1")
 
 
-def test_mcp_server_explains_scan_first_agent_workflow():
-    instructions = ms.mcp.instructions.lower()
+def test_mcp_server_explains_scan_first_agent_workflow() -> None:
+    raw_instructions = ms.mcp.instructions
+    assert raw_instructions is not None
+    instructions = raw_instructions.lower()
     assert "scan_to_cad" in instructions
     assert "scan_boundary_preview" in instructions
     assert "this invocation approves a reviewable draft" in instructions
@@ -56,12 +61,12 @@ def test_mcp_server_explains_scan_first_agent_workflow():
     assert "exact step artifact paths" in instructions
 
 
-def test_photo_region_projection_is_registered_and_callable_over_mcp_stdio(tmp_path):
+def test_photo_region_projection_is_registered_and_callable_over_mcp_stdio(tmp_path: Path) -> None:
     import asyncio
     from mcp import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
-    async def exercise_server():
+    async def exercise_server() -> None:
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "mcp-data")],
@@ -83,7 +88,9 @@ def test_photo_region_projection_is_registered_and_callable_over_mcp_stdio(tmp_p
     asyncio.run(exercise_server())
 
 
-def _seed_scan_to_cad_resume(store, project_id, asset_id, workflow_id):
+def _seed_scan_to_cad_resume(
+    store: Store, project_id: str, asset_id: str, workflow_id: str
+) -> None:
     with store.connect() as c:
         asset = dict(c.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone())
     payload = {
@@ -114,7 +121,7 @@ def _seed_scan_to_cad_resume(store, project_id, asset_id, workflow_id):
         )
 
 
-def test_workflow_attempt_lock_excludes_process_and_releases_after_crash(tmp_path):
+def test_workflow_attempt_lock_excludes_process_and_releases_after_crash(tmp_path: Path) -> None:
     import subprocess
 
     from scan2cad_recovery.workflow_attempt_lock import (
@@ -164,10 +171,10 @@ else:
     traversal.release()
     assert len(list((root / ".scan2cad-workflow-locks").glob("*.lock"))) == 2
     with pytest.raises(ValueError, match="WORKFLOW_ID_INVALID"):
-        WorkflowAttemptLock.acquire(root, None)
+        WorkflowAttemptLock.acquire(root, cast(str, None))
 
 
-def test_scan_to_cad_reclaims_orphaned_payload_claim_and_releases_stale_return(mcp_env):
+def test_scan_to_cad_reclaims_orphaned_payload_claim_and_releases_stale_return(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, _ = mcp_env
     store = ms.get_store()
     workflow_id = "wf-orphaned-claim"
@@ -189,7 +196,7 @@ def test_scan_to_cad_reclaims_orphaned_payload_claim_and_releases_stale_return(m
     assert "_scan_to_cad_claim" not in json.loads(row["payload"])
 
 
-def test_scan_to_cad_refusal_revision_conflict_fails_only_claimed_attempt(mcp_env, monkeypatch):
+def test_scan_to_cad_refusal_revision_conflict_fails_only_claimed_attempt(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     pid, aid, _ = mcp_env
     store = ms.get_store()
     workflow_id = "wf-claimed-revision-conflict"
@@ -215,7 +222,7 @@ def test_scan_to_cad_refusal_revision_conflict_fails_only_claimed_attempt(mcp_en
     assert "_scan_to_cad_claim" not in payload
 
 
-def test_scan_to_cad_engine_exception_fails_and_releases_claim(mcp_env, monkeypatch):
+def test_scan_to_cad_engine_exception_fails_and_releases_claim(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     pid, aid, _ = mcp_env
     store = ms.get_store()
     workflow_id = "wf-claimed-engine-error"
@@ -239,7 +246,7 @@ def test_scan_to_cad_engine_exception_fails_and_releases_claim(mcp_env, monkeypa
     assert "_scan_to_cad_claim" not in payload
 
 
-def test_scan_to_cad_pause_resume_invalidates_inflight_claim(mcp_env, monkeypatch):
+def test_scan_to_cad_pause_resume_invalidates_inflight_claim(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
@@ -323,7 +330,7 @@ def test_scan_to_cad_pause_resume_invalidates_inflight_claim(mcp_env, monkeypatc
     assert calls == 2
 
 
-def test_workflow_cancel_invalidates_scan_to_cad_claim(mcp_env):
+def test_workflow_cancel_invalidates_scan_to_cad_claim(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, _ = mcp_env
     store = ms.get_store()
     workflow_id = "wf-cancel-claim"
@@ -348,7 +355,7 @@ def test_workflow_cancel_invalidates_scan_to_cad_claim(mcp_env):
     assert "_scan_to_cad_claim" not in json.loads(row["payload"])
 
 
-def test_workflow_resume_invalidates_stale_scan_to_cad_claim(mcp_env):
+def test_workflow_resume_invalidates_stale_scan_to_cad_claim(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, _ = mcp_env
     store = ms.get_store()
     workflow_id = "wf-resume-stale-claim"
@@ -374,8 +381,8 @@ def test_workflow_resume_invalidates_stale_scan_to_cad_claim(mcp_env):
 
 
 def test_scan_to_cad_mcp_stdio_concurrent_attempt_returns_busy_without_mutation(
-    mcp_env, tmp_path
-):
+    mcp_env: tuple[str, str, Path], tmp_path: Path
+) -> None:
     import asyncio
     from mcp import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -399,7 +406,7 @@ server._new_smart_gpu_engine = BlockingEngine
 server.main()
 '''
 
-    async def exercise_server():
+    async def exercise_server() -> None:
         params = StdioServerParameters(
             command=sys.executable,
             args=["-c", server_script, "--data-dir", str(data_dir)],
@@ -459,7 +466,7 @@ server.main()
     asyncio.run(exercise_server())
 
 
-def test_scan_to_cad_mcp_stdio_process_crash_reclaims_same_workflow(mcp_env, tmp_path):
+def test_scan_to_cad_mcp_stdio_process_crash_reclaims_same_workflow(mcp_env: tuple[str, str, Path], tmp_path: Path) -> None:
     import asyncio
     from mcp import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -490,7 +497,7 @@ server._new_smart_gpu_engine = RecoveryEngine
 server.main()
 '''
 
-    async def call_in_process(script):
+    async def call_in_process(script: str) -> CallToolResult:
         params = StdioServerParameters(
             command=sys.executable,
             args=["-c", script, "--data-dir", str(data_dir)],
@@ -506,7 +513,7 @@ server.main()
                     "workflow_id": workflow_id,
                 })
 
-    async def exercise_server_restart():
+    async def exercise_server_restart() -> None:
         with pytest.raises(Exception) as crash_error:
             await asyncio.wait_for(call_in_process(crash_script), timeout=30)
         assert not isinstance(crash_error.value, asyncio.TimeoutError)
@@ -533,7 +540,7 @@ server.main()
     asyncio.run(exercise_server_restart())
 
 
-def test_mcp_server_primes_trimesh_on_startup_thread(monkeypatch):
+def test_mcp_server_primes_trimesh_on_startup_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     import builtins
     import threading
 
@@ -551,7 +558,7 @@ def test_mcp_server_primes_trimesh_on_startup_thread(monkeypatch):
     assert importing_threads == [threading.get_ident()]
 
 
-def test_scan_to_cad_imports_and_asks_only_for_unknown_scale(tmp_path):
+def test_scan_to_cad_imports_and_asks_only_for_unknown_scale(tmp_path: Path) -> None:
     ms._data_dir = tmp_path / "scan-to-cad"
     ms._store_instance = Store(ms._data_dir)
     result = ms.scan_to_cad(input_path=str(PLY), confirm_reconstruction=True)
@@ -562,7 +569,7 @@ def test_scan_to_cad_imports_and_asks_only_for_unknown_scale(tmp_path):
     assert result["bounds_source_units"]
 
 
-def test_scan_to_cad_point_cloud_stops_without_fabricating_solid(tmp_path, monkeypatch):
+def test_scan_to_cad_point_cloud_stops_without_fabricating_solid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import trimesh
     ms._data_dir = tmp_path / 'scan-to-cad-points'
     ms._store_instance = Store(ms._data_dir)
@@ -583,7 +590,7 @@ def test_scan_to_cad_point_cloud_stops_without_fabricating_solid(tmp_path, monke
     assert ms.project_get_context(result['project_id'])['artifacts'] == []
 
 
-def test_scan_to_cad_face_budget_review_fails_workflow_terminally(mcp_env, monkeypatch):
+def test_scan_to_cad_face_budget_review_fails_workflow_terminally(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     pid, aid, _ = mcp_env
     store = ms.get_store()
     workflow_id = "wf-face-budget-review"
@@ -638,7 +645,7 @@ def test_scan_to_cad_face_budget_review_fails_workflow_terminally(mcp_env, monke
     assert retry["workflow_id"] != workflow_id
 
 
-def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path, monkeypatch):
+def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import trimesh
 
     store = Store(tmp_path / 'cpu-fallback-store')
@@ -691,7 +698,7 @@ def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path, monk
     assert result['artifacts']['model.step']['path']
 
 
-def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_fails(tmp_path, monkeypatch):
+def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import trimesh
     from scan2cad_recovery import general_reconstruction
 
@@ -760,7 +767,7 @@ def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_
 
 
 @pytest.mark.parametrize('tamper_before', [True, False])
-def test_scan_to_cad_uses_verified_source_snapshot(tmp_path, monkeypatch, tamper_before):
+def test_scan_to_cad_uses_verified_source_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tamper_before: bool) -> None:
     import trimesh
     store = Store(tmp_path / 'store')
     monkeypatch.setattr(ms, '_store_instance', store)
@@ -789,7 +796,7 @@ def test_scan_to_cad_uses_verified_source_snapshot(tmp_path, monkeypatch, tamper
     assert not ms.project_get_context(pid)['artifacts']
 
 
-def test_scan_to_cad_tool_available_over_mcp_stdio(tmp_path):
+def test_scan_to_cad_tool_available_over_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import sys
     from mcp import ClientSession, StdioServerParameters
@@ -812,7 +819,7 @@ def test_scan_to_cad_tool_available_over_mcp_stdio(tmp_path):
     anyio.run(run)
 
 
-def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path):
+def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import sys
     from PIL import Image as PillowImage
@@ -855,7 +862,7 @@ def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path):
     anyio.run(run)
 
 
-def test_photo_camera_pose_estimation_works_over_mcp_stdio(tmp_path):
+def test_photo_camera_pose_estimation_works_over_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import sys
     from PIL import Image as PillowImage
@@ -928,7 +935,7 @@ def test_photo_camera_pose_estimation_works_over_mcp_stdio(tmp_path):
     anyio.run(run)
 
 
-def test_explicit_scan_to_cad_tool_call_does_not_ask_for_reconstruction_confirmation(tmp_path):
+def test_explicit_scan_to_cad_tool_call_does_not_ask_for_reconstruction_confirmation(tmp_path: Path) -> None:
     ms._data_dir = tmp_path / "scan-to-cad-explicit-tool-call"
     ms._store_instance = Store(ms._data_dir)
 
@@ -939,7 +946,7 @@ def test_explicit_scan_to_cad_tool_call_does_not_ask_for_reconstruction_confirma
     assert result["question"].startswith("Kolik milimetrů")
 
 
-def test_scan_to_cad_returns_existing_project_photos_when_scale_is_unknown(tmp_path):
+def test_scan_to_cad_returns_existing_project_photos_when_scale_is_unknown(tmp_path: Path) -> None:
     from PIL import Image
 
     ms._data_dir = tmp_path / "scan-to-cad-photo-context"
@@ -964,7 +971,7 @@ def test_scan_to_cad_returns_existing_project_photos_when_scale_is_unknown(tmp_p
     assert result["revision"] == photo["revision"]
 
 
-def test_scan_to_cad_uses_explicit_file_units_without_a_question(tmp_path, monkeypatch):
+def test_scan_to_cad_uses_explicit_file_units_without_a_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ms._data_dir = tmp_path / "scan-to-cad-file-units"
     ms._store_instance = Store(ms._data_dir)
     source = PLY.read_bytes()
@@ -1001,7 +1008,7 @@ def test_scan_to_cad_uses_explicit_file_units_without_a_question(tmp_path, monke
     assert json.loads(evidence["evidence_json"])["method"] == "EXPLICIT_HEADER_UNITS"
 
 
-def test_scan_to_cad_persists_candidate_and_reports_review(tmp_path, monkeypatch):
+def test_scan_to_cad_persists_candidate_and_reports_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ms._data_dir = tmp_path / "scan-to-cad-complete"
     ms._store_instance = Store(ms._data_dir)
     pending = ms.scan_to_cad(input_path=str(PLY), confirm_reconstruction=True)
@@ -1036,7 +1043,7 @@ def test_scan_to_cad_persists_candidate_and_reports_review(tmp_path, monkeypatch
 
 
 @pytest.fixture
-def mcp_env(tmp_path):
+def mcp_env(tmp_path: Path) -> Generator[tuple[str, str, Path], None, None]:
     ws = tmp_path / "workspace"
     ms._data_dir = ws
     ms._store_instance = Store(ws)
@@ -1063,7 +1070,7 @@ def mcp_env(tmp_path):
     yield pid, aid, ws
 
 
-def test_manual_fixture_cut_mcp_preview_is_bounded_and_not_duplicated(mcp_env, tmp_path):
+def test_manual_fixture_cut_mcp_preview_is_bounded_and_not_duplicated(mcp_env: tuple[str, str, Path], tmp_path: Path) -> None:
     import trimesh
 
     scan = tmp_path / "cut-preview.stl"
@@ -1087,7 +1094,7 @@ def test_manual_fixture_cut_mcp_preview_is_bounded_and_not_duplicated(mcp_env, t
     assert len(json.dumps(result, separators=(",", ":")).encode("utf-8")) < 100_000
 
 
-def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env, monkeypatch):
+def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     pid, aid, _ = mcp_env
 
     class OpenEngine:
@@ -1111,7 +1118,7 @@ def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env, 
     assert ms.project_get_context(pid)["artifacts"] == []
 
 
-def test_scan_to_cad_preserves_mesh_refusal_without_publishing_candidate(mcp_env, monkeypatch):
+def test_scan_to_cad_preserves_mesh_refusal_without_publishing_candidate(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     pid, aid, _ = mcp_env
 
     class RefusedEngine:
@@ -1139,7 +1146,7 @@ def test_scan_to_cad_preserves_mesh_refusal_without_publishing_candidate(mcp_env
     assert after["artifacts"] == []
 
 
-def test_scan_to_cad_candidate_keeps_observed_open_boundaries_in_mcp_lineage(mcp_env, tmp_path, monkeypatch):
+def test_scan_to_cad_candidate_keeps_observed_open_boundaries_in_mcp_lineage(mcp_env: tuple[str, str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery import general_reconstruction
 
     pid, aid, _ = mcp_env
@@ -1177,7 +1184,7 @@ def test_scan_to_cad_candidate_keeps_observed_open_boundaries_in_mcp_lineage(mcp
 
 
 def test_scan_to_cad_candidate_preserves_planar_patch_report_from_open_surface_preflight(
-        mcp_env, tmp_path, monkeypatch):
+        mcp_env: tuple[str, str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pid, aid, _ = mcp_env
     planar_aggregation = {
         'kind': 'SAMPLED_ESTIMATE',
@@ -1231,7 +1238,7 @@ def test_scan_to_cad_candidate_preserves_planar_patch_report_from_open_surface_p
     assert validation['execution'] == {'mode': 'OPEN_SURFACE_PREFLIGHT', 'device': 'CPU'}
 
 
-def test_mcp_boundary_preview_uses_source_units_and_checks_integrity(mcp_env, tmp_path):
+def test_mcp_boundary_preview_uses_source_units_and_checks_integrity(mcp_env: tuple[str, str, Path], tmp_path: Path) -> None:
     import numpy as np
     import trimesh
     mesh = trimesh.creation.box(extents=(40, 20, 8))
@@ -1255,14 +1262,14 @@ def test_mcp_boundary_preview_uses_source_units_and_checks_integrity(mcp_env, tm
     assert ms.scan_boundary_preview(imported['project_id'], imported['asset_id'])['status'] == 'INTEGRITY_ERROR'
 
 
-def test_mcp_boundary_preview_does_not_claim_ply_has_no_open_edges(mcp_env):
+def test_mcp_boundary_preview_does_not_claim_ply_has_no_open_edges(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, _ = mcp_env
     result = ms.scan_boundary_preview(pid, aid)
     assert result['status'] == 'BOUNDARY_UNAVAILABLE'
     assert result['reason'] == 'MESH_TOPOLOGY_NOT_ANALYZED'
 
 
-def test_mcp_project_tools(mcp_env):
+def test_mcp_project_tools(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, ws = mcp_env
     ctx = ms.project_get_context(pid)
     assert ctx["status"] == "OK"
@@ -1281,7 +1288,7 @@ def test_mcp_project_tools(mcp_env):
     assert len(constraints["constraints"]) >= 4
 
 
-def test_mcp_can_add_a_project_constraint(mcp_env):
+def test_mcp_can_add_a_project_constraint(mcp_env: tuple[str, str, Path]) -> None:
     pid, _, _ = mcp_env
 
     result = ms.project_add_constraint(
@@ -1298,7 +1305,7 @@ def test_mcp_can_add_a_project_constraint(mcp_env):
                for event in events["events"])
 
 
-def test_mcp_project_list_is_compact_and_supports_resuming_work(mcp_env):
+def test_mcp_project_list_is_compact_and_supports_resuming_work(mcp_env: tuple[str, str, Path]) -> None:
     pid, _, _ = mcp_env
 
     result = ms.project_list()
@@ -1313,7 +1320,7 @@ def test_mcp_project_list_is_compact_and_supports_resuming_work(mcp_env):
     assert "relative_path" not in project
 
 
-def test_mcp_scan_intake_reports_unknown_units_and_calibrates_explicitly(mcp_env):
+def test_mcp_scan_intake_reports_unknown_units_and_calibrates_explicitly(mcp_env: tuple[str, str, Path]) -> None:
     _, _, _ = mcp_env
     imported = ms.scan_import(str(PLY), "MCP intake test")
     assert imported["status"] == "IMPORTED"
@@ -1334,7 +1341,7 @@ def test_mcp_scan_intake_reports_unknown_units_and_calibrates_explicitly(mcp_env
     assert ms.scan_assess(imported["project_id"], imported["asset_id"])["needs_user_input"] is False
 
 
-def test_mcp_scan_assessment_scales_bounds_when_units_are_mm(mcp_env):
+def test_mcp_scan_assessment_scales_bounds_when_units_are_mm(mcp_env: tuple[str, str, Path]) -> None:
     imported = ms.scan_import(str(PLY), "Scaled assessment")
     result = ms.scan_set_scale(imported['project_id'], imported['asset_id'],
                                expected_revision=1, scale_mm_per_source_unit=2.0,
@@ -1345,7 +1352,7 @@ def test_mcp_scan_assessment_scales_bounds_when_units_are_mm(mcp_env):
     assert assessment['bounds'] == pytest.approx([160.0, 80.0, 10.0])
 
 
-def test_mcp_geometry_tools(mcp_env):
+def test_mcp_geometry_tools(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, ws = mcp_env
     dist = ms.geometry_measure_distance([0, 0, 0], [10, 0, 0])
     assert dist["distance_mm"] == 10.0
@@ -1380,7 +1387,7 @@ def test_mcp_geometry_tools(mcp_env):
     }
 
 
-def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
+def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch: pytest.MonkeyPatch) -> None:
     regions = [{"min": [1, 2, 3], "max": [4, 5, 6], "reason": "REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN"}]
 
     class Cursor:
@@ -1426,7 +1433,7 @@ def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
     assert result["unknown_regions_status"] == "AVAILABLE"
 
 
-def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage(monkeypatch):
+def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage(monkeypatch: pytest.MonkeyPatch) -> None:
     class Cursor:
         def __init__(self, row):
             self.row = row
@@ -1469,7 +1476,7 @@ def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage
     assert result["unknown_regions_status"] == "UNKNOWN"
 
 
-def test_mcp_cad_tools(mcp_env):
+def test_mcp_cad_tools(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, ws = mcp_env
     assert ms.cad_rebuild(pid)["status"] == "NEEDS_PARAMETERS"
     params = {"length": 80, "width": 40, "thickness": 5, "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24}
@@ -1502,7 +1509,7 @@ def test_mcp_cad_tools(mcp_env):
     assert Path(artifact["path"]).is_file()
 
 
-def test_mcp_candidate_exports_are_checked_and_candidate_bound(mcp_env):
+def test_mcp_candidate_exports_are_checked_and_candidate_bound(mcp_env: tuple[str, str, Path]) -> None:
     import hashlib
     import zipfile
 
@@ -1556,7 +1563,7 @@ def test_mcp_candidate_exports_are_checked_and_candidate_bound(mcp_env):
     assert ms.cad_export_dxf(pid, cid)["status"] == "INTEGRITY_ERROR"
 
 
-def test_mcp_frame_alignment_is_proposal_then_explicit_registration(mcp_env):
+def test_mcp_frame_alignment_is_proposal_then_explicit_registration(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, ws = mcp_env
     proposal = ms.frame_propose_alignment(pid, aid)
     assert proposal["status"] == "PROPOSED_PENDING_CONFIRMATION"
@@ -1597,7 +1604,7 @@ def test_mcp_frame_alignment_is_proposal_then_explicit_registration(mcp_env):
     assert ms.frame_get(pid, aid)["status"] == "INTEGRITY_ERROR"
 
 
-def test_mcp_compile_ir_persists_downloadable_candidate(mcp_env):
+def test_mcp_compile_ir_persists_downloadable_candidate(mcp_env: tuple[str, str, Path]) -> None:
     pid, _, _ = mcp_env
     ir = {
         "schema_version": 1,
@@ -1620,7 +1627,7 @@ def test_mcp_compile_ir_persists_downloadable_candidate(mcp_env):
     assert ms.cad_validate(pid, result["candidate_id"])["status"] == "VALID"
 
 
-def test_mcp_raw_script_execution_is_disabled(mcp_env, monkeypatch):
+def test_mcp_raw_script_execution_is_disabled(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     pid, _, _ = mcp_env
     from scan2cad_recovery import cad_worker
 
@@ -1638,7 +1645,7 @@ def test_mcp_raw_script_execution_is_disabled(mcp_env, monkeypatch):
     assert not (mcp_env[2] / "mcp-script-ran").exists()
 
 
-def test_mcp_workflow_and_questions(mcp_env):
+def test_mcp_workflow_and_questions(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, ws = mcp_env
     store = ms.get_store()
     with store.transaction() as c:
@@ -1667,7 +1674,7 @@ def test_mcp_workflow_and_questions(mcp_env):
     assert ms.workflow_get_status(pid)["workflows"][0]["status"] == "CANCELLED"
 
 
-def test_scale_question_rejects_weak_answers_without_resuming(mcp_env):
+def test_scale_question_rejects_weak_answers_without_resuming(mcp_env: tuple[str, str, Path]) -> None:
     pid, aid, _ = mcp_env
     store = ms.get_store()
     with store.transaction() as c:
@@ -1705,7 +1712,7 @@ def test_scale_question_rejects_weak_answers_without_resuming(mcp_env):
     assert after == before
 
 
-def test_mcp_workflow_status_bounds_saved_preview_without_losing_review_state(mcp_env):
+def test_mcp_workflow_status_bounds_saved_preview_without_losing_review_state(mcp_env: tuple[str, str, Path]) -> None:
     pid, _, _ = mcp_env
     store = ms.get_store()
     points = [[float(index), float(index + 1), float(index + 2)] for index in range(2400)]
@@ -1748,7 +1755,7 @@ def test_mcp_workflow_status_bounds_saved_preview_without_losing_review_state(mc
     assert len(saved["mesh_review"]["after_preview"]["display_points"]) == 2400
 
 
-def test_mcp_can_create_project_bound_workflows(mcp_env):
+def test_mcp_can_create_project_bound_workflows(mcp_env: tuple[str, str, Path]) -> None:
     pid, _, _ = mcp_env
 
     invalid = ms.workflow_create(pid, "NOT_A_WORKFLOW", {})
@@ -1777,7 +1784,7 @@ def test_mcp_can_create_project_bound_workflows(mcp_env):
     assert waiting_for_scale["current_step"] == "REQUEST_CALIBRATION"
 
 
-def test_agent_registrations_antigravity_codex_opencode(tmp_path):
+def test_agent_registrations_antigravity_codex_opencode(tmp_path: Path) -> None:
     from scan2cad_recovery.opencode_bridge import (
         ensure_antigravity_mcp_registered,
         ensure_codex_mcp_registered,
@@ -1808,7 +1815,7 @@ def test_agent_registrations_antigravity_codex_opencode(tmp_path):
     ('antigravity', '.gemini/antigravity/mcp.json'),
 ])
 @pytest.mark.parametrize('content', [b'{broken', b'{"mcpServers":{"scan2cad":{"command":"other"}},"mcp":{"servers":{"scan2cad":{"command":"other"}}}}'])
-def test_mcp_registration_preserves_invalid_and_conflicting_configs(tmp_path, monkeypatch, kind, relative, content):
+def test_mcp_registration_preserves_invalid_and_conflicting_configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, relative: str, content: bytes) -> None:
     from scan2cad_recovery import opencode_bridge as bridge
     monkeypatch.setenv('USERPROFILE', str(tmp_path / 'profile'))
     config = tmp_path / relative
@@ -1821,7 +1828,7 @@ def test_mcp_registration_preserves_invalid_and_conflicting_configs(tmp_path, mo
     assert not (tmp_path / 'profile').exists()
 
 
-def test_opencode_registration_preserves_unrelated_and_global_config(tmp_path, monkeypatch):
+def test_opencode_registration_preserves_unrelated_and_global_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery.opencode_bridge import ensure_opencode_mcp_registered
     profile = tmp_path / 'profile'
     global_file = profile / '.config/opencode/opencode.json'
@@ -1842,7 +1849,7 @@ def test_opencode_registration_preserves_unrelated_and_global_config(tmp_path, m
     assert local_file.read_bytes() == before
 
 
-def test_codex_setup_does_not_write_unsupported_config(tmp_path):
+def test_codex_setup_does_not_write_unsupported_config(tmp_path: Path) -> None:
     from scan2cad_recovery.opencode_bridge import ensure_codex_mcp_registered
     config = tmp_path / '.codex/mcp.json'
     config.parent.mkdir()
@@ -1852,7 +1859,7 @@ def test_codex_setup_does_not_write_unsupported_config(tmp_path):
     assert config.read_bytes() == b'{broken but preserved'
 
 
-def test_agent_verification_does_not_create_or_modify_config(tmp_path, monkeypatch):
+def test_agent_verification_does_not_create_or_modify_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery.opencode_bridge import verify_agent_integration
     profile = tmp_path / 'profile'
     workspace = tmp_path / 'workspace'
@@ -1869,7 +1876,7 @@ def test_agent_verification_does_not_create_or_modify_config(tmp_path, monkeypat
     assert not (workspace / '.codex').exists()
 
 
-def test_agent_verify_cli_is_read_only(tmp_path):
+def test_agent_verify_cli_is_read_only(tmp_path: Path) -> None:
     import os, subprocess, sys
     workspace = tmp_path / 'workspace'
     workspace.mkdir()
@@ -1888,7 +1895,7 @@ def test_agent_verify_cli_is_read_only(tmp_path):
     assert sorted(p.name for p in workspace.iterdir()) == ['opencode.json']
 
 
-def test_mcp_copilot_returns_candidate_bound_proposal_without_building(mcp_env):
+def test_mcp_copilot_returns_candidate_bound_proposal_without_building(mcp_env: tuple[str, str, Path]) -> None:
     pid, _, _ = mcp_env
     store = ms.get_store()
     with store.connect() as connection:
@@ -1925,7 +1932,7 @@ def test_mcp_copilot_returns_candidate_bound_proposal_without_building(mcp_env):
     assert missing["status"] == "NOT_FOUND"
 
 
-def test_mcp_cad_repair_propose_is_safe_and_does_not_build(mcp_env):
+def test_mcp_cad_repair_propose_is_safe_and_does_not_build(mcp_env: tuple[str, str, Path]) -> None:
     pid, _, _ = mcp_env
     store = ms.get_store()
     with store.connect() as connection:
@@ -1939,7 +1946,7 @@ def test_mcp_cad_repair_propose_is_safe_and_does_not_build(mcp_env):
     assert missing["repaired_parameters"] == {"length": 80.0}
 
 
-def test_candidate_parameter_reads_reject_tampered_artifact(mcp_env, tmp_path):
+def test_candidate_parameter_reads_reject_tampered_artifact(mcp_env: tuple[str, str, Path], tmp_path: Path) -> None:
     pid, _, _ = mcp_env
     store = ms.get_store()
     candidate_id = "cad-" + "a" * 24
@@ -1980,7 +1987,7 @@ def test_candidate_parameter_reads_reject_tampered_artifact(mcp_env, tmp_path):
     assert after == before
 
 
-def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env, monkeypatch):
+def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env: tuple[str, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     started = ms.scan_to_cad(
         input_path=str(PLY), confirm_reconstruction=True, enable_design_intent=False,
     )
@@ -2022,7 +2029,7 @@ def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env, m
     assert hashlib.sha256(Path(step["path"]).read_bytes()).hexdigest() == step["sha256"]
 
 
-def test_scan_assess_allows_draft_when_calibrated_geometry_is_unclassified(mcp_env, tmp_path):
+def test_scan_assess_allows_draft_when_calibrated_geometry_is_unclassified(mcp_env: tuple[str, str, Path], tmp_path: Path) -> None:
     import trimesh
 
     path = tmp_path / "unknown-family.stl"
@@ -2045,7 +2052,7 @@ def test_scan_assess_allows_draft_when_calibrated_geometry_is_unclassified(mcp_e
     assert assessment["geometry_review"]["optional_question"]
 
 
-def test_freeform_draft_available_over_mcp_stdio(tmp_path):
+def test_freeform_draft_available_over_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import sys
     import trimesh
@@ -2089,7 +2096,7 @@ def test_freeform_draft_available_over_mcp_stdio(tmp_path):
     anyio.run(run)
 
 
-def test_scan_assess_reports_components_and_degenerate_fragments_without_removing_them(mcp_env, tmp_path):
+def test_scan_assess_reports_components_and_degenerate_fragments_without_removing_them(mcp_env: tuple[str, str, Path], tmp_path: Path) -> None:
     import numpy as np
     import trimesh
 
@@ -2120,7 +2127,7 @@ def test_scan_assess_reports_components_and_degenerate_fragments_without_removin
     assert all(component["automatic_removal"] is False for component in topology["components"])
 
 
-def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_path):
+def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_path: Path) -> None:
     import anyio
     import numpy as np
     import sys
@@ -2242,7 +2249,7 @@ def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_pat
     anyio.run(flow)
 
 
-def test_smart_gpu_mcp_handler_returns_open_surface_stage_timings(tmp_path, monkeypatch):
+def test_smart_gpu_mcp_handler_returns_open_surface_stage_timings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("torch")
     import trimesh
     from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
@@ -2267,7 +2274,7 @@ def test_smart_gpu_mcp_handler_returns_open_surface_stage_timings(tmp_path, monk
     assert result["stage_timings_seconds"]["cad_surface_candidate"] > 0
 
 
-def test_mcp_geometry_operation_uses_shared_gpu_admission(monkeypatch):
+def test_mcp_geometry_operation_uses_shared_gpu_admission(monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery.gpu_scheduler import GPUScheduler
 
     monkeypatch.setenv("SCAN2CAD_FORCE_CPU", "1")
@@ -2281,7 +2288,7 @@ def test_mcp_geometry_operation_uses_shared_gpu_admission(monkeypatch):
     assert observed == ["cpu"]
 
 
-def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path):
+def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path: Path) -> None:
     pytest.importorskip("torch")
     import anyio
     import sys
@@ -2318,7 +2325,7 @@ def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path):
     anyio.run(run)
 
 
-def test_scan_share_scale_requires_confirmation_and_records_source_provenance(tmp_path):
+def test_scan_share_scale_requires_confirmation_and_records_source_provenance(tmp_path: Path) -> None:
     ms._data_dir = tmp_path / "shared-scale-store"
     ms._store_instance = Store(ms._data_dir)
     imported = ms.scan_import(input_path=str(PLY), project_name="Shared scale")
@@ -2380,7 +2387,7 @@ def test_scan_share_scale_requires_confirmation_and_records_source_provenance(tm
     assert evidence["same_scale_as_asset_id"] == source_asset_id
 
 
-def test_scan_share_scale_is_available_over_mcp_stdio(tmp_path):
+def test_scan_share_scale_is_available_over_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import sys
     from mcp import ClientSession, StdioServerParameters
