@@ -15,9 +15,10 @@ import sqlite3
 import threading
 import uuid
 from pathlib import Path
-from typing import Any, Generator, Literal
+from typing import Any, Callable, Generator, Literal, TypeVar
 
 DeviceBackend = Literal["cpu", "cuda", "directml", "rocm", "metal"]
+_Result = TypeVar("_Result")
 
 _LOCK = threading.Lock()
 _ACTIVE_RESERVATIONS_MB = 0
@@ -120,7 +121,9 @@ def _process_birth_identity(pid: int) -> str | None:
         return None
 
 
-def _active_reservations(connection: sqlite3.Connection) -> list[tuple]:
+def _active_reservations(
+    connection: sqlite3.Connection,
+) -> list[tuple[str, int, int, str | None]]:
     """Migrate the ephemeral reservation table once, then prune dead/reused owners."""
     connection.execute(
         "CREATE TABLE IF NOT EXISTS reservations ("
@@ -138,7 +141,7 @@ def _active_reservations(connection: sqlite3.Connection) -> list[tuple]:
             birth = _process_birth_identity(pid)
             if birth is not None:
                 connection.execute("UPDATE reservations SET owner_birth=? WHERE lease_id=?", (birth, lease_id))
-    active = []
+    active: list[tuple[str, int, int, str | None]] = []
     for lease_id, pid, amount, client, owner_birth in connection.execute(
         "SELECT lease_id,pid,reservation_mb,client,owner_birth FROM reservations"
     ).fetchall():
@@ -448,12 +451,12 @@ class GPUScheduler:
 
 
 def execute_with_scheduler(
-    fn,
-    *args,
+    fn: Callable[..., _Result],
+    *args: object,
     task_type: str = "cad_task",
     required_vram_mb: int = 1024,
-    **kwargs,
-):
+    **kwargs: object,
+) -> _Result:
     """Run callable under GPU scheduler admission, falling back to CPU gracefully."""
     with GPUScheduler.lease_vram(required_vram_mb) as backend:
         return fn(*args, backend=backend, **kwargs)
