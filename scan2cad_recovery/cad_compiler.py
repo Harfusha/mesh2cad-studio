@@ -8,7 +8,7 @@ Schema Validation -> Semantic Validation -> Parameter Resolution -> Dependency S
 from __future__ import annotations
 import json, math, os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 import cadquery as cq
 import numpy as np
 
@@ -125,7 +125,7 @@ class CadCompiler:
         visiting = set()
         sorted_feats = []
 
-        def visit(fid: str):
+        def visit(fid: str) -> None:
             if fid in visiting:
                 raise CompilerError(f"CYCLIC_FEATURE_DEPENDENCY: {fid}")
             if fid not in visited:
@@ -307,8 +307,18 @@ class CadCompiler:
                         <= 1e-12
                     ):
                         raise CompilerError(f"INVALID_CYLINDER_AXIS_ORIGIN: {fid}")
+                    plane_origin = (
+                        float(origin[0]),
+                        float(origin[1]),
+                        float(origin[2]),
+                    )
+                    plane_normal = (
+                        float(axis_direction[0]),
+                        float(axis_direction[1]),
+                        float(axis_direction[2]),
+                    )
                     solid = (
-                        cq.Workplane(cq.Plane(origin=origin, normal=axis_direction))
+                        cq.Workplane(cq.Plane(origin=plane_origin, normal=plane_normal))
                         .circle(radius)
                         .extrude(height)
                     )
@@ -358,13 +368,19 @@ class CadCompiler:
                 )
                 if r_bend <= 0 or r_out <= 0:
                     raise CompilerError(f"INVALID_TORUS_DIMENSIONS in {fid}")
-                w1 = cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_out).val()
+                w1 = cast(
+                    cq.Wire,
+                    cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_out).val(),
+                )
                 f1 = cq.Face.makeFromWires(w1)
                 outer_solid = cq.Workplane(
                     cq.Solid.revolve(f1, angle, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1))
                 )
                 if r_in > 0 and r_in < r_out:
-                    w2 = cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_in).val()
+                    w2 = cast(
+                        cq.Wire,
+                        cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_in).val(),
+                    )
                     f2 = cq.Face.makeFromWires(w2)
                     inner_solid = cq.Workplane(
                         cq.Solid.revolve(
@@ -536,7 +552,10 @@ class CadCompiler:
                 target_id = f.get("target") or (f.get("depends_on", [None])[0])
                 if not target_id or target_id not in built_solids:
                     raise CompilerError(f"MIRROR_TARGET_MISSING: {target_id}")
-                plane = str(params.get("plane", "YZ"))
+                plane = cast(
+                    Literal["XY", "YX", "XZ", "ZX", "YZ", "ZY"],
+                    str(params.get("plane", "YZ")),
+                )
                 keep_original = bool(params.get("union", True))
                 try:
                     solid = built_solids[target_id].mirror(
@@ -550,7 +569,7 @@ class CadCompiler:
                 if not target_id or target_id not in built_solids:
                     raise CompilerError(f"TRANSFORM_TARGET_MISSING: {target_id}")
                 matrix = self._transform_matrix(params.get("matrix"), fid)
-                from scipy.spatial.transform import Rotation
+                from scipy.spatial.transform import Rotation  # type: ignore[import-untyped]
 
                 rotvec = Rotation.from_matrix(matrix[:3, :3]).as_rotvec()
                 angle = float(np.linalg.norm(rotvec))
@@ -597,16 +616,16 @@ class CadCompiler:
                 if step_file and Path(step_file).is_file():
                     solid = cq.importers.importStep(str(step_file))
                 elif verts and faces:
-                    from OCP.BRepBuilderAPI import (
+                    from OCP.BRepBuilderAPI import (  # type: ignore[import-untyped]
                         BRepBuilderAPI_MakePolygon,
                         BRepBuilderAPI_MakeFace,
                         BRepBuilderAPI_Sewing,
                         BRepBuilderAPI_MakeSolid,
                     )
-                    from OCP.gp import gp_Pnt
-                    from OCP.TopoDS import TopoDS
-                    from OCP.TopExp import TopExp_Explorer
-                    from OCP.TopAbs import TopAbs_SHELL
+                    from OCP.gp import gp_Pnt  # type: ignore[import-untyped]
+                    from OCP.TopoDS import TopoDS  # type: ignore[import-untyped]
+                    from OCP.TopExp import TopExp_Explorer  # type: ignore[import-untyped]
+                    from OCP.TopAbs import TopAbs_SHELL  # type: ignore[import-untyped]
 
                     sewing = BRepBuilderAPI_Sewing(
                         float(params.get("sewing_tolerance", 1e-2))
@@ -648,23 +667,29 @@ class CadCompiler:
 
             # Verify B-Rep validity after each feature operation (§24.3)
             shape = solid.val()
-            if not shape.isValid() or len(shape.Solids()) == 0:
+            if not isinstance(shape, cq.Shape) or not shape.isValid() or len(shape.Solids()) == 0:
                 raise CompilerError(f"INVALID_BREP_AFTER_FEATURE: {fid}")
 
             built_solids[fid] = solid
 
         result_solid = built_solids[self.result_feature_id]
         res_shape = result_solid.val()
-        if not res_shape.isValid() or len(res_shape.Solids()) != 1:
+        if not isinstance(res_shape, cq.Shape) or not res_shape.isValid() or len(res_shape.Solids()) != 1:
             raise CompilerError("RESULT_NOT_A_SINGLE_VALID_SOLID")
 
         return result_solid
 
-    def feature_face_bindings(self, shape=None) -> list[dict[str, Any]]:
+    def feature_face_bindings(
+        self,
+        shape: cq.Shape | cq.Vector | cq.Location | cq.Sketch | None = None,
+    ) -> list[dict[str, Any]]:
         """Map final analytic hole faces to explicit HOLE_PATTERN parameter references."""
         if not hasattr(self, "built_solids"):
             raise CompilerError("GEOMETRY_NOT_COMPILED")
-        final_faces = (shape or self.built_solids[self.result_feature_id].val()).Faces()
+        final_shape = shape or self.built_solids[self.result_feature_id].val()
+        if not isinstance(final_shape, cq.Shape):
+            raise CompilerError("INVALID_FEATURE_FACE_SHAPE")
+        final_faces = final_shape.Faces()
         candidates: dict[int, list[dict[str, Any]]] = {}
         # shortcut: only unmodified HOLE_PATTERN cylinders have stable ownership; extend with proven operation history.
         for feature in self.features:
@@ -684,8 +709,12 @@ class CadCompiler:
             )
             if target_id not in self.built_solids:
                 continue
-            before_faces = self.built_solids[target_id].val().Faces()
-            feature_faces = self.built_solids[feature["id"]].val().Faces()
+            before_faces = cast(
+                cq.Shape, self.built_solids[target_id].val()
+            ).Faces()
+            feature_faces = cast(
+                cq.Shape, self.built_solids[feature["id"]].val()
+            ).Faces()
             generated = [
                 face
                 for face in feature_faces
@@ -955,7 +984,7 @@ class CadCompiler:
         """Step 7 & 8: Export STEP, STL, Python, CAD JSON, and validation report."""
         directory.mkdir(parents=True, exist_ok=True)
         solid = self.compile_geometry()
-        shape = solid.val()
+        shape = cast(cq.Shape, solid.val())
         vol = float(shape.Volume())
 
         step_path = directory / "model.step"
@@ -972,7 +1001,7 @@ class CadCompiler:
         cq.exporters.export(solid, str(stl_path))
 
         # 2. Reimport STEP to verify roundtrip (§26)
-        reimported = cq.importers.importStep(str(step_path)).val()
+        reimported = cast(cq.Shape, cq.importers.importStep(str(step_path)).val())
         if not reimported.isValid() or len(reimported.Solids()) != 1:
             raise CompilerError("STEP_ROUNDTRIP_CORRUPTED")
         reimport_vol = float(reimported.Volume())

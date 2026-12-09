@@ -137,6 +137,16 @@ def test_cad_compiler_maps_hole_faces_to_their_parameter():
     assert literal_compiler.feature_face_bindings() == []
 
 
+def test_cad_compiler_rejects_non_shape_for_feature_face_bindings():
+    import cadquery as cq
+
+    compiler = CadCompiler({})
+    compiler.built_solids = {}
+
+    with pytest.raises(CompilerError, match="INVALID_FEATURE_FACE_SHAPE"):
+        compiler.feature_face_bindings(cq.Vector(0, 0, 0))
+
+
 def test_cad_compiler_sleeve_cylinder_cut(tmp_path):
     ir = {
         "schema_version": 1,
