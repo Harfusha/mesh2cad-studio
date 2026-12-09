@@ -3483,3 +3483,11 @@ Project-scoped API routes now support adaptive pause, resume and cancel. Pause/c
 The paired synthetic CPU screen ran 11 measurements per backend with exact point and metadata parity. Median baseline/optimized times were 71.930/62.614 ms at 10k points per view (1.149×), 454.492/423.868 ms at 50k (1.072×), and 1.019/0.952 s at 100k (1.070×). This is one Windows host and a two-view synthetic workload; it does not establish real-scan or CUDA performance, and does not justify another Rust kernel.
 
 `scripts/benchmark_multiscan_voxel_average.py` now writes the reproducible report to stdout by default; `--output <path>` opts into a file. The run did not create or commit a generated report. The focused output-contract test covers both modes.
+
+## Adaptive workflow lifecycle through CLI and MCP — 2026-12-09 — `f837e53`
+
+The lifecycle CLI's optional `--project` now selects the project-scoped API for adaptive pause, resume and cancel. MCP's targeted `workflow_pause`, `workflow_resume` and `workflow_cancel` retain the SMART worker route and use project-scoped routes for adaptive workflows. The API remains authoritative for workflow-family validation, including persisted adaptive mode; unsupported types fail without mutation. Unscoped guided/SMART behavior is unchanged.
+
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_workflow_cli.py tests/test_mcp_server.py tests/test_mcp_tool_contract.py tests/test_workflow_lifecycle_contract.py tests/test_docs_and_product_polish.py tests/test_release_evidence_truth.py`: **162 passed**, one upstream Starlette/httpx warning, Windows/Python 3.11. Coverage includes real loopback Uvicorn/API and MCP stdio control paths, project/type rejection, a mode-selected `DESIGN_AROUND` adaptive workflow and API worker dispatch through a controlled test worker.
+- `uv run --locked --no-sync mypy --strict scan2cad_recovery/mcp_server.py scan2cad_recovery/workflow_cli.py`: passed. Focused Ruff and `git diff --check`: passed.
+- No hosted CI was run because the private Actions quota is exhausted. The adaptive resume worker is a controlled test double; no Unity build, live PCVR session, production OCP geometry or headset acceptance was performed.
