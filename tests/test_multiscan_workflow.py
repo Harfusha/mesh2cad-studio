@@ -642,12 +642,12 @@ def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path: Path) -> None:
     for _ in range(5):
         ids.append(_append_duplicate_chain_scan(data_dir, store, project, ids[-1]))
 
-    async def call_tool(session, name, arguments):
+    async def call_tool(session: Any, name: Any, arguments: Any) -> Any:
         response = await session.call_tool(name, arguments)
         assert not response.isError
         return json.loads(response.content[0].text)
 
-    async def propose_and_cancel():
+    async def propose_and_cancel() -> Any:
         params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -684,7 +684,7 @@ def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path: Path) -> None:
                 assert cancelled["status"] == "CANCELLED", cancelled
                 return proposal["workflow_id"]
 
-    async def reopen_and_check(workflow_id):
+    async def reopen_and_check(workflow_id: str) -> Any:
         params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -722,7 +722,7 @@ def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path: Path) -> None:
     anyio.run(reopen_and_check, workflow_id)
 
 
-def _source_hashes(store, project, ids):
+def _source_hashes(store: Store, project: str, ids: list[str]) -> Any:
     with store.connect() as connection:
         return [
             (
@@ -735,8 +735,8 @@ def _source_hashes(store, project, ids):
 
 
 def test_mcp_ready_review_confirm_builds_immutable_observed_point_cloud(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     monkeypatch.setattr(
@@ -779,14 +779,14 @@ def test_mcp_ready_review_confirm_builds_immutable_observed_point_cloud(
 
 
 def test_partial_alignment_keeps_unresolved_view_explicit_until_manual_adjustment(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     store, project, ids = _chain_project(tmp_path)
     calls = 0
 
-    def fail_third_view(reference, moving):
+    def fail_third_view(reference: Any, moving: Any) -> Any:
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -853,10 +853,10 @@ def test_partial_alignment_keeps_unresolved_view_explicit_until_manual_adjustmen
 
 @pytest.mark.parametrize(("scan_count", "successful_prefix"), [(3, 0), (4, 1)])
 def test_multiscan_partial_failure_preserves_all_unresolved_views_across_repair(
-    tmp_path,
-    scan_count,
-    successful_prefix,
-):
+    tmp_path: Path,
+    scan_count: Any,
+    successful_prefix: Any,
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     store, project, ids = _chain_project(tmp_path)
@@ -867,7 +867,7 @@ def test_multiscan_partial_failure_preserves_all_unresolved_views_across_repair(
 
     calls = 0
 
-    def fail_at_middle(reference, moving):
+    def fail_at_middle(reference: Any, moving: Any) -> Any:
         nonlocal calls
         calls += 1
         if calls <= successful_prefix:
@@ -955,11 +955,11 @@ def test_multiscan_partial_failure_preserves_all_unresolved_views_across_repair(
 
 
 def test_reproposal_includes_late_overlapping_scan_without_rewriting_pending_review(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     store, project, ids = _chain_project(tmp_path)
 
-    def unresolved_alignment(*_):
+    def unresolved_alignment(*_) -> Any:
         return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0}
 
     with (
@@ -979,7 +979,7 @@ def test_reproposal_includes_late_overlapping_scan_without_rewriting_pending_rev
     assert still_pending["status"] == "REVIEW_REQUIRED"
     assert still_pending["source_asset_ids"] == ids
 
-    def known_overlap(*_):
+    def known_overlap(*_) -> Any:
         return {
             "status": "ALIGNED",
             "matrix": np.eye(4).tolist(),
@@ -1008,7 +1008,7 @@ def test_reproposal_includes_late_overlapping_scan_without_rewriting_pending_rev
     )
 
 
-def test_multiscan_cancel_is_persisted_idempotent_and_blocks_confirm(tmp_path):
+def test_multiscan_cancel_is_persisted_idempotent_and_blocks_confirm(tmp_path: Path) -> None:
     store, project, ids = _project(tmp_path)
     with patch(
         "scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None
@@ -1032,7 +1032,7 @@ def test_multiscan_cancel_is_persisted_idempotent_and_blocks_confirm(tmp_path):
         )
 
 
-def test_multiscan_cancel_persists_across_store_reopen_over_http(tmp_path):
+def test_multiscan_cancel_persists_across_store_reopen_over_http(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
     from scan2cad_recovery.api import create_app
 
@@ -1096,11 +1096,11 @@ def test_multiscan_cancel_persists_across_store_reopen_over_http(tmp_path):
     [(False, None), (True, None), (True, 50)],
 )
 def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(
-    tmp_path,
-    monkeypatch,
-    different_surface,
-    face_limit,
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    different_surface: Any,
+    face_limit: Any,
+) -> None:
     import trimesh
     from fastapi.testclient import TestClient
     from scan2cad_recovery import multiscan_workflow
@@ -1175,7 +1175,7 @@ def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(
             for asset_id in ids
         }
 
-    def fixed_alignment(reference, moving):
+    def fixed_alignment(reference: Any, moving: Any) -> Any:
         matrix = np.eye(4)
         matrix[0, 3] = -18.0
         matrix[1, 3] = -2.0
@@ -1237,7 +1237,7 @@ def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(
         )
 
 
-def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path):
+def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import json
     import sys
@@ -1293,7 +1293,7 @@ def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path):
             for asset_id in ids
         }
 
-    async def run():
+    async def run() -> Any:
         params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -1367,7 +1367,7 @@ def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path):
     assert merged.is_watertight
 
 
-def test_different_unit_scales_with_same_physical_geometry_are_accepted(tmp_path):
+def test_different_unit_scales_with_same_physical_geometry_are_accepted(tmp_path: Path) -> None:
     store, project, ids = _project(tmp_path, first_scale=1.0, second_scale=10.0)
     with patch(
         "scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None
@@ -1380,7 +1380,7 @@ def test_different_unit_scales_with_same_physical_geometry_are_accepted(tmp_path
     assert result["candidate_created"] is False
 
 
-def test_one_percent_physical_size_mismatch_remains_unresolved(tmp_path):
+def test_one_percent_physical_size_mismatch_remains_unresolved(tmp_path: Path) -> None:
     store, project, ids = _project(
         tmp_path,
         first_scale=1.0,
@@ -1402,8 +1402,8 @@ def test_one_percent_physical_size_mismatch_remains_unresolved(tmp_path):
 
 
 def test_high_alignment_residual_asks_about_scale_and_keeps_candidate_uncreated(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     store, project, ids = _project(tmp_path)
     rng = np.random.default_rng(1)
     points = rng.normal(size=(300, 3))
@@ -1453,8 +1453,8 @@ def test_high_alignment_residual_asks_about_scale_and_keeps_candidate_uncreated(
 
 
 def test_cycle_inconsistent_pairwise_poses_are_reported_and_require_review(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     store, project, ids = _chain_project(tmp_path)
@@ -1463,7 +1463,7 @@ def test_cycle_inconsistent_pairwise_poses_are_reported_and_require_review(
     )
     calls = 0
 
-    def pairwise(_reference, _moving):
+    def pairwise(_reference: Any, _moving: Any) -> Any:
         nonlocal calls
         calls += 1
         matrix = np.eye(4)
@@ -1496,8 +1496,8 @@ def test_cycle_inconsistent_pairwise_poses_are_reported_and_require_review(
 
 
 def test_registration_graph_uses_transitive_overlap_when_last_view_misses_first(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     store, project, ids = _chain_project(tmp_path)
@@ -1507,7 +1507,7 @@ def test_registration_graph_uses_transitive_overlap_when_last_view_misses_first(
 
     calls = []
 
-    def pairwise(reference, moving):
+    def pairwise(reference: Any, moving: Any) -> Any:
         # The third scan overlaps scan 2, but not scan 1. Verify graph
         # composition independently from the rigid registration solver.
         calls.append((len(reference), len(moving)))
@@ -1544,7 +1544,7 @@ def test_registration_graph_uses_transitive_overlap_when_last_view_misses_first(
     assert np.allclose(np.asarray(stored["transforms"][2])[:3, 3], [1.0, 2.0, 0.0])
 
 
-def test_real_pairwise_icp_composes_transitive_overlap_chain(tmp_path, monkeypatch):
+def test_real_pairwise_icp_composes_transitive_overlap_chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     store, project, ids = _chain_project(tmp_path, dense=True)
@@ -1578,7 +1578,7 @@ def test_real_pairwise_icp_composes_transitive_overlap_chain(tmp_path, monkeypat
     assert np.allclose(transform[:3, 3], [-12.0, 17.0, -4.0], atol=2.0)
 
 
-def test_multiscan_optimizes_consistent_loop_closure_drift(tmp_path, monkeypatch):
+def test_multiscan_optimizes_consistent_loop_closure_drift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     store, project, ids = _chain_project(tmp_path)
@@ -1586,7 +1586,7 @@ def test_multiscan_optimizes_consistent_loop_closure_drift(tmp_path, monkeypatch
     relative_x = (10.0, 20.4, 10.0)
     calls = 0
 
-    def noisy_consistent_pairwise(_reference, _moving):
+    def noisy_consistent_pairwise(_reference: Any, _moving: Any) -> Any:
         nonlocal calls
         matrix = np.eye(4)
         matrix[0, 3] = relative_x[calls]
@@ -1619,8 +1619,8 @@ def test_multiscan_optimizes_consistent_loop_closure_drift(tmp_path, monkeypatch
 
 
 def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     store, project, ids = _chain_project(tmp_path)
@@ -1628,7 +1628,7 @@ def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(
     relative_x = (10.0, 20.4, 10.0)
     calls = 0
 
-    def noisy_consistent_pairwise(_reference, _moving):
+    def noisy_consistent_pairwise(_reference: Any, _moving: Any) -> Any:
         nonlocal calls
         matrix = np.eye(4)
         matrix[0, 3] = relative_x[calls]
@@ -1641,7 +1641,7 @@ def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(
             "rms_source_units_estimate": 0.1,
         }
 
-    def harmful_optimization(poses, _edges):
+    def harmful_optimization(poses: Any, _edges: Any) -> Any:
         optimized = [pose.copy() for pose in poses]
         optimized[1][0, 3] -= 0.6
         optimized[2][0, 3] += 0.6
@@ -1670,7 +1670,7 @@ def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(
     assert all(view["status"] == "UNRESOLVED" for view in saved["alignment_views"][1:])
 
 
-def test_unconfirmed_alignment_never_creates_merged_asset(tmp_path):
+def test_unconfirmed_alignment_never_creates_merged_asset(tmp_path: Path) -> None:
     store, project, ids = _project(tmp_path)
     proposal = propose_multiscan(store, project, 5, ids)
     result = confirm_multiscan(
@@ -1685,8 +1685,8 @@ def test_unconfirmed_alignment_never_creates_merged_asset(tmp_path):
 
 
 def test_weak_overlap_returns_question_state_and_preserves_sources(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
@@ -1818,8 +1818,8 @@ def test_weak_overlap_returns_question_state_and_preserves_sources(
 
 
 def test_low_confidence_rigid_matrix_is_saved_as_unconfirmed_suggestion(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
@@ -1827,7 +1827,7 @@ def test_low_confidence_rigid_matrix_is_saved_as_unconfirmed_suggestion(
     suggested = np.eye(4)
     suggested[:3, 3] = [2.0, -1.0, 0.5]
 
-    def uncertain_alignment(*_):
+    def uncertain_alignment(*_) -> Any:
         return {
             "status": "NEEDS_REVIEW",
             "reason": "LOW_CONFIDENCE",
@@ -1858,8 +1858,8 @@ def test_low_confidence_rigid_matrix_is_saved_as_unconfirmed_suggestion(
 
 
 def test_mcp_multiscan_status_exposes_bounded_preview_without_transform_matrices(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import json
     import sys
     import types
@@ -1907,7 +1907,7 @@ def test_mcp_multiscan_status_exposes_bounded_preview_without_transform_matrices
     assert len(json.dumps(result, separators=(",", ":"))) < 20_000
 
 
-def test_mcp_multiscan_status_refuses_preview_from_newer_revision(monkeypatch):
+def test_mcp_multiscan_status_refuses_preview_from_newer_revision(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
     import types
 
@@ -1932,7 +1932,7 @@ def test_mcp_multiscan_status_refuses_preview_from_newer_revision(monkeypatch):
     }
 
 
-def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path):
+def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import json
     import sys
@@ -1942,7 +1942,7 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path):
     workspace = tmp_path / "workspace"
     store, project, ids = _project(workspace, first_scale=0.8, second_scale=0.8032)
 
-    async def flow():
+    async def flow() -> Any:
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)],
@@ -1996,7 +1996,7 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path):
     anyio.run(flow)
 
 
-def test_multiscan_cancel_persists_across_mcp_restart(tmp_path):
+def test_multiscan_cancel_persists_across_mcp_restart(tmp_path: Path) -> None:
     import anyio
     import json
     import sys
@@ -2010,7 +2010,7 @@ def test_multiscan_cancel_persists_across_mcp_restart(tmp_path):
         args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)],
     )
 
-    async def flow():
+    async def flow() -> Any:
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
@@ -2074,7 +2074,7 @@ def test_multiscan_cancel_persists_across_mcp_restart(tmp_path):
     anyio.run(flow)
 
 
-def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path):
+def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import json
     import sys
@@ -2119,7 +2119,7 @@ def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path):
             for asset_id in ids
         }
 
-    async def flow():
+    async def flow() -> Any:
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)],
@@ -2187,7 +2187,7 @@ def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path):
         )
 
 
-def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path):
+def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path: Path) -> None:
     import anyio
     import json
     import os
@@ -2227,7 +2227,7 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path):
         repository_root + os.pathsep + environment.get("PYTHONPATH", "")
     )
 
-    async def flow():
+    async def flow() -> Any:
         params = StdioServerParameters(
             command=sys.executable,
             args=[str(script), "--data-dir", str(workspace)],
@@ -2291,7 +2291,7 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path):
     anyio.run(flow)
 
 
-def test_multiscan_http_propose_preview_confirm(tmp_path):
+def test_multiscan_http_propose_preview_confirm(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
     from scan2cad_recovery.api import SMART_GPU_RECONSTRUCTION_AVAILABLE, create_app
 
@@ -2349,8 +2349,8 @@ def test_multiscan_http_propose_preview_confirm(tmp_path):
 
 
 def test_multiscan_candidate_keeps_source_registration_and_unknown_provenance(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import json
     import sys
     from types import SimpleNamespace
@@ -2365,8 +2365,8 @@ def test_multiscan_candidate_keeps_source_registration_and_unknown_provenance(
 
     class CandidateEngine:
         def process_and_reconstruct(
-            self, source_path, stage, *, scale_mm, enable_design_intent
-        ):
+            self, source_path: Any, stage: Any, *, scale_mm, enable_design_intent
+        ) -> Any:
             stage.mkdir(parents=True, exist_ok=True)
             (stage / "model.step").write_text(
                 "ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="ascii"
@@ -2417,7 +2417,7 @@ def test_multiscan_candidate_keeps_source_registration_and_unknown_provenance(
     )
 
 
-def test_multiscan_weld_does_not_collapse_same_scan_vertices_through_another_scan():
+def test_multiscan_weld_does_not_collapse_same_scan_vertices_through_another_scan() -> None:
     import io
     import trimesh
     from scan2cad_recovery.multiscan_workflow import _merge_observed_meshes
@@ -2456,7 +2456,7 @@ def test_multiscan_weld_does_not_collapse_same_scan_vertices_through_another_sca
     assert len(merged.faces) == 2
 
 
-def test_multiscan_weld_does_not_join_a_transitive_chain_wider_than_tolerance():
+def test_multiscan_weld_does_not_join_a_transitive_chain_wider_than_tolerance() -> None:
     import io
     import trimesh
     from scan2cad_recovery.multiscan_workflow import _merge_observed_meshes
@@ -2489,7 +2489,7 @@ def test_multiscan_weld_does_not_join_a_transitive_chain_wider_than_tolerance():
     assert np.count_nonzero(near_origin) == 2
 
 
-def test_multiscan_mesh_merge_keeps_only_finest_equivalent_surface():
+def test_multiscan_mesh_merge_keeps_only_finest_equivalent_surface() -> None:
     import io
     import trimesh
     from scan2cad_recovery.multiscan_workflow import (
@@ -2529,7 +2529,7 @@ def test_multiscan_mesh_merge_keeps_only_finest_equivalent_surface():
     assert np.isclose(abs(merged.volume), abs(fine.volume))
 
 
-def test_mesh_equivalence_rejects_a_local_surface_change_with_same_bounds():
+def test_mesh_equivalence_rejects_a_local_surface_change_with_same_bounds() -> None:
     import trimesh
     from scan2cad_recovery.multiscan_workflow import (
         _SurfaceEquivalence,
@@ -2557,7 +2557,7 @@ def test_mesh_equivalence_rejects_a_local_surface_change_with_same_bounds():
     assert result is not _SurfaceEquivalence.EQUIVALENT
 
 
-def test_multiscan_point_limit_preserves_small_views_and_is_deterministic():
+def test_multiscan_point_limit_preserves_small_views_and_is_deterministic() -> None:
     from scan2cad_recovery.multiscan_workflow import _balanced_multiscan_points
 
     dense = np.column_stack(
@@ -2586,7 +2586,7 @@ def test_multiscan_point_limit_preserves_small_views_and_is_deterministic():
     assert np.array_equal(points, repeated)
 
 
-def test_confirm_three_scans_enforces_sampling_limit(tmp_path, monkeypatch):
+def test_confirm_three_scans_enforces_sampling_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import scan2cad_recovery.multiscan_workflow as workflow
 
     store, project, ids = _project(tmp_path)
@@ -2608,7 +2608,7 @@ def test_confirm_three_scans_enforces_sampling_limit(tmp_path, monkeypatch):
     original = workflow._balanced_multiscan_points
     monkeypatch.setattr(workflow, "_load_surface_mesh", lambda *_: None)
 
-    def limited_and_repeatable(rows, transforms):
+    def limited_and_repeatable(rows: Any, transforms: Any) -> Any:
         points, metadata = original(rows, transforms, max_points=101)
         repeated, repeated_metadata = original(rows, transforms, max_points=101)
         np.testing.assert_array_equal(points, repeated)
@@ -2627,7 +2627,7 @@ def test_confirm_three_scans_enforces_sampling_limit(tmp_path, monkeypatch):
     assert len(merged) == 101
 
 
-def test_multiscan_voxel_averages_match_scalar_accumulation(monkeypatch):
+def test_multiscan_voxel_averages_match_scalar_accumulation(monkeypatch: pytest.MonkeyPatch) -> None:
     import inspect
     import scan2cad_recovery.multiscan_workflow as workflow
 
@@ -2652,7 +2652,7 @@ def test_multiscan_voxel_averages_match_scalar_accumulation(monkeypatch):
         assert actual_meta == expected_meta
 
 
-def test_multiscan_small_voxels_do_not_cold_load_rust(monkeypatch):
+def test_multiscan_small_voxels_do_not_cold_load_rust(monkeypatch: pytest.MonkeyPatch) -> None:
     import scan2cad_recovery.multiscan_workflow as workflow
 
     points = np.random.default_rng(42).normal(size=(30, 3))
@@ -2666,7 +2666,7 @@ def test_multiscan_small_voxels_do_not_cold_load_rust(monkeypatch):
     assert calls
 
 
-def test_multiscan_native_voxels_match_numpy_fallback(monkeypatch):
+def test_multiscan_native_voxels_match_numpy_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     import scan2cad_recovery.multiscan_workflow as workflow
 
     native = workflow.voxel_downsample_rust
@@ -2687,7 +2687,7 @@ def test_multiscan_native_voxels_match_numpy_fallback(monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["bunny.ply", "fandisk.ply"])
-def test_multiscan_native_voxels_match_numpy_on_scan_fixture(monkeypatch, name):
+def test_multiscan_native_voxels_match_numpy_on_scan_fixture(monkeypatch: pytest.MonkeyPatch, name: Any) -> None:
     import trimesh
     import scan2cad_recovery.multiscan_workflow as workflow
 
@@ -2708,7 +2708,7 @@ def test_multiscan_native_voxels_match_numpy_on_scan_fixture(monkeypatch, name):
     assert actual_meta == expected_meta
 
 
-def test_multiscan_point_limit_uses_world_voxels_at_large_offsets():
+def test_multiscan_point_limit_uses_world_voxels_at_large_offsets() -> None:
     from scan2cad_recovery.multiscan_workflow import _balanced_multiscan_points
 
     axis = np.linspace(0.0, 100.0, 400)
@@ -2732,13 +2732,13 @@ def test_multiscan_point_limit_uses_world_voxels_at_large_offsets():
     assert float(points[:, 0].max() - origin[0]) > 249.0
 
 
-def test_registration_graph_resolves_earlier_view_through_later_bridge(tmp_path, monkeypatch):
+def test_registration_graph_resolves_earlier_view_through_later_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scan2cad_recovery import multiscan_workflow
     store, project, ids = _chain_project(tmp_path)
     monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
     calls = []
 
-    def align(_reference, _moving):
+    def align(_reference: Any, _moving: Any) -> Any:
         calls.append(True)
         if len(calls) == 1:
             return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0,
