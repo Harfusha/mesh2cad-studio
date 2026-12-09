@@ -73,6 +73,11 @@ Check(QuestGuidedWorkflow.CanControlJob("DESIGN_AROUND", "RUNNING", "pause", tru
 Check(QuestGuidedWorkflow.CanControlJob("DESIGN_AROUND", "PAUSED", "resume", true), "Mode-selected adaptive jobs can be resumed");
 Check(QuestGuidedWorkflow.CanControlJob("DESIGN_AROUND", "RUNNING", "cancel", true), "Mode-selected adaptive jobs can be cancelled");
 Check(!QuestGuidedWorkflow.CanControlJob("ADAPTIVE_RECONSTRUCTION", "CANCEL_REQUESTED", "cancel"), "Adaptive cancellation cannot be requested repeatedly");
+var alignment = new QuestAlignmentControls();
+Check(alignment.Head is null, "Missing headset transform remains nullable before Unity wiring");
+alignment.SnapRotationToNearest();
+alignment.DropToTablePlane();
+alignment.ApplyRigidTransform(new UnityEngine.Matrix4x4());
 Check(QuestGuidedWorkflow.WorkflowActionPath("project/1", "wf/1", "DESIGN_AROUND", "resume", true) ==
     "/api/v1/projects/project%2F1/workflows/wf%2F1/resume", "Adaptive resume is project-scoped and escapes IDs");
 Check(QuestGuidedWorkflow.WorkflowActionPath("project/1", "wf/1", "DESIGN_AROUND", "pause", true) ==

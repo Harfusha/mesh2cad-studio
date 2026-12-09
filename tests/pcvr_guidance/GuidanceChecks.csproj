@@ -13,6 +13,7 @@
     <Compile Include="Program.cs" />
     <Compile Include="PlayerPrefsFixture.cs" />
     <Compile Include="UnityStubs.cs" />
+    <Compile Include="AlignmentUnityStubs.cs" />
     <Compile Include="QuestCaptureBridgeFixture.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestGuidedWorkflow.cs" Link="QuestGuidedWorkflow.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestUiText.cs" Link="QuestUiText.cs" />
@@ -21,5 +22,6 @@
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestSessionBootstrap.cs" Link="QuestSessionBootstrap.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestMarkerConfig.cs" Link="QuestMarkerConfig.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestCalibrationSettings.cs" Link="QuestCalibrationSettings.cs" />
+    <Compile Include="../../pcvr/Assets/Scan2CAD/QuestAlignmentControls.cs" Link="QuestAlignmentControls.cs" />
   </ItemGroup>
 </Project>

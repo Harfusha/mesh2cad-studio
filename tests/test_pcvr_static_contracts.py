@@ -50,6 +50,7 @@ def test_guidance_harness_enforces_nullable_and_analyzers():
     assert "<EnableNETAnalyzers>true</EnableNETAnalyzers>" in project
     assert "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>" in project
     assert 'QuestSessionBootstrap.cs" Link="QuestSessionBootstrap.cs"' in project
+    assert 'QuestAlignmentControls.cs" Link="QuestAlignmentControls.cs"' in project
 
 
 def test_calibration_settings_enables_nullable_context():
@@ -71,8 +72,8 @@ def test_workspace_state_enables_nullable_warnings():
 def test_alignment_controls_annotate_optional_unity_references():
     source = _cs_source("QuestAlignmentControls.cs")
     assert source.startswith("#nullable enable\n")
-    assert "private Transform? alignedObject;" in source
-    assert "private Transform? head;" in source
+    assert "private Transform? alignedObject = null;" in source
+    assert "private Transform? head = null;" in source
     assert "internal Transform? Head => head;" in source
 
 

@@ -7,8 +7,8 @@ namespace Scan2CAD.PCVR
 {
     public sealed class QuestAlignmentControls : MonoBehaviour
     {
-        [SerializeField] private Transform? alignedObject;
-        [SerializeField] private Transform? head;
+        [SerializeField] private Transform? alignedObject = null;
+        [SerializeField] private Transform? head = null;
         [SerializeField, Range(0.005f, 0.4f)] private float movementMetersPerSecond = 0.06f;
         [SerializeField, Range(2f, 120f)] private float rotationDegreesPerSecond = 25f;
         [SerializeField] private bool controlsEnabled = true;
