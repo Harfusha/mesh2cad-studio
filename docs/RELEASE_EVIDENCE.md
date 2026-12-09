@@ -12,8 +12,8 @@
 
 ## CAD viewer parameter binding — 2026-12-09 (`a2c9f971`)
 
-- Local `master` HEAD `a2c9f9719931a8dbabd816d2ae782b859f424713` passes `npm run typecheck` and `npm run test:typescript` (**758/758**, no skips). The change forwards the selected CAD parameter key with viewer picks so feature-parameter actions retain their target identity.
-- The checkout still contains separately owned dirty PCVR, backend, CI, browser-test and documentation work; those paths were not included. No browser UI acceptance of a real CAD parameter pick, full Python suite, hosted GitHub CI, Unity build or headset test was run. Local `origin/master` remains `b9cc804ab9d22c88aa5896d34d54f83a16aaaa16`; this commit is not published remotely.
+- Source HEAD `a2c9f9719931a8dbabd816d2ae782b859f424713` passed `npm run typecheck` and `npm run test:typescript` (**758/758**, no skips). The change forwards the selected CAD parameter key with viewer picks so feature-parameter actions retain their target identity.
+- On source HEAD `375dbe41`, `uv run --locked --no-sync pytest -q -rs --no-testmon tests/test_browser_gui.py::test_chromium_gui_with_same_origin_session` passed **1/1** in local Chromium (69.54 s). The synthetic CAD fixture selected a face, focused `hole_diameter`, modified the model and validated the exported B-Rep/volume. This closes that synthetic browser path only; no real scan or physical geometry accuracy was checked. The checkout still has separately owned dirty PCVR, backend, CI, browser-test and documentation work. No full Python suite, hosted GitHub CI, Unity build or headset test ran. Local `origin/master` remains `b9cc804ab9d22c88aa5896d34d54f83a16aaaa16`; these commits are not published remotely.
 
 ## Master hardening integration — 2026-12-09 (`036f4bfd`)
 

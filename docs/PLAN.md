@@ -32,7 +32,7 @@ Stav projektu: *NOT_RELEASED*, nezávislá fyzická přejímka 0/15. Jen otevře
 
 **Quest pack screen typing/profile (working tree based on `6b8f08b`, 2026-12-08):** strict Mypy and 65/65 focused tests pass. Exact parity held for Bunny and 10 mutations. NumPy variant was slower; existing triplet fast paths measured ~1.86× faster than baseline with those paths removed. No additional optimization or Rust port is justified by this screen.
 
-**Frontend strict check (`master` `a2c9f971`, 2026-12-09):** `npm run typecheck` and `npm run test:typescript` pass (**758/758**, no skips). The CAD viewer now forwards selected parameter keys with feature picks. The shared checkout still has unrelated dirty PCVR/backend/browser/docs work; real browser acceptance of a CAD parameter pick and the full browser-marked Python suite remain open. Ignored `web/dist` is retained.
+**Frontend strict check (`master` source `a2c9f971`, 2026-12-09):** `npm run typecheck` and `npm run test:typescript` pass (**758/758**, no skips). The synthetic Chromium CAD-pick/export path passes `1/1` at `375dbe41`; full browser suite and real-scan/physical accuracy remain open. The shared checkout still has unrelated dirty PCVR/backend/browser/docs work. Ignored `web/dist` is retained.
 
 **Desktop→PCVR handoff (current `master` `a9dbb87`):** Tauri source tests pass 13/13; Clippy passes with `-D warnings`. This verifies launch validation, environment handoff and process containment only. Fresh Unity packaging/player execution, Quest runtime and physical acceptance remain open. [Evidence](RELEASE_EVIDENCE.md#tauri-pcvr-handoff-tests-at-master-a9dbb87).
 
