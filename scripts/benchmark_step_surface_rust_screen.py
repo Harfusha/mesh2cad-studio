@@ -68,7 +68,12 @@ def rust_candidate(
     groups: list[list[int]],
     shape: StepShape,
     tolerance: float,
+    fallback_reasons: list[str] | None = None,
 ) -> dict[str, bool | int | float | None]:
+    def record_fallback(reason: str) -> None:
+        if fallback_reasons is not None:
+            fallback_reasons.append(reason)
+
     source = [
         np.unique(np.asarray(vertices)[np.asarray(g, dtype=np.int64)], axis=0)
         for g in groups
@@ -79,6 +84,7 @@ def rust_candidate(
             [v.Center().toTuple() for v in face.Vertices()], dtype=np.float64
         )
         if row.ndim != 2 or row.shape[1:] != (3,):
+            record_fallback("preflight_invalid_face")
             return {
                 "matches": False,
                 "unmatched_face_count": 1,
@@ -86,12 +92,14 @@ def rust_candidate(
             }
         imported.append(np.unique(row, axis=0))
     if len(imported) != len(source):
+        record_fallback("preflight_face_count_mismatch")
         return {
             "matches": False,
             "unmatched_face_count": abs(len(imported) - len(source)),
             "max_vertex_deviation_mm": None,
         }
     if not source:
+        record_fallback("preflight_empty_source")
         return {
             "matches": True,
             "unmatched_face_count": 0,
@@ -108,6 +116,7 @@ def rust_candidate(
         candidates.append([index for index in cand if len(source[index]) == len(row)])
     pairs = [(imp, src) for imp, items in enumerate(candidates) for src in items]
     if not pairs:
+        record_fallback("preflight_no_face_pairs")
         return {
             "matches": False,
             "unmatched_face_count": len(imported),
@@ -137,6 +146,7 @@ def rust_candidate(
         scores.ctypes.data_as(D),
     )
     if rc != 0:
+        record_fallback(f"rust_status_{rc}")
         return baseline(vertices, groups, shape, tolerance=tolerance)
     by_import: list[list[tuple[int, float]]] = [[] for _ in imported]
     for pair, score in zip(pairs, scores):
@@ -154,9 +164,11 @@ def rust_candidate(
         if (len(ordered) > 1 and abs(ordered[1][1][1] - best_score) <= 1e-12) or abs(
             best_score - tolerance
         ) <= 1e-12:
+            record_fallback("ambiguous_rust_score")
             return baseline(vertices, groups, shape, tolerance=tolerance)
         exact = float(np.max(cKDTree(source[best]).query(row, k=1)[0]))
         if abs(exact - best_score) > 1e-12:
+            record_fallback("rust_score_verification_mismatch")
             return baseline(vertices, groups, shape, tolerance=tolerance)
         if exact > tolerance:
             unmatched += 1
@@ -231,33 +243,48 @@ for n, coll in [
     (128, True),
 ]:
     v, g, s = fixture(n, coll)
+    case_fallback_reasons: list[str] = []
+
+    def candidate(
+        vertices: npt.NDArray[Any],
+        groups: list[list[int]],
+        shape: StepShape,
+        *,
+        tolerance: float,
+    ) -> dict[str, bool | int | float | None]:
+        return rust_candidate(vertices, groups, shape, tolerance, case_fallback_reasons)
+
     expected = baseline(v, g, s, tolerance=1e-7)
-    actual = rust_candidate(v, g, s, 1e-7)
+    actual = candidate(v, g, s, tolerance=1e-7)
     assert actual == expected, (n, coll, expected, actual)
     a: list[float] = []
     b: list[float] = []
     for r in range(5):
         variants = (
-            ((baseline, a), (rust_candidate, b))
+            ((baseline, a), (candidate, b))
             if r % 2 == 0
-            else ((rust_candidate, b), (baseline, a))
+            else ((candidate, b), (baseline, a))
         )
         for fn, samples in variants:
             t = time.perf_counter()
             o = fn(v, g, s, tolerance=1e-7)
             samples.append(time.perf_counter() - t)
             assert o == expected
-    out.append(
-        {
-            "faces": n,
-            "center_collision": coll,
-            "exact_output_parity": True,
-            "python_median_s": statistics.median(a),
-            "rust_wrapper_median_s": statistics.median(b),
-            "speedup": statistics.median(a) / statistics.median(b),
-        }
-    )
+    result: dict[str, Any] = {
+        "faces": n,
+        "center_collision": coll,
+        "exact_output_parity": True,
+        "rust_result_used": not case_fallback_reasons,
+        "result_source": "rust" if not case_fallback_reasons else "python_fallback",
+        "fallback_reasons": sorted(set(case_fallback_reasons)),
+        "python_median_s": statistics.median(a),
+        "candidate_median_s": statistics.median(b),
+    }
+    if not case_fallback_reasons:
+        result["speedup"] = statistics.median(a) / statistics.median(b)
+    out.append(result)
 result = {
+    "schema_version": 2,
     "baseline_revision": subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True, encoding="utf-8"
     ).strip(),
@@ -265,7 +292,7 @@ result = {
     "python": sys.version,
     "numpy": np.__version__,
     "scipy": scipy.__version__,
-    "method": "temporary Rust C ABI directed vertex-set deviation; center cKDTree lookup and greedy report remain Python; times include extraction, packing, FFI, exact winner recomputation, and report",
+    "method": "temporary Rust C ABI directed vertex-set deviation; Python fallback is reported per case and excluded from Rust speedup; center cKDTree lookup and greedy report remain Python",
     "repeats": 5,
     "results": out,
 }
