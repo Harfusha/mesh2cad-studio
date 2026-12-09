@@ -795,7 +795,12 @@ def test_mcp_stdio_lifecycle_survives_server_restart(tmp_path: Path) -> None:
         assert retry == {
             "status": "NO_MATCHING_WORKFLOW",
             "project_id": project_id,
-            "expected_status": ["RUNNING", "PAUSED", "WAITING_FOR_INPUT"],
+            "expected_status": [
+                "RUNNING",
+                "PAUSED",
+                "WAITING_FOR_INPUT",
+                "INTERRUPTED",
+            ],
         }
 
     try:
@@ -1021,3 +1026,45 @@ def test_adaptive_resume_rejects_non_adaptive_workflow_without_transition(
         ).fetchone()
     assert saved["status"] == "PAUSED"
     assert saved["payload"] == "{}"
+
+
+def test_mcp_bulk_cancel_includes_interrupted_supported_workflows(tmp_path, monkeypatch):
+    from scan2cad_recovery import mcp_server
+
+    store, project_id = _seed_lifecycle_workflows(tmp_path / "data")
+    monkeypatch.setattr(mcp_server, "_store_instance", store)
+    monkeypatch.setattr(mcp_server, "_data_dir", tmp_path / "data")
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET status='INTERRUPTED',payload=? WHERE id='wf-guided'",
+            (
+                json.dumps(
+                    {
+                        "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
+                        "operator_note": "keep checkpoint context",
+                        "_scan_to_cad_claim": {"token": "expired-claim"},
+                    }
+                ),
+            ),
+        )
+
+    result = mcp_server.workflow_cancel(project_id)
+
+    assert result == {
+        "status": "CANCELLED",
+        "project_id": project_id,
+        "workflow_ids": ["wf-guided"],
+    }
+    statuses, events = _lifecycle_state(store, project_id)
+    assert statuses["wf-guided"] == "CANCELLED"
+    assert events == [("WORKFLOW_CANCELLED", {"workflow_ids": ["wf-guided"]})]
+    with store.connect() as connection:
+        payload = json.loads(
+            connection.execute(
+                "SELECT payload FROM workflows WHERE id='wf-guided'"
+            ).fetchone()[0]
+        )
+    assert payload == {
+        "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
+        "operator_note": "keep checkpoint context",
+    }

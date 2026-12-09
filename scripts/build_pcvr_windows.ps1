@@ -16,6 +16,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'pcvr_build_manifest.ps1')
 
 function Get-SourceProvenance {
     param([Parameter(Mandatory)][string]$RepositoryRoot)
@@ -78,11 +79,11 @@ $logs = Join-Path $project 'BuildLogs'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') + '-' + [Guid]::NewGuid().ToString('N')
 
-function Stop-UnityProcessTree {
+function Stop-ProcessTree {
     param([System.Diagnostics.Process]$Process)
     $Process.Refresh()
     if ($Process.HasExited) {
-        throw "Unity process $($Process.Id) exited before tree termination; descendant state cannot be confirmed stopped."
+        throw "Process $($Process.Id) exited before tree termination; descendant state cannot be confirmed stopped."
     }
     $expectedStartTime = $Process.StartTime
     $currentProcess = $null
@@ -90,16 +91,16 @@ function Stop-UnityProcessTree {
         $currentProcess = [System.Diagnostics.Process]::GetProcessById($Process.Id)
         $currentProcess.Refresh()
         if ($currentProcess.HasExited -or $currentProcess.StartTime -ne $expectedStartTime) {
-            throw "Unity process identity changed; refusing taskkill for PID $($Process.Id)."
+            throw "Process identity changed; refusing taskkill for PID $($Process.Id)."
         }
     } catch [ArgumentException] {
-        throw "Unity process $($Process.Id) exited before tree termination; descendant state cannot be confirmed stopped."
+        throw "Process $($Process.Id) exited before tree termination; descendant state cannot be confirmed stopped."
     } finally {
         if ($null -ne $currentProcess) { $currentProcess.Dispose() }
     }
     $Process.Refresh()
     if ($Process.HasExited -or $Process.StartTime -ne $expectedStartTime) {
-        throw "Unity process identity changed; refusing taskkill for PID $($Process.Id)."
+        throw "Process identity changed; refusing taskkill for PID $($Process.Id)."
     }
     $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
@@ -123,11 +124,11 @@ function Stop-UnityProcessTree {
         $killProcess.Dispose()
     }
     if (-not $Process.WaitForExit(5000)) {
-        throw "Unity process tree could not be confirmed stopped for process $($Process.Id)."
+        throw "Process tree could not be confirmed stopped for process $($Process.Id)."
     }
     $Process.Refresh()
     if (-not $Process.HasExited) {
-        throw "Unity process tree could not be confirmed stopped for process $($Process.Id)."
+        throw "Process tree could not be confirmed stopped for process $($Process.Id)."
     }
 }
 
@@ -189,7 +190,7 @@ function Invoke-UnityMethod {
         if (-not $exited) {
             $terminationError = $null
             try {
-                Stop-UnityProcessTree -Process $process
+                Stop-ProcessTree -Process $process
             } catch {
                 $terminationError = $_.Exception.Message
             }
@@ -306,6 +307,37 @@ function Publish-PCVRBuild {
         } else {
             Write-Warning "PCVR build published; previous distribution retained because cleanup path was not the expected owned sibling: $previousFull"
         }
+    }
+}
+
+function Invoke-BackendSmoke {
+    param([string]$PythonPath, [string]$ScriptPath)
+    $timeoutMilliseconds = $UnityTimeoutMinutes * 60000
+    $remainingMilliseconds = [int][Math]::Floor(
+        $timeoutMilliseconds - $script:UnityDeadlineTimer.Elapsed.TotalMilliseconds
+    )
+    if ($remainingMilliseconds -le 0) {
+        throw 'Backend API smoke timed out before it could start (build exists but acceptance is incomplete).'
+    }
+    $process = Start-UnityProcess -FilePath $PythonPath -ArgumentList @("`"$ScriptPath`"")
+    try {
+        if (-not $process.WaitForExit($remainingMilliseconds)) {
+            $terminationError = $null
+            try {
+                Stop-ProcessTree -Process $process
+            } catch {
+                $terminationError = $_.Exception.Message
+            }
+            if ($terminationError) {
+                throw "Backend API smoke timed out and process tree could not be confirmed stopped: $terminationError"
+            }
+            throw 'Backend API smoke timed out (build exists but acceptance is incomplete).'
+        }
+        if ($process.ExitCode -ne 0) {
+            throw 'Backend API smoke failed (build exists but acceptance is incomplete).'
+        }
+    } finally {
+        $process.Dispose()
     }
 }
 
@@ -428,7 +460,6 @@ try {
     if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
         throw 'Scene generator succeeded without creating the PCVR scene.'
     }
-    $sourceProvenance = Get-SourceProvenance -RepositoryRoot $root
     $previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION
     $previousBuildId = $env:SCAN2CAD_PCVR_BUILD_ID
     try {
@@ -454,6 +485,7 @@ try {
     if (-not (Test-Path -LiteralPath $data -PathType Container)) {
         throw "Unity builder returned success but the companion data directory is missing: $data"
     }
+    $sourceProvenance = Get-SourceProvenance -RepositoryRoot $root
     $versionParts = @($packageVersion -split '\.')
     while ($versionParts.Count -lt 4) { $versionParts += '0' }
     $versionResource = $versionParts -join '.'
@@ -468,9 +500,12 @@ try {
         throw "Executable metadata mismatch: company='$($versionInfo.CompanyName)', product='$($versionInfo.ProductName)', version='$($versionInfo.ProductVersion)'"
     }
     $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-    $dataFileCount = @(Get-ChildItem -LiteralPath $data -File -Recurse).Count
+    $dataManifest = Get-PCVRDataSha256 -Directory $data -DeadlineTimer $script:UnityDeadlineTimer `
+        -TimeoutMilliseconds ($UnityTimeoutMinutes * 60000)
+    $dataFileCount = $dataManifest.FileCount
+    $dataHash = $dataManifest.Sha256
     $manifest = [ordered]@{
-        schema = 'scan2cad.pcvr.windows-build.v1'
+        schema = 'scan2cad.pcvr.windows-build.v2'
         unity_project_version = $version
         unity_editor_version = $editorVersion
         company_name = $versionInfo.CompanyName
@@ -479,8 +514,9 @@ try {
         source_commit = $sourceProvenance.source_commit
         source_dirty = $sourceProvenance.source_dirty
         data_file_count = $dataFileCount
+        data_sha256 = $dataHash
         timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
-        executable = $canonicalExe
+        executable = 'Scan2CAD_VR.exe'
         executable_sha256 = $hash
         scene_log = $sceneLog
         build_log = $buildLog
@@ -505,13 +541,12 @@ try {
 }
 Write-Host "Windows PCVR executable: $canonicalExe"
 Write-Host "SHA256: $hash"
+Write-Host "Data SHA256: $dataHash"
 Write-Host "Build manifest: $manifestFile"
 
 if (-not $SkipBackendSmoke -and $env:SCAN2CAD_SESSION_TOKEN) {
-    & python (Join-Path $root 'scripts\verify_pcvr_backend.py')
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Backend API smoke failed (build exists but acceptance is incomplete).'
-    }
+    $pythonPath = (Get-Command python -ErrorAction Stop).Source
+    Invoke-BackendSmoke -PythonPath $pythonPath -ScriptPath (Join-Path $root 'scripts\verify_pcvr_backend.py')
 } elseif (-not $SkipBackendSmoke) {
     Write-Warning 'Backend token unset; optional local API smoke skipped.'
 }

@@ -1,10 +1,11 @@
-﻿# Scan2CAD Studio — Tauri 1.x NSIS Release Build Script (§37)
+# Scan2CAD Studio — Tauri 1.x NSIS Release Build Script (§37)
 param (
     [string]$PythonExe = "",
     [string]$OutputDir = "./dist/windows"
 )
 
 $ErrorActionPreference = "Continue"
+. (Join-Path $PSScriptRoot 'pcvr_build_manifest.ps1')
 Write-Host "=== Scan2CAD Studio v1.0 Windows Packaging Pipeline ===" -ForegroundColor Cyan
 
 if (-not $env:RUSTUP_HOME -and $env:USERPROFILE) {
@@ -194,30 +195,30 @@ $pcvrExecutable = Join-Path $pcvrSource "Scan2CAD_VR.exe"
 $pcvrManifestPath = Join-Path $pcvrSource "Scan2CAD_VR.build-manifest.json"
 $pcvrData = Join-Path $pcvrSource "Scan2CAD_VR_Data"
 $bundledPcvrExecutable = Join-Path $pcvrResource "Scan2CAD_VR.exe"
+$bundledPcvrData = Join-Path $pcvrResource "Scan2CAD_VR_Data"
 if (Test-Path -LiteralPath $pcvrExecutable -PathType Leaf) {
     if (-not (Test-Path -LiteralPath $pcvrData -PathType Container) -or
         -not (Test-Path -LiteralPath $pcvrManifestPath -PathType Leaf)) {
         throw "PCVR distribution is incomplete: $pcvrSource"
     }
-    $pcvrManifest = Get-Content -LiteralPath $pcvrManifestPath -Raw | ConvertFrom-Json
+    $pcvrManifest = Assert-PCVRBuildManifest -ManifestPath $pcvrManifestPath `
+        -ExecutablePath $pcvrExecutable -DataDirectory $pcvrData
     $pcvrSourceCommit = [string](& git -C $repoRoot rev-parse --verify HEAD 2>$null)
-    if ($LASTEXITCODE -ne 0 -or $pcvrSourceCommit -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
-        throw "Could not identify the source commit for the PCVR companion: $pcvrSourceCommit"
-    }
-    $pcvrHash = (Get-FileHash -LiteralPath $pcvrExecutable -Algorithm SHA256).Hash.ToLowerInvariant()
-    $pcvrDataFileCount = @(Get-ChildItem -LiteralPath $pcvrData -File -Recurse).Count
-    if ($pcvrManifest.schema -ne "scan2cad.pcvr.windows-build.v1" -or
-        $pcvrManifest.executable -ne "Scan2CAD_VR.exe" -or
-        $pcvrManifest.source_commit -ne $pcvrSourceCommit -or
-        $pcvrManifest.source_dirty -ne $false -or
-        $pcvrManifest.executable_sha256 -ne $pcvrHash -or
-        $pcvrDataFileCount -eq 0 -or
-        $pcvrManifest.data_file_count -ne $pcvrDataFileCount) {
-        throw "PCVR build manifest does not match the executable or current clean source revision: $pcvrManifestPath"
+    if ($LASTEXITCODE -ne 0 -or $pcvrSourceCommit -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$' -or
+        $pcvrManifest.source_commit -ne $pcvrSourceCommit -or $pcvrManifest.source_dirty -ne $false) {
+        throw "PCVR build manifest does not match the current clean source revision: $pcvrManifestPath"
     }
     Copy-Item -LiteralPath $pcvrExecutable -Destination $bundledPcvrExecutable -Force
     Copy-Item -LiteralPath $pcvrData -Destination $pcvrResource -Recurse -Force
     Copy-Item -LiteralPath $pcvrManifestPath -Destination (Join-Path $pcvrResource "Scan2CAD_VR.build-manifest.json") -Force
+    $stagedPcvrManifest = Assert-PCVRBuildManifest `
+        -ManifestPath (Join-Path $pcvrResource "Scan2CAD_VR.build-manifest.json") `
+        -ExecutablePath $bundledPcvrExecutable `
+        -DataDirectory $bundledPcvrData
+    if ($stagedPcvrManifest.source_commit -ne $pcvrSourceCommit -or
+        $stagedPcvrManifest.source_dirty -ne $false) {
+        throw "Staged PCVR build manifest does not match the current clean source revision: $pcvrResource"
+    }
     Write-Host "Verified PCVR companion staged for Tauri: $bundledPcvrExecutable"
 } elseif (Test-Path -LiteralPath $bundledPcvrExecutable -PathType Leaf) {
     throw "A stale PCVR companion is staged without its current dist/pcvr source. Remove it or rebuild PCVR before packaging: $bundledPcvrExecutable"

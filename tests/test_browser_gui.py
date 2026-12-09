@@ -1516,18 +1516,30 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path: Path) -> 
     token='multiscan-reopen-e2e-'+'r'*32
     env={**os.environ,'SCAN2CAD_SESSION_TOKEN':token,'PYTHONPATH':str(ROOT)}
     workspace=tmp_path/'multiscan-reopen-workspace'
-    server=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
-        '--data-dir',str(workspace),'--port',str(port)],cwd=ROOT,env=env,
-        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    server_log=tmp_path/'multiscan-api.log'
+    with server_log.open('w',encoding='utf-8') as output:
+        server=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
+            '--data-dir',str(workspace),'--port',str(port)],cwd=ROOT,env=env,
+            stdin=subprocess.DEVNULL,stdout=output,stderr=subprocess.STDOUT)
     try:
         base=f'http://127.0.0.1:{port}'
         with httpx.Client(base_url=base,timeout=30,trust_env=False) as client:
-            for _ in range(120):
+            startup_deadline=time.monotonic()+30
+            while time.monotonic()<startup_deadline:
+                if server.poll() is not None:
+                    raise AssertionError(
+                        f'HTTP server exited before readiness (code={server.returncode}):\n'
+                        f'{server_log.read_text(encoding="utf-8")[-4000:]}'
+                    )
                 try:
-                    if client.get('/health').status_code==200:break
+                    if client.get('/health',timeout=httpx.Timeout(0.5,connect=0.2)).status_code==200:break
                 except httpx.TransportError:pass
                 time.sleep(.1)
-            else:raise AssertionError('HTTP server did not start')
+            else:
+                raise AssertionError(
+                    'HTTP server did not start within 30s; '
+                    f'log={server_log.read_text(encoding="utf-8")[-4000:]}'
+                )
             with playwright.sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,
                     args=['--no-sandbox','--disable-dev-shm-usage'])
@@ -1585,7 +1597,19 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path: Path) -> 
                         'user_confirmed':True,
                     })
                 assert calibrated.status_code==200,calibrated.text
-                page.reload()
+                def reload_with_project_library():
+                    with page.expect_response(
+                        lambda response: response.request.method=='GET'
+                        and urlsplit(response.url).path=='/api/v1/projects',
+                        timeout=30_000,
+                    ) as project_list_info:
+                        page.reload()
+                    project_list=project_list_info.value
+                    assert project_list.status==200,project_list.text()
+                    project_ids=[item.get('id') for item in project_list.json() if isinstance(item,dict)]
+                    assert project_id in project_ids,project_ids
+
+                reload_with_project_library()
                 try:select_saved_project_in_browser(page,project_id)
                 except Exception as error:
                     diagnostics={
@@ -1613,7 +1637,7 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path: Path) -> 
                 page.locator('#wizard-multiscan-close').click()
                 assert page.locator('#wizard-multiscan-review').is_hidden()
 
-                page.reload()
+                reload_with_project_library()
                 select_saved_project_in_browser(page,project_id)
                 wait_for_browser_condition(page,"document.querySelector('#wizard-saved-multiscan').hidden===false")
                 page.locator('#wizard-saved-multiscan').wait_for(state='visible')

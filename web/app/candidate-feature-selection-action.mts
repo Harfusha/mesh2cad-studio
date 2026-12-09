@@ -2,7 +2,6 @@ export interface CandidateFeatureBinding {
   parameter_key: string;
   feature_id: string;
   source_kind: string;
-  label: string;
 }
 
 export interface CandidateFeatureSelectionDependencies {
@@ -27,7 +26,7 @@ export function createCandidateFeatureSelectionAction(dependencies: CandidateFea
           p1: binding.source_kind === "SCAN_POINT"
             ? dependencies.translate("app.module.scan.region.corresponding.to.the.feature")
             : dependencies.translate("copy.surface"),
-          p2: binding.label,
+          p2: binding.feature_id,
           p3: dependencies.parameterLabel(binding.parameter_key) || binding.parameter_key,
         },
       ));

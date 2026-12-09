@@ -84,15 +84,18 @@ The wrapper finds the editor version from `ProjectVersion.txt`, generates the
 scene, sets the package version from `pyproject.toml`, configures the Standalone
 OpenXR loader, validates the scene and builds the player. Use `-UnityEditorPath`
 for a nonstandard editor location. The selected editor must match the pinned
-version. Scene generation and player build share one 120-minute Unity runtime
-budget. Override it with `-UnityTimeoutMinutes`. On timeout, the wrapper makes
+version. Scene generation, player build, data-tree hashing and the optional
+backend smoke share one 120-minute runtime deadline. Override it with
+`-UnityTimeoutMinutes`. On timeout, the wrapper makes
 a bounded `taskkill /T /F` attempt, verifies the Unity process identity and exit,
 and fails closed if it cannot confirm termination; bounded cleanup can extend
 the Unity budget by up to 11 seconds. The log path is included in the error. It
 checks the current run's scene save and build success messages before writing
 the manifest.
-Each player build uses its own staging directory. The wrapper validates the
-executable and writes the manifest before publishing the Windows distribution.
+Each player build uses its own staging directory. The v2 manifest hashes the
+executable and each sorted relative file path and contents under
+`Scan2CAD_VR_Data`. Desktop packaging verifies those hashes and requires the
+manifest source commit to match a clean current checkout before and after staging.
 A player build or staging-validation failure leaves the previous distribution
 available and reports the staging path for diagnostics.
 `-SkipBackendSmoke` skips the optional live backend check.
@@ -100,7 +103,7 @@ available and reports the staging path for diagnostics.
 Build outputs:
 
 - `dist/pcvr/Scan2CAD_VR.exe` and `dist/pcvr/Scan2CAD_VR_Data/`.
-- `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with executable SHA-256, source commit and dirty-tree status.
+- `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with executable and data-tree SHA-256, source commit and dirty-tree status.
 - Timestamped scene/build logs and a second manifest in `pcvr/BuildLogs/`.
 
 Tauri packaging accepts the companion only when its manifest records a clean

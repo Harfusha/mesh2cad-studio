@@ -39,6 +39,15 @@ def build_payload(count: int) -> bytes:
     return header.encode("ascii") + vertices.tobytes()
 
 
+def _create_benchmark_app(data_dir: Path, token: str, web_root: Path) -> Any:
+    web_dist = web_root / "dist"
+    web_dist.mkdir(parents=True, exist_ok=True)
+    (web_root / "index.html").write_text("", encoding="utf-8")
+    (web_dist / "app.js").write_text("", encoding="utf-8")
+    with patch("scan2cad_recovery.api.resolve_studio_web_root", return_value=web_root):
+        return create_app(data_dir, token)
+
+
 def measure(
     client: TestClient, pool: ThreadPoolExecutor, count: int, runs: int
 ) -> dict[str, Any]:
@@ -115,7 +124,7 @@ def main() -> None:
 
     token = "large-scan-benchmark-" + "x" * 32
     with tempfile.TemporaryDirectory(prefix="scan2cad-large-http-") as temp, ThreadPoolExecutor(max_workers=1) as pool:
-        app = create_app(Path(temp) / "workspace", token)
+        app = _create_benchmark_app(Path(temp) / "workspace", token, Path(temp) / "web")
         with TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {token}"}) as client:
             results = [measure(client, pool, count, args.runs) for count in args.points]
 

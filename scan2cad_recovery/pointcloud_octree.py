@@ -133,22 +133,34 @@ class PointCloudOctreeBuilder:
         colors: np.ndarray | None = None,
     ) -> dict[str, Any]:
         """Builds multi-resolution octree files and metadata JSON on disk."""
-        pts = np.asarray(points, dtype=np.float32)
-        if pts.ndim != 2 or pts.shape[1] != 3:
+        world_pts = np.asarray(points, dtype=np.float64)
+        if world_pts.ndim != 2 or world_pts.shape[1] != 3:
             raise OctreeError("Points must be (N, 3) array")
-        if len(pts) == 0:
+        if len(world_pts) == 0:
             raise OctreeError("CANNOT_BUILD_OCTREE_FROM_EMPTY_POINTS")
+        if not np.isfinite(world_pts).all():
+            raise OctreeError("OCTREE_POINTS_MUST_BE_FINITE")
 
-        has_colors = colors is not None and len(colors) == len(pts)
+        has_colors = colors is not None and len(colors) == len(world_pts)
         cols = np.asarray(colors, dtype=np.uint8) if has_colors else None
 
-        # Compute bounding cube
-        p_min = pts.min(axis=0)
-        p_max = pts.max(axis=0)
-        center = (p_min + p_max) * 0.5
-        radius = float(np.max(p_max - p_min) * 0.5)
-        cube_min = center - radius
-        cube_max = center + radius
+        # Rebase large world coordinates before packing point tiles as float32.
+        p_min = world_pts.min(axis=0)
+        p_max = world_pts.max(axis=0)
+        extent = p_max - p_min
+        if not np.isfinite(extent).all():
+            raise OctreeError("OCTREE_POINT_EXTENT_MUST_BE_FINITE")
+        origin = p_min + extent * 0.5
+        radius = float(np.max(extent) * 0.5)
+        if radius > float(np.finfo(np.float32).max):
+            raise OctreeError("OCTREE_LOCAL_COORDINATES_EXCEED_FLOAT32")
+        pts = (world_pts - origin).astype(np.float32)
+        if not np.isfinite(pts).all():
+            raise OctreeError("OCTREE_LOCAL_COORDINATES_EXCEED_FLOAT32")
+        del world_pts
+        center = origin
+        cube_min = np.full(3, -radius, dtype=np.float32)
+        cube_max = np.full(3, radius, dtype=np.float32)
 
         nodes_meta: dict[str, Any] = {}
         total_nodes = 0
@@ -263,20 +275,21 @@ class PointCloudOctreeBuilder:
                 "point_count": len(stored_pts),
                 "children_mask": children_mask,
                 "depth": depth,
-                "bounds_min": b_min.tolist(),
-                "bounds_max": b_max.tolist(),
+                "bounds_min": (b_min.astype(np.float64) + origin).tolist(),
+                "bounds_max": (b_max.astype(np.float64) + origin).tolist(),
             }
 
         # Start recursion from root node "r"
         process_node("r", pts, cols, cube_min, cube_max, depth=0)
 
         meta = {
-            "version": "scan2cad.octree.v1",
+            "version": "scan2cad.octree.v2",
+            "coordinate_origin": origin.tolist(),
             "total_points": len(pts),
             "total_nodes": total_nodes,
             "max_depth": self.max_depth,
-            "bounds_min": cube_min.tolist(),
-            "bounds_max": cube_max.tolist(),
+            "bounds_min": p_min.tolist(),
+            "bounds_max": p_max.tolist(),
             "center": center.tolist(),
             "radius": radius,
             "has_colors": has_colors,

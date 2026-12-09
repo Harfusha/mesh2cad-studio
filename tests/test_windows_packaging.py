@@ -130,9 +130,19 @@ def test_tauri_sidecar_paths_are_bundle_anchored_and_cwd_independent():
     assert bundle["resources"]["resources/sidecar-manifest.*"] == "."
     assert bundle["resources"]["resources/pcvr/"] == "pcvr/"
     build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
-    assert 'scan2cad.pcvr.windows-build.v1' in build_script
-    assert 'executable_sha256 -ne $pcvrHash' in build_script
-    assert 'data_file_count -ne $pcvrDataFileCount' in build_script
+    manifest_helper = (ROOT / "scripts" / "pcvr_build_manifest.ps1").read_text(encoding="utf-8")
+    assert 'Assert-PCVRBuildManifest -ManifestPath $pcvrManifestPath' in build_script
+    _, after_manifest_copy = build_script.split(
+        'Copy-Item -LiteralPath $pcvrManifestPath', maxsplit=1
+    )
+    assert 'Assert-PCVRBuildManifest' in after_manifest_copy
+    assert '-ManifestPath (Join-Path $pcvrResource "Scan2CAD_VR.build-manifest.json")' in after_manifest_copy
+    assert '-ExecutablePath $bundledPcvrExecutable' in after_manifest_copy
+    assert '-DataDirectory $bundledPcvrData' in after_manifest_copy
+    assert 'scan2cad.pcvr.windows-build.v2' in manifest_helper
+    assert 'executable_sha256 -ne $executableHash' in manifest_helper
+    assert 'data_sha256 -ne $data.Sha256' in manifest_helper
+    assert 'data_file_count -ne $data.FileCount' in manifest_helper
     assert 'PCVR distribution absent; desktop installer will omit the optional companion.' in build_script
     assert main_rs.count('.resolve_resource("sidecar-manifest.json")') == 2
     assert main_rs.count('.join("scan2cad-server.exe")') >= 2
@@ -147,6 +157,11 @@ def test_pcvr_companion_manifest_requires_clean_matching_source():
     assert '$pcvrSourceCommit = [string](& git -C $repoRoot rev-parse --verify HEAD 2>$null)' in build_script
     assert "$pcvrManifest.source_commit -ne $pcvrSourceCommit" in build_script
     assert "$pcvrManifest.source_dirty -ne $false" in build_script
+    _, staged_validation = build_script.split(
+        'Copy-Item -LiteralPath $pcvrManifestPath', maxsplit=1
+    )
+    assert "$stagedPcvrManifest.source_commit -ne $pcvrSourceCommit" in staged_validation
+    assert "$stagedPcvrManifest.source_dirty -ne $false" in staged_validation
 
 
 def test_official_tauri_build_fails_closed_on_missing_payload_and_binds_release_hashes():

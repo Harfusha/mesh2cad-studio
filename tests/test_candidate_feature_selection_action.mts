@@ -28,13 +28,13 @@ test("feature picker highlights the matching face and focuses its editable param
   state.action();
   const pick = state.picker();
   assert.ok(pick);
-  assert.equal(pick({ parameter_key: "thickness", feature_id: "face-3", source_kind: "SCAN_POINT", label: "Outer wall" }), false);
+  assert.equal(pick({ parameter_key: "thickness", feature_id: "face-3", source_kind: "SCAN_POINT" }), false);
 
   assert.deepEqual(state.calls, [
     "start",
     "status:app.module.click.a.parametric.cad.face.or.a.matching:::",
     "feature:face-3",
-    "status:app.module.selected.edits.parameter.enter.a.value.and.confirm:app.module.scan.region.corresponding.to.the.feature::::Outer wall:Thickness",
+    "status:app.module.selected.edits.parameter.enter.a.value.and.confirm:app.module.scan.region.corresponding.to.the.feature::::face-3:Thickness",
     "focus",
   ]);
 });
@@ -42,7 +42,7 @@ test("feature picker highlights the matching face and focuses its editable param
 test("feature picker refuses uneditable parameter and reports unavailable preview", () => {
   const missing = fixture();
   missing.action();
-  assert.equal(missing.picker()?.({ parameter_key: "diameter", feature_id: "face-2", source_kind: "CAD_FACE", label: "Bore" }), false);
+  assert.equal(missing.picker()?.({ parameter_key: "diameter", feature_id: "face-2", source_kind: "CAD_FACE" }), false);
   assert.equal(missing.calls.includes("focus"), false);
   assert.equal(missing.calls.includes("feature:face-2"), false);
 

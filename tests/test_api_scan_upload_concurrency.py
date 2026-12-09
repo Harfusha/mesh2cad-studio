@@ -4,6 +4,7 @@ import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from threading import Event
 
 import anyio
@@ -11,12 +12,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import PLY
+from scan2cad_recovery import api
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.routes import scans
 from scan2cad_recovery.store import Store
-from scripts.benchmark_large_scan_http import build_payload
+from scripts.benchmark_large_scan_http import _create_benchmark_app, build_payload
 
 pytestmark = pytest.mark.integration
+
+
+def test_large_scan_benchmark_app_does_not_require_built_studio_assets(tmp_path):
+    token = "large-scan-benchmark-test-" + "x" * 32
+    app = _create_benchmark_app(tmp_path / "workspace", token, tmp_path / "web")
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(app, base_url="http://127.0.0.1", headers=headers) as client:
+        assert client.get("/health").status_code == 200
 
 
 def test_health_responds_while_scan_intake_is_processing(tmp_path, monkeypatch):
@@ -57,13 +67,14 @@ def test_health_responds_while_scan_intake_is_processing(tmp_path, monkeypatch):
     assert barriers == [True], "Health was blocked until scan intake finished"
 
 
-def test_concurrent_large_uploads_publish_once_at_the_same_revision(fixture_client, monkeypatch):
+@pytest.mark.parametrize("point_count", [100_000, 500_000])
+def test_concurrent_large_uploads_publish_once_at_the_same_revision(fixture_client, monkeypatch, point_count):
     client, workspace = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Large scan revision"})
     project.raise_for_status()
     project_id = project.json()["id"]
     route = f"/api/v1/projects/{project_id}"
-    payload = build_payload(500_000)
+    payload = build_payload(point_count)
     content_type = {"Content-Type": "application/octet-stream"}
     load_scan = scans.load_scan
     loaded = []
@@ -88,7 +99,7 @@ def test_concurrent_large_uploads_publish_once_at_the_same_revision(fixture_clie
     uploaded = next(result.json() for result in results if result.status_code == 201)
     assert uploaded["revision"] == 1
     assert uploaded["sha256"] == digest
-    assert uploaded["point_count"] == 500_000
+    assert uploaded["point_count"] == point_count
     raw = workspace / "project_files" / project_id / "raw"
     assert [path.name for path in raw.iterdir()] == [f"{uploaded['asset_id']}.ply"]
     assert hashlib.sha256(next(raw.iterdir()).read_bytes()).hexdigest() == digest
@@ -207,6 +218,62 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
     assert uploaded["revision"] == 2
     assert uploaded["point_count"] == point_count
     assert uploaded["sha256"] == hashlib.sha256(payload).hexdigest()
+
+
+def test_disk_full_while_staging_upload_cleans_up_and_allows_retry(tmp_path, monkeypatch):
+    web_root = tmp_path / "web"
+    (web_root / "dist").mkdir(parents=True)
+    (web_root / "index.html").write_text("", encoding="utf-8")
+    (web_root / "dist" / "app.js").write_text("", encoding="utf-8")
+    monkeypatch.setattr(api, "resolve_studio_web_root", lambda *_args: web_root)
+    workspace = tmp_path / "workspace"
+    token = "scan-upload-disk-full-test-" + "x" * 32
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(create_app(workspace, token), base_url="http://127.0.0.1", headers=headers) as client:
+        _assert_disk_full_upload_can_retry(client, workspace, monkeypatch)
+
+
+def _assert_disk_full_upload_can_retry(client, workspace, monkeypatch):
+    project = client.post("/api/v1/projects", json={"name": "Disk full during upload staging"})
+    project.raise_for_status()
+    project_id = project.json()["id"]
+    route = f"/api/v1/projects/{project_id}"
+    payload = PLY.read_bytes()
+    original_open = Path.open
+
+    def full_disk(path, mode="r", *args, **kwargs):
+        if (
+            path.name == "input.ply"
+            and "w" in mode
+            and path.parent.parent.name == ".scan2cad-upload-staging"
+        ):
+            raise OSError(errno.ENOSPC, "injected disk capacity failure")
+        return original_open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", full_disk)
+        refused = client.post(
+            f"{route}/upload?expected_revision=0&filename=source.ply",
+            headers={"Content-Type": "application/octet-stream"},
+            content=payload,
+        )
+
+    assert refused.status_code == 507
+    assert refused.json()["detail"]["code"] == "INSUFFICIENT_STORAGE"
+    assert client.get(route).json()["revision"] == 0
+    staging = workspace / ".scan2cad-upload-staging"
+    assert not list(staging.iterdir())
+    assert client.get(f"{route}/assets").json() == []
+
+    retry = client.post(
+        f"{route}/upload?expected_revision=0&filename=source.ply",
+        headers={"Content-Type": "application/octet-stream"},
+        content=payload,
+    )
+    assert retry.status_code == 201, retry.text
+    assert retry.json()["revision"] == 1
+    assert retry.json()["sha256"] == hashlib.sha256(payload).hexdigest()
+    assert len(client.get(f"{route}/assets").json()) == 1
 
 
 @pytest.mark.parametrize("committed", [False, True])

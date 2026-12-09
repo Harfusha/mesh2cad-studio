@@ -79,7 +79,7 @@ def test_pointcloud_octree_builder(tmp_path: Path):
     builder = PointCloudOctreeBuilder(output_dir=tmp_path / "octree", max_points_per_node=2000, max_depth=3)
     meta = builder.build(pts)
 
-    assert meta["version"] == "scan2cad.octree.v1"
+    assert meta["version"] == "scan2cad.octree.v2"
     assert meta["total_points"] == 20000
     assert meta["total_nodes"] > 1
     assert "r" in meta["nodes"]
@@ -105,12 +105,45 @@ def test_octree_root_retains_order_with_strided_points_and_colors(tmp_path, coun
     builder = PointCloudOctreeBuilder(tmp_path / "octree", max_points_per_node=3, max_depth=2)
     meta = builder.build(points, colors)
     step = max(1, count // 3)
-    expected_points = points[::step]
+    expected_points = (points[::step].astype(np.float64) - meta["coordinate_origin"]).astype(np.float32)
     expected = struct.pack("<IB", len(expected_points), int(with_colors)) + expected_points.tobytes()
     if with_colors:
         expected += colors[::step].tobytes()
     assert builder.get_node_bytes("r") == expected
     assert meta["nodes"]["r"]["point_count"] == len(expected_points)
+
+
+def test_octree_tiles_preserve_detail_at_large_world_offsets(tmp_path):
+    import struct
+
+    origin = np.array([1_000_000.0, -2_000_000.0, 500_000.0])
+    points = origin + np.array(
+        [[0.0, 0.0, 0.0], [0.01, 0.02, 0.03], [0.04, 0.01, 0.02]],
+        dtype=np.float64,
+    )
+    builder = PointCloudOctreeBuilder(tmp_path / "octree", max_points_per_node=10)
+
+    metadata = builder.build(points)
+
+    assert metadata["version"] == "scan2cad.octree.v2"
+    np.testing.assert_array_equal(metadata["bounds_min"], points.min(axis=0))
+    np.testing.assert_array_equal(metadata["bounds_max"], points.max(axis=0))
+    tile = builder.get_node_bytes("r")
+    count, has_color = struct.unpack("<IB", tile[:5])
+    local_points = np.frombuffer(tile[5:], dtype=np.float32).reshape(count, 3)
+    restored_points = local_points.astype(np.float64) + metadata["coordinate_origin"]
+    np.testing.assert_allclose(restored_points, points, atol=1e-8)
+    assert np.unique(local_points, axis=0).shape[0] == len(points)
+    assert has_color == 0
+
+
+@pytest.mark.parametrize("points", [
+    np.array([[0.0, 0.0, 0.0], [np.inf, 1.0, 2.0]]),
+    np.array([[-1e39, 0.0, 0.0], [1e39, 1.0, 1.0]]),
+])
+def test_octree_rejects_nonfinite_or_unrepresentable_coordinates(tmp_path, points):
+    with pytest.raises(OctreeError):
+        PointCloudOctreeBuilder(tmp_path / "octree").build(points)
 
 
 def test_octree_partition_falls_back_without_rust_library(monkeypatch):

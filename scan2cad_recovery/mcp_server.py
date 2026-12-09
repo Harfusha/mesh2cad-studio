@@ -4270,7 +4270,7 @@ def workflow_cancel(project_id: str, workflow_id: str | None = None) -> dict[str
         return _control_api_workflow(project_id, workflow_id, "cancel")
     return _set_workflow_status(
         project_id,
-        ("RUNNING", "PAUSED", "WAITING_FOR_INPUT"),
+        ("RUNNING", "PAUSED", "WAITING_FOR_INPUT", "INTERRUPTED"),
         "CANCELLED",
         "WORKFLOW_CANCELLED",
     )

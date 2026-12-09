@@ -101,7 +101,7 @@ function Start-UnityProcess {
     $script:FakeProcess = [FakeProcess]::new($script:FakeMode)
     return $script:FakeProcess
 }
-function Stop-UnityProcessTree {
+function Stop-ProcessTree {
     param($Process)
     $script:KilledPid = $Process.Id
 }
@@ -280,7 +280,7 @@ $UnityEditorPath = 'fake-unity.exe'
 $script:UnityDeadlineTimer = [FakeTimer]::new(55000)
 $UnityTimeoutMinutes = 1
 function Start-UnityProcess { $script:FakeProcess = [FakeProcess]::new(); return $script:FakeProcess }
-function Stop-UnityProcessTree { param($Process); $script:KilledPid = $Process.Id }
+function Stop-ProcessTree { param($Process); $script:KilledPid = $Process.Id }
 try { Invoke-UnityMethod -Method 'Fake.Build' -Name 'deadline' } catch { "ERROR=$($_.Exception.Message)" }
 "WAIT=$($script:FakeProcess.WaitMilliseconds)"
 '''
@@ -303,19 +303,19 @@ try { Invoke-UnityMethod -Method 'Fake.Build' -Name 'deadline' } catch { "ERROR=
 
 def test_unity_tree_termination_bounds_taskkill_and_verifies_exit() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
-    start = source.index("function Stop-UnityProcessTree {")
+    start = source.index("function Stop-ProcessTree {")
     end = source.index("\nfunction Write-UnityLogTail", start)
     function_source = source[start:end]
     assert "WaitForExit(5000)" in function_source
     assert ".Kill()" in function_source
     assert "WaitForExit(1000)" in function_source
-    assert "Unity process tree" in function_source
+    assert "Process tree" in function_source
     assert "taskkill failed" in function_source
 
 
 def test_unity_tree_termination_checks_live_process_identity_before_taskkill() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
-    start = source.index("function Stop-UnityProcessTree {")
+    start = source.index("function Stop-ProcessTree {")
     end = source.index("\nfunction Write-UnityLogTail", start)
     function_source = source[start:end]
     guard = function_source.index("[System.Diagnostics.Process]::GetProcessById($Process.Id)")
@@ -365,8 +365,10 @@ def test_source_provenance_tracks_commit_and_dirty_tree(tmp_path: Path) -> None:
     assert "source_commit = $sourceProvenance.source_commit" in source
     assert "source_dirty = $sourceProvenance.source_dirty" in source
     assert source.index("$sceneLog = Invoke-UnityMethod") < source.index(
-        "$sourceProvenance = Get-SourceProvenance"
-    ) < source.index("$buildLog = Invoke-UnityMethod")
+        "$buildLog = Invoke-UnityMethod"
+    ) < source.index("$sourceProvenance = Get-SourceProvenance") < source.index(
+        "$manifest = [ordered]@{"
+    )
     start = source.index(marker)
     end = source.index("\n$project = Join-Path $root 'pcvr'", start)
     repository = tmp_path / "source repository"
@@ -392,6 +394,75 @@ $dirty = Get-SourceProvenance -RepositoryRoot $repo
 ''')
     assert f"CLEAN={expected_commit}|False" in output
     assert f"DIRTY={expected_commit}|True" in output
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_pcvr_data_hash_is_stable_and_covers_paths_and_contents(tmp_path):
+    manifest_script = ROOT / "scripts" / "pcvr_build_manifest.ps1"
+    source = manifest_script.read_text(encoding="utf-8")
+    marker = "function Get-PCVRDataSha256 {"
+    assert marker in source
+    helper = source[source.index(marker) :]
+
+    files = {
+        "textures/albedo.bin": b"albedo-data",
+        "Scan2CAD_VR_Data.dll": b"runtime-data",
+    }
+    directories = [tmp_path / name for name in ("first", "different-content", "different-path", "reverse-order")]
+    for directory in directories:
+        directory.mkdir()
+    for relative_path, contents in files.items():
+        (directories[0] / relative_path).parent.mkdir(parents=True, exist_ok=True)
+        (directories[0] / relative_path).write_bytes(contents)
+    for relative_path, contents in files.items():
+        (directories[1] / relative_path).parent.mkdir(parents=True, exist_ok=True)
+        (directories[1] / relative_path).write_bytes(
+            contents + b"changed" if relative_path == "textures/albedo.bin" else contents
+        )
+    for relative_path, contents in files.items():
+        renamed_path = relative_path.replace("albedo.bin", "basecolor.bin")
+        (directories[2] / renamed_path).parent.mkdir(parents=True, exist_ok=True)
+        (directories[2] / renamed_path).write_bytes(contents)
+    for relative_path, contents in reversed(list(files.items())):
+        (directories[3] / relative_path).parent.mkdir(parents=True, exist_ok=True)
+        (directories[3] / relative_path).write_bytes(contents)
+
+    output = _run_pcvr_harness(
+        tmp_path,
+        helper
+        + r'''
+$root = $env:PCVR_HARNESS_ROOT
+$original = Get-PCVRDataSha256 -Directory (Join-Path $root 'first')
+$content = Get-PCVRDataSha256 -Directory (Join-Path $root 'different-content')
+$path = Get-PCVRDataSha256 -Directory (Join-Path $root 'different-path')
+$order = Get-PCVRDataSha256 -Directory (Join-Path $root 'reverse-order')
+$timer = [System.Diagnostics.Stopwatch]::StartNew()
+Start-Sleep -Milliseconds 5
+try {
+    Get-PCVRDataSha256 -Directory (Join-Path $root 'first') -DeadlineTimer $timer -TimeoutMilliseconds 1 | Out-Null
+    "DEADLINE_ABORTED=False"
+} catch {
+    "DEADLINE_ABORTED=$($_.Exception.Message.Contains('shared build deadline'))"
+}
+"HASH_ORIGINAL=$($original.Sha256)"
+"HASH_CONTENT=$($content.Sha256)"
+"HASH_PATH=$($path.Sha256)"
+"HASH_ORDER=$($order.Sha256)"
+"FILE_COUNT=$($original.FileCount)"
+''',
+    )
+    hashes = {
+        line.split("=", 1)[0]: line.split("=", 1)[1]
+        for line in output.splitlines()
+        if line.startswith("HASH_")
+    }
+    assert set(hashes) == {"HASH_ORIGINAL", "HASH_CONTENT", "HASH_PATH", "HASH_ORDER"}
+    assert all(len(value) == 64 and value == value.lower() for value in hashes.values())
+    assert hashes["HASH_ORIGINAL"] == hashes["HASH_ORDER"]
+    assert hashes["HASH_ORIGINAL"] != hashes["HASH_CONTENT"]
+    assert hashes["HASH_ORIGINAL"] != hashes["HASH_PATH"]
+    assert "FILE_COUNT=2" in output.splitlines()
+    assert "DEADLINE_ABORTED=True" in output.splitlines()
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
@@ -509,7 +580,7 @@ def test_unity_process_tree_helper_terminates_only_test_owned_processes(
     tmp_path: Path,
 ) -> None:
     source = SCRIPT.read_text(encoding="utf-8")
-    start = source.index("function Stop-UnityProcessTree {")
+    start = source.index("function Stop-ProcessTree {")
     end = source.index("\nfunction Invoke-UnityMethod", start)
     function_source = source[start:end]
     harness = r'''
@@ -545,7 +616,7 @@ $process.StartInfo.RedirectStandardOutput = $true
 if (-not $process.Start()) { throw 'Fake parent did not start.' }
 $childPid = [int]$process.StandardOutput.ReadLine()
 try {
-    Stop-UnityProcessTree -Process $process
+    Stop-ProcessTree -Process $process
     if (-not $process.WaitForExit(5000)) { throw 'Fake parent remained alive after taskkill.' }
     $childAlive = $false
     try {
@@ -558,7 +629,7 @@ try {
     'TREE_TERMINATED=True'
 } finally {
     $process.Refresh()
-    if (-not $process.HasExited) { Stop-UnityProcessTree -Process $process }
+    if (-not $process.HasExited) { Stop-ProcessTree -Process $process }
     $process.Dispose()
 }
 '''
@@ -575,3 +646,65 @@ try {
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "TREE_TERMINATED=True" in output
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_backend_smoke_uses_remaining_shared_deadline_and_kills_timeout(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    marker = "function Invoke-BackendSmoke {"
+    assert marker in source, "PCVR backend smoke must use a bounded process helper"
+    start = source.index(marker)
+    end = source.index("\nfunction ", start + len(marker))
+    function_source = source[start:end]
+    harness = r'''
+class FakeTimer {
+    [TimeSpan]$Elapsed
+    FakeTimer([int]$milliseconds) { $this.Elapsed = [TimeSpan]::FromMilliseconds($milliseconds) }
+}
+class FakeProcess {
+    [int]$Id = 4242
+    [int]$WaitMilliseconds
+    [bool]WaitForExit([int]$milliseconds) { $this.WaitMilliseconds = $milliseconds; return $false }
+    [void]Dispose() { }
+}
+$script:UnityDeadlineTimer = [FakeTimer]::new(58500)
+$UnityTimeoutMinutes = 1
+$script:FakeProcess = [FakeProcess]::new()
+$script:KilledPid = 0
+function Start-UnityProcess { param($FilePath, $ArgumentList); return $script:FakeProcess }
+function Stop-ProcessTree { param($Process); $script:KilledPid = $Process.Id }
+try { Invoke-BackendSmoke -PythonPath 'fake-python.exe' -ScriptPath 'fake-smoke.py' }
+catch { "ERROR=$($_.Exception.Message)" }
+"WAIT_MS=$($script:FakeProcess.WaitMilliseconds)|KILLED=$script:KilledPid"
+'''
+    output = _run_pcvr_harness(tmp_path, function_source + harness)
+    assert "ERROR=Backend API smoke timed out" in output
+    assert "WAIT_MS=1500|KILLED=4242" in output
+    assert "& python (Join-Path $root 'scripts\\verify_pcvr_backend.py')" not in source
+    assert "Invoke-BackendSmoke -PythonPath" in source
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_backend_smoke_does_not_start_after_shared_deadline(tmp_path):
+    source = SCRIPT.read_text(encoding="utf-8")
+    marker = "function Invoke-BackendSmoke {"
+    assert marker in source, "PCVR backend smoke must use a bounded process helper"
+    start = source.index(marker)
+    end = source.index("\nfunction ", start + len(marker))
+    function_source = source[start:end]
+    harness = r'''
+class FakeTimer {
+    [TimeSpan]$Elapsed
+    FakeTimer([int]$milliseconds) { $this.Elapsed = [TimeSpan]::FromMilliseconds($milliseconds) }
+}
+$script:UnityDeadlineTimer = [FakeTimer]::new(60000)
+$UnityTimeoutMinutes = 1
+$script:StartCalls = 0
+function Start-UnityProcess { $script:StartCalls++; throw 'Backend smoke must not start after the deadline.' }
+try { Invoke-BackendSmoke -PythonPath 'fake-python.exe' -ScriptPath 'fake-smoke.py' }
+catch { "ERROR=$($_.Exception.Message)" }
+"STARTS=$script:StartCalls"
+'''
+    output = _run_pcvr_harness(tmp_path, function_source + harness)
+    assert "ERROR=Backend API smoke timed out before it could start" in output
+    assert "STARTS=0" in output
