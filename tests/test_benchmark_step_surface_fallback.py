@@ -6,6 +6,8 @@ import runpy
 import sys
 from pathlib import Path
 
+import pytest
+
 
 class _RustFunction:
     argtypes: object
@@ -20,17 +22,17 @@ class _RustLibrary:
 
 
 def test_step_surface_screen_reports_fallback_without_rust_speedup(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     script = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_step_surface_rust_screen.py"
     library_path = tmp_path / "stub.dll"
     output_path = tmp_path / "report.json"
     real_cdll = ctypes.CDLL
 
-    def load_library(path: str | bytes, *args: object, **kwargs: object) -> object:
+    def load_library(path: str) -> ctypes.CDLL | _RustLibrary:
         if str(path) == str(library_path):
             return _RustLibrary()
-        return real_cdll(path, *args, **kwargs)
+        return real_cdll(path)
 
     monkeypatch.setattr(ctypes, "CDLL", load_library)
     monkeypatch.setattr(
