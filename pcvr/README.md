@@ -103,6 +103,10 @@ Build outputs:
 - `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with executable SHA-256, source commit and dirty-tree status.
 - Timestamped scene/build logs and a second manifest in `pcvr/BuildLogs/`.
 
+Tauri packaging accepts the companion only when its manifest records a clean
+source tree and a source commit matching the current repository `HEAD`. Rebuild
+the PCVR distribution after changing commits or source files.
+
 Keep the complete generated distribution together. Launch `Scan2CAD_VR.exe` from
 the configured process environment. The build manifest explicitly records that
 headset testing, camera calibration and geometric certification were not performed

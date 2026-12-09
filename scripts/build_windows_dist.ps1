@@ -200,14 +200,20 @@ if (Test-Path -LiteralPath $pcvrExecutable -PathType Leaf) {
         throw "PCVR distribution is incomplete: $pcvrSource"
     }
     $pcvrManifest = Get-Content -LiteralPath $pcvrManifestPath -Raw | ConvertFrom-Json
+    $pcvrSourceCommit = [string](& git -C $repoRoot rev-parse --verify HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $pcvrSourceCommit -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+        throw "Could not identify the source commit for the PCVR companion: $pcvrSourceCommit"
+    }
     $pcvrHash = (Get-FileHash -LiteralPath $pcvrExecutable -Algorithm SHA256).Hash.ToLowerInvariant()
     $pcvrDataFileCount = @(Get-ChildItem -LiteralPath $pcvrData -File -Recurse).Count
     if ($pcvrManifest.schema -ne "scan2cad.pcvr.windows-build.v1" -or
         $pcvrManifest.executable -ne "Scan2CAD_VR.exe" -or
+        $pcvrManifest.source_commit -ne $pcvrSourceCommit -or
+        $pcvrManifest.source_dirty -ne $false -or
         $pcvrManifest.executable_sha256 -ne $pcvrHash -or
         $pcvrDataFileCount -eq 0 -or
         $pcvrManifest.data_file_count -ne $pcvrDataFileCount) {
-        throw "PCVR build manifest does not match the companion executable: $pcvrManifestPath"
+        throw "PCVR build manifest does not match the executable or current clean source revision: $pcvrManifestPath"
     }
     Copy-Item -LiteralPath $pcvrExecutable -Destination $bundledPcvrExecutable -Force
     Copy-Item -LiteralPath $pcvrData -Destination $pcvrResource -Recurse -Force

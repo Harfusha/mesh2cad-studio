@@ -141,6 +141,14 @@ def test_tauri_sidecar_paths_are_bundle_anchored_and_cwd_independent():
     assert "std::env::var(\"PATH\")" not in main_rs
 
 
+def test_pcvr_companion_manifest_requires_clean_matching_source():
+    build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
+
+    assert '$pcvrSourceCommit = [string](& git -C $repoRoot rev-parse --verify HEAD 2>$null)' in build_script
+    assert "$pcvrManifest.source_commit -ne $pcvrSourceCommit" in build_script
+    assert "$pcvrManifest.source_dirty -ne $false" in build_script
+
+
 def test_official_tauri_build_fails_closed_on_missing_payload_and_binds_release_hashes():
     build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
 
