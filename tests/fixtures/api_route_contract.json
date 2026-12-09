@@ -904,6 +904,20 @@
       "name": "get_workflow_status"
     },
     {
+      "path": "/api/v1/projects/{pid}/workflows/{wid}/cancel",
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_workflow_route"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/workflows/{wid}/pause",
+      "methods": [
+        "POST"
+      ],
+      "name": "pause_workflow_route"
+    },
+    {
       "path": "/api/v1/projects/{pid}/workflows/{wid}/resume",
       "methods": [
         "POST"
