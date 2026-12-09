@@ -2,6 +2,11 @@
 
 > **Evidence scope:** This is a cumulative record of dated runs, not a live release manifest. Each status, test count, installer hash and reference to a “current” build applies to its recorded revision and environment. The [implementation map](IMPLEMENTATION_STATUS.md) describes current source boundaries; the [documentation index](README.md) points to current operating instructions. Evaluate a new binary against its own manifest and receipts instead of inheriting an older PASS.
 
+## CAD viewer parameter binding — 2026-12-09 (`a2c9f971`)
+
+- Local `master` HEAD `a2c9f9719931a8dbabd816d2ae782b859f424713` passes `npm run typecheck` and `npm run test:typescript` (**758/758**, no skips). The change forwards the selected CAD parameter key with viewer picks so feature-parameter actions retain their target identity.
+- The checkout still contains separately owned dirty PCVR, backend, CI, browser-test and documentation work; those paths were not included. No browser UI acceptance of a real CAD parameter pick, full Python suite, hosted GitHub CI, Unity build or headset test was run. Local `origin/master` remains `b9cc804ab9d22c88aa5896d34d54f83a16aaaa16`; this commit is not published remotely.
+
 ## Master hardening integration — 2026-12-09 (`036f4bfd`)
 
 - The local `master` commit is `036f4bfda2affdf7735cad3137027f22dae2f4c8`, based on `b9cc804ab9d22c88aa5896d34d54f83a16aaaa16`. At verification, local `origin/master` and `git ls-remote origin refs/heads/master` both remained `b9cc804`. The shared worktree retained separately owned dirty PCVR scene/settings, backend, UI, CI and documentation WIP; these were not staged in this commit.

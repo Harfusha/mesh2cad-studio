@@ -1,8 +1,10 @@
 # Scan2CAD Studio — current implementation map
 
-**Source review baseline:** Local `master` HEAD `75c6418540665c84ed83fc4200b92255f7c3067d`, 2026-12-08. The shared worktree retains independent dirty PCVR, backend, browser/UI and evidence-inventory changes; they are outside this source review.
+**Source review baseline:** Local `master` HEAD `a2c9f9719931a8dbabd816d2ae782b859f424713`, 2026-12-09. The shared worktree retains independent dirty PCVR, backend, browser/UI and evidence-inventory changes; they are outside this source review.
 
 **Local hardening on master (`036f4bf`, 2026-12-09, based on `b9cc804`):** Octree output now stores local float32 tiles with a float64 world-coordinate origin and world-space metadata bounds, preserving detail that was lost by packing large absolute coordinates directly. The Windows PCVR build shares one deadline across Unity and its optional backend smoke, hashes the staged data tree into a v2 manifest, and desktop packaging verifies artifact hashes and clean source provenance before and after staging. MCP bulk cancel includes interrupted ordinary workflows. Focused local results and limits are in [release evidence](RELEASE_EVIDENCE.md#master-hardening-integration--2026-12-09-036f4bfd); no Unity player build or physical Quest acceptance is implied.
+
+**CAD viewer parameter binding (`a2c9f971`, 2026-12-09):** Viewer feature picks now forward the selected CAD parameter key alongside feature identity. The TypeScript typecheck and 758-test frontend suite pass on this commit; browser acceptance of the full pick-to-action flow remains open. See [release evidence](RELEASE_EVIDENCE.md#cad-viewer-parameter-binding--2026-12-09-a2c9f971).
 
 **Earlier PCVR adaptive workflow lifecycle routing (working tree based on `820d37e`, 2026-12-09; superseded by `faf2887`):** The VR catalog identified adaptive workflows from persisted type or mode, and PCVR only exposed project-scoped resume. This is historical evidence for that source snapshot. [Evidence and limits](RELEASE_EVIDENCE.md#pcvr-adaptive-workflow-lifecycle-routing--2026-12-09--820d37e).
 
