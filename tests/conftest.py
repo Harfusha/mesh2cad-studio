@@ -1,22 +1,23 @@
 from __future__ import annotations
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 import os, re, time
 import pytest, shutil
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient  # type: ignore[import-not-found]
 from scan2cad_recovery.api import create_app
 
 ROOT=Path(__file__).resolve().parents[1]
 PLY=ROOT/'fixtures/synthetic_four_hole_plate.ply'
 
 @pytest.fixture(autouse=True)
-def allow_test_input_roots(monkeypatch,tmp_path):
+def allow_test_input_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     roots=(ROOT/'fixtures',tmp_path)
     monkeypatch.setenv('SCAN2CAD_ALLOWED_FILE_ROOTS',os.pathsep.join(map(str,roots)))
 
 
 @pytest.fixture
-def adaptive_reconstruction_ram(monkeypatch):
+def adaptive_reconstruction_ram(monkeypatch: pytest.MonkeyPatch) -> None:
     # These workflow tests require the backends to run while the host load varies.
     monkeypatch.setattr(
         'scan2cad_recovery.adaptive.backends.registry._available_ram_mb',
@@ -24,7 +25,7 @@ def adaptive_reconstruction_ram(monkeypatch):
     )
 
 
-def _find_system_chrome():
+def _find_system_chrome() -> str | None:
     for name in ('chromium', 'google-chrome', 'chrome', 'msedge'):
         p = shutil.which(name)
         if p: return p
@@ -38,7 +39,7 @@ def _find_system_chrome():
     return None
 
 
-def _find_playwright_chromium():
+def _find_playwright_chromium() -> str | None:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -60,26 +61,26 @@ def find_chrome() -> str | None:
         raise RuntimeError('CHROMIUM_NOT_INSTALLED')
     return browser
 
-def create_project_in_browser(page, name='Browser E2E project'):
+def create_project_in_browser(page: Any, name: str = 'Browser E2E project') -> None:
     page.locator('#studio-primary-nav a[href="#projects-overview"]').click()
     page.locator('#projects-overview-name').fill(name)
     page.locator('#projects-overview-create button[type="submit"]').click()
     page.locator('#editor-panel').wait_for(state='visible')
 
-def open_model_workflow_in_browser(page):
+def open_model_workflow_in_browser(page: Any) -> None:
     if not page.locator('#editor-panel').is_visible():
         create_project_in_browser(page)
     page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
     page.locator('#pipeline-wizard').wait_for(state='visible')
 
-def show_sources_in_browser(page):
+def show_sources_in_browser(page: Any) -> None:
     """Open the source drawer through its visible control, preserving selection."""
     toggle = page.locator('#workspace-sources-toggle')
     if toggle.get_attribute('aria-expanded') != 'true':
         toggle.click()
 
 
-def prepare_model_in_browser(page):
+def prepare_model_in_browser(page: Any) -> None:
     """Explicitly confirm the selected scale, then stop before reconstruction."""
     prepare = page.locator('#wizard-prepare-btn')
     if prepare.is_visible():
@@ -87,13 +88,13 @@ def prepare_model_in_browser(page):
     page.locator('#wizard-build-intro').wait_for(state='visible')
 
 
-def build_model_in_browser(page):
+def build_model_in_browser(page: Any) -> None:
     """Exercise the separate Prepare and Build decisions in the guided flow."""
     prepare_model_in_browser(page)
     page.locator('#wizard-run-btn').click()
 
 
-def reveal_studio_control(page, selector):
+def reveal_studio_control(page: Any, selector: str) -> Any:
     """Navigate and disclose an existing control without bypassing readiness.
 
     Domain regression tests can use this when exercising specialized operations.
@@ -139,7 +140,7 @@ def reveal_studio_control(page, selector):
     return target
 
 
-def select_saved_project_in_browser(page, project_id):
+def select_saved_project_in_browser(page: Any, project_id: str) -> None:
     selector=page.locator('#wizard-project-select')
     page.locator(f'#wizard-project-select option[value="{project_id}"]').wait_for(state='attached')
     project_name=page.locator(f'#wizard-project-select option[value="{project_id}"]').inner_text()
@@ -194,13 +195,13 @@ def select_saved_scan_in_browser(page: Any, asset_id: str) -> None:
     page.locator('#wizard-step-2').wait_for(state='visible')
 
 
-def upload_files_in_browser(page, files):
+def upload_files_in_browser(page: Any, files: Any) -> None:
     with page.expect_file_chooser() as chooser:
         page.locator('#wizard-dropzone').click()
     chooser.value.set_files(files)
 
 
-def wait_for_photo_annotation_image(page):
+def wait_for_photo_annotation_image(page: Any) -> None:
     """A canvas element exists before its asynchronous reference image is drawn."""
     page.wait_for_function("""() => {
         const canvas = document.querySelector('#photo-annotation-canvas');
@@ -208,13 +209,13 @@ def wait_for_photo_annotation_image(page):
     }""")
 
 @pytest.fixture
-def fixture_client(tmp_path):
+def fixture_client(tmp_path: Path) -> Iterator[tuple[Any, Path]]:
     app=create_app(tmp_path/'workspace',token='T'*48)
     with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'T'*48}) as c:
         yield c,tmp_path/'workspace'
 
 
-def project_and_import(client):
+def project_and_import(client: Any) -> tuple[str, str]:
     p=client.post('/api/v1/projects',json={'name':'Synthetic benchmark'});assert p.status_code==201,p.text
     project_id=p.json()['id']
     upload=client.post(f'/api/v1/projects/{project_id}/upload?expected_revision=0&filename=fixture.ply',
@@ -223,14 +224,26 @@ def project_and_import(client):
     return project_id,upload.json()['asset_id']
 
 
-def wait_for_browser_condition(page, expression, *, arg=None, timeout=30_000):
+def wait_for_browser_condition(
+    page: Any, expression: str, *, arg: Any = None, timeout: int = 30_000
+) -> None:
     """Poll a small set of DOM assertions through Playwright locators without eval."""
     timeout_s = timeout / 1000.0 if timeout > 500 else float(timeout)
     deadline = time.monotonic() + timeout_s
     expression = expression.strip()
 
-    def matches(source):
+    def matches(source: str) -> bool:
         source = source.strip()
+
+        def capture(pattern: str, group: int = 1) -> str:
+            match = re.search(pattern, source)
+            if match is None:
+                raise AssertionError(f"Unsupported browser condition: {source}")
+            value = match.group(group)
+            if value is None:
+                raise AssertionError(f"Missing capture in browser condition: {source}")
+            return value
+
         if source.startswith("!") and not source.startswith("!="):
             return not matches(source[1:].strip())
         alternatives = source.split(" || ")
@@ -250,63 +263,67 @@ def wait_for_browser_condition(page, expression, *, arg=None, timeout=30_000):
         locator = page.locator(selector)
 
         if "!document.querySelector" in source or "! document.querySelector" in source:
-            return locator.count() == 0
+            return bool(locator.count() == 0)
         if "===null" in source or "=== null" in source:
-            return locator.count() == 0
+            return bool(locator.count() == 0)
         if "!==null" in source or "!== null" in source:
-            return locator.count() > 0
+            return bool(locator.count() > 0)
         if ".style.display" in source and "!==" in source and "'none'" in source:
-            return locator.is_visible()
+            return bool(locator.is_visible())
         if ".hidden===false" in source or ".hidden === false" in source:
-            return locator.is_visible()
+            return bool(locator.is_visible())
         if ".hidden===true" in source or ".hidden === true" in source:
-            return not locator.is_visible()
+            return not bool(locator.is_visible())
         if "!!document.querySelector" in source:
-            return locator.count() > 0
+            return bool(locator.count() > 0)
         if ".naturalWidth" in source:
-            expected = int(re.search(r"(?:===|>=|>)\s*(\d+)", source).group(1))
+            expected_width = int(capture(r"(?:===|>=|>)\s*(\d+)", group=1))
             try:
-                return locator.evaluate("el => el.naturalWidth") == expected
+                return bool(locator.evaluate("el => el.naturalWidth") == expected_width)
             except Exception:
                 return False
         if ".width > 0" in source:
             try:
-                return locator.evaluate("el => el.width > 0")
+                return bool(locator.evaluate("el => el.width > 0"))
             except Exception:
                 return False
         if ".alt.includes(" in source:
-            expected = re.search(r"\.alt\.includes\(['\"]([^'\"]+)['\"]\)", source).group(1)
-            return expected in (locator.get_attribute("alt") or "")
+            expected = capture(r"\.alt\.includes\(['\"]([^'\"]+)['\"]\)")
+            return bool(expected in (locator.get_attribute("alt") or ""))
         if ".textContent.includes(" in source:
             expected_match = re.search(r"\.textContent\.includes\(['\"]([^'\"]+)['\"]\)", source)
-            expected = expected_match.group(1) if expected_match else arg
-            return expected in (locator.text_content() or "")
+            expected_text = expected_match.group(1) if expected_match else arg
+            if not isinstance(expected_text, str):
+                raise AssertionError(f"Missing text in browser condition: {source}")
+            return bool(expected_text in (locator.text_content() or ""))
         if ".textContent.endsWith(" in source:
-            expected = re.search(r"\.textContent\.endsWith\(([^)]+)\)", source).group(1).strip("'\" ")
-            return (locator.text_content() or "").endswith(expected)
+            expected_suffix = capture(r"\.textContent\.endsWith\(([^)]+)\)").strip("'\" ")
+            return bool((locator.text_content() or "").endswith(expected_suffix))
         if ".children.length" in source:
             count = locator.locator("> *").count()
-            expected = int(re.search(r"(?:===|>=|>)\s*(\d+)", source).group(1))
-            operator = re.search(r"(===|>=|>)\s*\d+", source).group(1)
+            expected_children = int(capture(r"(?:===|>=|>)\s*(\d+)", group=1))
+            operator = capture(r"(===|>=|>)\s*\d+")
             if operator == ">=":
-                return count >= expected
+                return bool(count >= expected_children)
             if operator == ">":
-                return count > expected
-            return count == expected
+                return bool(count > expected_children)
+            return bool(count == expected_children)
         if ".options.length" in source or all_matches:
             if ".options.length" in source:
                 count = locator.locator("option").count()
             else:
                 count = locator.count()
-            expected = arg if "arguments[0]" in source else int(re.search(r"(?:===|>=|>)\s*(\d+)", source).group(1))
             if "arguments[0]" in source:
-                return count > expected
-            operator = re.search(r"(===|>=|>)\s*\d+", source).group(1)
+                if not isinstance(arg, int):
+                    raise AssertionError(f"Expected integer argument in browser condition: {source}")
+                return bool(count > arg)
+            expected_options = int(capture(r"(?:===|>=|>)\s*(\d+)", group=1))
+            operator = capture(r"(===|>=|>)\s*\d+")
             if operator == ">=":
-                return count >= expected
+                return bool(count >= expected_options)
             if operator == ">":
-                return count > expected
-            return count == expected
+                return bool(count > expected_options)
+            return bool(count == expected_options)
         raise AssertionError(f"Unsupported browser condition: {source}")
 
     while True:
