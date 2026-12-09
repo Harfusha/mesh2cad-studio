@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
+from importlib import import_module
 import json
 import statistics
 import time
-from collections.abc import Callable
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, cast
 
 import numpy as np
 
 from scan2cad_recovery import multiscan_workflow
 from scan2cad_recovery.rust_geometry import voxel_downsample_rust
-from scripts.screen_voxel_world_grid_boundaries import torch_world_grid
+
+_grid_module = import_module(
+    "scripts.screen_voxel_world_grid_boundaries"
+    if __package__
+    else "screen_voxel_world_grid_boundaries"
+)
+torch_world_grid = cast(
+    Callable[[np.ndarray, float], np.ndarray], _grid_module.torch_world_grid
+)
 
 VoxelDownsample: TypeAlias = Callable[[np.ndarray, float], np.ndarray | None]
 
