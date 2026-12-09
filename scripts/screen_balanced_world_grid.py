@@ -13,7 +13,7 @@ import numpy as np
 
 from scan2cad_recovery import multiscan_workflow
 from scan2cad_recovery.rust_geometry import voxel_downsample_rust
-from screen_voxel_world_grid_boundaries import torch_world_grid
+from scripts.screen_voxel_world_grid_boundaries import torch_world_grid
 
 VoxelDownsample: TypeAlias = Callable[[np.ndarray, float], np.ndarray | None]
 
