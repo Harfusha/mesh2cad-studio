@@ -61,6 +61,9 @@ jobs:
       - name: Check strict PCVR guidance test types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict tests/test_pcvr_guided_presentation.py tests/test_pcvr_static_contracts.py tests/test_quest_workspace.py tests/test_quest_adaptive_supplement.py tests/test_quest_calibration.py tests/test_quest_capture_region.py tests/test_quest_fusion.py tests/test_quest_capture.py tests/test_quest_symmetry.py tests/test_quest_dense_preview.py tests/test_quest_observations.py tests/test_quest_pack_numbers.py tests/test_quest_in_hand.py tests/test_quest_object_tracking.py tests/test_quest_geometry.py tests/test_quest_live.py
+      - name: Check strict Quest source types
+        if: matrix.suite == 'non-browser'
+        run: uv run --locked mypy --strict scan2cad_recovery/quest_adaptive_supplement.py scan2cad_recovery/quest_calibration.py scan2cad_recovery/quest_capture.py scan2cad_recovery/quest_capture_api.py scan2cad_recovery/quest_capture_region.py scan2cad_recovery/quest_dense_preview.py scan2cad_recovery/quest_fusion.py scan2cad_recovery/quest_live.py scan2cad_recovery/quest_marker_tracking.py scan2cad_recovery/quest_object_tracking.py scan2cad_recovery/quest_observations.py scan2cad_recovery/quest_stereo_preview.py scan2cad_recovery/quest_supplement_asset.py scan2cad_recovery/quest_symmetry.py scan2cad_recovery/quest_workspace_api.py
       - name: Check strict Rust benchmark reporting types
         if: matrix.suite == 'non-browser'
         run: uv run --locked mypy --strict --explicit-package-bases scripts/benchmark_sensor_ray_rust_screen.py scripts/benchmark_step_surface_rust_screen.py scripts/benchmark_step_surface_tree_cache.py tests/test_benchmark_sensor_ray_rust_screen.py tests/test_benchmark_step_surface_fallback.py tests/test_benchmark_step_surface_tree_cache.py
