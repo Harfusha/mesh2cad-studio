@@ -4,9 +4,12 @@ import hashlib
 import io
 import json
 import zipfile
+from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
+from fastapi.testclient import TestClient
 
 from conftest import PLY
 from scan2cad_recovery.quest_capture import (
@@ -72,7 +75,7 @@ def _bundle(manifest, files, *, extra=None):
     return bio.getvalue()
 
 
-def _project(fixture_client):
+def _project(fixture_client: tuple[TestClient, Path]) -> tuple[TestClient, str, str]:
     client, _ = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Quest test"}).json()
     pid = project["id"]

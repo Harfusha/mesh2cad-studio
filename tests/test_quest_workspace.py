@@ -7,8 +7,12 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from test_quest_capture import _project
 from scan2cad_recovery.quest_workspace_api import pack_vr_preview
@@ -17,7 +21,7 @@ from scan2cad_recovery.store import Store, utc
 pytestmark = pytest.mark.integration
 
 
-def test_unity_preview_packs_real_surface_triangles_without_interpolating():
+def test_unity_preview_packs_real_surface_triangles_without_interpolating() -> None:
     input_preview = {
         "status": "PREVIEW_ONLY",
         "units": "mm",
@@ -41,7 +45,7 @@ def test_unity_preview_packs_real_surface_triangles_without_interpolating():
     assert packed["geometry_changed"] is False
 
 
-def test_vr_source_units_not_labeled_as_mm():
+def test_vr_source_units_not_labeled_as_mm() -> None:
     preview = {"status": "PREVIEW_ONLY", "units": "source_units",
                "frame_id": "SCAN_RAW", "display_points": [[0., 1., 2.]]}
     response = pack_vr_preview(preview, model_type="SOURCE_SCAN", model_id="scan")
@@ -49,12 +53,16 @@ def test_vr_source_units_not_labeled_as_mm():
     assert "NO_PHYSICAL_SCALE_INSPECTION_ONLY" in response["warnings"]
 
 
-def test_vr_binding_order_and_dict_subclass():
-    class Binding(dict):
-        def __getitem__(self, key):
+def test_vr_binding_order_and_dict_subclass() -> None:
+    class Binding(dict[str, str]):
+        def __getitem__(self, key: str) -> str:
             return super().__getitem__(key).upper()
 
-    plain = {"feature_id": "hole", "parameter_key": "radius", "surface_type": "cylinder"}
+    plain: dict[str, str] = {
+        "feature_id": "hole",
+        "parameter_key": "radius",
+        "surface_type": "cylinder",
+    }
     preview = {
         "status": "PREVIEW_ONLY", "units": "mm",
         "display_vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
@@ -69,7 +77,7 @@ def test_vr_binding_order_and_dict_subclass():
 
 
 @pytest.mark.parametrize("binding", [{}, {"feature_id": "hole", "parameter_key": "", "surface_type": "face"}, 42])
-def test_vr_binding_rejects_bad_label_before_index_error(binding):
+def test_vr_binding_rejects_bad_label_before_index_error(binding: Any) -> None:
     preview = {
         "status": "PREVIEW_ONLY", "units": "mm",
         "display_vertices": [[0, 0, 0]], "display_faces": [[0, 1, 2]],
@@ -86,12 +94,14 @@ def test_vr_binding_rejects_bad_label_before_index_error(binding):
     {"status": "PREVIEW_ONLY", "units": "mm", "display_points": [[1, 0]]},
     {"status": "PREVIEW_ONLY", "units": "mm", "display_points": [[0, 1, 2]] * 500001},
 ])
-def test_untrusted_vr_preview_rejects_invalid_geometry(preview):
+def test_untrusted_vr_preview_rejects_invalid_geometry(preview: Any) -> None:
     with pytest.raises(ValueError):
         pack_vr_preview(preview, model_type="SOURCE_SCAN", model_id="bad")
 
 
-def test_vr_catalog_returns_current_sources_workflows_and_revision(fixture_client):
+def test_vr_catalog_returns_current_sources_workflows_and_revision(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     response = client.get(f"/api/v1/projects/{pid}/quest/workspace/catalog")
     assert response.status_code == 200, response.text
@@ -121,11 +131,13 @@ def test_vr_catalog_returns_current_sources_workflows_and_revision(fixture_clien
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
 
-def test_vr_catalog_marks_adaptive_workflows_including_mode_selected_types(fixture_client):
+def test_vr_catalog_marks_adaptive_workflows_including_mode_selected_types(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, data_dir = fixture_client
     pid = client.post("/api/v1/projects", json={"name": "Adaptive controls"}).json()["id"]
     now = utc()
-    rows = (
+    rows: tuple[tuple[str, str, dict[str, Any]], ...] = (
         ("wf-adaptive-type", "ADAPTIVE_RECONSTRUCTION", {"mode": "ADAPTIVE_RECONSTRUCTION"}),
         ("wf-adaptive-mode", "DESIGN_AROUND", {"mode": "ADAPTIVE_RECONSTRUCTION"}),
         ("wf-ordinary", "REVERSE_ENGINEERING", {"parameters": {}}),
@@ -148,7 +160,9 @@ def test_vr_catalog_marks_adaptive_workflows_including_mode_selected_types(fixtu
     }
 
 
-def test_vr_symmetry_reviews_and_persists_each_axis_without_moving_source(fixture_client):
+def test_vr_symmetry_reviews_and_persists_each_axis_without_moving_source(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     model = f"/api/v1/projects/{pid}/quest/workspace/models/source/{aid}"
     preview = client.get(model + "?max_points=500").json()
@@ -177,7 +191,9 @@ def test_vr_symmetry_reviews_and_persists_each_axis_without_moving_source(fixtur
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
 
-def test_vr_source_preview_after_calibration_stays_read_only(fixture_client):
+def test_vr_source_preview_after_calibration_stays_read_only(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     calibrated = client.post(
         f"/api/v1/projects/{pid}/calibrate",
@@ -194,7 +210,9 @@ def test_vr_source_preview_after_calibration_stays_read_only(fixture_client):
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
 
 
-def test_vr_workspace_rejects_bad_models_and_host_origin(fixture_client):
+def test_vr_workspace_rejects_bad_models_and_host_origin(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     assert client.get(
         f"/api/v1/projects/{pid}/quest/workspace/models/source/../../bad"
@@ -211,7 +229,9 @@ def test_vr_workspace_rejects_bad_models_and_host_origin(fixture_client):
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
 
-def test_vr_project_picker_is_bounded_authenticated_and_updates(fixture_client):
+def test_vr_project_picker_is_bounded_authenticated_and_updates(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     project_two = client.post("/api/v1/projects", json={"name": "Second VR project"})
     assert project_two.status_code == 201, project_two.text
@@ -245,7 +265,9 @@ def test_vr_project_picker_is_bounded_authenticated_and_updates(fixture_client):
     assert unauthenticated.status_code in (401, 403)
 
 
-def test_vr_workspace_mesh_preview_exposes_actual_stl_triangles_only(fixture_client):
+def test_vr_workspace_mesh_preview_exposes_actual_stl_triangles_only(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     import trimesh
     client, _ = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Triangle preview"})
@@ -282,7 +304,9 @@ def test_vr_workspace_mesh_preview_exposes_actual_stl_triangles_only(fixture_cli
     assert "display_faces" not in browser_preview.json()
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
-def test_vr_project_picker_can_reach_projects_beyond_first_batch(fixture_client):
+def test_vr_project_picker_can_reach_projects_beyond_first_batch(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, _ = fixture_client
     expected = []
     for index in range(128):
