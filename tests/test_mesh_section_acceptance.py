@@ -8,7 +8,9 @@ from scan2cad_recovery.mesh_sections import validate_automatic_mesh_sections
 pytestmark = pytest.mark.integration
 
 
-def test_reconstruction_preserves_a_through_hole_in_emitted_stl(tmp_path):
+def test_reconstruction_preserves_a_through_hole_in_emitted_stl(
+    tmp_path: Path,
+) -> None:
     trimesh = pytest.importorskip("trimesh")
     pytest.importorskip("cadquery")
     from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan

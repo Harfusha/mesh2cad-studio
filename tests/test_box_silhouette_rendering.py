@@ -13,7 +13,7 @@ from scan2cad_recovery.adaptive.photogrammetry import CameraParameters
 pytestmark = pytest.mark.unit
 
 
-def test_vectorized_box_corners_and_cached_camera_rotation_keep_exact_mask():
+def test_vectorized_box_corners_and_cached_camera_rotation_keep_exact_mask() -> None:
     center = np.array([0.25, -0.5, 1.0], dtype=np.float64)
     dims = np.array([16.0, 10.0, 6.0], dtype=np.float64)
     rotation = cv2.Rodrigues(np.array([0.1, -0.2, 0.05]))[0]

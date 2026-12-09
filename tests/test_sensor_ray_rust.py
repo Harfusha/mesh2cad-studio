@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from typing import Any
+from typing import TypeAlias
 from unittest.mock import patch
 
 from scan2cad_recovery.adaptive.evidence_map import (
@@ -14,6 +16,13 @@ from scan2cad_recovery.rust_geometry import sensor_ray_voxels_rust
 from scan2cad_recovery.rust_geometry import sensor_ray_voxels_cuda
 
 pytestmark = pytest.mark.unit
+
+VoxelSnapshot: TypeAlias = tuple[
+    tuple[tuple[int, int, int], int, int, tuple[str, ...], tuple[str, ...]], ...
+]
+EvidenceSnapshot: TypeAlias = tuple[
+    VoxelSnapshot, tuple[dict[str, Any], ...]
+]
 
 
 def test_sensor_ray_rust_matches_python_voxel_order() -> None:
@@ -115,7 +124,7 @@ def test_sensor_ray_rust_preserves_evidence_map_conflicts() -> None:
     rust_map = make_map()
     rust_map._carve_sensor_rays(origin, points, "obs", "cal")
 
-    def snapshot(evidence: EvidenceMap) -> tuple:
+    def snapshot(evidence: EvidenceMap) -> EvidenceSnapshot:
         voxels = tuple(
             sorted(
                 (

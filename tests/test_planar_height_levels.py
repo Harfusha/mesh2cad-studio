@@ -5,7 +5,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_stepped_prism_keeps_each_observed_height_level():
+def test_stepped_prism_keeps_each_observed_height_level() -> None:
     profile_xz = np.asarray([
         [0.0, 0.0],
         [8.0, 0.0],

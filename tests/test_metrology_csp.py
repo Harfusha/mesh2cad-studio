@@ -5,7 +5,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_generated_metrology_report_uses_external_csp_compatible_styles():
+def test_generated_metrology_report_uses_external_csp_compatible_styles() -> None:
     html = generate_html_certificate(
         part_id="<script>alert(1)</script>",
         family="PLATE",

@@ -36,7 +36,9 @@ SAMPLE_CAD_IR = {
 }
 
 
-def test_mcp_rest_cli_deterministic_step_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_mcp_rest_cli_deterministic_step_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Run identical CAD IR across REST, MCP, and CLI; verify bit-for-bit identical STEP bytes and SHA256."""
     token = "T" * 48
     ws_dir = tmp_path / "workspace"

@@ -15,7 +15,7 @@ from scan2cad_recovery.adaptive.contracts import (
 pytestmark = pytest.mark.unit
 
 
-def test_completion_preserves_high_offset_measured_points_and_inference():
+def test_completion_preserves_high_offset_measured_points_and_inference() -> None:
     axis = np.linspace(-15.0, 15.0, 9)
     measured = np.asarray(
         [
