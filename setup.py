@@ -1,5 +1,9 @@
 import atexit
+import hashlib
+import json
+import os
 import platform
+import shutil
 import struct
 from pathlib import Path
 import subprocess
@@ -15,20 +19,28 @@ class BuildMetadata(build_py):
     def run(self):
         root = Path(__file__).resolve().parent
         metadata = root / "scan2cad-build-metadata.json"
+        geometry_path = os.environ.get("SCAN2CAD_BUILD_GEOMETRY_DLL")
+        geometry = Path(geometry_path).resolve(strict=True) if geometry_path else None
         if not metadata.exists():
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(root / "scripts" / "generate_build_metadata.py"),
-                    "--root",
-                    str(root),
-                    "--output",
-                    str(metadata),
-                ],
-                check=True,
-            )
+            command = [
+                sys.executable,
+                str(root / "scripts" / "generate_build_metadata.py"),
+                "--root",
+                str(root),
+                "--output",
+                str(metadata),
+            ]
+            if geometry is not None:
+                command.extend(["--geometry-runtime", str(geometry)])
+            subprocess.run(command, check=True)
             atexit.register(metadata.unlink, missing_ok=True)
         super().run()
+        if geometry is not None:
+            staged = Path(self.build_lib) / "scan2cad_recovery" / "scan2cad_geometry_core.dll"
+            shutil.copyfile(geometry, staged)
+            expected_hash = json.loads(metadata.read_text(encoding="utf-8"))["geometry_core_sha256"]
+            if not staged.stat().st_size or hashlib.sha256(staged.read_bytes()).hexdigest() != expected_hash:
+                raise RuntimeError("Wheel geometry DLL does not match the build metadata")
 
 
 class WindowsWheel(bdist_wheel):

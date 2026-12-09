@@ -221,6 +221,11 @@ are separate evidence. Building the Rust crate alone does not prove that Python
 loaded its DLL or that a particular operation used the native backend.
 The Windows Python CI job runs `cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml` and stages the resulting DLL at `scan2cad_recovery/scan2cad_geometry_core.dll` before application smoke, adapter tests, and package build. This is the same package path that the runtime loads. A normal Python dependency sync uses the checked-in library and does not compile Rust.
 
+The Windows release script supplies the Cargo output through
+`SCAN2CAD_BUILD_GEOMETRY_DLL`. The wheel stages it in its temporary build tree
+and PyInstaller reads it from the Cargo target. Both verify its SHA-256 against
+the release metadata before packaging.
+
 ## PCVR validation
 
 Use the dependency pins and commands in the dedicated PCVR workflow for its

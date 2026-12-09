@@ -40,6 +40,7 @@ $env:CARGO_TARGET_DIR = if ($env:CARGO_TARGET_DIR) {
 $cargoTargetRoot = $env:CARGO_TARGET_DIR
 . (Join-Path $PSScriptRoot "release_artifact_integrity.ps1")
 $previousBuildMetadataPath = $env:SCAN2CAD_BUILD_METADATA_PATH
+$previousBuildGeometryDll = $env:SCAN2CAD_BUILD_GEOMETRY_DLL
 if (-not $PythonExe) {
     $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
     if (-not $pyLauncher) { throw "Python 3.11 is required; pass -PythonExe or add the py launcher to PATH." }
@@ -85,7 +86,6 @@ if ($targetTriple -ne "x86_64-pc-windows-msvc") { throw "Expected Windows x64 MS
 $geometryManifest = Join-Path $repoRoot "crates/scan2cad-geometry-core/Cargo.toml"
 $geometryTargetRoot = $env:CARGO_TARGET_DIR
 $geometryDll = Join-Path $geometryTargetRoot "release/scan2cad_geometry_core.dll"
-$geometryRuntime = Join-Path $repoRoot "scan2cad_recovery/scan2cad_geometry_core.dll"
 Write-Host "Building native geometry kernel from source..."
 & cargo build --locked --release --manifest-path $geometryManifest
 if ($LASTEXITCODE -ne 0) { throw "Rust geometry kernel build failed." }
@@ -120,15 +120,10 @@ try {
         throw "Build metadata does not bind the freshly built geometry DLL."
     }
     if (Test-Path -LiteralPath $rootBuildMetadataPath) { throw "Refusing to overwrite existing build metadata: $rootBuildMetadataPath" }
-    Copy-Item -LiteralPath $geometryDll -Destination $geometryRuntime -Force -ErrorAction Stop
-    $geometryRuntimeItem = Get-Item -LiteralPath $geometryRuntime
-    $geometryRuntimeHash = (Get-FileHash -LiteralPath $geometryRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($geometryRuntimeItem.Length -le 0 -or $geometryRuntimeHash -ne $geometrySourceHash) {
-        throw "Packaged geometry DLL does not match the build metadata."
-    }
     Copy-Item -LiteralPath $buildMetadataPath -Destination $rootBuildMetadataPath
     $createdRootBuildMetadata = $true
     $env:SCAN2CAD_BUILD_METADATA_PATH = $buildMetadataPath
+    $env:SCAN2CAD_BUILD_GEOMETRY_DLL = $geometryDll
     & $buildPython -m build --no-isolation --wheel --outdir $outputPath
     if ($LASTEXITCODE -ne 0) { throw "Python wheel build failed." }
     $specPath = Join-Path $repoRoot "packaging/scan2cad-server.spec"
@@ -178,6 +173,8 @@ try {
     else { $env:CARGO_TARGET_DIR = $previousCargoTargetDir }
     if ($null -eq $previousBuildMetadataPath) { Remove-Item Env:SCAN2CAD_BUILD_METADATA_PATH -ErrorAction SilentlyContinue }
     else { $env:SCAN2CAD_BUILD_METADATA_PATH = $previousBuildMetadataPath }
+    if ($null -eq $previousBuildGeometryDll) { Remove-Item Env:SCAN2CAD_BUILD_GEOMETRY_DLL -ErrorAction SilentlyContinue }
+    else { $env:SCAN2CAD_BUILD_GEOMETRY_DLL = $previousBuildGeometryDll }
     Pop-Location
     if ($null -eq $previousProjectEnvironment) {
         Remove-Item Env:UV_PROJECT_ENVIRONMENT -ErrorAction SilentlyContinue

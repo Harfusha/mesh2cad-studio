@@ -1,6 +1,8 @@
 # ruff: noqa: F821
 # PyInstaller injects SPECPATH, Analysis, PYZ, and EXE into spec globals.
 # -*- mode: python ; coding: utf-8 -*-
+import hashlib
+import json
 import os
 import sys
 
@@ -10,9 +12,18 @@ datas = [(web_dir, 'web')]
 build_metadata = os.environ.get('SCAN2CAD_BUILD_METADATA_PATH')
 if build_metadata and os.path.isfile(build_metadata):
     datas.append((build_metadata, '.'))
-geometry_core = os.path.join(repo_root, 'scan2cad_recovery', 'scan2cad_geometry_core.dll')
+geometry_override = os.environ.get('SCAN2CAD_BUILD_GEOMETRY_DLL')
+geometry_core = geometry_override or os.path.join(repo_root, 'scan2cad_recovery', 'scan2cad_geometry_core.dll')
 if not os.path.isfile(geometry_core):
     raise RuntimeError(f'Missing native geometry library: {geometry_core}')
+if geometry_override:
+    if os.path.basename(geometry_core) != 'scan2cad_geometry_core.dll' or not build_metadata:
+        raise RuntimeError('The geometry build override requires the runtime DLL name and build metadata')
+    with open(build_metadata, encoding='utf-8') as metadata_file:
+        expected_hash = json.load(metadata_file)['geometry_core_sha256']
+    with open(geometry_core, 'rb') as geometry_file:
+        if not os.path.getsize(geometry_core) or hashlib.file_digest(geometry_file, 'sha256').hexdigest() != expected_hash:
+            raise RuntimeError('Frozen geometry DLL does not match the build metadata')
 if sys.platform == 'win32':
     import winpty
 

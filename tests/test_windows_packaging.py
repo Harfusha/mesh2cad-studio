@@ -104,7 +104,8 @@ def test_tauri_configuration():
     assert "pathex=[repo_root]" in spec
     assert "web_dir = os.path.join(repo_root, 'web')" in spec
     assert "datas = [(web_dir, 'web')]" in spec
-    assert "geometry_core = os.path.join(repo_root, 'scan2cad_recovery', 'scan2cad_geometry_core.dll')" in spec
+    assert "os.environ.get('SCAN2CAD_BUILD_GEOMETRY_DLL')" in spec
+    assert "Frozen geometry DLL does not match the build metadata" in spec
     assert "scan2cad_geometry_core.dll" in spec
     assert '"packaging/scan2cad-server.spec"' in build_script
 
