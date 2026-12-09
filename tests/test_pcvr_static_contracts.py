@@ -722,6 +722,37 @@ def test_quest_undo_manager_and_feature_lines_contracts() -> None:
     assert "ClearLines" in lines
 
 
+def test_studio_stage_vocabulary_matches_api_desktop_and_pcvr() -> None:
+    api = (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
+    desktop = (ROOT / "web" / "app" / "studio-stage-sync.mts").read_text(encoding="utf-8")
+    orchestrator = _cs_source("QuestStudioOrchestrator.cs")
+    expected = [("Scan", "scan"), ("Clean", "clean"), ("Cad", "cad"), ("InspectExport", "inspect_export")]
+
+    api_match = re.search(r"valid_stages\s*=\s*\(([^)]*)\)", api)
+    desktop_match = re.search(r"const stages\s*=\s*\[([^\]]*)\]\s*as const", desktop)
+    enum_match = re.search(r"public enum StudioStage\s*\{([^}]*)\}", orchestrator)
+    stage_map_match = re.search(r"string stageName = stage switch\s*\{([^}]*)\}", orchestrator)
+    assert api_match is not None
+    assert desktop_match is not None
+    assert enum_match is not None
+    assert stage_map_match is not None
+
+    api_stages = re.findall(r'"([^"\n]+)"', api_match.group(1))
+    desktop_stages = re.findall(r'"([^"\n]+)"', desktop_match.group(1))
+    pcvr_indices = [
+        (name, int(index))
+        for name, index in re.findall(r"^\s*(\w+)\s*=\s*(\d+)", enum_match.group(1), re.MULTILINE)
+    ]
+    pcvr_stages = re.findall(
+        r'StudioStage\.(\w+)\s*=>\s*"([^"\n]+)"', stage_map_match.group(1)
+    )
+    expected_names = [name for _, name in expected]
+    assert api_stages == expected_names
+    assert desktop_stages == expected_names
+    assert pcvr_indices == [(name, index) for index, (name, _) in enumerate(expected)]
+    assert pcvr_stages == expected
+
+
 def test_quest_studio_orchestrator_and_stepper_ribbon_contracts() -> None:
     orch = _cs_source("QuestStudioOrchestrator.cs")
     assert "class QuestStudioOrchestrator" in orch
