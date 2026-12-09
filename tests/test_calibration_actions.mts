@@ -33,9 +33,9 @@ function fixture() {
     invalidateSymmetry: id => { invalidatedAsset = id; },
     refreshControls: () => { controlsUpdated++; },
     refreshReferencePhotos: async () => { referencesRefreshed++; },
-    api: async <T,>(path: string, method?: 'GET' | 'POST', body?: unknown): Promise<T> => {
+    api: async (path, method, body) => {
       calls.push([path, method, body]);
-      const response = responses.shift() as T;
+      const response = responses.shift();
       if (projectId === 'switch-on-response') {
         projectId = 'project-2';
         assetId = 'scan-2';
@@ -91,7 +91,9 @@ test('multi-reference calibration validates rows and sends parsed uncertainty va
   state.values.set('calibration-references', 'a,10,25,0.1\nb,20,50,0.2');
   await assert.rejects(state.actions.calibrateMultiple(), /between.3.and.12/);
   state.values.set('calibration-references', 'a,10,25,0.1\nb,20,50,0.2\nc,30,75,0.3');
-  state.responses.push({ revision: 5, scale_mm_per_source_unit: 2.5 });
+  state.responses.push({
+    status: 'USER_CONFIRMED', method: 'WEIGHTED_MULTI_DISTANCE_V1', revision: 5, scale_mm_per_source_unit: 2.5,
+  });
   await state.actions.calibrateMultiple();
   assert.deepEqual(state.calls[0], ['/projects/project-1/calibrate/references', 'POST', {
     expected_revision: 4, asset_id: 'scan-1', reference_id: 'caliper 1', user_confirmed: true,
@@ -135,10 +137,29 @@ test('rejects a malformed calibration revision before changing selected state', 
 
 test('rejects a malformed multi-reference scale response before changing selected state', async () => {
   const state = fixture();
-  state.responses.push({ revision: 5, scale_mm_per_source_unit: Number.NaN });
+  state.responses.push({
+    status: 'USER_CONFIRMED', method: 'WEIGHTED_MULTI_DISTANCE_V1', revision: 5, scale_mm_per_source_unit: Number.NaN,
+  });
 
   await assert.rejects(state.actions.calibrateMultiple(), /calibration response is invalid/i);
   assert.equal(state.state().revision, 4);
   assert.equal(state.state().calibrated, false);
   assert.equal(state.state().referencesRefreshed, 0);
+});
+
+
+test('multiple references require an explicit confirmation acknowledgment', async () => {
+  const state = fixture();
+  for (const response of [
+    { revision: 5, scale_mm_per_source_unit: 2.5, method: 'WEIGHTED_MULTI_DISTANCE_V1' },
+    { revision: 5, scale_mm_per_source_unit: 2.5, method: 'WEIGHTED_MULTI_DISTANCE_V1', status: 'PENDING' },
+    { revision: 5, scale_mm_per_source_unit: 2.5, method: 'USER_DIRECT_SCALE', status: 'USER_CONFIRMED' },
+  ]) {
+    state.responses.push(response);
+    await assert.rejects(state.actions.calibrateMultiple(), /calibration response is invalid/i);
+    assert.equal(state.state().revision, 4);
+    assert.equal(state.state().calibrated, false);
+    assert.equal(state.confirmed.get('cal-multi-confirm'), true);
+    assert.deepEqual(state.messages, []);
+  }
 });

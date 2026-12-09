@@ -636,24 +636,37 @@ def test_unconfirmed_calibration_and_stale_revision(fixture_client):
     assert c.get(base).json()["revision"] == 2
 
 
-def test_calibration_rejects_non_scan_asset(fixture_client):
+@pytest.mark.parametrize("route", ["calibrate", "calibrate/references"])
+def test_calibration_rejects_non_scan_asset(fixture_client, route: str) -> None:
     c, _ = fixture_client
     pid, aid = project_and_import(c)
     with c.app.state.project_store.transaction() as connection:
         connection.execute("UPDATE assets SET kind='cad_export' WHERE id=?", (aid,))
 
-    response = c.post(
-        f"/api/v1/projects/{pid}/calibrate",
-        json={
-            "expected_revision": 1,
-            "asset_id": aid,
-            "scale_mm_per_source_unit": 1.0,
-            "reference_id": "physical-reference",
-            "user_confirmed": True,
-        },
-    )
-    assert response.status_code == 409
+    request: dict[str, object] = {
+        "expected_revision": 1,
+        "asset_id": aid,
+        "reference_id": "physical-reference",
+        "user_confirmed": True,
+    }
+    if route == "calibrate":
+        request["scale_mm_per_source_unit"] = 1.0
+    else:
+        request["references"] = [
+            {
+                "reference_id": f"measurement-{distance}",
+                "scan_distance": distance,
+                "physical_distance_mm": distance,
+                "sigma_mm": 0.1,
+            }
+            for distance in (10, 20, 30)
+        ]
+    base = f"/api/v1/projects/{pid}"
+    response = c.post(f"{base}/{route}", json=request)
+    assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "CALIBRATION_SOURCE_NOT_SCAN"
+    assert c.get(base).json()["revision"] == 1
+    assert c.get(f"{base}/calibration/{aid}").status_code == 404
 
 
 def test_shared_scale_is_atomic_explicit_and_keeps_source_provenance(fixture_client):

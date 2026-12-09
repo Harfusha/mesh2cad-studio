@@ -1,4 +1,6 @@
 interface CalibrationResult {
+  status: 'USER_CONFIRMED';
+  method: 'WEIGHTED_MULTI_DISTANCE_V1';
   revision: number;
   scale_mm_per_source_unit: number;
   [field: string]: unknown;
@@ -111,10 +113,15 @@ export function createCalibrationActions(dependencies: CalibrationActionsDepende
     }));
     const nextRevision = parseRevision(response?.['revision']);
     const nextScale = response?.['scale_mm_per_source_unit'];
-    if (!response || nextRevision === null || typeof nextScale !== 'number' || !Number.isFinite(nextScale) || nextScale <= 0) {
+    const status = response?.['status'];
+    const method = response?.['method'];
+    if (status !== 'USER_CONFIRMED' || method !== 'WEIGHTED_MULTI_DISTANCE_V1'
+      || nextRevision === null || typeof nextScale !== 'number' || !Number.isFinite(nextScale) || nextScale <= 0) {
       throw invalidCalibrationResponse();
     }
-    const result: CalibrationResult = { ...response, revision: nextRevision, scale_mm_per_source_unit: nextScale };
+    const result: CalibrationResult = {
+      ...response, status, method, revision: nextRevision, scale_mm_per_source_unit: nextScale,
+    };
     if (!isCurrent()) return;
     updateRevision(nextRevision);
     dependencies.invalidateSymmetry(selectedAssetId);

@@ -290,6 +290,13 @@ def create_scan_router(context: ApiContext) -> APIRouter:
             )
         return result
 
+    def require_calibration_scan(
+        connection: sqlite3.Connection, pid: str, asset_id: str
+    ) -> None:
+        asset = store.row(connection, "assets", asset_id, pid)
+        if str(asset["kind"]).lower() not in SCAN_KINDS:
+            raise Conflict("CALIBRATION_SOURCE_NOT_SCAN")
+
     @router.post(
         "/api/v1/projects/{pid}/calibrate", dependencies=[Depends(context.auth)]
     )
@@ -300,9 +307,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
             raise Conflict("APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION")
         with store.transaction() as connection:
             store.check(connection, pid, body.expected_revision)
-            asset = store.row(connection, "assets", body.asset_id, pid)
-            if str(asset["kind"]).lower() not in SCAN_KINDS:
-                raise Conflict("CALIBRATION_SOURCE_NOT_SCAN")
+            require_calibration_scan(connection, pid, body.asset_id)
             existing = connection.execute(
                 "SELECT 1 FROM calibrations WHERE asset_id=?", (body.asset_id,)
             ).fetchone()
@@ -447,7 +452,7 @@ def create_scan_router(context: ApiContext) -> APIRouter:
         report["source_coordinate_unit"] = body.source_coordinate_unit
         with store.transaction() as connection:
             store.check(connection, pid, body.expected_revision)
-            store.row(connection, "assets", body.asset_id, pid)
+            require_calibration_scan(connection, pid, body.asset_id)
             if connection.execute(
                 "SELECT 1 FROM calibrations WHERE asset_id=?", (body.asset_id,)
             ).fetchone():
