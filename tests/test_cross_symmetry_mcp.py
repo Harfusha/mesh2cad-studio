@@ -1,4 +1,6 @@
 import numpy as np
+from pathlib import Path
+from typing import Any
 
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
@@ -8,7 +10,9 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-def test_cross_can_be_adjusted_in_same_project_without_creating_a_candidate(tmp_path, monkeypatch):
+def test_cross_can_be_adjusted_in_same_project_without_creating_a_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, project, _, _, _ = _project_with_scans(tmp_path)
     monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
     monkeypatch.setattr(mcp_server, '_store_instance', None)
@@ -43,7 +47,7 @@ def test_cross_can_be_adjusted_in_same_project_without_creating_a_candidate(tmp_
         assert not c.execute('SELECT 1 FROM artifacts WHERE project_id=? AND kind=?', (project, 'model.step')).fetchone()
 
 
-def test_cross_resume_rejects_calibration_change(tmp_path, monkeypatch):
+def test_cross_resume_rejects_calibration_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, project, _, _, _ = _project_with_scans(tmp_path)
     monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
     monkeypatch.setattr(mcp_server, '_store_instance', None)
@@ -57,7 +61,9 @@ def test_cross_resume_rejects_calibration_change(tmp_path, monkeypatch):
     assert result['reason'] == 'CALIBRATION_CHANGED'
 
 
-def test_cross_proposal_exposes_partial_evidence_without_creating_cad(tmp_path, monkeypatch):
+def test_cross_proposal_exposes_partial_evidence_without_creating_cad(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _, project, _, _, _ = _project_with_scans(tmp_path)
     monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
     monkeypatch.setattr(mcp_server, '_store_instance', None)
@@ -74,24 +80,31 @@ def test_cross_proposal_exposes_partial_evidence_without_creating_cad(tmp_path, 
     assert result['candidate_created'] is False
 
 
-def test_cross_over_real_stdio_mcp(tmp_path):
+def test_cross_over_real_stdio_mcp(tmp_path: Path) -> None:
     import anyio
     import json
     import sys
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
+    from mcp.types import TextContent
     _, project, _, _, _ = _project_with_scans(tmp_path)
     points, rotation = rectangle_cloud(17, (4, -2, .4))
     path = tmp_path / 'rectangle.ply'; write_binary_ply(path, points[:-1])
-    async def run():
+    async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=['-m', 'scan2cad_recovery.mcp_server', '--data-dir', str(tmp_path)])
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as client:
                 await client.initialize()
-                async def call(name, args):
+                async def call(name: str, args: dict[str, Any]) -> dict[str, Any]:
                     result = await client.call_tool(name, args)
                     assert not result.isError
-                    return json.loads(result.content[0].text)
+                    first = result.content[0]
+                    if not isinstance(first, TextContent):
+                        raise AssertionError("Expected a text response from the MCP tool")
+                    payload: object = json.loads(first.text)
+                    if not isinstance(payload, dict):
+                        raise AssertionError("Expected an object response from the MCP tool")
+                    return payload
                 scan = await call('project_add_scan', {'project_id': project, 'input_path': str(path), 'expected_revision': 3})
                 proposal = await call('symmetry_repair_propose', {'project_id': project, 'asset_id': scan['asset_id'],
                     'mode': 'MIRROR_CROSS', 'expected_revision': scan['revision'],
@@ -108,8 +121,10 @@ def test_cross_over_real_stdio_mcp(tmp_path):
     anyio.run(run)
 
 
-def test_cross_http_respects_authentication_and_project_revision(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
+def test_cross_http_respects_authentication_and_project_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient  # type: ignore[import-not-found]
     from scan2cad_recovery.api import create_app
 
     _, project, _, _, _ = _project_with_scans(tmp_path)
