@@ -1028,7 +1028,9 @@ def test_adaptive_resume_rejects_non_adaptive_workflow_without_transition(
     assert saved["payload"] == "{}"
 
 
-def test_mcp_bulk_cancel_includes_interrupted_supported_workflows(tmp_path, monkeypatch):
+def test_mcp_bulk_cancel_includes_interrupted_supported_workflows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import mcp_server
 
     store, project_id = _seed_lifecycle_workflows(tmp_path / "data")
