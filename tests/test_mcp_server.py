@@ -6,7 +6,7 @@ from pathlib import Path
 import json
 import os
 import sys
-from typing import cast
+from typing import Any, Literal, NoReturn, cast
 
 from mcp.types import CallToolResult, TextContent
 import pytest
@@ -203,7 +203,7 @@ def test_scan_to_cad_refusal_revision_conflict_fails_only_claimed_attempt(mcp_en
     _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
 
     class ConflictingEngine:
-        def process_and_reconstruct(self, *_args, **_kwargs):
+        def process_and_reconstruct(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
             with store.transaction() as c:
                 store.bump(c, pid, 1)
             return {"status": "REVIEW_REQUIRED", "reason_code": "TEST_DECLINE"}
@@ -229,7 +229,7 @@ def test_scan_to_cad_engine_exception_fails_and_releases_claim(mcp_env: tuple[st
     _seed_scan_to_cad_resume(store, pid, aid, workflow_id)
 
     class RaisingEngine:
-        def process_and_reconstruct(self, *_args, **_kwargs):
+        def process_and_reconstruct(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
             raise RuntimeError("reconstruction exploded")
 
     monkeypatch.setattr(ms, "_new_smart_gpu_engine", RaisingEngine)
@@ -259,7 +259,7 @@ def test_scan_to_cad_pause_resume_invalidates_inflight_claim(mcp_env: tuple[str,
     calls = 0
 
     class BlockingEngine:
-        def process_and_reconstruct(self, _source, output, **_kwargs):
+        def process_and_reconstruct(self, _source: Path, output: Path, **_kwargs: Any) -> dict[str, Any]:
             nonlocal calls
             calls += 1
             if calls == 1:
@@ -547,7 +547,7 @@ def test_mcp_server_primes_trimesh_on_startup_thread(monkeypatch: pytest.MonkeyP
     importing_threads = []
     original_import = builtins.__import__
 
-    def tracked_import(name, *args, **kwargs):
+    def tracked_import(name: str, *args: Any, **kwargs: Any) -> Any:
         if name == "trimesh":
             importing_threads.append(threading.get_ident())
         return original_import(name, *args, **kwargs)
@@ -574,10 +574,13 @@ def test_scan_to_cad_point_cloud_stops_without_fabricating_solid(tmp_path: Path,
     ms._data_dir = tmp_path / 'scan-to-cad-points'
     ms._store_instance = Store(ms._data_dir)
     path = tmp_path / 'points.ply'
-    trimesh.points.PointCloud(trimesh.creation.icosphere(subdivisions=2).vertices).export(path)
+    point_cloud = cast(Any, trimesh.points.PointCloud)(
+        trimesh.creation.icosphere(subdivisions=2).vertices
+    )
+    point_cloud.export(path)
 
     class PointCloudEngine:
-        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+        def process_and_reconstruct(self, source: Path, output: Path, *, scale_mm: float, enable_design_intent: bool) -> dict[str, Any]:
             return {
                 'status': 'SURFACE_TOPOLOGY_REQUIRED',
                 'question': 'Sken obsahuje body bez ověřené plochy.',
@@ -613,7 +616,7 @@ def test_scan_to_cad_face_budget_review_fails_workflow_terminally(mcp_env: tuple
         )
 
     class FaceBudgetEngine:
-        def process_and_reconstruct(self, *_args, **_kwargs):
+        def process_and_reconstruct(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
             return {
                 "status": "REVIEW_REQUIRED",
                 "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
@@ -653,7 +656,7 @@ def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path: Path
     source = tmp_path / 'open-scan.stl'
     trimesh.creation.box().export(source)
 
-    def missing_torch_engine():
+    def missing_torch_engine() -> NoReturn:
         raise ModuleNotFoundError("No module named 'torch'", name='torch')
 
     monkeypatch.setattr(ms, '_new_smart_gpu_engine', missing_torch_engine)
@@ -661,7 +664,7 @@ def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path: Path
 
     cpu_calls = []
 
-    def cpu_reconstruction(input_path, output_dir, *, scale_mm):
+    def cpu_reconstruction(input_path: Path, output_dir: Path, *, scale_mm: float) -> dict[str, Any]:
         cpu_calls.append((Path(input_path).read_bytes(), scale_mm))
         output_dir.mkdir(parents=True)
         (output_dir / 'model.step').write_bytes(b'checked-open-surface-step')
@@ -701,6 +704,7 @@ def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path: Path
 def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import trimesh
     from scan2cad_recovery import general_reconstruction
+    from scan2cad_recovery.reconstruction.errors import GeneralReconstructionError
 
     store = Store(tmp_path / 'cpu-open-surface-fallback-store')
     monkeypatch.setattr(ms, '_store_instance', store)
@@ -709,19 +713,19 @@ def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_
     mesh.update_faces(range(len(mesh.faces) - 1))
     mesh.export(source)
 
-    def missing_torch_engine():
+    def missing_torch_engine() -> NoReturn:
         raise ModuleNotFoundError("No module named 'torch'", name='torch')
 
     monkeypatch.setattr(ms, '_new_smart_gpu_engine', missing_torch_engine)
     attempted = []
 
-    def failed_general_reconstruction(input_path, output_dir, *, scale_mm):
+    def failed_general_reconstruction(input_path: Path, output_dir: Path, *, scale_mm: float) -> NoReturn:
         attempted.append((Path(input_path).read_bytes(), scale_mm))
-        raise general_reconstruction.GeneralReconstructionError('INVALID_CANDIDATE')
+        raise GeneralReconstructionError('INVALID_CANDIDATE')
 
     prepared = []
 
-    def prepare_open_review(raw, kind, scale_mm, output_dir):
+    def prepare_open_review(raw: bytes, kind: str, scale_mm: float, output_dir: Path) -> dict[str, Any]:
         prepared.append((raw, kind, scale_mm))
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / 'model.step').write_bytes(b'checked-open-surface-step')
@@ -781,7 +785,7 @@ def test_scan_to_cad_uses_verified_source_snapshot(tmp_path: Path, monkeypatch: 
         original = store.path(pid, asset['relative_path'])
     called = []
     class Engine:
-        def process_and_reconstruct(self, path, output, **kwargs):
+        def process_and_reconstruct(self, path: Path, output: Path, **kwargs: Any) -> dict[str, Any]:
             called.append(True)
             original.write_bytes(b'changed during processing')
             assert path.read_bytes() == raw
@@ -802,7 +806,7 @@ def test_scan_to_cad_tool_available_over_mcp_stdio(tmp_path: Path) -> None:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    async def run():
+    async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=[
             '-m','scan2cad_recovery.mcp_server','--data-dir',str(tmp_path / 'store')])
         async with stdio_client(params) as (reader, writer):
@@ -829,7 +833,7 @@ def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path: Path) -> None:
     photo = tmp_path / "reference.png"
     PillowImage.new("RGB", (32, 24), (20, 40, 60)).save(photo)
 
-    async def run():
+    async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=[
             '-m','scan2cad_recovery.mcp_server','--data-dir',str(tmp_path / 'photo-store')],
             env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
@@ -885,7 +889,7 @@ def test_photo_camera_pose_estimation_works_over_mcp_stdio(tmp_path: Path) -> No
             "scan_point_mm": [float(x), float(y), float(z)],
         })
 
-    async def run():
+    async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=[
             '-m', 'scan2cad_recovery.mcp_server', '--data-dir', str(tmp_path / 'pose-store')],
             env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
@@ -982,7 +986,7 @@ def test_scan_to_cad_uses_explicit_file_units_without_a_question(tmp_path: Path,
     captured_scales = []
 
     class FakeEngine:
-        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+        def process_and_reconstruct(self, source: Path, output: Path, *, scale_mm: float, enable_design_intent: bool) -> dict[str, Any]:
             captured_scales.append(scale_mm)
             output.mkdir(parents=True)
             (output / "model.step").write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="ascii")
@@ -1015,7 +1019,7 @@ def test_scan_to_cad_persists_candidate_and_reports_review(tmp_path: Path, monke
     assert pending["status"] == "NEEDS_USER_INPUT"
 
     class FakeEngine:
-        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+        def process_and_reconstruct(self, source: Path, output: Path, *, scale_mm: float, enable_design_intent: bool) -> dict[str, Any]:
             output.mkdir(parents=True)
             (output / "model.step").write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="ascii")
             (output / "model.stl").write_text("solid scan2cad\nendsolid scan2cad\n", encoding="ascii")
@@ -1098,7 +1102,7 @@ def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env: 
     pid, aid, _ = mcp_env
 
     class OpenEngine:
-        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+        def process_and_reconstruct(self, source: Path, output: Path, *, scale_mm: float, enable_design_intent: bool) -> dict[str, Any]:
             output.mkdir(parents=True)
             (output / "validation.json").write_text(json.dumps({
                 "status": "INSUFFICIENT_DATA", "surface_topology": {
@@ -1122,7 +1126,7 @@ def test_scan_to_cad_preserves_mesh_refusal_without_publishing_candidate(mcp_env
     pid, aid, _ = mcp_env
 
     class RefusedEngine:
-        def process_and_reconstruct(self, *_args, **_kwargs):
+        def process_and_reconstruct(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
             return {
                 "status": "REVIEW_REQUIRED",
                 "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
@@ -1154,11 +1158,11 @@ def test_scan_to_cad_candidate_keeps_observed_open_boundaries_in_mcp_lineage(mcp
                    'min':[0.,0.,0.],'max':[1.,1.,0.]}]
 
     class OpenEngine:
-        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+        def process_and_reconstruct(self, source: Path, output: Path, *, scale_mm: float, enable_design_intent: bool) -> dict[str, Any]:
             output.mkdir(parents=True, exist_ok=True)
             return {'status':'OPEN_SURFACE'}
 
-    def prepare(_raw, _kind, _scale, output_dir):
+    def prepare(_raw: bytes, _kind: str, _scale: float, output_dir: Path) -> dict[str, Any]:
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir/'model.step').write_bytes(b'step')
         (output_dir/'model.cad.json').write_text(json.dumps({'family':'GENERAL_ARBITRARY_BREP'}))
@@ -1198,7 +1202,7 @@ def test_scan_to_cad_candidate_preserves_planar_patch_report_from_open_surface_p
     boundaries = [{'status': 'OBSERVED_BOUNDARY', 'kind': 'OPEN_BOUNDARY_ENVELOPE', 'edge_count': 8}]
 
     class PreflightEngine:
-        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+        def process_and_reconstruct(self, source: Path, output: Path, *, scale_mm: float, enable_design_intent: bool) -> dict[str, Any]:
             output.mkdir(parents=True, exist_ok=True)
             (output / 'model.step').write_bytes(b'step')
             (output / 'model.cad.json').write_text(json.dumps({'family': 'GENERAL_ARBITRARY_BREP'}))
@@ -1391,23 +1395,23 @@ def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch: pyte
     regions = [{"min": [1, 2, 3], "max": [4, 5, 6], "reason": "REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN"}]
 
     class Cursor:
-        def __init__(self, row):
+        def __init__(self, row: Any) -> None:
             self.row = row
 
-        def fetchone(self):
+        def fetchone(self) -> Any:
             return self.row
 
-        def fetchall(self):
+        def fetchall(self) -> Any:
             return self.row
 
     class Connection:
-        def __enter__(self):
+        def __enter__(self) -> Connection:
             return self
 
-        def __exit__(self, *_):
+        def __exit__(self, *_: Any) -> Literal[False]:
             return False
 
-        def execute(self, query, _params):
+        def execute(self, query: str, _params: tuple[Any, ...]) -> Cursor:
             if "kind='model.step'" in query:
                 return Cursor({"candidate_id": "cad-test"})
             if "kind='lineage.json'" in query:
@@ -1417,10 +1421,10 @@ def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch: pyte
             raise AssertionError(f"Unexpected query: {query}")
 
     class FakeStore:
-        def connect(self):
+        def connect(self) -> Connection:
             return Connection()
 
-        def read_checked(self, project_id, relative_path, sha256):
+        def read_checked(self, project_id: str, relative_path: str, sha256: str) -> bytes:
             assert (project_id, relative_path, sha256) == ("project-test", "cad/cad-test/lineage.json", "lineage-sha")
             return json.dumps({"unknown_regions": regions}).encode("utf-8")
 
@@ -1435,23 +1439,23 @@ def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch: pyte
 
 def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage(monkeypatch: pytest.MonkeyPatch) -> None:
     class Cursor:
-        def __init__(self, row):
+        def __init__(self, row: Any) -> None:
             self.row = row
 
-        def fetchone(self):
+        def fetchone(self) -> Any:
             return self.row
 
-        def fetchall(self):
+        def fetchall(self) -> Any:
             return self.row
 
     class Connection:
-        def __enter__(self):
+        def __enter__(self) -> Connection:
             return self
 
-        def __exit__(self, *_):
+        def __exit__(self, *_: Any) -> Literal[False]:
             return False
 
-        def execute(self, query, _params):
+        def execute(self, query: str, _params: tuple[Any, ...]) -> Cursor:
             if "kind='model.step'" in query:
                 return Cursor({"candidate_id": "cad-test"})
             if "kind='lineage.json'" in query:
@@ -1461,10 +1465,10 @@ def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage
             raise AssertionError(f"Unexpected query: {query}")
 
     class FakeStore:
-        def connect(self):
+        def connect(self) -> Connection:
             return Connection()
 
-        def read_checked(self, *_):
+        def read_checked(self, *_: Any) -> bytes:
             raise AssertionError("Missing lineage must not be read")
 
     monkeypatch.setattr(ms, "get_store", FakeStore)
@@ -1631,7 +1635,7 @@ def test_mcp_raw_script_execution_is_disabled(mcp_env: tuple[str, str, Path], mo
     pid, _, _ = mcp_env
     from scan2cad_recovery import cad_worker
 
-    def worker_must_not_run(*args, **kwargs):
+    def worker_must_not_run(*args: Any, **kwargs: Any) -> NoReturn:
         raise AssertionError("MCP must never execute arbitrary Python source")
 
     monkeypatch.setattr(cad_worker, "build_from_script", worker_must_not_run)
@@ -1746,7 +1750,9 @@ def test_mcp_workflow_status_bounds_saved_preview_without_losing_review_state(mc
     assert review["after_preview"]["display_points_truncated"] is True
     assert len(review["removed_preview"]) == 64
     assert review["removed_preview_original_count"] == 2400
-    assert review["unknown_regions"] == payload["mesh_review"]["unknown_regions"]
+    expected_mesh_review = payload["mesh_review"]
+    assert isinstance(expected_mesh_review, dict)
+    assert review["unknown_regions"] == expected_mesh_review["unknown_regions"]
 
     with store.connect() as c:
         saved = json.loads(c.execute(
@@ -1793,20 +1799,29 @@ def test_agent_registrations_antigravity_codex_opencode(tmp_path: Path) -> None:
     ag = ensure_antigravity_mcp_registered(tmp_path)
     assert ag["status"] == "CONFIG_WRITTEN_NOT_VERIFIED"
     assert ag["agent"] == "Antigravity"
-    ag_cfg = json.loads(Path(ag["config_path"]).read_text(encoding="utf-8"))
+    config_path = ag["config_path"]
+    assert isinstance(config_path, str)
+    ag_cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
     assert "scan2cad" in ag_cfg["mcpServers"]
 
     cdx = ensure_codex_mcp_registered(tmp_path)
     assert cdx["status"] == "MANUAL_SETUP_REQUIRED"
     assert cdx["agent"] == "Codex"
-    assert cdx["args"][1] == "scan2cad_recovery.mcp_server"
+    codex_args = cdx["args"]
+    assert isinstance(codex_args, list)
+    assert all(isinstance(argument, str) for argument in codex_args)
+    assert codex_args[1] == "scan2cad_recovery.mcp_server"
     assert not (tmp_path / '.codex').exists()
 
-    before = {Path(ag["config_path"]): Path(ag["config_path"]).read_bytes()}
+    before = {Path(config_path): Path(config_path).read_bytes()}
     rep = verify_agent_integration(tmp_path)
     assert rep["status"] == "NOT_VERIFIED"
-    assert rep["antigravity"]["status"] == "NOT_CHECKED"
-    assert rep["codex"]["status"] == "NOT_CHECKED"
+    antigravity_report = rep["antigravity"]
+    assert isinstance(antigravity_report, dict)
+    assert antigravity_report["status"] == "NOT_CHECKED"
+    codex_report = rep["codex"]
+    assert isinstance(codex_report, dict)
+    assert codex_report["status"] == "NOT_CHECKED"
     assert all(p.read_bytes() == content for p, content in before.items())
 
 
@@ -1869,7 +1884,9 @@ def test_agent_verification_does_not_create_or_modify_config(tmp_path: Path, mon
     monkeypatch.setenv('USERPROFILE', str(profile))
     result = verify_agent_integration(workspace)
     assert result['status'] == 'NOT_VERIFIED'
-    assert result['opencode']['mcp_server_registered'] is None
+    opencode_report = result['opencode']
+    assert isinstance(opencode_report, dict)
+    assert opencode_report['mcp_server_registered'] is None
     assert opencode.read_bytes() == b'{ invalid configuration that must not be overwritten'
     assert not profile.exists()
     assert not (workspace / '.gemini').exists()
@@ -1957,7 +1974,7 @@ def test_candidate_parameter_reads_reject_tampered_artifact(mcp_env: tuple[str, 
     with store.transaction() as connection:
         connection.execute(
             "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
-            (ident("artifact"), pid, candidate_id, "model.cad.json", relative, digest, ms.utc()),
+            (ident("artifact"), pid, candidate_id, "model.cad.json", relative, digest, "2026-01-01T00:00:00Z"),
         )
     with store.connect() as connection:
         before = connection.execute(
@@ -2004,7 +2021,7 @@ def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env: t
     assert resolved["status"] == "RESOLVED"
 
     class SurfaceRequiredEngine:
-        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+        def process_and_reconstruct(self, source: Path, output: Path, *, scale_mm: float, enable_design_intent: bool) -> dict[str, Any]:
             return {"status": "SURFACE_TOPOLOGY_REQUIRED", "question": "Doplňte geometrii povrchu."}
 
     monkeypatch.setattr(ms, "_new_smart_gpu_engine", SurfaceRequiredEngine)
@@ -2062,7 +2079,7 @@ def test_freeform_draft_available_over_mcp_stdio(tmp_path: Path) -> None:
     path = tmp_path / "unknown-family.stl"
     trimesh.creation.icosphere(subdivisions=2).export(path)
 
-    async def run():
+    async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=[
             "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "stdio-store")
         ], env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
@@ -2107,7 +2124,9 @@ def test_scan_assess_reports_components_and_degenerate_fragments_without_removin
     faces = np.vstack([primary.faces, fragment])
     mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
     path = tmp_path / "mesh-with-degenerate-fragment.stl"
-    path.write_bytes(mesh.export(file_type="stl"))
+    stl = mesh.export(file_type="stl")
+    assert isinstance(stl, bytes)
+    path.write_bytes(stl)
     imported = ms.scan_import(str(path), "Disconnected mesh assessment")
     calibrated = ms.scan_set_scale(
         imported["project_id"], imported["asset_id"], expected_revision=1,
@@ -2148,7 +2167,7 @@ def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_pat
     write_binary_ply(second_path, moving.astype(np.float32))
     workspace = tmp_path / "stdio-workspace"
 
-    async def flow():
+    async def flow() -> None:
         params = StdioServerParameters(command=sys.executable, args=[
             "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)
         ], env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
@@ -2280,7 +2299,7 @@ def test_mcp_geometry_operation_uses_shared_gpu_admission(monkeypatch: pytest.Mo
     monkeypatch.setenv("SCAN2CAD_FORCE_CPU", "1")
     observed = []
 
-    def operation(value):
+    def operation(value: str) -> str:
         observed.append(GPUScheduler.task_backend())
         return value
 
@@ -2303,7 +2322,7 @@ def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path: Path) ->
     source = data_dir / "open-scan.stl"
     mesh.export(source)
 
-    async def run():
+    async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=[
             "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)
         ])
@@ -2397,7 +2416,7 @@ def test_scan_share_scale_is_available_over_mcp_stdio(tmp_path: Path) -> None:
     source_path = data_dir / "source.ply"
     source_path.write_bytes(PLY.read_bytes())
 
-    async def run():
+    async def run() -> None:
         params = StdioServerParameters(command=sys.executable, args=[
             "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)
         ])
