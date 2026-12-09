@@ -3,16 +3,15 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
+from typing import Any
 import pytest
+from scripts.enrich_release_sbom import build_release_sbom
+
 pytestmark = pytest.mark.slow
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-from enrich_release_sbom import build_release_sbom
 
 
 class ReleaseSbomTests(unittest.TestCase):
@@ -55,7 +54,7 @@ class ReleaseSbomTests(unittest.TestCase):
         build_id = "registry+https://example.invalid#index#build-tool@2.0.0"
         dev_id = "registry+https://example.invalid#index#dev-tool@3.0.0"
         dev_build_id = "registry+https://example.invalid#index#dev-build-tool@4.0.0"
-        self.cargo_metadata = {
+        self.cargo_metadata: dict[str, dict[str, Any] | None] = {
             "src-tauri": {
                 "packages": [
                     {"id": root_id, "name": "scan2cad-studio", "version": "1.0.0", "source": None, "targets": [{"kind": ["bin"]}]},
@@ -155,9 +154,11 @@ class ReleaseSbomTests(unittest.TestCase):
             )
 
     def test_missing_cargo_metadata_marks_graph_incomplete_without_using_lock_packages(self) -> None:
+        geometry_metadata = self.cargo_metadata["geometry"]
+        assert geometry_metadata is not None
         build_release_sbom(
             self.input_bom, self.sidecar, self.installer, self.lock, self.output_bom,
-            cargo_metadata={"src-tauri": None, "geometry": self.cargo_metadata["geometry"]},
+            cargo_metadata={"src-tauri": None, "geometry": geometry_metadata},
         )
         bom = json.loads(self.output_bom.read_text(encoding="utf-8"))
         root = bom["metadata"]["component"]
