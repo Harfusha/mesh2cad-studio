@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from io import BytesIO
+from typing import Any
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -13,12 +15,12 @@ from scan2cad_recovery.quest_live import _merge_review_stereo
 pytestmark = pytest.mark.unit
 
 
-def _pose(x=0., z=0.):
+def _pose(x: float = 0., z: float = 0.) -> list[list[float]]:
     return [[1., 0., 0., x], [0., 1., 0., 0.],
             [0., 0., 1., z], [0., 0., 0., 1.]]
 
 
-def _frame(x, *, fx=500.):
+def _frame(x: float, *, fx: float = 500.) -> dict[str, Any]:
     return {
         "timestamp_us": 1_800_000_000_000_000,
         "camera_to_stage": _pose(x),
@@ -30,13 +32,13 @@ def _frame(x, *, fx=500.):
     }
 
 
-def _jpeg(image):
+def _jpeg(image: npt.NDArray[np.uint8]) -> bytes:
     buffer = BytesIO()
     Image.fromarray(image).save(buffer, format="JPEG", quality=94)
     return buffer.getvalue()
 
 
-def test_dense_two_eye_checked_stereo_recovers_unverified_planar_points():
+def test_dense_two_eye_checked_stereo_recovers_unverified_planar_points() -> None:
     pytest.importorskip("cv2")
     random = np.random.default_rng(123)
     left = random.integers(0, 256, (480, 640), dtype=np.uint8)
@@ -55,7 +57,7 @@ def test_dense_two_eye_checked_stereo_recovers_unverified_planar_points():
     assert np.quantile(abs(points[:, 2]), .95) < 10
 
 
-def test_dense_crop_preserves_geometry_and_three_dimensional_depth_limit():
+def test_dense_crop_preserves_geometry_and_three_dimensional_depth_limit() -> None:
     pytest.importorskip("cv2")
     rng = np.random.default_rng(42)
     left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
@@ -79,7 +81,9 @@ def test_dense_crop_preserves_geometry_and_three_dimensional_depth_limit():
     ({"camera_to_stage": _pose(.6)}, "DENSE_CAMERA_BASELINE_INVALID"),
     ({"object_to_stage": _pose(z=.75)}, "DENSE_OBJECT_MOVED"),
 ])
-def test_dense_stereo_rejects_unsafe_metadata(change, reason):
+def test_dense_stereo_rejects_unsafe_metadata(
+    change: dict[str, Any], reason: str
+) -> None:
     pytest.importorskip("cv2")
     blank = _jpeg(np.full((480, 640), 128, dtype=np.uint8))
     right = {**_frame(.03), **change}
@@ -89,7 +93,7 @@ def test_dense_stereo_rejects_unsafe_metadata(change, reason):
     assert result["xyz_mm"] == []
 
 
-def test_dense_stereo_rejects_textureless_scene():
+def test_dense_stereo_rejects_textureless_scene() -> None:
     pytest.importorskip("cv2")
     blank = _jpeg(np.full((480, 640), 128, dtype=np.uint8))
     result = dense_review_points(_frame(-.03), _frame(.03), blank, blank)
@@ -98,7 +102,7 @@ def test_dense_stereo_rejects_textureless_scene():
     assert result["reason"] == "DENSE_DEPTH_NOT_RELIABLE"
 
 
-def test_sparse_dense_merge_is_bounded_deduplicated_and_never_certifies():
+def test_sparse_dense_merge_is_bounded_deduplicated_and_never_certifies() -> None:
     sparse = {
         "status": "EXPERIMENTAL_STEREO_POINTS",
         "xyz_mm": [float(v) for i in range(1100) for v in (i * .1, 1., 3.)],
@@ -119,7 +123,7 @@ def test_sparse_dense_merge_is_bounded_deduplicated_and_never_certifies():
     assert merged["method"] == "ORB_FEATURES_AND_RECTIFIED_SGBM_REVIEW_ONLY"
 
 
-def test_merge_does_not_override_unreliable_sparse_stereo():
+def test_merge_does_not_override_unreliable_sparse_stereo() -> None:
     sparse = {"status": "PREVIEW_UNAVAILABLE", "xyz_mm": []}
     dense = {
         "status": "EXPERIMENTAL_DENSE_STEREO_POINTS",
