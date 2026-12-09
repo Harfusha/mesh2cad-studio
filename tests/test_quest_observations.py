@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from scan2cad_recovery.quest_observations import provisional_ply
 from scan2cad_recovery.quest_capture import CaptureError, import_capture_bundle
@@ -15,7 +17,7 @@ from test_quest_capture import _fixture, _bundle, _project
 pytestmark = pytest.mark.integration
 
 
-def test_preview_ply_is_right_handed_deduplicated_and_read_only():
+def test_preview_ply_is_right_handed_deduplicated_and_read_only() -> None:
     cloud, count = provisional_ply([10., 20., 30., 11., 20., 30., 14., 20., 34.])
     text = cloud.decode("ascii")
     assert count == 2
@@ -25,7 +27,7 @@ def test_preview_ply_is_right_handed_deduplicated_and_read_only():
     assert "element face 0" in text
 
 
-def test_rejects_invalid_stereo_review_geometry():
+def test_rejects_invalid_stereo_review_geometry() -> None:
     with pytest.raises(CaptureError):
         provisional_ply([1., 2.])
     with pytest.raises(CaptureError):
@@ -35,7 +37,8 @@ def test_rejects_invalid_stereo_review_geometry():
 
 
 def test_calibrated_capture_persists_separate_review_ply_and_keeps_source_immutable(
-        fixture_client, tmp_path):
+    fixture_client: tuple[TestClient, Path], tmp_path: Path
+) -> None:
     client, workspace = fixture_client
     _, pid, aid = _project(fixture_client)
     # The original asset is an immutable physical scan; calibration allows a
@@ -82,7 +85,8 @@ def test_calibrated_capture_persists_separate_review_ply_and_keeps_source_immuta
 
 
 def test_capture_without_calibration_refuses_to_emit_geometry(
-        fixture_client, tmp_path):
+    fixture_client: tuple[TestClient, Path], tmp_path: Path
+) -> None:
     _, workspace = fixture_client
     _, pid, aid = _project(fixture_client)
     manifest, files = _fixture(aid)
@@ -97,7 +101,8 @@ def test_capture_without_calibration_refuses_to_emit_geometry(
 
 
 def test_provisional_observation_acceptance_requires_hash_confirmation_and_new_calibration(
-        fixture_client, tmp_path):
+    fixture_client: tuple[TestClient, Path], tmp_path: Path
+) -> None:
     client, workspace = fixture_client
     _, pid, aid = _project(fixture_client)
     calibration = client.post(
@@ -153,7 +158,8 @@ def test_provisional_observation_acceptance_requires_hash_confirmation_and_new_c
 
 
 def test_quest_observations_visible_in_vr_before_explicit_review_import(
-        fixture_client, tmp_path):
+    fixture_client: tuple[TestClient, Path], tmp_path: Path
+) -> None:
     from scan2cad_recovery.quest_observations import parse_provisional_ply
     client, workspace = fixture_client
     _, pid, aid = _project(fixture_client)
@@ -218,7 +224,7 @@ def test_quest_observations_visible_in_vr_before_explicit_review_import(
     assert len(updated["assets"]) == 2
 
 
-def test_provisional_ply_parser_rejects_invented_faces_and_bad_provenance():
+def test_provisional_ply_parser_rejects_invented_faces_and_bad_provenance() -> None:
     from scan2cad_recovery.quest_observations import parse_provisional_ply
     valid, count = provisional_ply([
         float(v) for i in range(12) for v in (i * 3., 1., 2.)
