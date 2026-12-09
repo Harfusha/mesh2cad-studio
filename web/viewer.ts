@@ -35,8 +35,9 @@ const { t, localizedError, onLocaleChange, bindText, bindAttribute } = window.Sc
  type AxisGizmo = { origin: Point3; direction: Point3; gizmo: 'line' | 'cross'; directions: [Point3, Point3] | null };
  type CaliperPoint = { point: Point3; source_kind: string; sampling_resolution_mm: number | null; units: string };
  type CaliperMeasurement = { p1: Point3; p2: Point3; distance: number; dx: number; dy: number; dz: number };
- type FaceBinding = (Record<string, unknown> & { feature_id?: string }) | null;
+ type FaceBinding = { feature_id: string; parameter_key: string; label: string } | null;
  type TriangleIndices = [number, number, number];
+ type CadFeaturePick = { feature_id: string; parameter_key: string; label: string; face_index: number; source_kind: string };
  interface Uniforms {
    center: WebGLUniformLocation | null;
    scale: WebGLUniformLocation | null;
@@ -164,7 +165,7 @@ const { t, localizedError, onLocaleChange, bindText, bindAttribute } = window.Sc
   let areaSelectionStart: [number, number] | null=null,areaSelectionPointerId: number | null=null,areaSelectionPath: [number, number][]=[],areaSelectionLimit=256;
    let gl: WebGL2RenderingContext | null=null,software: CanvasRenderingContext2D | null=null,contextLost=false,statusBeforeContextLoss='',program: WebGLProgram | null=null,buffer: WebGLBuffer | null=null,cadBuffer: WebGLBuffer | null=null,cadSurfaceBuffer: WebGLBuffer | null=null,cadIndexBuffer: WebGLBuffer | null=null,proposalBuffer: WebGLBuffer | null=null,uncertaintyBuffer: WebGLBuffer | null=null,selectionBuffer: WebGLBuffer | null=null,cadFeatureSelectionBuffer: WebGLBuffer | null=null,featureScanBuffer: WebGLBuffer | null=null,ghostBuffer: WebGLBuffer | null=null,ghostLines: number[]=[],u: Uniforms={center:null,scale:null,yaw:null,pitch:null,zoom:null,pointSize:null,aspect:null,color:null,surfaceMode:null};
   const contextLossMessage=()=>(t("viewer.module.3d.graphics.connection.lost.waiting.for.recovery"));
-   let cadMeshVertices: Point3[]=[],cadMeshFaces: TriangleIndices[]=[],cadTriangles: Triangle3[]=[],cadFaceBindings: FaceBinding[]=[],selectedCadFaceIndex: number | null=null,selectedCadFeatureId: string | null=null,cadFeaturePickCallback: ((picked: { feature_id: string; face_index: number; source_kind: string }) => boolean) | null=null,featureScanPoints: Point3[]=[];
+   let cadMeshVertices: Point3[]=[],cadMeshFaces: TriangleIndices[]=[],cadTriangles: Triangle3[]=[],cadFaceBindings: FaceBinding[]=[],selectedCadFaceIndex: number | null=null,selectedCadFeatureId: string | null=null,cadFeaturePickCallback: ((picked: CadFeaturePick) => boolean) | null=null,featureScanPoints: Point3[]=[];
   let cachedFeatureId: string | null=null,cachedFeatureFaces: TriangleIndices[] | null=null,cachedFeatureBuffer: WebGLBuffer | null=null,cachedFeatureCount=0;
  const featureSelectionController=window.Scan2CADViewerFeatureSelection.create({
    getData:()=>({points,triangles:cadTriangles,bindings:cadFaceBindings,scanFrameId,cadFrameId,scanUnits,cadUnits,scanSamplingResolution,cadSamplingResolution}),
@@ -740,9 +741,11 @@ const { t, localizedError, onLocaleChange, bindText, bindAttribute } = window.Sc
         }
       }
       if(!picked){bindText(status,()=>t("viewer.module.this.visible.face.or.matching.scan.point.has"));return;}
-       if(typeof picked.binding.feature_id!=='string')return;
-       const callback=cadFeaturePickCallback;selectCadFeature(picked.binding.feature_id);
-      const keepSelecting=callback({feature_id:picked.binding.feature_id,face_index:picked.face_index,source_kind:sourceKind})===true;
+      const { feature_id: featureId, parameter_key: parameterKey, label } = picked.binding;
+      if(typeof featureId!=='string'||typeof parameterKey!=='string'||typeof label!=='string')return;
+       const callback=cadFeaturePickCallback;selectCadFeature(featureId);
+      const keepSelecting=callback({feature_id:featureId,parameter_key:parameterKey,label,
+        face_index:picked.face_index,source_kind:sourceKind})===true;
       if(!keepSelecting)cadFeaturePickCallback=null;draw();return;
     }
     if(pickCallback){

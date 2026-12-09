@@ -22,7 +22,13 @@ export interface Scan2CADViewer {
   clearNbvOverlay(): void;
   setView(name: 'isometric' | 'top' | 'front' | 'right' | 'reset', smooth?: boolean): void;
   setDeviationTolerance(tolMm: number): void;
-  startCadFeatureSelection(callback: (picked: unknown) => boolean): boolean;
+  startCadFeatureSelection(callback: (picked: {
+    feature_id: string;
+    parameter_key: string;
+    label: string;
+    face_index: number;
+    source_kind: string;
+  }) => boolean): boolean;
   cancelCadFeatureSelection(): void;
   selectCadFeature(featureId: string): boolean;
   getFeatureScanSelectionCount(): number;
