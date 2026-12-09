@@ -247,9 +247,11 @@ def wait_for_browser_condition(
         if source.startswith("!!") or source.startswith("!"):
             negated = source.startswith("!") and not source.startswith("!!")
             query = source[2:].strip() if source.startswith("!!") else source[1:].strip()
-            selector_match = re.search(r"document\.querySelector(All)?\(['\"]([^'\"]+)['\"]\)", query)
-            if selector_match is not None and query.startswith("document.querySelector"):
-                exists = page.locator(selector_match.group(2)).count() > 0
+            selector_match = re.fullmatch(
+                r"document\.querySelector(?:All)?\(['\"]([^'\"]+)['\"]\)", query
+            )
+            if selector_match is not None:
+                exists = page.locator(selector_match.group(1)).count() > 0
                 return not exists if negated else exists
             if negated and not source.startswith("!="):
                 return not matches(query)
