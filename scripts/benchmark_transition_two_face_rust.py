@@ -11,10 +11,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 import trimesh
 
 from scan2cad_recovery.mesh_components import connected_face_components
@@ -40,9 +43,12 @@ pub unsafe extern "C" fn weighted_pairs(values: *const f64, weights: *const f64,
 """
 
 
-def main():
+def main() -> None:
     root = Path(__file__).resolve().parents[1]
-    mesh = trimesh.load(root / "fixtures/real_scans/bunny.ply", process=True)
+    loaded_mesh = trimesh.load(root / "fixtures/real_scans/bunny.ply", process=True)
+    if not isinstance(loaded_mesh, trimesh.Trimesh):
+        raise TypeError("Expected the bunny fixture to load as one triangle mesh")
+    mesh = loaded_mesh
     adjacency = mesh.face_adjacency
     normals = np.asarray(mesh.face_normals)
     angles = np.degrees(np.arccos(np.clip(np.abs(np.einsum("ij,ij->i", normals[adjacency[:, 0]], normals[adjacency[:, 1]])), -1, 1)))
@@ -80,7 +86,7 @@ def main():
                 if not np.array_equal(reference.view(np.uint64), random_output[i, channel].view(np.uint64)):
                     raise RuntimeError("Random weighted average parity failed")
 
-        def baseline():
+        def baseline() -> npt.NDArray[np.float64]:
             result = np.empty((len(pairs), 3, 3), dtype=np.float64)
             for i, index in enumerate(pairs):
                 w = weights[index]
@@ -88,22 +94,32 @@ def main():
                     result[i, channel] = _weighted_transition_average(values[index], w)
             return result
 
-        def candidate():
+        def candidate() -> npt.NDArray[np.float64]:
             values = np.ascontiguousarray(np.stack((canonical[pairs], centroids[pairs], normals[pairs]), axis=1))
             w = np.ascontiguousarray(weights[pairs])
             result = np.empty((len(pairs), 3, 3), dtype=np.float64)
             dll.weighted_pairs(values.ctypes.data_as(pointer), w.ctypes.data_as(pointer), len(pairs), result.ctypes.data_as(pointer))
             return result
 
-        samples = {"baseline": [], "rust": []}
+        samples: dict[str, list[float]] = {"baseline": [], "rust": []}
         expected = baseline()
         for iteration in range(7):
-            runs = (("baseline", baseline), ("rust", candidate))
+            runs: tuple[tuple[str, Callable[[], npt.NDArray[np.float64]]], ...] = (
+                ("baseline", baseline), ("rust", candidate)
+            )
             for label, fn in (runs if iteration % 2 == 0 else reversed(runs)):
                 started = time.perf_counter(); result = fn(); samples[label].append((time.perf_counter() - started) * 1000)
                 if not np.array_equal(expected.view(np.uint64), result.view(np.uint64)):
                     raise RuntimeError("Bitwise parity failed")
-        def prepare(face_order, starts, areas, canonical_normals, centers, source_normals, orientation_sign):
+        def prepare(
+            face_order: npt.NDArray[Any],
+            starts: npt.NDArray[Any],
+            areas: npt.NDArray[Any],
+            canonical_normals: npt.NDArray[Any],
+            centers: npt.NDArray[Any],
+            source_normals: npt.NDArray[Any],
+            orientation_sign: float,
+        ) -> dict[int, npt.NDArray[np.float64]]:
             if any(array.dtype != np.float64 for array in (areas, canonical_normals, centers, source_normals)):
                 return {}
             two_starts = starts[:-1][np.diff(starts) == 2]
@@ -134,33 +150,50 @@ def main():
             code = code.replace(before, after)
         namespace = dict(vars(geometric_evidence), prepare=prepare)
         exec(compile(code, geometric_evidence.__file__, "exec"), namespace)
-        detector = namespace["_detect_mesh_transition_evidence"]
+        detector = cast(
+            Callable[..., tuple[list[dict[str, Any]], list[dict[str, Any]]]],
+            namespace["_detect_mesh_transition_evidence"],
+        )
         args = (np.asarray(mesh.vertices), np.asarray(mesh.faces), weights, adjacency, normals, 1.0, 0.1)
-        full_samples = {"baseline": [], "rust": []}
-        expected_full = None
+        full_samples: dict[str, list[float]] = {"baseline": [], "rust": []}
+        expected_full: str | None = None
         for iteration in range(5):
-            runs = (("baseline", geometric_evidence._detect_mesh_transition_evidence), ("rust", detector))
-            for label, fn in (runs if iteration % 2 == 0 else reversed(runs)):
-                started = time.perf_counter(); result = fn(*args); full_samples[label].append((time.perf_counter() - started) * 1000)
-                encoded = json.dumps(result, sort_keys=True, default=lambda obj: obj.tolist())
+            full_runs: tuple[
+                tuple[str, Callable[..., tuple[list[dict[str, Any]], list[dict[str, Any]]]]], ...
+            ] = (("baseline", geometric_evidence._detect_mesh_transition_evidence), ("rust", detector))
+            for label, full_fn in (full_runs if iteration % 2 == 0 else reversed(full_runs)):
+                started = time.perf_counter(); full_result = full_fn(*args); full_samples[label].append((time.perf_counter() - started) * 1000)
+                encoded = json.dumps(full_result, sort_keys=True, default=lambda obj: obj.tolist())
                 if expected_full is None:
                     expected_full = encoded
                 if encoded != expected_full:
                     raise RuntimeError("Full detector parity failed")
         sys.path.insert(0, str(root / "tests"))
-        from test_general_primitive_evidence import _extruded_rounded_profile
+        from test_general_primitive_evidence import _extruded_rounded_profile  # type: ignore[import-not-found]
 
-        rounded = _extruded_rounded_profile(groove=False)
-        groove = _extruded_rounded_profile(groove=True)
-        many_parts = trimesh.util.concatenate([rounded.copy().apply_translation((i * 100, 0, 0)) for i in range(65)])
-        additional = {}
-        for name, fixture in (("rounded", rounded), ("groove", groove), ("many_parts", many_parts), ("sphere", trimesh.creation.icosphere(subdivisions=4, radius=20))):
+        rounded = cast(trimesh.Trimesh, _extruded_rounded_profile(groove=False))
+        groove = cast(trimesh.Trimesh, _extruded_rounded_profile(groove=True))
+        combined = trimesh.util.concatenate(
+            [rounded.copy().apply_translation((i * 100, 0, 0)) for i in range(65)]
+        )
+        if not isinstance(combined, trimesh.Trimesh):
+            raise TypeError("Expected concatenated fixture to be one triangle mesh")
+        many_parts = combined
+        fixtures: tuple[tuple[str, trimesh.Trimesh], ...] = (
+            ("rounded", rounded),
+            ("groove", groove),
+            ("many_parts", many_parts),
+            ("sphere", trimesh.creation.icosphere(subdivisions=4, radius=20)),
+        )
+        additional: dict[str, dict[str, int | bool]] = {}
+        for name, fixture in fixtures:
             for sign in (-1.0, 0.0, 1.0):
                 fixture_args = (np.asarray(fixture.vertices), np.asarray(fixture.faces), np.asarray(fixture.area_faces),
                                 np.asarray(fixture.face_adjacency), np.asarray(fixture.face_normals), sign, 0.1)
                 old = geometric_evidence._detect_mesh_transition_evidence(*fixture_args)
                 new = detector(*fixture_args)
-                encode = lambda obj: json.dumps(obj, sort_keys=True, default=lambda value: value.tolist())
+                def encode(obj: Any) -> str:
+                    return json.dumps(obj, sort_keys=True, default=lambda value: value.tolist())
                 if encode(old) != encode(new):
                     raise RuntimeError(f"Full detector parity failed for {name}, sign {sign}")
                 additional[f"{name}:{sign}"] = {"faces": len(fixture.faces), "fillets": len(new[0]), "grooves": len(new[1]), "exact": True}
