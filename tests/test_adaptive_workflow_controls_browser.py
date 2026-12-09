@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,7 +16,9 @@ from conftest import select_saved_project_in_browser
 pytestmark = pytest.mark.browser
 
 
-def test_adaptive_workflow_controls_identify_jobs_lock_requests_and_report_errors(guided_page, tmp_path):
+def test_adaptive_workflow_controls_identify_jobs_lock_requests_and_report_errors(
+    guided_page: Any, tmp_path: Path
+) -> None:
     page, client, errors = guided_page
     origin = str(client.base_url).rstrip("/")
     created = client.post("/api/v1/projects", json={"name": "Adaptive controls"}, headers={"Origin": origin})
@@ -50,7 +54,7 @@ def test_adaptive_workflow_controls_identify_jobs_lock_requests_and_report_error
             )
 
     page.reload(wait_until="domcontentloaded")
-    select_saved_project_in_browser(page, project_id)
+    select_saved_project_in_browser(page, project_id)  # type: ignore[no-untyped-call]  # Shared test helper is not typed yet.
     page.locator("#step-node-1").click()
     page.locator("#wizard-saved-projects > summary").click()
     page.locator("#wizard-resume").wait_for(state="visible")
@@ -71,8 +75,11 @@ def test_adaptive_workflow_controls_identify_jobs_lock_requests_and_report_error
     page.locator("#studio-language").select_option("en")
 
     pause = running_group.locator('button[data-workflow-action="pause"]')
-    held_requests = []
-    page.route(f"**/api/v1/projects/{project_id}/workflows/{running_id}/pause", lambda route: held_requests.append(route))
+    held_requests: list[Any] = []
+    page.route(
+        f"**/api/v1/projects/{project_id}/workflows/{running_id}/pause",
+        lambda route: held_requests.append(route),
+    )
     pause.click()
     deadline = time.monotonic() + 5
     while not held_requests and time.monotonic() < deadline:
