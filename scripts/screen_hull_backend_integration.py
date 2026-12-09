@@ -8,7 +8,7 @@ import statistics
 import time
 from enum import Enum
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any, Callable
 
 import numpy as np
 
@@ -20,7 +20,7 @@ from scan2cad_recovery.adaptive.contracts import Observation, ReconstructionRequ
 from screen_hull_conditional_projection import build_candidate
 
 
-def canonical(value):
+def canonical(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         return {
             "dtype": value.dtype.str,
@@ -42,9 +42,19 @@ def canonical(value):
 
 def main() -> None:
     class Engine(module.PhotogrammetryEngine):
-        def triangulate_dense_stereo_views(self, *args, **kwargs):
-            return SimpleNamespace(
-                status="SUCCESS",
+        def triangulate_dense_stereo_views(
+            self,
+            img1: np.ndarray,
+            img2: np.ndarray,
+            cam1: module.CameraParameters,
+            cam2: module.CameraParameters,
+            num_disparities: int = 64,
+            block_size: int = 7,
+            mask1: np.ndarray | None = None,
+            mask2: np.ndarray | None = None,
+            max_points: int = 50_000,
+        ) -> module.PhotogrammetryResult:
+            return module.PhotogrammetryResult(
                 points_3d=np.array([[1.0, 2.0, 3.0]], dtype=np.float32),
                 colors=None,
                 reprojection_errors=np.array([0.25], dtype=np.float32),
@@ -79,8 +89,9 @@ def main() -> None:
     backend._engine = Engine()
     original = module.PhotogrammetryEngine.compute_visual_hull
     cuda = module._compute_visual_hull_cuda
-    candidate = build_candidate()
-    timings = {"original": [], "candidate": []}
+    candidate_builder: Callable[[], Any] = build_candidate
+    candidate = candidate_builder()
+    timings: dict[str, list[float]] = {"original": [], "candidate": []}
     expected = None
     try:
         module._compute_visual_hull_cuda = lambda *args: None
@@ -90,7 +101,7 @@ def main() -> None:
                 if i % 2 == 0
                 else (("candidate", candidate), ("original", original))
             ):
-                module.PhotogrammetryEngine.compute_visual_hull = func
+                setattr(module.PhotogrammetryEngine, "compute_visual_hull", func)
                 start = time.perf_counter()
                 result = backend.execute(request)
                 timings[label].append((time.perf_counter() - start) * 1000)
@@ -103,7 +114,7 @@ def main() -> None:
                 else:
                     assert encoded == expected
     finally:
-        module.PhotogrammetryEngine.compute_visual_hull = original
+        setattr(module.PhotogrammetryEngine, "compute_visual_hull", original)
         module._compute_visual_hull_cuda = cuda
     evidence = {
         "workload": "synthetic four-photo real backend, stub stereo, real CPU hull",
