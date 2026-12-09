@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 import argparse, json, os, secrets, signal, socket, sys, threading, webbrowser
+from collections.abc import Sequence
 from pathlib import Path
+from typing import BinaryIO
 import uvicorn
 from .api import create_app
 from .data_paths import resolve_data_dir
@@ -14,7 +16,7 @@ def _install_ctrl_break_handler(server: uvicorn.Server) -> None:
         signal.signal(signal.SIGBREAK, lambda *_: setattr(server, "should_exit", True))
 
 
-def _wait_for_parent_disconnect(server: uvicorn.Server, stream) -> None:
+def _wait_for_parent_disconnect(server: uvicorn.Server, stream: BinaryIO) -> None:
     """The desktop owns the write end of this pipe; EOF is its shutdown signal."""
     try:
         while stream.read(4096):
@@ -24,7 +26,7 @@ def _wait_for_parent_disconnect(server: uvicorn.Server, stream) -> None:
     server.should_exit = True
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path, default=None)
     ap.add_argument(
@@ -82,7 +84,7 @@ def main(argv=None):
         print(f"Open http://127.0.0.1:{port}/studio/", flush=True)
         if args.browser:
 
-            def _open():
+            def _open() -> None:
                 import time
 
                 time.sleep(0.4)
