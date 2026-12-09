@@ -23,6 +23,7 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
   let version = 0;
   let pendingWrites = 0;
   let pendingStage: { projectId: string; step: number } | null = null;
+  let hydratingProject = false;
   let applyingRemoteStage = false;
   let requestInFlight = false;
   let lastErrorProjectId: string | null = null;
@@ -99,6 +100,7 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
       if (!isCurrentPoll()) return;
       if (typeof response !== "object" || response === null ||
         !("project_id" in response) || response.project_id !== projectId) return;
+      if ("source" in response && response.source === "initial") return;
       const step = studioStepFromStage(response);
       if (step === null) return;
       observedStep = step;
@@ -121,7 +123,7 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
   const localStepChanged = (step: number): Promise<void> => {
     const projectId = dependencies.projectId() || null;
     observeProject(projectId);
-    if (applyingRemoteStage || !projectId || !Number.isInteger(step) || step < 1 || step > stages.length) {
+    if (hydratingProject || applyingRemoteStage || !projectId || !Number.isInteger(step) || step < 1 || step > stages.length) {
       return Promise.resolve();
     }
     if (observedStep === step && pendingStage === null) return Promise.resolve();
@@ -130,11 +132,20 @@ export function createStudioStageSynchronizer(dependencies: StudioStageSyncDepen
     return enqueueWrite(projectId, step);
   };
 
+  const hydrateProject = (applySnapshot: () => void): void => {
+    hydratingProject = true;
+    try {
+      applySnapshot();
+    } finally {
+      hydratingProject = false;
+    }
+  };
+
   const start = (): void => {
     if (timer !== null) return;
     void poll();
     timer = globalThis.setInterval(() => { void poll(); }, 2_000);
   };
 
-  return { localStepChanged, poll, start };
+  return { hydrateProject, localStepChanged, poll, start };
 }

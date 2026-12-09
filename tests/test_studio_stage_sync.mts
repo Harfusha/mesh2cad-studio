@@ -59,6 +59,30 @@ test("persists a local stage transition with the desktop source", async () => {
   }]);
 });
 
+test("keeps a recovered job step when no shared stage has been saved", async () => {
+  const methods: string[] = [];
+  let step = 1;
+  const sync = createStudioStageSynchronizer({
+    projectId: () => "project-a",
+    currentStep: () => step,
+    setStep: (next) => { step = next; },
+    isActive: () => true,
+    request: async (_path, method) => {
+      methods.push(method);
+      return { project_id: "project-a", stage: "scan", stage_index: 0, source: "initial" };
+    },
+    onError: () => assert.fail("unexpected stage sync error"),
+  });
+
+  sync.hydrateProject(() => {
+    step = 3;
+    void sync.localStepChanged(step);
+  });
+  await sync.poll();
+  assert.equal(step, 3);
+  assert.deepEqual(methods, ["GET"]);
+});
+
 test("ignores a stage response after project selection changes", async () => {
   let projectId = "project-a";
   let step = 1;

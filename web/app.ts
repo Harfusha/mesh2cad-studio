@@ -642,7 +642,7 @@ function clearScanUploadProgress(generation: string | number){
  if(!progress||progress.dataset['uploadGeneration']!==String(generation))return;
  progress.hidden=true;delete progress.dataset['uploadGeneration'];
 }
-const applyProjectSnapshot=createProjectSnapshotApplier({
+const renderProjectSnapshot=createProjectSnapshotApplier({
  uploadGeneration:()=>$('wizard-upload-progress')?.dataset['uploadGeneration'],
  clearUploadProgress:clearScanUploadProgress,
  resetCleaning:()=>{invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();},
@@ -667,6 +667,10 @@ const applyProjectSnapshot=createProjectSnapshotApplier({
  showCandidateResult:(result,prompt)=>showCandidateResult(result,prompt),
  reportError:error=>report(()=>projectErrorMessage(error),'error')
 });
+function applyProjectSnapshot(snapshot: Parameters<typeof renderProjectSnapshot>[0]): void {
+ if(studioStageSync) studioStageSync.hydrateProject(()=>renderProjectSnapshot(snapshot));
+ else renderProjectSnapshot(snapshot);
+}
 const projectOpeningState={
  get generation(){return projectOpenGeneration},set generation(value){projectOpenGeneration=value},
  get pendingId(){return pendingProjectId},set pendingId(value){pendingProjectId=value}
