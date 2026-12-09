@@ -3484,6 +3484,14 @@ The paired synthetic CPU screen ran 11 measurements per backend with exact point
 
 `scripts/benchmark_multiscan_voxel_average.py` now writes the reproducible report to stdout by default; `--output <path>` opts into a file. The run did not create or commit a generated report. The focused output-contract test covers both modes.
 
+## Desktop stage hydration from PCVR stage event — 2026-12-09 — `58b154dc`
+
+On the shared dirty Windows worktree based on `58b154dc856f7ae7925243c9f445dd8656d3e49c`, a targeted Chromium run opened the real Studio UI against a local Uvicorn/API instance, created a project, posted a valid `source=pcvr` transition to the project-scoped stage endpoint, and observed the active desktop workspace change from stage 1 to CAD stage 3. This verifies the desktop receiver and API only; Unity did not produce the request and no headset was used. The existing dirty `web/viewer.ts`, `web/types.d.ts` and other owner files were left untouched.
+
+- `uv run --locked --no-sync pytest -q -rs tests/test_pcvr_stage_sync_browser.py::test_pcvr_stage_update_hydrates_open_desktop_workspace`: **1 passed**, one upstream Starlette/httpx warning, 7.22 s. Playwright Chromium; the test uses the real local API and CSP-safe DOM locator wait.
+- `uv run --locked --no-sync mypy --strict tests/test_pcvr_stage_sync_browser.py`: passed. Ruff and owned-file `git diff --check`: passed.
+- No full browser suite, Unity runtime, headset or physical acceptance was run for this probe.
+
 ## Adaptive workflow lifecycle through CLI and MCP — 2026-12-09 — `f837e53`
 
 The lifecycle CLI's optional `--project` now selects the project-scoped API for adaptive pause, resume and cancel. MCP's targeted `workflow_pause`, `workflow_resume` and `workflow_cancel` retain the SMART worker route and use project-scoped routes for adaptive workflows. The API remains authoritative for workflow-family validation, including persisted adaptive mode; unsupported types fail without mutation. Unscoped guided/SMART behavior is unchanged.
