@@ -1,4 +1,4 @@
-using System;
+#nullable enable
 using UnityEngine;
 using Scan2CAD.PCVR;
 
@@ -13,10 +13,10 @@ namespace Scan2CAD
     public class QuestRadiusGauge : MonoBehaviour
     {
         [Header("Probe Inputs & Tracking")]
-        [SerializeField] private Transform probeTip;
-        [SerializeField] private LineRenderer circleRingRenderer;
-        [SerializeField] private LineRenderer axisRenderer;
-        [SerializeField] private TextMesh measurementText;
+        [SerializeField] private Transform? probeTip;
+        [SerializeField] private LineRenderer? circleRingRenderer;
+        [SerializeField] private LineRenderer? axisRenderer;
+        [SerializeField] private TextMesh? measurementText;
 
         [Header("Tolerance & Metrology")]
         [SerializeField] private float nominalDiameterMm = 20.0f;
@@ -33,7 +33,7 @@ namespace Scan2CAD
         [SerializeField] private Vector3 circleCenter = Vector3.zero;
         [SerializeField] private Vector3 circleNormal = Vector3.up;
 
-        private Camera mainCamera;
+        private Camera? mainCamera;
 
         public float MeasuredDiameterMm => measuredDiameterMm;
         public float MeasuredRadiusMm => measuredRadiusMm;
@@ -47,8 +47,8 @@ namespace Scan2CAD
             set => nominalDiameterMm = Mathf.Max(0.1f, value);
         }
 
-        private QuestVrHudPointer uiPointer;
-        public void SetUiPointer(QuestVrHudPointer pointer) { uiPointer = pointer; }
+        private QuestVrHudPointer? uiPointer;
+        public void SetUiPointer(QuestVrHudPointer? pointer) { uiPointer = pointer; }
         private void OnEnable() { QuestUiText.Changed += RefreshLanguage; }
         private void OnDisable() { QuestUiText.Changed -= RefreshLanguage; ResetGauge(); }
         private void RefreshLanguage()
@@ -141,7 +141,7 @@ namespace Scan2CAD
         {
             if (measurementText != null && measurementText.gameObject.activeSelf)
             {
-                Camera cam = mainCamera != null ? mainCamera : Camera.main;
+                Camera? cam = mainCamera != null ? mainCamera : Camera.main;
                 if (cam != null)
                 {
                     measurementText.transform.rotation = Quaternion.LookRotation(
@@ -205,27 +205,21 @@ namespace Scan2CAD
 
             Vector3 v1 = p2 - p1;
             Vector3 v2 = p3 - p1;
+            float edgeScale = Mathf.Sqrt(Mathf.Max(v1.sqrMagnitude, v2.sqrMagnitude));
+            if (!(edgeScale > 0f && edgeScale < float.PositiveInfinity)) return RejectCircle();
+
+            // Test collinearity in a unit-scale frame so millimeter bores use the same threshold.
+            v1 /= edgeScale;
+            v2 /= edgeScale;
             Vector3 normal = Vector3.Cross(v1, v2);
-
             float normalSq = normal.sqrMagnitude;
-            if (normalSq < 1e-10f)
-            {
-                // Collinear points cannot define a circle
-                if (measurementText != null)
-                {
-                    measurementText.text = QuestUiText.T("collinear");
-                    measurementText.color = Color.red;
-                }
-                return false;
-            }
+            if (!(normalSq >= 1e-10f)) return RejectCircle();
 
-            // Circumcenter in 3D: p1 + (|v1|^2 (v2 x n) + |v2|^2 (n x v1)) / (2 |n|^2)
             Vector3 centerOffset = (v1.sqrMagnitude * Vector3.Cross(v2, normal) +
-                                   v2.sqrMagnitude * Vector3.Cross(normal, v1)) / (2.0f * normalSq);
-
+                                   v2.sqrMagnitude * Vector3.Cross(normal, v1)) * (edgeScale / (2f * normalSq));
             circleCenter = p1 + centerOffset;
             float radiusMeters = centerOffset.magnitude;
-            circleNormal = normal.normalized;
+            circleNormal = normal / Mathf.Sqrt(normalSq);
 
             measuredRadiusMm = radiusMeters * 1000.0f;
             measuredDiameterMm = measuredRadiusMm * 2.0f;
@@ -246,6 +240,16 @@ namespace Scan2CAD
             // Completion haptic cue
             OVRInput.SetControllerVibration(0.35f, 0.2f, OVRInput.Controller.RTouch);
             return true;
+        }
+
+        private bool RejectCircle()
+        {
+            if (measurementText != null)
+            {
+                measurementText.text = QuestUiText.T("collinear");
+                measurementText.color = Color.red;
+            }
+            return false;
         }
 
         private void DrawCircleVisuals(Vector3 center, Vector3 normal, float radius)

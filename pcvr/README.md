@@ -292,6 +292,15 @@ uv run --no-sync python scripts/verify_pcvr_backend.py
 
 # Production guidance/locale/state helper behavior; requires .NET 8:
 dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release
+
+# Synthetic radius-gauge regression using the configured Unity Editor:
+$gaugeLog = Join-Path $env:TEMP 'scan2cad-radius-gauge.log'
+$unityArgs = @('-batchmode', '-nographics', '-quit', '-projectPath', ('"' + (Resolve-Path pcvr) + '"'),
+  '-executeMethod', 'Scan2CAD.EditorTools.QuestRadiusGaugeChecks.Run', '-logFile', ('"' + $gaugeLog + '"'))
+$check = Start-Process -FilePath $env:SCAN2CAD_UNITY_EDITOR -ArgumentList $unityArgs -Wait -PassThru -WindowStyle Hidden
+if ($check.ExitCode -ne 0 -or -not (Select-String -LiteralPath $gaugeLog -SimpleMatch 'PCVR radius gauge checks passed' -Quiet)) {
+    throw "Radius gauge check failed. See $gaugeLog"
+}
 ```
 
 The [PCVR CI workflow](../.github/workflows/pcvr-geometry.yml) runs synthetic Python
