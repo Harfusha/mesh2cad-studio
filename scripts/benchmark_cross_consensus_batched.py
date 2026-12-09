@@ -9,6 +9,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import time
+from typing import Any, Callable, cast
 
 import numpy as np
 
@@ -17,7 +18,7 @@ from scan2cad_recovery import scan_cleaning
 SOURCE = "scan2cad_recovery/scan_cleaning.py"
 
 
-def _head_implementation():
+def _head_implementation() -> Callable[..., dict[str, Any]]:
     source = subprocess.check_output(
         ["git", "show", f"HEAD:{SOURCE}"], text=True, encoding="utf-8"
     )
@@ -27,7 +28,7 @@ def _head_implementation():
         for node in module.body
         if isinstance(node, ast.FunctionDef) and node.name == "propose_cross_consensus"
     )
-    namespace = {
+    namespace: dict[str, Any] = {
         name: getattr(scan_cleaning, name)
         for name in (
             "np",
@@ -40,10 +41,10 @@ def _head_implementation():
     exec(
         compile(ast.Module(body=[function], type_ignores=[]), SOURCE, "exec"), namespace
     )
-    return namespace[function.name]
+    return cast(Callable[..., dict[str, Any]], namespace[function.name])
 
 
-def _cloud(count: int):
+def _cloud(count: int) -> np.ndarray:
     index = np.arange(count)
     side = int(np.ceil(np.sqrt(count)))
     base = np.column_stack(
@@ -63,7 +64,9 @@ def _cloud(count: int):
     )
 
 
-def _run(function, points):
+def _run(
+    function: Callable[..., dict[str, Any]], points: np.ndarray
+) -> dict[str, Any]:
     return function(
         points,
         cross_origin=[0, 0, 0],
@@ -73,7 +76,7 @@ def _run(function, points):
     )
 
 
-def _assert_equal(expected, actual):
+def _assert_equal(expected: dict[str, Any], actual: dict[str, Any]) -> None:
     assert expected.keys() == actual.keys()
     for key in expected:
         left, right = expected[key], actual[key]
@@ -83,13 +86,14 @@ def _assert_equal(expected, actual):
             assert left == right, key
 
 
-def benchmark(repeats: int = 5):
+def benchmark(repeats: int = 5) -> dict[str, Any]:
     baseline = _head_implementation()
-    results = []
+    results: list[dict[str, Any]] = []
     for count in (128, 1024, 4096):
         points = _cloud(count)
-        old_times, new_times = [], []
-        expected = actual = None
+        old_times: list[float] = []
+        new_times: list[float] = []
+        actual_result: dict[str, Any] | None = None
         for repeat in range(repeats):
             variants = (
                 (
@@ -102,7 +106,7 @@ def benchmark(repeats: int = 5):
                     (baseline, old_times),
                 )
             )
-            outputs = {}
+            outputs: dict[Callable[..., dict[str, Any]], dict[str, Any]] = {}
             for function, samples in variants:
                 start = time.perf_counter()
                 outputs[function] = _run(function, points)
@@ -112,13 +116,15 @@ def benchmark(repeats: int = 5):
                 outputs[scan_cleaning.propose_cross_consensus],
             )
             _assert_equal(expected, actual)
+            actual_result = actual
+        assert actual_result is not None
         old_median = statistics.median(old_times)
         new_median = statistics.median(new_times)
         results.append(
             {
                 "base_points_per_quadrant": count,
                 "total_points": len(points),
-                "strict_group_count": actual["group_count"],
+                "strict_group_count": actual_result["group_count"],
                 "exact_output_parity": True,
                 "baseline_median_seconds": old_median,
                 "candidate_median_seconds": new_median,
@@ -133,7 +139,7 @@ def benchmark(repeats: int = 5):
     return {"baseline_revision": revision, "repeats": repeats, "cases": results}
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--output",
