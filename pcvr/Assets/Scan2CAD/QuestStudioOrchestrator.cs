@@ -47,7 +47,9 @@ namespace Scan2CAD
         private StudioStage? lastRejectedStage;
         public string? LastBlockedReason { get; private set; }
         public string? StageBlockedReason(StudioStage stage) => workspace == null
-            ? "project_first" : QuestGuidedWorkflow.BlockedReason((int)stage, (int)currentStage, workspace.Readiness);
+            ? "project_first" : QuestGuidedWorkflow.BlockedReason(
+                (int)stage, (int)currentStage, workspace.Readiness,
+                stageWritePending: pendingStageWrites > 0);
 
         public StudioStage CurrentStage => currentStage;
 

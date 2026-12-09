@@ -753,6 +753,15 @@ def test_studio_stage_vocabulary_matches_api_desktop_and_pcvr() -> None:
     assert pcvr_stages == expected
 
 
+def test_pending_stage_write_blocks_overlapping_pcvr_stage_changes() -> None:
+    orchestrator = _cs_source("QuestStudioOrchestrator.cs")
+    stage_blocked = orchestrator.split("public string? StageBlockedReason", 1)[1].split(
+        "public StudioStage CurrentStage", 1
+    )[0]
+    assert re.search(r"stageWritePending:\s*pendingStageWrites\s*>\s*0", stage_blocked)
+    assert "LastBlockedReason = StageBlockedReason(newStage);" in orchestrator
+
+
 def test_quest_studio_orchestrator_and_stepper_ribbon_contracts() -> None:
     orch = _cs_source("QuestStudioOrchestrator.cs")
     assert "class QuestStudioOrchestrator" in orch

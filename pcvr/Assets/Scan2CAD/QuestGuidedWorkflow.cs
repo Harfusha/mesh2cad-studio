@@ -26,11 +26,12 @@ namespace Scan2CAD.PCVR
         {
             0 => "add_scans", 1 => "prepare", 2 => "build", 3 => "review", _ => "add_scans"
         };
-        public static string? BlockedReason(int requestedStage, int currentStage, QuestWorkflowReadiness state)
+        public static string? BlockedReason(
+            int requestedStage, int currentStage, QuestWorkflowReadiness state, bool stageWritePending = false)
         {
             if (requestedStage < 0 || requestedStage > 3) return "first_step";
             if (requestedStage == currentStage) return null;
-            if (state.Busy) return "busy";
+            if (state.Busy || stageWritePending) return "busy";
             if (state.CapturePending) return "capture_pending";
             if (state.ReviewPending) return "review_pending";
             if (requestedStage == 0) return null;

@@ -36,6 +36,10 @@ Check(QuestGuidedWorkflow.BlockedReason(1, 0, State(source: false)) == "select_s
 Check(QuestGuidedWorkflow.BlockedReason(1, 0, State(scale: false)) == null, "Unscaled scans can enter Prepare");
 Check(QuestGuidedWorkflow.BlockedReason(2, 1, State(scale: false)) == "scale_first", "Build never guesses scan units");
 Check(QuestGuidedWorkflow.BlockedReason(2, 1, State(scale: true)) == null, "Confirmed source can enter Build");
+Check(QuestGuidedWorkflow.BlockedReason(2, 1, State(), stageWritePending: true) == "busy",
+    "A stage write must block a second transition until the backend settles it");
+Check(QuestGuidedWorkflow.BlockedReason(1, 1, State(), stageWritePending: true) == null,
+    "The current stage remains readable during its pending write");
 Check(QuestGuidedWorkflow.BlockedReason(3, 2, State(candidate: false)) == "candidate_first", "Stage visits are not completion");
 Check(QuestGuidedWorkflow.BlockedReason(3, 0, State(source: false, candidate: true)) == null, "Saved model opens directly in Review");
 Check(QuestGuidedWorkflow.BlockedReason(2, 3, State(source: false, candidate: true)) == null, "Saved CAD can be edited");
