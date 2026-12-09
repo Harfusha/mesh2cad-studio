@@ -12,17 +12,21 @@ import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def main() -> None:
     wheel = Path(sys.argv[1]).resolve(strict=True)
     root = Path(__file__).resolve().parents[1]
     with zipfile.ZipFile(wheel) as archive:
-        assert archive.read('scan2cad_recovery/heatmap_generator.py') == (root / 'scan2cad_recovery/heatmap_generator.py').read_bytes()
-        assert archive.read('scan2cad_recovery/planar_patches.py') == (root / 'scan2cad_recovery/planar_patches.py').read_bytes()
-        assert archive.read('scan2cad_recovery/mesh_components.py') == (root / 'scan2cad_recovery/mesh_components.py').read_bytes()
-        assert archive.read('scan2cad_recovery/photo_projection.py') == (root / 'scan2cad_recovery/photo_projection.py').read_bytes()
-        assert archive.read('scan2cad_recovery/scan_cleaning.py') == (root / 'scan2cad_recovery/scan_cleaning.py').read_bytes()
+        for module in ('heatmap_generator', 'planar_patches', 'mesh_components', 'photo_projection', 'scan_cleaning'):
+            path = f'scan2cad_recovery/{module}.py'
+            assert archive.read(wheel_package_member(archive, path)) == (root / path).read_bytes(), path
     child = r"""
 import hashlib,inspect,json,sys,warnings
 from pathlib import Path

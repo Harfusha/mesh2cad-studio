@@ -10,6 +10,12 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def main() -> None:
@@ -48,7 +54,7 @@ print(json.dumps({'patches':len(patches),'groups':output,'parity':True}))
     with tempfile.TemporaryDirectory(prefix='scan2cad-planar-threshold-') as temp:
         dll = Path(temp) / 'scan2cad_geometry_core.dll'
         with zipfile.ZipFile(wheel) as archive:
-            dll.write_bytes(archive.read('scan2cad_recovery/scan2cad_geometry_core.dll'))
+            dll.write_bytes(archive.read(wheel_package_member(archive, 'scan2cad_recovery/scan2cad_geometry_core.dll')))
         env = {**os.environ, 'PYTHONPATH': str(root), 'CUDA_VISIBLE_DEVICES': '-1'}
         run = subprocess.run([sys.executable, '-c', child, str(dll), str(root / 'fixtures/real_scans/fandisk.ply')], cwd=temp,
                              env=env, capture_output=True, text=True, check=True)

@@ -14,9 +14,14 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -28,51 +33,24 @@ def main() -> None:
         parser.error("--worker-repeats must be positive")
     root = Path(__file__).resolve().parents[1]
     dll = args.dll.resolve(strict=True)
+    if (root / "scan2cad-build-metadata.json").exists():
+        raise RuntimeError("The source checkout already has build metadata")
     with tempfile.TemporaryDirectory(prefix="scan2cad-wheel-smoke-") as temp:
-        stage = Path(temp) / "source"
-        stage.mkdir()
-        shutil.copy2(root / "pyproject.toml", stage)
-        shutil.copy2(root / "setup.py", stage)
-        shutil.copytree(
-            root / "scan2cad_recovery",
-            stage / "scan2cad_recovery",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        shutil.copytree(
-            root / "web",
-            stage / "web",
-            ignore=shutil.ignore_patterns("node_modules", "__pycache__"),
-        )
-        shutil.copy2(dll, stage / "scan2cad_recovery/scan2cad_geometry_core.dll")
-        build_metadata_path = stage / "scan2cad-build-metadata.json"
+        output = Path(temp) / "dist"
+        output.mkdir()
         subprocess.run(
             [
                 sys.executable,
-                str(root / "scripts/generate_build_metadata.py"),
-                "--root",
-                str(root),
-                "--output",
-                str(build_metadata_path),
-                "--geometry-runtime",
-                str(stage / "scan2cad_recovery/scan2cad_geometry_core.dll"),
+                "-c",
+                "import setuptools.build_meta,sys; setuptools.build_meta.build_wheel(sys.argv[1])",
+                str(output),
             ],
             cwd=root,
-            check=True,
-        )
-        build_metadata = json.loads(build_metadata_path.read_text(encoding="utf-8"))
-        subprocess.run(
-            [
-                "uv",
-                "build",
-                "--wheel",
-                "--out-dir",
-                str(stage / "dist"),
-            ],
-            cwd=stage,
+            env={**os.environ, "SCAN2CAD_BUILD_GEOMETRY_DLL": str(dll)},
             check=True,
             stdout=subprocess.DEVNULL,
         )
-        wheels = list((stage / "dist").glob("*.whl"))
+        wheels = list(output.glob("*.whl"))
         if len(wheels) != 1:
             raise RuntimeError(f"Expected one wheel, found {len(wheels)}")
         wheel = wheels[0]
@@ -86,23 +64,22 @@ def main() -> None:
                 for line in metadata.splitlines()
             ):
                 raise RuntimeError("Wheel must carry a Windows x64 platform tag")
-            name = "scan2cad_recovery/scan2cad_geometry_core.dll"
+            member = wheel_package_member(archive, "scan2cad_recovery/scan2cad_geometry_core.dll")
             candidate_hash = hashlib.sha256(dll.read_bytes()).hexdigest()
-            if hashlib.sha256(archive.read(name)).hexdigest() != candidate_hash:
+            if hashlib.sha256(archive.read(member)).hexdigest() != candidate_hash:
                 raise RuntimeError("Wheel contains a different DLL")
             record_name = next(
                 name
                 for name in archive.namelist()
                 if name.endswith("/share/scan2cad/scan2cad-build-metadata.json")
             )
-            if (
-                json.loads(archive.read(record_name)) != build_metadata
-                or build_metadata.get("geometry_core_sha256") != candidate_hash
-            ):
+            build_metadata = json.loads(archive.read(record_name))
+            if build_metadata.get("geometry_core_sha256") != candidate_hash:
                 raise RuntimeError("Wheel build identity does not match candidate")
             extracted = Path(temp) / "extracted"
             archive.extractall(extracted)
-        package = extracted / "scan2cad_recovery"
+        package = (extracted / member.filename).parent
+        import_root = package.parent
         records = [
             f"{path.relative_to(package).as_posix()}:{hashlib.sha256(path.read_bytes()).hexdigest()}"
             for path in sorted(package.rglob("*.py"))
@@ -174,7 +151,7 @@ print(json.dumps({'module': rust_geometry.__file__, 'dll': str(rust_geometry._fi
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
         result = subprocess.run(
-            [sys.executable, "-c", code, str(extracted)],
+            [sys.executable, "-c", code, str(import_root)],
             cwd=temp,
             env=env,
             check=True,
@@ -248,7 +225,7 @@ print(json.dumps({'status': status, 'native_calls': calls, 'main_ms': (time.perf
                         sys.executable,
                         "-c",
                         worker_code,
-                        str(extracted),
+                        str(import_root),
                         mode,
                         str(workspace),
                         output_name,
@@ -318,7 +295,7 @@ print(json.dumps({'status': status, 'native_calls': calls, 'vertex_calls': verte
                     sys.executable,
                     "-c",
                     ascii_worker_code,
-                    str(extracted),
+                    str(import_root),
                     mode,
                     str(workspace),
                 ],
@@ -382,7 +359,7 @@ print(json.dumps({'status': status, 'native_calls': calls, 'vertex_calls': verte
                 "-c",
                 "import platform, runpy, setuptools, sys; platform.machine=lambda: 'ARM64'; sys.argv=['setup.py', 'bdist_wheel']; runpy.run_path('setup.py', run_name='__main__')",
             ],
-            cwd=stage,
+            cwd=root,
             capture_output=True,
             text=True,
         )

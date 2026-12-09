@@ -12,6 +12,12 @@ import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def main() -> None:
@@ -25,11 +31,11 @@ def main() -> None:
     fixture = root / "fixtures/real_scans/fandisk.ply"
     with zipfile.ZipFile(wheel) as archive:
         assert (
-            archive.read("scan2cad_recovery/adaptive/backends/surface_backends.py")
+            archive.read(wheel_package_member(archive, "scan2cad_recovery/adaptive/backends/surface_backends.py"))
             == source.read_bytes()
         )
         assert (
-            archive.read("scan2cad_recovery/scan2cad_geometry_core.dll")
+            archive.read(wheel_package_member(archive, "scan2cad_recovery/scan2cad_geometry_core.dll"))
             == dll.read_bytes()
         )
     child = r"""

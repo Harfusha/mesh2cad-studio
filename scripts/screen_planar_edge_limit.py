@@ -10,6 +10,12 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def main() -> None:
@@ -46,7 +52,7 @@ print(json.dumps({'ms':elapsed,'peak_working_set_bytes':c.PeakWorkingSetSize,'sh
     with tempfile.TemporaryDirectory(prefix='scan2cad-planar-edge-cap-') as temp:
         dll = Path(temp) / 'scan2cad_geometry_core.dll'
         with zipfile.ZipFile(wheel) as archive:
-            dll.write_bytes(archive.read('scan2cad_recovery/scan2cad_geometry_core.dll'))
+            dll.write_bytes(archive.read(wheel_package_member(archive, 'scan2cad_recovery/scan2cad_geometry_core.dll')))
         env = {**os.environ, 'PYTHONPATH': str(root), 'CUDA_VISIBLE_DEVICES': '-1'}
         result = {}
         for mode in ('baseline', 'candidate'):

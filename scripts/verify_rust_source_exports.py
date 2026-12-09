@@ -11,6 +11,12 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def sha(path: Path) -> str:
@@ -31,7 +37,7 @@ def main() -> None:
         target = Path(temp) / "target"
         candidate = Path(temp) / "candidate.dll"
         with zipfile.ZipFile(args.wheel.resolve(strict=True)) as archive:
-            candidate.write_bytes(archive.read("scan2cad_recovery/scan2cad_geometry_core.dll"))
+            candidate.write_bytes(archive.read(wheel_package_member(archive, "scan2cad_recovery/scan2cad_geometry_core.dll")))
         subprocess.run(
             ["cargo", "build", "--manifest-path", str(crate / "Cargo.toml"), "--release", "--offline", "--locked", "--target-dir", str(target)],
             check=True,

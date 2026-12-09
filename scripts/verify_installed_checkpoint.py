@@ -12,6 +12,13 @@ import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def main() -> None:
@@ -23,7 +30,7 @@ def main() -> None:
     )
     with zipfile.ZipFile(wheel) as archive:
         for path in source_paths:
-            assert archive.read(path) == (root / path).read_bytes(), path
+            assert archive.read(wheel_package_member(archive, path)) == (root / path).read_bytes(), path
     child = r"""
 import json,sys,tempfile
 from pathlib import Path

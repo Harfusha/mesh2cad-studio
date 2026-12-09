@@ -12,6 +12,13 @@ import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def main() -> None:
@@ -19,7 +26,7 @@ def main() -> None:
     wheel = Path(sys.argv[1]).resolve(strict=True)
     module = "scan2cad_recovery/adaptive/photogrammetry.py"
     with zipfile.ZipFile(wheel) as archive:
-        if archive.read(module) != (root / module).read_bytes():
+        if archive.read(wheel_package_member(archive, module)) != (root / module).read_bytes():
             raise RuntimeError("Wheel photogrammetry source differs from workspace")
     child = r'''
 import hashlib,json,runpy,sys,time

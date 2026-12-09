@@ -11,6 +11,12 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def sha(path: Path) -> str:
@@ -55,9 +61,9 @@ def main() -> None:
     )
     with zipfile.ZipFile(wheel) as archive:
         for path in sources:
-            assert archive.read(path) == (root / path).read_bytes(), path
+            assert archive.read(wheel_package_member(archive, path)) == (root / path).read_bytes(), path
         assert (
-            archive.read("scan2cad_recovery/scan2cad_geometry_core.dll")
+            archive.read(wheel_package_member(archive, "scan2cad_recovery/scan2cad_geometry_core.dll"))
             == dll.read_bytes()
         )
     conftest = r"""

@@ -14,8 +14,15 @@ import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+
+if TYPE_CHECKING or __package__:
+    from scripts.wheel_package_members import wheel_package_member
+else:
+    from wheel_package_members import wheel_package_member
 
 
 def main() -> None:
@@ -107,11 +114,15 @@ print(json.dumps({'status':status,'main_ms':(time.perf_counter()-start)*1000,'sc
         if args.wheel:
             wheel = args.wheel.resolve(strict=True)
             with zipfile.ZipFile(wheel) as archive:
-                assert archive.read("scan2cad_recovery/preview_worker.py") == (
+                assert archive.read(
+                    wheel_package_member(archive, "scan2cad_recovery/preview_worker.py")
+                ) == (
                     root / "scan2cad_recovery/preview_worker.py"
                 ).read_bytes()
                 if args.face_scalars:
-                    assert archive.read("scan2cad_recovery/importers.py") == (
+                    assert archive.read(
+                        wheel_package_member(archive, "scan2cad_recovery/importers.py")
+                    ) == (
                         root / "scan2cad_recovery/importers.py"
                     ).read_bytes()
             venv = workspace / "venv"
