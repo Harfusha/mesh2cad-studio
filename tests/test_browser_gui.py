@@ -18,90 +18,10 @@ from conftest import (
     ROOT, PLY, find_chrome, create_project_in_browser,
     open_model_workflow_in_browser, select_saved_project_in_browser, upload_files_in_browser,
     reveal_studio_control, show_sources_in_browser, prepare_model_in_browser, build_model_in_browser,
-    wait_for_photo_annotation_image,
+    wait_for_photo_annotation_image, wait_for_browser_condition,
 )
 from scan2cad_recovery.importers import write_binary_ply
 pytestmark = pytest.mark.browser
-
-
-def wait_for_browser_condition(
-    page: Any, expression: str, *, arg: Any = None, timeout: int = 30_000
-) -> None:
-    """Poll a small set of DOM assertions through Playwright locators.
-
-    wait_for_function injects a script and needs unsafe-eval under the app's
-    Content-Security-Policy. Keep the assertions in Python and read DOM state
-    through locator APIs instead.
-    """
-    deadline = time.monotonic() + timeout / 1000
-    expression = expression.strip()
-
-    def matches(source):
-        alternatives = source.split(" || ")
-        if len(alternatives) > 1:
-            return any(matches(part) for part in alternatives)
-
-        if "window.scan2cadViewer" in source:
-            try:
-                return bool(page.evaluate("() => Boolean(window.scan2cadViewer && window.scan2cadViewer.displayedCount > 0)"))
-            except Exception:
-                return False
-
-        selector_match = re.search(r"document\.querySelector(All)?\(['\"]([^'\"]+)['\"]\)", source)
-        if not selector_match:
-            raise AssertionError(f"Unsupported browser condition: {source}")
-        all_matches, selector = selector_match.groups()
-        locator = page.locator(selector)
-
-        if ".style.display" in source and "!==" in source and "'none'" in source:
-            return locator.is_visible()
-        if ".hidden===false" in source:
-            return locator.is_visible()
-        if "!!document.querySelector" in source:
-            return locator.count() > 0
-        if ".alt.includes(" in source:
-            expected = re.search(r"\.alt\.includes\(['\"]([^'\"]+)['\"]\)", source).group(1)
-            return expected in (locator.get_attribute("alt") or "")
-        if ".textContent.includes(" in source:
-            expected_match = re.search(r"\.textContent\.includes\(['\"]([^'\"]+)['\"]\)", source)
-            expected = expected_match.group(1) if expected_match else arg
-            return expected in (locator.text_content() or "")
-        if ".textContent.endsWith(" in source:
-            expected = re.search(r"\.textContent\.endsWith\(([^)]+)\)", source).group(1).strip("'\" ")
-            return (locator.text_content() or "").endswith(expected)
-        if ".options.length" in source or all_matches:
-            if ".options.length" in source:
-                count = locator.locator("option").count()
-            else:
-                count = locator.count()
-            expected = arg if "arguments[0]" in source else int(re.search(r"(?:===|>=|>)\s*(\d+)", source).group(1))
-            if "arguments[0]" in source:
-                return count > expected
-            operator = re.search(r"(===|>=|>)\s*\d+", source).group(1)
-            if operator == ">=":
-                return count >= expected
-            if operator == ">":
-                return count > expected
-            return count == expected
-        raise AssertionError(f"Unsupported browser condition: {source}")
-
-    while True:
-        if matches(expression):
-            return
-        if time.monotonic() >= deadline:
-            selector_match = re.search(r"document\.querySelector(?:All)?\(['\"]([^'\"]+)['\"]\)", expression)
-            observed = ""
-            if selector_match:
-                try:
-                    observed = page.locator(selector_match.group(1)).inner_text(timeout=1_000)
-                except Exception as error:
-                    observed = f"<{type(error).__name__}: {error}>"
-            try:
-                observed += " | log=" + page.locator("#log").text_content(timeout=1_000)
-            except Exception:
-                pass
-            raise AssertionError(f"Timed out waiting for browser condition: {expression}; observed={observed[:500]}")
-        page.wait_for_timeout(100)
 
 
 def test_chromium_gui_with_same_origin_session(tmp_path):

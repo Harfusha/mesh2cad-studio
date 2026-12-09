@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 import os, re, time
 import pytest, shutil
-from fastapi.testclient import TestClient  # type: ignore[import-not-found]
+from fastapi.testclient import TestClient
 from scan2cad_recovery.api import create_app
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -244,8 +244,15 @@ def wait_for_browser_condition(
                 raise AssertionError(f"Missing capture in browser condition: {source}")
             return value
 
-        if source.startswith("!") and not source.startswith("!="):
-            return not matches(source[1:].strip())
+        if source.startswith("!!") or source.startswith("!"):
+            negated = source.startswith("!") and not source.startswith("!!")
+            query = source[2:].strip() if source.startswith("!!") else source[1:].strip()
+            selector_match = re.search(r"document\.querySelector(All)?\(['\"]([^'\"]+)['\"]\)", query)
+            if selector_match is not None and query.startswith("document.querySelector"):
+                exists = page.locator(selector_match.group(2)).count() > 0
+                return not exists if negated else exists
+            if negated and not source.startswith("!="):
+                return not matches(query)
         alternatives = source.split(" || ")
         if len(alternatives) > 1:
             return any(matches(part) for part in alternatives)

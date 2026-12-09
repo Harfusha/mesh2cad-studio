@@ -11,8 +11,13 @@ from typing import Any
 import httpx
 import pytest
 
-from conftest import ROOT, find_chrome, open_existing_project_in_browser, select_saved_scan_in_browser
-from test_browser_gui import wait_for_browser_condition
+from conftest import (
+    ROOT,
+    find_chrome,
+    open_existing_project_in_browser,
+    select_saved_scan_in_browser,
+    wait_for_browser_condition,
+)
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
 from test_cross_symmetry import rectangle_cloud
