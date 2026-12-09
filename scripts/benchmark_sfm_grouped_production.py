@@ -9,12 +9,16 @@ import runpy
 import statistics
 import time
 from pathlib import Path
+from typing import Any, Callable, cast
 
 import cv2
 import numpy as np
-import scipy.optimize
+import scipy.optimize  # type: ignore[import-untyped]  # SciPy's optimizer stubs are unavailable.
 
-from scan2cad_recovery.adaptive.photogrammetry import PhotogrammetryEngine
+from scan2cad_recovery.adaptive.photogrammetry import (
+    PhotogrammetryEngine,
+    PhotogrammetryResult,
+)
 
 
 def main() -> None:
@@ -27,19 +31,26 @@ def main() -> None:
     if not 10 <= args.features <= 100 or not 1 <= args.repeats <= 5:
         parser.error("features must be 10..100 and repeats 1..5")
     fixture_path = Path("tests/test_w2_reconstruction_algorithms.py")
-    images, matrix = runpy.run_path(str(fixture_path))["_render_textured_plane_views"]()
+    images, matrix = cast(
+        tuple[list[np.ndarray], np.ndarray],
+        runpy.run_path(str(fixture_path))["_render_textured_plane_views"](),
+    )
     h, w = images[-1].shape[:2]
-    fourth = cv2.warpAffine(images[-1], np.float32([[1, 0, 3], [0, 1, -2]]), (w, h))
+    fourth = cv2.warpAffine(
+        images[-1], np.asarray([[1, 0, 3], [0, 1, -2]], dtype=np.float32), (w, h)
+    )
     images = (images + [fourth])[:args.views]
-    solver = scipy.optimize.least_squares
-    samples = {"dense": [], "grouped": []}
-    expected = None
-    jac_calls = {"dense": [], "grouped": []}
+    solver: Callable[..., Any] = scipy.optimize.least_squares
+    samples: dict[str, list[float]] = {"dense": [], "grouped": []}
+    expected: PhotogrammetryResult | None = None
+    jac_calls: dict[str, list[list[bool]]] = {"dense": [], "grouped": []}
 
-    def run(mode):
-        calls = []
+    def run(mode: str) -> tuple[float, PhotogrammetryResult, list[bool]]:
+        calls: list[bool] = []
 
-        def observed(fun, x0, *other, **kwargs):
+        def observed(
+            fun: Callable[..., Any], x0: Any, *other: Any, **kwargs: Any
+        ) -> Any:
             calls.append("jac" in kwargs)
             if mode == "dense":
                 kwargs.pop("jac", None)
@@ -49,9 +60,10 @@ def main() -> None:
         try:
             cv2.setRNGSeed(20261203)
             engine = PhotogrammetryEngine()
-            engine._sift = cv2.SIFT_create(nfeatures=args.features)
-            engine._orb = cv2.ORB_create(nfeatures=args.features)
+            engine._sift = getattr(cv2, "SIFT_create")(nfeatures=args.features)
+            engine._orb = getattr(cv2, "ORB_create")(nfeatures=args.features)
             engine._ensure_detectors()
+            assert engine._sift is not None
             assert engine._sift.getNFeatures() == args.features
             start = time.perf_counter()
             result = engine.reconstruct_unposed_multiview(images, matrix, min_inliers=10)
@@ -70,6 +82,8 @@ def main() -> None:
             if expected is not None:
                 if expected.status != result.status or expected.diagnostics != result.diagnostics:
                     raise AssertionError("Reconstruction status or diagnostics mismatch")
+                if expected.confidence is None or result.confidence is None:
+                    raise AssertionError("Reconstruction confidence is required for parity")
                 np.testing.assert_array_equal(expected.points_3d.view(np.uint32), result.points_3d.view(np.uint32))
                 np.testing.assert_array_equal(expected.confidence.view(np.uint32), result.confidence.view(np.uint32))
                 for a, b in zip(expected.camera_poses, result.camera_poses, strict=True):
@@ -77,7 +91,8 @@ def main() -> None:
                     np.testing.assert_array_equal(a.t_vec.view(np.uint64), b.t_vec.view(np.uint64))
             else:
                 expected = result
-    payload = {"features": args.features, "views": args.views, "repeats": args.repeats,
+    assert expected is not None
+    payload: dict[str, Any] = {"features": args.features, "views": args.views, "repeats": args.repeats,
                "samples_ms": samples, "median_ms": {name: statistics.median(values) for name, values in samples.items()},
                "diagnostics": expected.diagnostics, "status": expected.status, "exact_parity": True,
                "fixture_sha256": hashlib.sha256(fixture_path.read_bytes()).hexdigest(),
