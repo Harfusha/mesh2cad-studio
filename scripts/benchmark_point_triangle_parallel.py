@@ -9,14 +9,18 @@ import json
 import statistics
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
 
 from scan2cad_recovery import rust_geometry
 from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
-from benchmark_metrology_cuda_scaling import _grid
+
+if TYPE_CHECKING or __package__:
+    from scripts.benchmark_metrology_cuda_scaling import _grid
+else:
+    from benchmark_metrology_cuda_scaling import _grid
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = (
