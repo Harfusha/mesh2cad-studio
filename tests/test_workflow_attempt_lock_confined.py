@@ -11,7 +11,9 @@ from scan2cad_recovery import path_policy, workflow_attempt_lock
 pytestmark = pytest.mark.integration
 
 
-def test_workflow_lock_confines_lock_directory_during_open(tmp_path, monkeypatch):
+def test_workflow_lock_confines_lock_directory_during_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = tmp_path / "workspace"
     root.mkdir()
     lock_dir = root / ".scan2cad-workflow-locks"
@@ -19,9 +21,18 @@ def test_workflow_lock_confines_lock_directory_during_open(tmp_path, monkeypatch
     outside = tmp_path / "outside"
     outside.mkdir()
     real_open = path_policy.open_confined
-    observed = {"called": False, "rename_blocked": False, "renamed": False}
+    observed: dict[str, bool] = {
+        "called": False,
+        "rename_blocked": False,
+        "renamed": False,
+    }
 
-    def race_lock_directory(path, allowed_root, flags, mode=0o600):
+    def race_lock_directory(
+        path: str | Path,
+        allowed_root: str | Path,
+        flags: int,
+        mode: int = 0o600,
+    ) -> int:
         observed["called"] = True
         try:
             lock_dir.rename(moved_dir)

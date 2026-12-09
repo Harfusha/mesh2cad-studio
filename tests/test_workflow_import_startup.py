@@ -10,7 +10,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_workflow_service_import_defers_geometry_pipeline():
+def test_workflow_service_import_defers_geometry_pipeline() -> None:
     code = (
         "import sys; "
         "import scan2cad_recovery.adaptive.workflow_service; "

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -11,13 +12,13 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows directory handle cleanup")
 def test_workflow_lock_closes_directory_guard_when_thread_setup_fails(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     moved = tmp_path / "moved-workspace"
 
-    def fail_thread_lookup(_key):
+    def fail_thread_lookup(_key: str) -> None:
         raise RuntimeError("synthetic thread-lock setup failure")
 
     monkeypatch.setattr(
