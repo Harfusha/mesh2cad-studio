@@ -1,6 +1,8 @@
 from pathlib import Path
 import json
+import sqlite3
 from unittest.mock import patch
+from typing import Any
 
 import numpy as np
 import pytest
@@ -23,7 +25,12 @@ from scan2cad_recovery.store import Conflict, Corrupt, Store, ident, utc
 pytestmark = [pytest.mark.integration, pytest.mark.gpu]
 
 
-def _insert_confirmed_calibration(connection, project, asset_id, scale=1.0):
+def _insert_confirmed_calibration(
+    connection: sqlite3.Connection,
+    project: str,
+    asset_id: str,
+    scale: float = 1.0,
+) -> None:
     evidence = json.dumps(
         {
             "status": "USER_CONFIRMED",
@@ -41,11 +48,11 @@ def _insert_confirmed_calibration(connection, project, asset_id, scale=1.0):
 def _project(
     root: Path,
     *,
-    first_scale=1.0,
-    second_scale=1.0,
-    disjoint=False,
-    second_geometry_scale=1.0,
-):
+    first_scale: float | None = 1.0,
+    second_scale: float | None = 1.0,
+    disjoint: bool = False,
+    second_geometry_scale: float = 1.0,
+) -> tuple[Store, str, list[str]]:
     store = Store(root)
     project = ident("project")
     ids = [ident("asset"), ident("asset")]
@@ -96,7 +103,7 @@ def _project(
     return store, project, ids
 
 
-def test_multiscan_source_records_bind_transform_to_calibration_identity():
+def test_multiscan_source_records_bind_transform_to_calibration_identity() -> None:
     row = {
         "asset_id": "asset-source",
         "sha256": "a" * 64,
@@ -118,8 +125,8 @@ def test_multiscan_source_records_bind_transform_to_calibration_identity():
 
 
 def test_multiscan_rejects_mesh_normalization_without_calibrated_scale(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, project, ids = _project(tmp_path)
     monkeypatch.setattr(
         "scan2cad_recovery.multiscan_workflow._load_surface_mesh",
@@ -143,8 +150,8 @@ def test_multiscan_rejects_mesh_normalization_without_calibrated_scale(
 
 
 def test_multiscan_normalizes_each_confirmed_scale_to_mm_before_registration_and_merge(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     with patch(
         "scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None
     ):
@@ -180,8 +187,8 @@ def test_multiscan_normalizes_each_confirmed_scale_to_mm_before_registration_and
 
 
 def test_adaptive_sources_require_confirmed_multiscan_and_keep_per_source_transforms(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with patch(
         "scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None
     ):
@@ -197,6 +204,7 @@ def test_adaptive_sources_require_confirmed_multiscan_and_keep_per_source_transf
             True,
         )
         registration = confirmed_registration_for_asset(store, project, ids[0])
+        assert registration is not None
         assert registration["workflow_id"] == proposal["workflow_id"]
         assert registration["source_ids"] == ids
         assert len(registration["sources"]) == len(registration["transforms"]) == 2
@@ -220,10 +228,10 @@ def test_adaptive_sources_require_confirmed_multiscan_and_keep_per_source_transf
         captured = {}
 
         class CapturePipeline:
-            def __init__(self, **_kwargs):
+            def __init__(self, **_kwargs: Any) -> None:
                 pass
 
-            def run(self, **kwargs):
+            def run(self, **kwargs: Any) -> AdaptivePipelineResult:
                 captured.update(kwargs)
                 return AdaptivePipelineResult(
                     status="COMPLETED",
@@ -255,7 +263,9 @@ def test_adaptive_sources_require_confirmed_multiscan_and_keep_per_source_transf
         ]
 
 
-def test_different_source_unit_scales_are_compatible_after_conversion_to_mm(tmp_path):
+def test_different_source_unit_scales_are_compatible_after_conversion_to_mm(
+    tmp_path: Path,
+) -> None:
     store, project, ids = _project(tmp_path, first_scale=1.0, second_scale=10.0)
     with patch(
         "scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None
@@ -278,7 +288,7 @@ def test_different_source_unit_scales_are_compatible_after_conversion_to_mm(tmp_
     assert proposal["candidate_created"] is False
 
 
-def test_multiscan_requires_physical_scale_before_alignment(tmp_path):
+def test_multiscan_requires_physical_scale_before_alignment(tmp_path: Path) -> None:
     store, project, ids = _project(tmp_path, first_scale=None, second_scale=None)
 
     with patch(
@@ -300,7 +310,9 @@ def test_multiscan_requires_physical_scale_before_alignment(tmp_path):
         )
 
 
-def _chain_project(root: Path, *, dense=False):
+def _chain_project(
+    root: Path, *, dense: bool = False
+) -> tuple[Store, str, list[str]]:
     store = Store(root)
     project = ident("project")
     ids = [ident("asset") for _ in range(3)]
@@ -380,8 +392,8 @@ def _append_duplicate_chain_scan(
 
 
 def test_partial_multiscan_adds_bridge_after_restart_and_confirms_original_sources(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     monkeypatch.setattr(
@@ -389,7 +401,7 @@ def test_partial_multiscan_adds_bridge_after_restart_and_confirms_original_sourc
     )
     store, project, (scan_a, scan_b, scan_c) = _chain_project(tmp_path)
 
-    def align(_reference, _moving):
+    def align(_reference: Any, _moving: Any) -> dict[str, Any]:
         return {
             "status": "UNRESOLVED",
             "reason": "LOW_OVERLAP",
@@ -428,7 +440,7 @@ def test_partial_multiscan_adds_bridge_after_restart_and_confirms_original_sourc
     assert late_status["alignment_views"][2]["status"] == "USER_ADJUSTED"
     pairwise_start = 0
 
-    def align_via_bridge(reference, moving):
+    def align_via_bridge(reference: Any, moving: Any) -> dict[str, Any]:
         nonlocal pairwise_start
         pairwise_start += 1
         if pairwise_start in {4, 5}:
@@ -475,7 +487,9 @@ def test_partial_multiscan_adds_bridge_after_restart_and_confirms_original_sourc
     )
 
 
-def test_eight_scan_workflow_confirms_and_preserves_every_source(tmp_path, monkeypatch):
+def test_eight_scan_workflow_confirms_and_preserves_every_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
 
     monkeypatch.setattr(
@@ -491,7 +505,7 @@ def test_eight_scan_workflow_confirms_and_preserves_every_source(tmp_path, monke
             for asset_id in ids
         }
 
-    def aligned(_reference, _moving):
+    def aligned(_reference: Any, _moving: Any) -> dict[str, Any]:
         return {
             "status": "ALIGNED",
             "matrix": np.eye(4).tolist(),
@@ -533,7 +547,9 @@ def test_eight_scan_workflow_confirms_and_preserves_every_source(tmp_path, monke
         )
 
 
-def test_multiscan_confirmation_refuses_a_changed_raw_source(tmp_path, monkeypatch):
+def test_multiscan_confirmation_refuses_a_changed_raw_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow
     from scan2cad_recovery.store import Corrupt
 
@@ -542,7 +558,7 @@ def test_multiscan_confirmation_refuses_a_changed_raw_source(tmp_path, monkeypat
     )
     store, project, ids = _chain_project(tmp_path)
 
-    def aligned(_reference, _moving):
+    def aligned(_reference: Any, _moving: Any) -> dict[str, Any]:
         return {
             "status": "ALIGNED",
             "matrix": np.eye(4).tolist(),
@@ -578,8 +594,8 @@ def test_multiscan_confirmation_refuses_a_changed_raw_source(tmp_path, monkeypat
 
 
 def test_multiscan_confirmation_discards_output_when_revision_changes_mid_build(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import multiscan_workflow as workflow
 
     monkeypatch.setattr(workflow, "_load_surface_mesh", lambda *_: None)
@@ -587,7 +603,7 @@ def test_multiscan_confirmation_discards_output_when_revision_changes_mid_build(
     proposal = propose_multiscan(store, project, 5, ids)
     original_sample = workflow._balanced_multiscan_points
 
-    def adjust_during_build(rows, transforms, **kwargs):
+    def adjust_during_build(rows: Any, transforms: Any, **kwargs: Any) -> Any:
         workflow.multiscan_adjust(
             store,
             project,
@@ -614,7 +630,7 @@ def test_multiscan_confirmation_discards_output_when_revision_changes_mid_build(
         ] == "REVIEW_REQUIRED"
 
 
-def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path):
+def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path: Path) -> None:
     import anyio
     import json
     import sys
