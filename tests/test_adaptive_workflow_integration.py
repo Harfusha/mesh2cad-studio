@@ -763,7 +763,9 @@ def test_f031_f069_f070_action_handlers_prior_candidates_and_rollback():
     assert res.active_candidate.id == "seed_good_box"
 
 
-def test_f080_and_sec02_http_mcp_cli_feature_parity_and_audit_log(tmp_path: Path):
+def test_f080_and_sec02_http_mcp_cli_feature_parity_and_audit_log(
+    tmp_path: Path, adaptive_reconstruction_ram: None
+):
     """F-080 & §0.2: CLI --adaptive and MCP adaptive_workflow_* share unified service & log local audit trail."""
     # 1. CLI --adaptive execution on same fixture
     cli_out = tmp_path / "cli_out"
