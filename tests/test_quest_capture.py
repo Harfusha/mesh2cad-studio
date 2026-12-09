@@ -5,8 +5,9 @@ import io
 import json
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+from httpx import Response
 import pytest
 from PIL import Image
 from fastapi.testclient import TestClient
@@ -19,13 +20,13 @@ from scan2cad_recovery.quest_capture import (
 pytestmark = pytest.mark.integration
 
 
-def _image(color):
+def _image(color: tuple[int, int, int]) -> bytes:
     stream = io.BytesIO()
     Image.new("RGB", (64, 48), color).save(stream, "JPEG")
     return stream.getvalue()
 
 
-def _pose(x=0.0, y=0.0, z=0.0):
+def _pose(x: float = 0.0, y: float = 0.0, z: float = 0.0) -> list[int | float]:
     return [
         1, 0, 0, x,
         0, 1, 0, y,
@@ -34,11 +35,13 @@ def _pose(x=0.0, y=0.0, z=0.0):
     ]
 
 
-def _fixture(asset, *, duplicate=False):
+def _fixture(
+    asset: str, *, duplicate: bool = False
+) -> tuple[dict[str, Any], dict[str, bytes]]:
     first = _image((10, 20, 30))
     second = first if duplicate else _image((30, 50, 60))
-    frames = []
-    files = {}
+    frames: list[dict[str, Any]] = []
+    files: dict[str, bytes] = {}
     for index, (eye, img) in enumerate((("left", first), ("right", second))):
         name = f"frames/view{index}_{eye}.jpg"
         files[name] = img
@@ -64,7 +67,12 @@ def _fixture(asset, *, duplicate=False):
     }, files)
 
 
-def _bundle(manifest, files, *, extra=None):
+def _bundle(
+    manifest: dict[str, Any],
+    files: dict[str, bytes],
+    *,
+    extra: tuple[str, bytes] | None = None,
+) -> bytes:
     bio = io.BytesIO()
     with zipfile.ZipFile(bio, "w", zipfile.ZIP_DEFLATED) as arc:
         arc.writestr("manifest.json", json.dumps(manifest))
@@ -88,14 +96,22 @@ def _project(fixture_client: tuple[TestClient, Path]) -> tuple[TestClient, str, 
     return client, pid, uploaded.json()["asset_id"]
 
 
-def _post(client, pid, content, revision=1):
-    return client.post(
-        f"/api/v1/projects/{pid}/quest/captures?expected_revision={revision}",
-        content=content, headers={"Content-Type": "application/zip"},
+def _post(
+    client: TestClient, pid: str, content: bytes, revision: int = 1
+) -> Response:
+    return cast(
+        Response,
+        client.post(
+            f"/api/v1/projects/{pid}/quest/captures?expected_revision={revision}",
+            content=content,
+            headers={"Content-Type": "application/zip"},
+        ),
     )
 
 
-def test_pcvr_capture_import_persists_original_photos_and_review_only(fixture_client):
+def test_pcvr_capture_import_persists_original_photos_and_review_only(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     manifest, files = _fixture(aid)
     response = _post(client, pid, _bundle(manifest, files))
@@ -127,7 +143,9 @@ def test_pcvr_capture_import_persists_original_photos_and_review_only(fixture_cl
     assert len(client.get(f"/api/v1/projects/{pid}/assets").json()) == 1
 
 
-def test_quest_capture_rejects_stale_revision_without_publishing(fixture_client):
+def test_quest_capture_rejects_stale_revision_without_publishing(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     manifest, files = _fixture(aid)
     response = _post(client, pid, _bundle(manifest, files), revision=0)
@@ -137,7 +155,9 @@ def test_quest_capture_rejects_stale_revision_without_publishing(fixture_client)
     ).json()["reference_photo_count"] == 0
 
 
-def test_quest_capture_rejects_image_tampering_and_invalid_archive(fixture_client):
+def test_quest_capture_rejects_image_tampering_and_invalid_archive(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     manifest, files = _fixture(aid)
     manifest["frames"][0]["sha256"] = "f" * 64
@@ -147,7 +167,9 @@ def test_quest_capture_rejects_image_tampering_and_invalid_archive(fixture_clien
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
 
 
-def test_quest_capture_requires_real_intrinsics_and_rigid_poses(fixture_client):
+def test_quest_capture_requires_real_intrinsics_and_rigid_poses(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     _, _, aid = _project(fixture_client)
     manifest, _ = _fixture(aid)
     manifest["frames"][0]["camera_to_stage"][0] = 2
@@ -163,7 +185,9 @@ def test_quest_capture_requires_real_intrinsics_and_rigid_poses(fixture_client):
         validate_manifest(manifest)
 
 
-def test_pcvr_capture_enforces_auth_and_mime(fixture_client):
+def test_pcvr_capture_enforces_auth_and_mime(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     manifest, files = _fixture(aid)
     data = _bundle(manifest, files)
@@ -178,7 +202,9 @@ def test_pcvr_capture_enforces_auth_and_mime(fixture_client):
     ).status_code == 403
 
 
-def test_pcvr_duplicate_images_reuse_photo_assets(fixture_client):
+def test_pcvr_duplicate_images_reuse_photo_assets(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, pid, aid = _project(fixture_client)
     manifest, files = _fixture(aid, duplicate=True)
     response = _post(client, pid, _bundle(manifest, files))
@@ -186,7 +212,9 @@ def test_pcvr_duplicate_images_reuse_photo_assets(fixture_client):
     assert response.json()["new_photo_count"] == 1
 
 
-def test_quest_guidance_does_not_claim_real_surface_coverage(fixture_client):
+def test_quest_guidance_does_not_claim_real_surface_coverage(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     _, _, aid = _project(fixture_client)
     manifest, _ = _fixture(aid)
     hint = next_view(validate_manifest(manifest))
