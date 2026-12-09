@@ -204,6 +204,14 @@ def test_job_controls_use_selected_job_state_and_show_confirmation() -> None:
         assert f'workspace.CanControlSelectedJob("{action}")' in hud
     assert 'IsJobCancellationArmed ? "confirm_cancel_job" : "workflow_cancel"' in hud
     assert 'if (!CanControlSelectedJob(action)) return;' in workspace
+    change_workflow = workspace.split('private void ChangeWorkflow(', 1)[1].split(
+        '[Serializable] private sealed class SupplementResult', 1
+    )[0]
+    assert re.search(
+        r'WorkflowActionPath\(\s*bridge\.ProjectId,\s*selected\.workflow_id,\s*'
+        r'selected\.type,\s*action,\s*selected\.adaptive\)',
+        change_workflow,
+    )
 
 
 def test_active_tools_are_named_and_can_stop_without_changing_stage() -> None:
