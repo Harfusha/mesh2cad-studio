@@ -4249,25 +4249,25 @@ def workflow_get_status(project_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 def workflow_pause(project_id: str, workflow_id: str | None = None) -> dict[str, Any]:
-    """Pause project workflows, or control one SMART GPU job through the running Studio API."""
+    """Pause project workflows or target one SMART/adaptive workflow through Studio API."""
     if workflow_id is not None:
-        return _control_smart_workflow(project_id, workflow_id, "pause")
+        return _control_api_workflow(project_id, workflow_id, "pause")
     return _set_workflow_status(project_id, "RUNNING", "PAUSED", "WORKFLOW_PAUSED")
 
 
 @mcp.tool()
 def workflow_resume(project_id: str, workflow_id: str | None = None) -> dict[str, Any]:
-    """Resume project workflows, or control one SMART GPU job through the running Studio API."""
+    """Resume project workflows or target one SMART/adaptive workflow through Studio API."""
     if workflow_id is not None:
-        return _control_smart_workflow(project_id, workflow_id, "resume")
+        return _control_api_workflow(project_id, workflow_id, "resume")
     return _set_workflow_status(project_id, "PAUSED", "RUNNING", "WORKFLOW_RESUMED")
 
 
 @mcp.tool()
 def workflow_cancel(project_id: str, workflow_id: str | None = None) -> dict[str, Any]:
-    """Cancel project workflows, or control one SMART GPU job through the running Studio API."""
+    """Cancel project workflows or target one SMART/adaptive workflow through Studio API."""
     if workflow_id is not None:
-        return _control_smart_workflow(project_id, workflow_id, "cancel")
+        return _control_api_workflow(project_id, workflow_id, "cancel")
     return _set_workflow_status(
         project_id,
         ("RUNNING", "PAUSED", "WAITING_FOR_INPUT"),
@@ -4276,8 +4276,8 @@ def workflow_cancel(project_id: str, workflow_id: str | None = None) -> dict[str
     )
 
 
-def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> dict[str, Any]:
-    """Use the API-owned worker lifecycle; never mutate SMART job state in MCP."""
+def _control_api_workflow(project_id: str, workflow_id: str, action: str) -> dict[str, Any]:
+    """Use the API-owned lifecycle; never mutate targeted worker state in MCP."""
     if not project_id or not workflow_id:
         return {
             "status": "INVALID_REQUEST",
@@ -4325,16 +4325,25 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
         return {"status": "PROJECT_OR_WORKFLOW_NOT_FOUND", "project_id": project_id}
     if status_body.get("workflow_id") != workflow_id:
         return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
-    if status_body.get("type") != "SMART_GPU_RECONSTRUCTION":
-        return {
-            "status": "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE",
-            "project_id": project_id,
-            "workflow_id": workflow_id,
-            "type": _redact(status_body.get("type"), token),
-        }
-
-    result_code, response = _request(endpoint, token, workflow_id, action)
+    workflow_type = status_body.get("type")
+    is_smart = workflow_type == "SMART_GPU_RECONSTRUCTION"
+    result_code, response = _request(
+        endpoint, token, workflow_id, action, None if is_smart else project_id
+    )
     if result_code != 0:
+        response_body = response.get("body") if isinstance(response, dict) else None
+        error = (
+            response_body.get("detail", response_body.get("error"))
+            if isinstance(response_body, dict)
+            else None
+        )
+        if isinstance(error, dict) and error.get("code") == "WORKFLOW_NOT_ADAPTIVE":
+            return {
+                "status": "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE",
+                "project_id": project_id,
+                "workflow_id": workflow_id,
+                "type": _redact(workflow_type, token),
+            }
         return {
             "status": "API_CONTROL_FAILED",
             "project_id": project_id,
@@ -4344,7 +4353,7 @@ def _control_smart_workflow(project_id: str, workflow_id: str, action: str) -> d
     if not isinstance(body, dict):
         return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
     body = cast(dict[str, Any], body)
-    if body.get("id") != workflow_id or not body.get("status"):
+    if body.get("id", body.get("workflow_id")) != workflow_id or not body.get("status"):
         return {"status": "API_RESPONSE_INVALID", "project_id": project_id}
     return {**cast(dict[str, Any], _redact(body, token)), "project_id": project_id}
 

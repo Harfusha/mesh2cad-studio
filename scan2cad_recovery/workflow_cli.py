@@ -75,8 +75,8 @@ def _request(
         and action in ("pause", "resume", "cancel")
     ):
         path = f"/api/v1/workflows/{workflow_path}/{action}"
-    elif method == "POST" and project_id is not None and action == "resume":
-        path = f"/api/v1/projects/{quote(project_id, safe='')}/workflows/{workflow_path}/resume"
+    elif method == "POST" and project_id is not None and action in ("pause", "resume", "cancel"):
+        path = f"/api/v1/projects/{quote(project_id, safe='')}/workflows/{workflow_path}/{action}"
     else:
         raise ValueError("Unsupported workflow request")
     url = f"{endpoint}{path}"
@@ -150,12 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--endpoint", required=True, help="HTTP loopback IP and port from server startup"
     )
-    parser.add_argument(
-        "--project", help="project ID for adaptive resume (only with resume)"
-    )
+    parser.add_argument("--project", help="project ID for adaptive workflow controls")
     args = parser.parse_args(argv)
-    if args.project is not None and args.action != "resume":
-        parser.error("--project is only valid with resume")
     if args.project == "":
         parser.error("--project must not be empty")
     try:

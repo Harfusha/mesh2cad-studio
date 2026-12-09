@@ -1940,7 +1940,7 @@
       "title": "workflow_pauseArguments",
       "type": "object"
     },
-    "description": "Pause project workflows, or control one SMART GPU job through the running Studio API."
+    "description": "Pause project workflows or target one SMART/adaptive workflow through Studio API."
   },
   {
     "name": "workflow_resume",
@@ -1969,7 +1969,7 @@
       "title": "workflow_resumeArguments",
       "type": "object"
     },
-    "description": "Resume project workflows, or control one SMART GPU job through the running Studio API."
+    "description": "Resume project workflows or target one SMART/adaptive workflow through Studio API."
   },
   {
     "name": "workflow_cancel",
@@ -1998,7 +1998,7 @@
       "title": "workflow_cancelArguments",
       "type": "object"
     },
-    "description": "Cancel project workflows, or control one SMART GPU job through the running Studio API."
+    "description": "Cancel project workflows or target one SMART/adaptive workflow through Studio API."
   },
   {
     "name": "cad_compile_ir",

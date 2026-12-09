@@ -145,14 +145,17 @@ Klient vyžaduje číselnou loopback IP adresu a nepoužívá proxy ani přesmě
 Předává odpověď serveru: stav `PAUSE_REQUESTED` ještě nepotvrzuje dokončené
 pozastavení. Obecné workflow routes odmítnou adaptivní pause/resume/cancel.
 Adaptivní ovládání PCVR používá projektové REST routes; pause/cancel se dokončí
-po dosažení checkpointu pipeline. Toto CLI nabízí pouze adaptivní
-`resume --project`; MCP nabízí adaptivní resume, nikoli adaptivní pause/cancel.
-Tyto příkazy neobnovují jednorázový proces `scan2cad-reconstruct`.
+po dosažení checkpointu pipeline. CLI používá `--project <pid>` pro adaptivní
+pause, resume i cancel. MCP používá stejné nástroje `workflow_pause`,
+`workflow_resume` a `workflow_cancel` s `project_id` a `workflow_id`. Tyto
+příkazy neobnovují jednorázový proces `scan2cad-reconstruct`.
 
 MCP server spravuje projektové workflow záznamy lokálně. Pro konkrétní
 `SMART_GPU_RECONSTRUCTION` předejte do MCP nástroje `workflow_pause`,
 `workflow_resume` nebo `workflow_cancel` také `workflow_id`; toto cílené řízení
 se předá běžícímu Studio API, které vlastní jediný worker a jeho scheduler.
+Pro adaptivní workflow stejná trojice nástrojů ověří projekt a typ a použije
+projektové route; nepodporované typy odmítne bez změny stavu.
 MCP proces proto potřebuje stejné dvě proměnné prostředí: `SCAN2CAD_API_ENDPOINT`
 nastavte na loopback origin včetně portu z hlášení `LISTEN_SOCKET_BOUND` a
 `SCAN2CAD_SESSION_TOKEN` na odpovídající bearer token. Token nevkládejte do

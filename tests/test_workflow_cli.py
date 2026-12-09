@@ -76,8 +76,14 @@ def api_server():
                 status, body = 500, {"detail": {f"key {secret}": f"echo {secret}"}}
             elif self.headers.get("Authorization") != "Bearer cli-secret":
                 status, body = 401, {"detail": {"code": "UNAUTHORIZED"}}
-            elif "/adaptive/" in self.path:
+            elif "/adaptive/" in self.path and "/projects/" not in self.path:
                 status, body = 409, {"detail": {"code": "WORKFLOW_LIFECYCLE_UNSUPPORTED"}}
+            elif "/projects/" in self.path:
+                workflow_id = "wf-adaptive"
+                status, body = 200, {
+                    "workflow_id": workflow_id,
+                    "status": "CANCELLED",
+                }
             elif "/large/" in self.path:
                 status, body = 200, {"data": "x" * (workflow_cli._MAX_RESPONSE_BYTES + 10)}
             else:
@@ -179,7 +185,7 @@ def test_mcp_targeted_workflow_checks_project_before_control(api_server, monkeyp
     assert seen[0][0] == "/api/v1/projects/other-project/workflows/wf%2F1"
 
 
-def test_mcp_targeted_workflow_rejects_non_smart_type(api_server, monkeypatch):
+def test_mcp_targeted_adaptive_workflow_uses_project_route(api_server, monkeypatch):
     from scan2cad_recovery import mcp_server
 
     endpoint, seen = api_server
@@ -189,12 +195,14 @@ def test_mcp_targeted_workflow_rejects_non_smart_type(api_server, monkeypatch):
     result = mcp_server.workflow_cancel("project/1", "wf-adaptive")
 
     assert result == {
-        "status": "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE",
-        "project_id": "project/1",
         "workflow_id": "wf-adaptive",
-        "type": "ADAPTIVE_RECONSTRUCTION",
+        "status": "CANCELLED",
+        "project_id": "project/1",
     }
-    assert len(seen) == 1
+    assert seen == [
+        ("/api/v1/projects/project%2F1/workflows/wf-adaptive", "Bearer cli-secret"),
+        ("/api/v1/projects/project%2F1/workflows/wf-adaptive/cancel", "Bearer cli-secret"),
+    ]
 
 
 def test_mcp_redacts_token_in_unexpected_workflow_type(monkeypatch):
@@ -202,13 +210,14 @@ def test_mcp_redacts_token_in_unexpected_workflow_type(monkeypatch):
 
     monkeypatch.setenv("SCAN2CAD_API_ENDPOINT", "http://127.0.0.1:8000")
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
-    monkeypatch.setattr(
-        workflow_cli,
-        "_request",
-        lambda *_args, **_kwargs: (0, {"body": {
-            "project_id": "project", "workflow_id": "workflow", "type": "cli-secret",
-        }}),
-    )
+    def request(_endpoint, _token, _workflow_id, _action, _project_id=None, *, method="POST"):
+        if method == "GET":
+            return 0, {"body": {
+                "project_id": "project", "workflow_id": "workflow", "type": "cli-secret",
+            }}
+        return 1, {"http_status": 409, "body": {"detail": {"code": "WORKFLOW_NOT_ADAPTIVE"}}}
+
+    monkeypatch.setattr(workflow_cli, "_request", request)
 
     result = mcp_server.workflow_cancel("project", "workflow")
     assert result["status"] == "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE"
@@ -324,11 +333,20 @@ def test_read_timeout_and_connection_reset_are_bounded(api_server, monkeypatch, 
 
 
 @pytest.mark.parametrize("action", ["pause", "cancel"])
-def test_project_option_is_rejected_for_non_resume(action, monkeypatch):
+def test_project_option_targets_adaptive_lifecycle_routes(action, monkeypatch, capsys):
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", "cli-secret")
-    with pytest.raises(SystemExit) as failure:
-        workflow_cli.main([action, "wf", "--endpoint", "http://127.0.0.1:8000", "--project", "p"])
-    assert failure.value.code == 2
+    seen = []
+
+    def request(_endpoint, token, workflow_id, selected_action, project_id=None):
+        seen.append((token, workflow_id, selected_action, project_id))
+        return 0, {"workflow_id": workflow_id, "status": "CANCELLED"}
+
+    monkeypatch.setattr(workflow_cli, "_request", request)
+    assert workflow_cli.main(
+        [action, "wf", "--endpoint", "http://127.0.0.1:8000", "--project", "p"]
+    ) == 0
+    assert seen == [("cli-secret", "wf", action, "p")]
+    assert json.loads(capsys.readouterr().out) == {"workflow_id": "wf", "status": "CANCELLED"}
 
 
 def test_launcher_dispatches_workflow(monkeypatch):
@@ -396,6 +414,8 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
             for workflow_id, workflow_type in (
                 ("wf-normal", "REVERSE_ENGINEERING"),
                 ("wf-adaptive", "ADAPTIVE_RECONSTRUCTION"),
+                ("wf-adaptive-running", "ADAPTIVE_RECONSTRUCTION"),
+                ("wf-mcp-adaptive-running", "ADAPTIVE_RECONSTRUCTION"),
                 ("wf-smart", "SMART_GPU_RECONSTRUCTION"),
                 ("wf-smart-cli", "SMART_GPU_RECONSTRUCTION"),
             ):
@@ -415,6 +435,20 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                         now,
                     ),
                 )
+            connection.execute(
+                "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    "wf-adaptive-mode",
+                    "project-cli",
+                    "DESIGN_AROUND",
+                    "PAUSED",
+                    "ADAPTIVE_RECONSTRUCTION",
+                    json.dumps({"mode": "ADAPTIVE_RECONSTRUCTION"}),
+                    now,
+                    now,
+                ),
+            )
             connection.execute(
                 "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
                 "VALUES(?,?,?,?,?,?,?,?)",
@@ -440,16 +474,42 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                 "body": {"id": "wf-normal", "status": expected},
             }
 
-        for action, expected in (
-            ("pause", "WORKFLOW_LIFECYCLE_UNSUPPORTED"),
-            ("resume", "WORKFLOW_LIFECYCLE_UNSUPPORTED"),
-            ("cancel", "WORKFLOW_LIFECYCLE_UNSUPPORTED"),
-        ):
+        for action in ("pause", "resume", "cancel"):
             assert workflow_cli.main([action, "wf-adaptive", "--endpoint", endpoint]) == 1
             assert json.loads(capsys.readouterr().out) == {
                 "http_status": 409,
-                "body": {"detail": {"code": expected}},
+                "body": {"detail": {"code": "WORKFLOW_LIFECYCLE_UNSUPPORTED"}},
             }
+
+        for action, expected in (("pause", "PAUSE_REQUESTED"), ("cancel", "CANCEL_REQUESTED")):
+            assert workflow_cli.main(
+                [action, "wf-adaptive-running", "--endpoint", endpoint, "--project", "project-cli"]
+            ) == 0
+            assert json.loads(capsys.readouterr().out) == {
+                "http_status": 200,
+                "body": {"workflow_id": "wf-adaptive-running", "status": expected},
+            }
+        assert workflow_cli.main(
+            ["cancel", "wf-adaptive", "--endpoint", endpoint, "--project", "project-cli"]
+        ) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "http_status": 200,
+            "body": {"workflow_id": "wf-adaptive", "status": "CANCELLED"},
+        }
+        assert workflow_cli.main(
+            ["cancel", "wf-adaptive-mode", "--endpoint", endpoint, "--project", "project-cli"]
+        ) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "http_status": 200,
+            "body": {"workflow_id": "wf-adaptive-mode", "status": "CANCELLED"},
+        }
+        assert workflow_cli.main(
+            ["cancel", "wf-normal", "--endpoint", endpoint, "--project", "project-cli"]
+        ) == 1
+        assert json.loads(capsys.readouterr().out) == {
+            "http_status": 409,
+            "body": {"error": {"code": "WORKFLOW_NOT_ADAPTIVE"}},
+        }
 
         assert workflow_cli.main(
             ["resume", "wf-resume", "--endpoint", endpoint, "--project", "project-cli"]
@@ -472,6 +532,16 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
             "status": "CANCELLED",
             "project_id": "project-cli",
         }
+        assert mcp_server.workflow_pause("project-cli", "wf-mcp-adaptive-running") == {
+            "workflow_id": "wf-mcp-adaptive-running",
+            "status": "PAUSE_REQUESTED",
+            "project_id": "project-cli",
+        }
+        assert mcp_server.workflow_cancel("project-cli", "wf-mcp-adaptive-running") == {
+            "workflow_id": "wf-mcp-adaptive-running",
+            "status": "CANCEL_REQUESTED",
+            "project_id": "project-cli",
+        }
         assert workflow_cli.main(
             ["cancel", "wf-smart-cli", "--endpoint", endpoint]
         ) == 0
@@ -483,11 +553,11 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
             "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
             "project_id": "project-cli",
         }
-        assert mcp_server.workflow_cancel("project-cli", "wf-adaptive") == {
+        assert mcp_server.workflow_cancel("project-cli", "wf-normal") == {
             "status": "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE",
             "project_id": "project-cli",
-            "workflow_id": "wf-adaptive",
-            "type": "ADAPTIVE_RECONSTRUCTION",
+            "workflow_id": "wf-normal",
+            "type": "REVERSE_ENGINEERING",
         }
         with store.connect() as connection:
             smart_status = connection.execute(
@@ -513,7 +583,7 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
                 {"workflow_id": "wf-smart", "last_saved_stage": None},
             )
         ]
-        assert adaptive_status == "PAUSED"
+        assert adaptive_status == "CANCELLED"
         assert foreign_smart_status == "PAUSED"
         assert worker_called.wait(2)
         assert worker_calls == [("project-cli", "wf-resume")]
@@ -546,7 +616,10 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
             }
         assert statuses == {
             "wf-normal": "CANCELLED",
-            "wf-adaptive": "PAUSED",
+            "wf-adaptive": "CANCELLED",
+            "wf-adaptive-mode": "CANCELLED",
+            "wf-adaptive-running": "CANCEL_REQUESTED",
+            "wf-mcp-adaptive-running": "CANCEL_REQUESTED",
             "wf-smart": "CANCELLED",
             "wf-smart-cli": "CANCELLED",
             "wf-resume": "RUNNING",
@@ -561,7 +634,7 @@ def test_cli_uses_real_app_lifecycle_routes(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.integration
-def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
+def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path):
     import asyncio
     import os
     import sys
@@ -675,14 +748,16 @@ def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
                         "status": "PROJECT_OR_WORKFLOW_NOT_FOUND",
                         "project_id": "project-main",
                     }
-                    wrong_type = await session.call_tool(
+                    adaptive = await session.call_tool(
                         "workflow_cancel",
                         {"project_id": "project-main", "workflow_id": "wf-adaptive"},
                     )
-                    assert not wrong_type.isError and wrong_type.content, wrong_type
-                    assert json.loads(wrong_type.content[0].text)["status"] == (
-                        "UNSUPPORTED_EXPLICIT_WORKFLOW_TYPE"
-                    )
+                    assert not adaptive.isError and adaptive.content, adaptive
+                    assert json.loads(adaptive.content[0].text) == {
+                        "workflow_id": "wf-adaptive",
+                        "status": "CANCELLED",
+                        "project_id": "project-main",
+                    }
         finally:
             if child_handle:
                 try:
@@ -724,7 +799,7 @@ def test_mcp_stdio_smart_workflow_cancel_uses_real_api(tmp_path):
         assert statuses == {
             "wf-smart": "CANCELLED",
             "wf-smart-other": "PAUSED",
-            "wf-adaptive": "PAUSED",
+            "wf-adaptive": "CANCELLED",
         }
         assert events == [
             (
