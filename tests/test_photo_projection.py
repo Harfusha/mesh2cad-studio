@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+from typing import Any, NoReturn
 
 import numpy as np
 import trimesh
@@ -32,7 +34,7 @@ def _face_at_projected(depth: float, u: float, v: float) -> np.ndarray:
     return center + offsets
 
 
-def _pose(confidence: float = 0.9) -> dict:
+def _pose(confidence: float = 0.9) -> dict[str, Any]:
     return {
         "status": "READY_FOR_REVIEW",
         "confidence": confidence,
@@ -47,7 +49,7 @@ def _pose(confidence: float = 0.9) -> dict:
     }
 
 
-def _annotation() -> dict:
+def _annotation() -> dict[str, Any]:
     return {
         "annotation_id": "pann_test",
         "region_type": "fixture",
@@ -60,7 +62,9 @@ def _annotation() -> dict:
     }
 
 
-def _ray_triangle_distance(image_point, triangle):
+def _ray_triangle_distance(
+    image_point: tuple[float, float], triangle: np.ndarray
+) -> float | None:
     direction = np.asarray([*image_point, 1.0], dtype=np.float64)
     edge_a = triangle[1] - triangle[0]
     edge_b = triangle[2] - triangle[0]
@@ -75,14 +79,16 @@ def _ray_triangle_distance(image_point, triangle):
     distance = np.dot(edge_b, q) / determinant
     if u < -1e-12 or v < -1e-12 or u + v > 1.0 + 1e-12 or distance <= 0:
         return None
-    return distance
+    return float(distance)
 
 
-def _triangle_from_image_points(points, depth):
+def _triangle_from_image_points(
+    points: list[tuple[float, float]], depth: float
+) -> np.ndarray:
     return np.asarray([[u * depth, v * depth, depth] for u, v in points], dtype=np.float64)
 
 
-def test_photo_region_proposal_keeps_nearest_observed_face_and_marks_occlusion():
+def test_photo_region_proposal_keeps_nearest_observed_face_and_marks_occlusion() -> None:
     vertices = np.vstack((_face_at_depth(2.0), _face_at_depth(4.0)))
     faces = np.asarray([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
     original_vertices = vertices.copy()
@@ -107,7 +113,9 @@ def test_photo_region_proposal_keeps_nearest_observed_face_and_marks_occlusion()
     assert np.array_equal(faces, original_faces)
 
 
-def test_visibility_batches_and_mid_batch_failure_match_scalar(monkeypatch):
+def test_visibility_batches_and_mid_batch_failure_match_scalar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from pathlib import Path
     from scan2cad_recovery import rust_geometry
 
@@ -122,7 +130,7 @@ def test_visibility_batches_and_mid_batch_failure_match_scalar(monkeypatch):
                           for center in (0.46, 0.50, 0.54) for depth in (2.0, 4.0)])
     faces = np.arange(18, dtype=np.int64).reshape(-1, 3)
 
-    def run():
+    def run() -> dict[str, Any]:
         return propose_photo_region_projection(vertices, faces, [_annotation()], _pose(),
                                                image_width=1000, image_height=1000)
 
@@ -131,10 +139,10 @@ def test_visibility_batches_and_mid_batch_failure_match_scalar(monkeypatch):
     assert expected["status"] == "READY_FOR_REVIEW"
     assert expected["regions"][0]["visible_face_indices"] == [0, 2, 4]
     assert expected["regions"][0]["occluded_face_indices"] == [1, 3, 5]
-    native = photo_projection.classify_triangle_visibility_batch_rust
-    calls = []
+    native = getattr(photo_projection, "classify_triangle_visibility_batch_rust")
+    calls: list[int] = []
 
-    def observed(*args):
+    def observed(*args: Any) -> Any:
         calls.append(len(args[0]))
         return native(*args)
 
@@ -144,7 +152,7 @@ def test_visibility_batches_and_mid_batch_failure_match_scalar(monkeypatch):
     assert calls == [2, 2, 2]
     calls.clear()
 
-    def fail_second(*args):
+    def fail_second(*args: Any) -> Any:
         calls.append(len(args[0]))
         return None if len(calls) == 2 else native(*args)
 
@@ -153,7 +161,7 @@ def test_visibility_batches_and_mid_batch_failure_match_scalar(monkeypatch):
     assert calls == [2, 2]
 
 
-def test_photo_visibility_matches_independent_pixel_ray_oracle():
+def test_photo_visibility_matches_independent_pixel_ray_oracle() -> None:
     triangle_uv = [
         [(0.46, 0.46), (0.54, 0.46), (0.50, 0.54)],
         [(0.41, 0.41), (0.59, 0.41), (0.50, 0.59)],
@@ -164,7 +172,7 @@ def test_photo_visibility_matches_independent_pixel_ray_oracle():
     ])
     vertices = triangles.reshape((-1, 3))
     faces = np.arange(len(vertices), dtype=np.int64).reshape((-1, 3))
-    sample_states = [[] for _ in faces]
+    sample_states: list[list[bool]] = [[] for _ in faces]
     for y in range(40, 60):
         for x in range(40, 60):
             point = ((x + 0.5) / 100, (y + 0.5) / 100)
@@ -194,13 +202,13 @@ def test_photo_visibility_matches_independent_pixel_ray_oracle():
     assert region["ambiguous_face_indices"] == expected_unknown == [1]
 
 
-def test_coplanar_overlap_matches_independent_pixel_ray_tie_oracle():
+def test_coplanar_overlap_matches_independent_pixel_ray_tie_oracle() -> None:
     triangle_uv = [
         [(0.45, 0.45), (0.55, 0.45), (0.50, 0.56)],
         [(0.47, 0.47), (0.53, 0.47), (0.50, 0.52)],
     ]
     triangles = np.asarray([_triangle_from_image_points(points, 2.0) for points in triangle_uv])
-    sample_ties = set()
+    sample_ties: set[int] = set()
     for y in range(40, 60):
         for x in range(40, 60):
             point = ((x + 0.5) / 100, (y + 0.5) / 100)
@@ -223,7 +231,7 @@ def test_coplanar_overlap_matches_independent_pixel_ray_tie_oracle():
     assert result["regions"][0]["visible_face_indices"] == []
 
 
-def test_concave_photo_region_keeps_face_unknown():
+def test_concave_photo_region_keeps_face_unknown() -> None:
     annotation = _annotation()
     annotation["polygon"] = [
         {"x": 0.40, "y": 0.40}, {"x": 0.60, "y": 0.40},
@@ -243,7 +251,7 @@ def test_concave_photo_region_keeps_face_unknown():
     assert region["ambiguous_face_indices"] == [0]
 
 
-def test_concave_roi_ray_oracle_keeps_boundary_crossing_face_unknown():
+def test_concave_roi_ray_oracle_keeps_boundary_crossing_face_unknown() -> None:
     annotation = _annotation()
     polygon = [
         (0.40, 0.40), (0.60, 0.40), (0.60, 0.48),
@@ -280,7 +288,7 @@ def test_concave_roi_ray_oracle_keeps_boundary_crossing_face_unknown():
     assert result["regions"][0]["ambiguous_face_indices"] == [0]
 
 
-def test_curved_roi_ray_oracle_keeps_boundary_crossing_face_unknown():
+def test_curved_roi_ray_oracle_keeps_boundary_crossing_face_unknown() -> None:
     annotation = _annotation()
     angles = np.linspace(0.0, 2.0 * np.pi, 65)[:-1]
     polygon = [(0.5 + 0.08 * np.cos(angle), 0.5 + 0.08 * np.sin(angle)) for angle in angles]
@@ -315,7 +323,7 @@ def test_curved_roi_ray_oracle_keeps_boundary_crossing_face_unknown():
     assert result["regions"][0]["ambiguous_face_indices"] == [0]
 
 
-def test_photo_region_projection_stops_on_low_confidence_pose():
+def test_photo_region_projection_stops_on_low_confidence_pose() -> None:
     result = propose_photo_region_projection(
         _face_at_depth(2.0),
         np.asarray([[0, 1, 2]], dtype=np.int64),
@@ -330,7 +338,7 @@ def test_photo_region_projection_stops_on_low_confidence_pose():
     assert result["geometry_changed"] is False
 
 
-def test_photo_region_projection_refuses_faces_behind_camera():
+def test_photo_region_projection_refuses_faces_behind_camera() -> None:
     vertices = _face_at_depth(-2.0)
     result = propose_photo_region_projection(
         vertices,
@@ -346,7 +354,7 @@ def test_photo_region_projection_refuses_faces_behind_camera():
     assert result["unprojectable_face_count"] == 1
 
 
-def test_photo_region_projection_marks_equal_depth_overlap_ambiguous():
+def test_photo_region_projection_marks_equal_depth_overlap_ambiguous() -> None:
     vertices = _face_at_depth(2.0)
     faces = np.asarray([[0, 1, 2], [0, 1, 2]], dtype=np.int64)
 
@@ -365,7 +373,7 @@ def test_photo_region_projection_marks_equal_depth_overlap_ambiguous():
     assert result["geometry_changed"] is False
 
 
-def test_photo_region_projection_checks_occlusion_across_depth_tile_edges():
+def test_photo_region_projection_checks_occlusion_across_depth_tile_edges() -> None:
     vertices = np.vstack((_face_at_projected(2.0, 0.495, 0.5),
                           _face_at_projected(4.0, 0.505, 0.5)))
     faces = np.asarray([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
@@ -385,7 +393,9 @@ def test_photo_region_projection_checks_occlusion_across_depth_tile_edges():
     assert region["ambiguous_face_indices"] == [1]
 
 
-def _project_fixture(tmp_path, mesh=None):
+def _project_fixture(
+    tmp_path: Path, mesh: trimesh.Trimesh | None = None
+) -> tuple[Store, str, str, str, str, str, int]:
     store = Store(tmp_path)
     project_id = "project-" + "a" * 24
     photo_id = "photo-" + "b" * 24
@@ -397,6 +407,7 @@ def _project_fixture(tmp_path, mesh=None):
             process=False,
         )
     mesh_raw = mesh.export(file_type="stl")
+    assert isinstance(mesh_raw, bytes)
     photo_relative = f"reference_photos/{photo_id}.jpg"
     asset_relative = f"raw/{asset_id}.stl"
     with store.transaction() as connection:
@@ -438,7 +449,9 @@ def _project_fixture(tmp_path, mesh=None):
     return store, project_id, photo_id, asset_id, asset_sha, photo_sha, annotation["revision"]
 
 
-def test_project_photo_region_proposal_binds_checked_mesh_and_keeps_source_unchanged(tmp_path, monkeypatch):
+def test_project_photo_region_proposal_binds_checked_mesh_and_keeps_source_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery.photo_projection import propose_project_photo_regions
 
     store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
@@ -459,7 +472,9 @@ def test_project_photo_region_proposal_binds_checked_mesh_and_keeps_source_uncha
     assert result["candidate_created"] is False
 
 
-def test_project_photo_region_proposal_projects_both_registered_source_scans(tmp_path, monkeypatch):
+def test_project_photo_region_proposal_projects_both_registered_source_scans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import photo_pose_review
     from scan2cad_recovery.importers import load_scan
     from scan2cad_recovery.multiscan_workflow import (
@@ -486,7 +501,9 @@ def test_project_photo_region_proposal_projects_both_registered_source_scans(tmp
     ])
     second_mesh.apply_transform(moving_transform)
     second_relative = f"raw/{second_id}.stl"
-    second_sha = store.publish(pid, second_relative, second_mesh.export(file_type="stl"))
+    second_mesh_raw = second_mesh.export(file_type="stl")
+    assert isinstance(second_mesh_raw, bytes)
+    second_sha = store.publish(pid, second_relative, second_mesh_raw)
     with store.transaction() as connection:
         connection.execute(
             "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) "
@@ -545,7 +562,9 @@ def test_project_photo_region_proposal_projects_both_registered_source_scans(tmp
         for source, transform in zip(registration_payload["sources"], registration_payload["transforms"])
     ]
 
-    def estimate_mock(_store, _project_id, _photo_id, **kwargs):
+    def estimate_mock(
+        _store: Store, _project_id: str, _photo_id: str, **kwargs: Any
+    ) -> dict[str, Any]:
         assert kwargs["registration_workflow_id"] == registration_id
         return {
             **_pose(), "user_confirmed": False, "geometry_changed": False,
@@ -587,7 +606,14 @@ def test_project_photo_region_proposal_projects_both_registered_source_scans(tmp
     assert result["candidate_created"] is False
 
 
-def _bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha, revision):
+def _bound_pose(
+    project_id: str,
+    photo_id: str,
+    asset_id: str,
+    asset_sha: str,
+    photo_sha: str,
+    revision: int,
+) -> dict[str, Any]:
     return {
         **_pose(),
         "user_confirmed": False,
@@ -613,11 +639,21 @@ def _bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha, revision):
     }
 
 
-def _approve_fixture_pose(monkeypatch, store, project_id, photo_id, asset_id,
-                          asset_sha, photo_sha, revision):
+def _approve_fixture_pose(
+    monkeypatch: pytest.MonkeyPatch,
+    store: Store,
+    project_id: str,
+    photo_id: str,
+    asset_id: str,
+    asset_sha: str,
+    photo_sha: str,
+    revision: int,
+) -> dict[str, Any]:
     from scan2cad_recovery import photo_pose_review
 
-    def estimate_mock(_store, _project_id, _photo_id, **kwargs):
+    def estimate_mock(
+        _store: Store, _project_id: str, _photo_id: str, **kwargs: Any
+    ) -> dict[str, Any]:
         assert _project_id == project_id and _photo_id == photo_id
         return {
             **_bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha,
@@ -636,7 +672,9 @@ def _approve_fixture_pose(monkeypatch, store, project_id, photo_id, asset_id,
         pose_review_sha256=review["pose_review_sha256"], user_confirmed=True)
 
 
-def test_rest_photo_region_projection_returns_review_only_proposal(tmp_path, monkeypatch):
+def test_rest_photo_region_projection_returns_review_only_proposal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
     approval = _approve_fixture_pose(
         monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev)
@@ -656,7 +694,9 @@ def test_rest_photo_region_projection_returns_review_only_proposal(tmp_path, mon
     assert result["candidate_created"] is False
 
 
-def test_mcp_photo_region_projection_returns_review_only_proposal(tmp_path, monkeypatch):
+def test_mcp_photo_region_projection_returns_review_only_proposal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import mcp_server as ms
 
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
@@ -675,7 +715,9 @@ def test_mcp_photo_region_projection_returns_review_only_proposal(tmp_path, monk
     assert result["candidate_created"] is False
 
 
-def test_photo_pose_confirmation_survives_unrelated_revision_change_and_rejects_unreviewed_input(tmp_path, monkeypatch):
+def test_photo_pose_confirmation_survives_unrelated_revision_change_and_rejects_unreviewed_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import photo_pose_review
     from scan2cad_recovery.store import Conflict
 
@@ -699,10 +741,14 @@ def test_photo_pose_confirmation_survives_unrelated_revision_change_and_rejects_
     assert recovered["user_confirmed"] is True
 
 
-def test_rest_photo_pose_confirmation_rejects_forged_digest(tmp_path, monkeypatch):
+def test_rest_photo_pose_confirmation_rejects_forged_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import photo_pose_review
     store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
-    def estimate_mock(_store, _project_id, _photo_id, **kwargs):
+    def estimate_mock(
+        _store: Store, _project_id: str, _photo_id: str, **kwargs: Any
+    ) -> dict[str, Any]:
         return _bound_pose(pid, photo_id, asset_id, asset_sha, photo_sha,
                            kwargs["expected_revision"])
     monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", estimate_mock)
@@ -726,7 +772,7 @@ def test_rest_photo_pose_confirmation_rejects_forged_digest(tmp_path, monkeypatc
         assert confirmed.json()["status"] == "PHOTO_POSE_CONFIRMED"
 
 
-def test_audit6_pose_fingerprint_is_revision_invariant_but_source_sensitive():
+def test_audit6_pose_fingerprint_is_revision_invariant_but_source_sensitive() -> None:
     from scan2cad_recovery.photo_pose_review import pose_fingerprint
     base = _bound_pose("p", "photo", "asset", "a" * 64, "b" * 64, 17)
     changed_revision = {**base, "project_revision": 18}
@@ -738,13 +784,17 @@ def test_audit6_pose_fingerprint_is_revision_invariant_but_source_sensitive():
     assert pose_fingerprint(base) != pose_fingerprint(changed_photo)
 
 
-def test_audit6_confirmed_pose_rejects_source_binding_drift_without_revision(tmp_path, monkeypatch):
+def test_audit6_confirmed_pose_rejects_source_binding_drift_without_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import photo_pose_review
     from scan2cad_recovery.store import Conflict
     store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
     approval = _approve_fixture_pose(
         monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, revision)
-    def drifted_estimate(_store, _pid, _photo_id, **kwargs):
+    def drifted_estimate(
+        _store: Store, _pid: str, _photo_id: str, **kwargs: Any
+    ) -> dict[str, Any]:
         return {**_bound_pose(pid, photo_id, asset_id, "e" * 64, photo_sha,
                               kwargs["expected_revision"]),
                 "user_confirmed": False, "geometry_changed": False}
@@ -755,7 +805,9 @@ def test_audit6_confirmed_pose_rejects_source_binding_drift_without_revision(tmp
             confirmed_pose_workflow_id=approval["workflow_id"], asset_id=asset_id)
 
 
-def test_audit6_confirmed_pose_rejects_other_asset_and_registration(tmp_path, monkeypatch):
+def test_audit6_confirmed_pose_rejects_other_asset_and_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import photo_pose_review
     from scan2cad_recovery.store import Conflict
     store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
@@ -772,7 +824,9 @@ def test_audit6_confirmed_pose_rejects_other_asset_and_registration(tmp_path, mo
             registration_workflow_id="other-registration")
 
 
-def test_audit7_photo_pose_confirmation_survives_new_store_instance(tmp_path, monkeypatch):
+def test_audit7_photo_pose_confirmation_survives_new_store_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery.photo_pose_review import (
         active_photo_pose_confirmation, confirmed_photo_pose,
     )
@@ -791,7 +845,9 @@ def test_audit7_photo_pose_confirmation_survives_new_store_instance(tmp_path, mo
     assert recovered["pose"]["projection_matrix"] == _pose()["projection_matrix"]
 
 
-def test_audit7_active_photo_pose_survives_unrelated_revision_change(tmp_path, monkeypatch):
+def test_audit7_active_photo_pose_survives_unrelated_revision_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery.photo_pose_review import active_photo_pose_confirmation
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
     confirmed = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
@@ -805,14 +861,18 @@ def test_audit7_active_photo_pose_survives_unrelated_revision_change(tmp_path, m
     assert recovered["pose"]["project_revision"] == confirmed["revision"] + 1
 
 
-def test_audit6_sequential_camera_confirmations_remain_active(tmp_path, monkeypatch):
+def test_audit6_sequential_camera_confirmations_remain_active(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import photo_pose_review
 
     store, pid, photo_a, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
     photo_b = "photo-second-camera"
     photo_hashes = {photo_a: photo_sha, photo_b: "b" * 64}
 
-    def estimate_mock(_store, _pid, photo_id, **kwargs):
+    def estimate_mock(
+        _store: Store, _pid: str, photo_id: str, **kwargs: Any
+    ) -> dict[str, Any]:
         return _bound_pose(
             pid, photo_id, asset_id, asset_sha, photo_hashes[photo_id],
             kwargs["expected_revision"],
@@ -839,7 +899,9 @@ def test_audit6_sequential_camera_confirmations_remain_active(tmp_path, monkeypa
         assert recovered["workflow_id"] == approval["workflow_id"]
 
 
-def test_audit7_photo_pose_snapshot_corruption_is_detected(tmp_path, monkeypatch):
+def test_audit7_photo_pose_snapshot_corruption_is_detected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery.photo_pose_review import confirmed_photo_pose
     from scan2cad_recovery.store import Conflict
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
@@ -858,7 +920,9 @@ def test_audit7_photo_pose_snapshot_corruption_is_detected(tmp_path, monkeypatch
             confirmed_pose_workflow_id=confirmed["workflow_id"], asset_id=asset_id)
 
 
-def test_audit7_rest_photo_pose_confirmation_recovers_after_reload(tmp_path, monkeypatch):
+def test_audit7_rest_photo_pose_confirmation_recovers_after_reload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
     confirmed = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
                                      asset_sha, photo_sha, rev)
@@ -873,7 +937,7 @@ def test_audit7_rest_photo_pose_confirmation_recovers_after_reload(tmp_path, mon
         assert response.json()["pose"]["user_confirmed"] is True
 
 
-def test_audit8_near_plane_crossing_is_not_silently_marked_visible():
+def test_audit8_near_plane_crossing_is_not_silently_marked_visible() -> None:
     """Centroid inside the image does not legitimize a triangle behind camera."""
     verts = np.array([
         [0.5, 0.5, -1.0],
@@ -897,7 +961,7 @@ def test_audit8_near_plane_crossing_is_not_silently_marked_visible():
     assert result["geometry_changed"] is False
 
 
-def test_audit8_all_vertices_behind_camera_never_visible():
+def test_audit8_all_vertices_behind_camera_never_visible() -> None:
     verts = np.array([
         [.5, .5, -1], [.6, .5, -1], [.5, .6, -1],
     ], dtype=np.float64)
@@ -911,7 +975,9 @@ def test_audit8_all_vertices_behind_camera_never_visible():
     assert result["geometry_changed"] is False
 
 
-def test_audit8_approved_pose_found_after_128_unrelated_confirmations(tmp_path, monkeypatch):
+def test_audit8_approved_pose_found_after_128_unrelated_confirmations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery.photo_pose_review import active_photo_pose_confirmation
     from scan2cad_recovery.store import ident
     store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
@@ -943,7 +1009,9 @@ def test_audit8_approved_pose_found_after_128_unrelated_confirmations(tmp_path, 
     assert recovered["workflow_id"] == approved["workflow_id"]
 
 
-def test_audit10_pose_approval_autodiscovers_bound_source_on_reload(tmp_path, monkeypatch):
+def test_audit10_pose_approval_autodiscovers_bound_source_on_reload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery.photo_pose_review import active_photo_pose_confirmation
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
     approved = _approve_fixture_pose(
@@ -964,7 +1032,9 @@ def test_audit10_pose_approval_autodiscovers_bound_source_on_reload(tmp_path, mo
     assert wrong_source["status"] == "NOT_CONFIRMED"
 
 
-def test_audit10_rest_pose_autodiscovery_verifies_source_binding(tmp_path, monkeypatch):
+def test_audit10_rest_pose_autodiscovery_verifies_source_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
     approved = _approve_fixture_pose(
         monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev)
@@ -982,7 +1052,7 @@ def test_audit10_rest_pose_autodiscovery_verifies_source_binding(tmp_path, monke
         assert response.json()["workflow_id"] == approved["workflow_id"]
 
 
-def test_audit11_roi_two_front_vertices_cannot_hide_near_plane_crossing():
+def test_audit11_roi_two_front_vertices_cannot_hide_near_plane_crossing() -> None:
     """The two-visible-vertices ROI shortcut must not pass a clipped triangle.
 
     Centroid projects to (~0.8, ~0.73), outside the annotated region, while
@@ -1012,7 +1082,9 @@ def test_audit11_roi_two_front_vertices_cannot_hide_near_plane_crossing():
     assert result["geometry_changed"] is False
 
 
-def test_audit11_near_plane_clip_handles_faces_after_chunk_boundary(monkeypatch):
+def test_audit11_near_plane_clip_handles_faces_after_chunk_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(photo_projection, "_FACE_CHUNK_SIZE", 2)
     verts = np.array([
         [.8, .8, 2.], [1.2, .8, 2.], [1., 1.2, 2.],
@@ -1033,7 +1105,7 @@ def test_audit11_near_plane_clip_handles_faces_after_chunk_boundary(monkeypatch)
     assert 2 in result["regions"][0]["ambiguous_face_indices"]
 
 
-def test_audit17_clips_triangle_to_finite_near_plane_polygon():
+def test_audit17_clips_triangle_to_finite_near_plane_polygon() -> None:
     clipped = photo_projection._clip_triangle_to_near_plane(
         np.array([[0.5, 0.5, -1.0], [1.0, 1.0, 2.0], [1.0, 0.0, 2.0]]),
     )
@@ -1042,7 +1114,7 @@ def test_audit17_clips_triangle_to_finite_near_plane_polygon():
     assert np.isfinite(clipped).all()
 
 
-def test_photo_vertex_projection_uses_same_near_plane_as_triangle_clipping():
+def test_photo_vertex_projection_uses_same_near_plane_as_triangle_clipping() -> None:
     near = photo_projection._CAMERA_NEAR_MM
     points = np.asarray([[1.0, 1.0, near * 0.5], [1.0, 1.0, near], [1.0, 1.0, near * 2]])
 
@@ -1052,7 +1124,7 @@ def test_photo_vertex_projection_uses_same_near_plane_as_triangle_clipping():
     assert np.isfinite(uv[2]).all()
 
 
-def test_audit17_triangle_depth_buffer_detects_large_off_center_occluder():
+def test_audit17_triangle_depth_buffer_detects_large_off_center_occluder() -> None:
     occluder = np.array([[.1, .1, 1.], [.9, .1, 1.], [.1, .9, 1.]])
     target = _face_at_projected(2.0, .2, .2)
     vertices = np.vstack((occluder, target))
@@ -1072,7 +1144,7 @@ def test_audit17_triangle_depth_buffer_detects_large_off_center_occluder():
     assert result["regions"][0]["occluded_face_indices"] == [1]
 
 
-def test_audit11_rle_encoder_caps_pathological_checkerboard_mask():
+def test_audit11_rle_encoder_caps_pathological_checkerboard_mask() -> None:
     from scan2cad_recovery.photo_projection import _compute_rle
     faces = np.arange(0, 50_000, 2, dtype=np.int64)
     encoded, total_runs = _compute_rle(faces)
@@ -1084,7 +1156,9 @@ def test_audit11_rle_encoder_caps_pathological_checkerboard_mask():
     assert _compute_rle(np.array([], dtype=np.int64)) == ([], 0)
 
 
-def test_audit11_photo_roi_refuses_unbounded_rle_serialization(monkeypatch):
+def test_audit11_photo_roi_refuses_unbounded_rle_serialization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import scan2cad_recovery.photo_projection as projection
 
     # Alternate ROI and outside-ROI faces. Avoid the duplicate-surface oracle
@@ -1107,7 +1181,9 @@ def test_audit11_photo_roi_refuses_unbounded_rle_serialization(monkeypatch):
     assert result["geometry_changed"] is False
 
 
-def test_audit13_confirmed_pose_rechecks_project_revision_after_reestimate(tmp_path, monkeypatch):
+def test_audit13_confirmed_pose_rechecks_project_revision_after_reestimate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Prevent stale confirmation when concurrent writer commits mid-estimation."""
     from scan2cad_recovery import photo_pose_review
     from scan2cad_recovery.store import Conflict
@@ -1119,7 +1195,9 @@ def test_audit13_confirmed_pose_rechecks_project_revision_after_reestimate(tmp_p
     revision_after_approval = approved["revision"]
     called = False
 
-    def mutate_during_estimate(_store, _pid, _photo_id, **kwargs):
+    def mutate_during_estimate(
+        _store: Store, _pid: str, _photo_id: str, **kwargs: Any
+    ) -> dict[str, Any]:
         nonlocal called
         assert not called
         called = True
@@ -1143,7 +1221,9 @@ def test_audit13_confirmed_pose_rechecks_project_revision_after_reestimate(tmp_p
     assert called
 
 
-def test_audit13_confirmed_pose_detects_workflow_receipt_tamper_during_reestimate(tmp_path, monkeypatch):
+def test_audit13_confirmed_pose_detects_workflow_receipt_tamper_during_reestimate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scan2cad_recovery import photo_pose_review
     from scan2cad_recovery.store import Conflict
 
@@ -1153,7 +1233,9 @@ def test_audit13_confirmed_pose_detects_workflow_receipt_tamper_during_reestimat
     )
     expected_revision = approved["revision"]
 
-    def change_receipt(_store, _pid, _photo_id, **kwargs):
+    def change_receipt(
+        _store: Store, _pid: str, _photo_id: str, **kwargs: Any
+    ) -> dict[str, Any]:
         with store.transaction() as conn:
             conn.execute(
                 "UPDATE workflows SET status='REVOKED' WHERE id=? AND project_id=?",
@@ -1171,7 +1253,9 @@ def test_audit13_confirmed_pose_detects_workflow_receipt_tamper_during_reestimat
         )
 
 
-def test_audit13_region_projection_checks_revision_after_file_verification(tmp_path, monkeypatch):
+def test_audit13_region_projection_checks_revision_after_file_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Late project edit must not leak an authoritative stale face mask."""
     from scan2cad_recovery.photo_projection import propose_project_photo_regions
     from scan2cad_recovery.store import Conflict
@@ -1184,7 +1268,7 @@ def test_audit13_region_projection_checks_revision_after_file_verification(tmp_p
     original_verify = store.verify_checked
     calls = 0
 
-    def verify_then_bump(*args, **kwargs):
+    def verify_then_bump(*args: Any, **kwargs: Any) -> Any:
         nonlocal calls
         result = original_verify(*args, **kwargs)
         calls += 1
@@ -1204,7 +1288,7 @@ def test_audit13_region_projection_checks_revision_after_file_verification(tmp_p
     assert calls == 2
 
 
-def test_audit17_repeated_vertex_face_is_uncertain_not_observed_surface():
+def test_audit17_repeated_vertex_face_is_uncertain_not_observed_surface() -> None:
     """A face with two identical indices has zero area in the photo."""
     verts = np.array([
         [.9, 1.0, 2.0], [1.1, 1.0, 2.0],
@@ -1224,7 +1308,7 @@ def test_audit17_repeated_vertex_face_is_uncertain_not_observed_surface():
     assert result["geometry_changed"] is False
 
 
-def test_audit17_edge_on_face_is_uncertain_despite_nonzero_world_area():
+def test_audit17_edge_on_face_is_uncertain_despite_nonzero_world_area() -> None:
     """A genuine 3D triangle can project into a single line from the camera."""
     verts = np.array([
         [1., .9, 2.], [2., 2., 4.], [1.5, 1.65, 3.],
@@ -1240,7 +1324,7 @@ def test_audit17_edge_on_face_is_uncertain_despite_nonzero_world_area():
     assert region["degenerate_projected_face_uncertain"] == 1
 
 
-def test_audit17_thin_but_nonzero_projected_face_is_still_observable():
+def test_audit17_thin_but_nonzero_projected_face_is_still_observable() -> None:
     """Avoid silently discarding real thin features through area thresholding."""
     verts = np.array([
         [.9, 1., 2.], [1.1, 1., 2.], [1., 1.008, 2.],
@@ -1255,7 +1339,9 @@ def test_audit17_thin_but_nonzero_projected_face_is_still_observable():
     assert result["degenerate_projected_face_count"] == 0
 
 
-def test_audit17_excess_unreferenced_mesh_vertices_are_rejected_early(monkeypatch):
+def test_audit17_excess_unreferenced_mesh_vertices_are_rejected_early(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import scan2cad_recovery.photo_projection as projection
     monkeypatch.setattr(projection, "_MAX_VERTICES", 4)
     vertices = np.array([
@@ -1277,19 +1363,21 @@ def test_audit17_excess_unreferenced_mesh_vertices_are_rejected_early(monkeypatc
     assert result["regions"][0]["visible_face_indices"] == [0]
 
 
-def test_audit17_vertex_limit_refuses_oversized_sequence_before_numpy_allocation(monkeypatch):
+def test_audit17_vertex_limit_refuses_oversized_sequence_before_numpy_allocation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import scan2cad_recovery.photo_projection as projection
 
     monkeypatch.setattr(projection, "_MAX_VERTICES", 4)
 
     class TooManyVertices:
-        def __len__(self):
+        def __len__(self) -> int:
             return 5
 
-        def __array__(self, *args, **kwargs):
+        def __array__(self, *args: Any, **kwargs: Any) -> NoReturn:
             pytest.fail("Oversized vertex payload must not be converted to NumPy")
 
-        def __iter__(self):
+        def __iter__(self) -> NoReturn:
             pytest.fail("Oversized vertex payload must not be iterated")
 
     with pytest.raises(ValueError, match="PHOTO_PROJECTION_VERTEX_LIMIT_EXCEEDED"):
@@ -1299,16 +1387,18 @@ def test_audit17_vertex_limit_refuses_oversized_sequence_before_numpy_allocation
         )
 
 
-def test_audit17_face_limit_refuses_oversized_sequence_before_numpy_allocation(monkeypatch):
+def test_audit17_face_limit_refuses_oversized_sequence_before_numpy_allocation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import scan2cad_recovery.photo_projection as projection
 
     monkeypatch.setattr(projection, "_MAX_FACES", 1)
 
     class TooManyFaces:
-        def __len__(self):
+        def __len__(self) -> int:
             return 2
 
-        def __array__(self, *args, **kwargs):
+        def __array__(self, *args: Any, **kwargs: Any) -> NoReturn:
             pytest.fail("Oversized face payload must not be converted to NumPy")
 
     with pytest.raises(ValueError, match="INVALID_PHOTO_PROJECTION_FACES"):
