@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -13,7 +14,9 @@ from scan2cad_recovery.store import Corrupt, Conflict, Store
 pytestmark = pytest.mark.unit
 
 
-def _photo_pose_project(tmp_path, *, add_ties=True):
+def _photo_pose_project(
+    tmp_path: Path, *, add_ties: bool = True
+) -> tuple[Store, str, str, str, Path, Path, list[dict[str, list[float]]]]:
     store = Store(tmp_path)
     project_id = "project-" + "a" * 24
     photo_id = "photo-" + "b" * 24
@@ -66,7 +69,7 @@ def _photo_pose_project(tmp_path, *, add_ties=True):
     return store, project_id, photo_id, asset_id, photo_path, asset_path, correspondences
 
 
-def _synthetic_ties(width, height):
+def _synthetic_ties(width: int, height: int) -> list[dict[str, list[float]]]:
     points = [
         [-80, -60, -20], [-25, -55, 15], [35, -45, -10], [75, -30, 25],
         [-65, 10, 35], [-15, 20, -25], [45, 15, 10], [85, 35, -15],
@@ -86,7 +89,9 @@ def _synthetic_ties(width, height):
     return result
 
 
-def test_project_camera_pose_uses_checked_photo_and_calibrated_asset_without_mutation(tmp_path):
+def test_project_camera_pose_uses_checked_photo_and_calibrated_asset_without_mutation(
+    tmp_path: Path,
+) -> None:
     store, project_id, photo_id, asset_id, _, _, _ = _photo_pose_project(tmp_path)
 
     result = estimate_project_photo_pose(store, project_id, photo_id, expected_revision=1)
@@ -101,7 +106,7 @@ def test_project_camera_pose_uses_checked_photo_and_calibrated_asset_without_mut
         assert store.project(connection, project_id)["revision"] == 1
 
 
-def test_project_camera_pose_requires_current_project_revision(tmp_path):
+def test_project_camera_pose_requires_current_project_revision(tmp_path: Path) -> None:
     store, project_id, photo_id, _, _, _, _ = _photo_pose_project(tmp_path)
 
     with pytest.raises(Conflict, match="PROJECT_REVISION_CONFLICT"):
@@ -109,7 +114,9 @@ def test_project_camera_pose_requires_current_project_revision(tmp_path):
 
 
 @pytest.mark.parametrize("target", ["photo", "scan"])
-def test_project_camera_pose_refuses_corrupted_photo_or_scan_assets(tmp_path, target):
+def test_project_camera_pose_refuses_corrupted_photo_or_scan_assets(
+    tmp_path: Path, target: str
+) -> None:
     store, project_id, photo_id, _, photo_path, asset_path, _ = _photo_pose_project(tmp_path)
     (photo_path if target == "photo" else asset_path).write_bytes(b"changed asset")
 
@@ -117,7 +124,7 @@ def test_project_camera_pose_refuses_corrupted_photo_or_scan_assets(tmp_path, ta
         estimate_project_photo_pose(store, project_id, photo_id, expected_revision=1)
 
 
-def test_project_camera_pose_requires_ties_and_reports_asset_ambiguity(tmp_path):
+def test_project_camera_pose_requires_ties_and_reports_asset_ambiguity(tmp_path: Path) -> None:
     store, project_id, photo_id, asset_id, _, _, ties = _photo_pose_project(tmp_path, add_ties=False)
     missing = estimate_project_photo_pose(store, project_id, photo_id, expected_revision=0)
     assert missing["status"] == "NEEDS_CORRESPONDENCES"
@@ -155,7 +162,7 @@ def test_project_camera_pose_requires_ties_and_reports_asset_ambiguity(tmp_path)
     assert ambiguous["geometry_changed"] is False
 
 
-def test_project_camera_pose_detects_stale_scan_scale_link(tmp_path):
+def test_project_camera_pose_detects_stale_scan_scale_link(tmp_path: Path) -> None:
     store, project_id, photo_id, asset_id, _, _, _ = _photo_pose_project(tmp_path)
     with store.transaction() as connection:
         connection.execute("UPDATE calibrations SET scale=2.0 WHERE asset_id=?", (asset_id,))
@@ -167,7 +174,9 @@ def test_project_camera_pose_detects_stale_scan_scale_link(tmp_path):
     assert result["projection_matrix"] is None
 
 
-def test_project_camera_pose_combines_ties_from_confirmed_registered_scans(tmp_path):
+def test_project_camera_pose_combines_ties_from_confirmed_registered_scans(
+    tmp_path: Path,
+) -> None:
     store, project_id, photo_id, first_asset_id, _, _, ties = _photo_pose_project(
         tmp_path, add_ties=False,
     )
