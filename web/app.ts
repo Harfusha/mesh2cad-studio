@@ -687,9 +687,19 @@ const openProject=createProjectOpener({
 const projectHandoff=new URLSearchParams(location.search);
 const projectHandoffId=projectHandoff.get('project_id');
 const assetHandoffId=projectHandoff.get('asset_id');
+const candidateHandoffId=projectHandoff.get('candidate_id');
 if(projectHandoffId)void projectLibraryReady.then(async()=>{
  const opened=await openProject(projectHandoffId,{enterWorkspace:true});
- if(opened&&assetHandoffId&&state.project?.id===projectHandoffId){
+ if(!opened||state.project?.id!==projectHandoffId)return;
+ if(candidateHandoffId){
+  const models=$('wizard-model-select');
+  if(!(models instanceof HTMLSelectElement)||![...models.options].some(option=>option.value===candidateHandoffId)){
+   report(()=>t('app.module.the.model.could.not.be.loaded.or.verified'),'error');
+   return;
+  }
+  models.value=candidateHandoffId;
+  await run(()=>openSavedModel({preserveStage:true}));
+ }else if(assetHandoffId){
   await openSavedScan(assetHandoffId,{preserveStage:true});
  }
 });
@@ -733,7 +743,7 @@ const openSavedModel=createWizardSavedModelOpenAction({
  incrementCandidateGeneration:()=>{candidateSelectionGeneration++;},
  readCandidate:(projectId,candidateId)=>readCandidateForReview(projectId,candidateId),
  savedValidation:candidate=>errorCopy.savedCandidateValidation(candidate),
- renderCandidate:(candidate,validation)=>renderReviewedCandidate(candidate,validation),
+ renderCandidate:(candidate,validation,options)=>renderReviewedCandidate(candidate,validation,options),
  loadPreviews:(candidate,projectId,candidateId,isCurrent)=>{void loadCandidatePreviews(candidate,projectId,candidateId,isCurrent);},
  setButtonDisabled:disabled=>{$('wizard-open-model').disabled=disabled;},
  setSavedStatus:render=>bindText($('wizard-saved-status'),render),

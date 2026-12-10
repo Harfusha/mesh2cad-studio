@@ -111,6 +111,8 @@ Check(QuestGuidedWorkflow.DesktopStudioPath("project/1", "asset&2") ==
     "/studio/?project_id=project%2F1&asset_id=asset%262", "Desktop handoff preserves the selected source scan");
 Check(QuestGuidedWorkflow.DesktopStudioPath("", "asset&2") == "/studio/",
     "Desktop handoff requires a project before forwarding any asset");
+Check(QuestGuidedWorkflow.DesktopStudioPath("project/1", candidateId: "model&3") ==
+    "/studio/?project_id=project%2F1&candidate_id=model%263", "Desktop handoff preserves the selected CAD model");
 bool adaptiveActionRejected = false;
 try { QuestGuidedWorkflow.WorkflowActionPath("project", "wf", "DESIGN_AROUND", "delete", true); }
 catch (ArgumentException) { adaptiveActionRejected = true; }

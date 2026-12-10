@@ -1,13 +1,15 @@
 """PCVR-to-desktop project handoff against the authenticated local Studio."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import httpx
 import pytest
+import trimesh
 
-from conftest import PLY
+from conftest import PLY, create_project_in_browser
 from test_guided_studio_browser import guided_page
 
 if TYPE_CHECKING:
@@ -76,4 +78,59 @@ def test_studio_handoff_restores_only_the_projects_selected_scan(guided_page: tu
     assert page.locator("#editor-workspace").get_attribute("data-workflow-stage") == "1"
     saved = client.get(path).json()
     assert (saved["stage"], saved["source"]) == ("scan", "pcvr")
+    assert not errors
+
+
+def test_studio_handoff_restores_only_the_projects_selected_cad_model(
+    guided_page: tuple[Page, httpx.Client, list[str]], tmp_path: Path
+) -> None:
+    page, client, errors = guided_page
+    address = str(client.base_url).rstrip("/")
+    origin = {"Origin": address}
+
+    source = tmp_path / "surface-scan.ply"
+    surface = trimesh.creation.icosphere(subdivisions=2)
+    surface.update_faces(surface.triangles_center[:, 2] < 0.5)
+    surface.remove_unreferenced_vertices()
+    surface.export(source)
+    create_project_in_browser(page, "PCVR model handoff")
+    page.locator("#wizard-file-input").set_input_files(str(source))
+    page.locator("#wizard-step-2").wait_for(state="visible")
+    page.locator('.scale-preset-btn[data-unit="mm"]').click()
+    page.locator("#wizard-prepare-btn").click()
+    page.locator("#wizard-step-3").wait_for(state="visible")
+    page.locator("#wizard-run-btn").click()
+    page.locator('#wizard-step-4:not([hidden]), #workflow-feedback[data-kind="error"]').first.wait_for(
+        state="visible", timeout=90_000
+    )
+    assert page.locator("#wizard-step-4").is_visible(), page.locator("#workflow-feedback").text_content()
+    assert page.locator("#wizard-success-title").inner_text().startswith("Open surface")
+    project_id = page.evaluate("window.state.project.id")
+    candidate_id = page.evaluate("window.state.candidate.candidate_id")
+    stage = f"/api/v1/projects/{project_id}/studio/stage"
+    assert client.post(
+        stage, json={"stage": "clean", "stage_index": 1, "source": "pcvr"}, headers=origin
+    ).is_success
+
+    query = urlencode({"project_id": project_id, "candidate_id": candidate_id})
+    page.goto(f"{address}/studio/?{query}", wait_until="domcontentloaded")
+    page.locator('#editor-workspace[data-workflow-stage="2"]').wait_for()
+    page.wait_for_function(
+        "id => window.state.candidate?.candidate_id === id && !document.querySelector('#viewer-mode-model').disabled",
+        arg=candidate_id, timeout=30_000,
+    )
+    assert page.locator("#wizard-model-select").input_value() == candidate_id
+    assert page.locator("#editor-workspace").get_attribute("data-workflow-stage") == "2"
+    assert page.locator("#candidate-confirm").is_hidden()
+    saved = client.get(stage).json()
+    assert (saved["stage"], saved["source"]) == ("clean", "pcvr")
+
+    other = client.post("/api/v1/projects", json={"name": "Separate CAD project"}, headers=origin)
+    assert other.status_code == 201, other.text
+    query = urlencode({"project_id": other.json()["id"], "candidate_id": candidate_id})
+    page.goto(f"{address}/studio/?{query}", wait_until="domcontentloaded")
+    page.locator("#editor-panel").wait_for(state="visible")
+    page.locator("#workflow-feedback").filter(has_text="The model could not be loaded or verified.").wait_for()
+    assert not page.locator("#wizard-model-select").input_value()
+    assert page.evaluate("window.state.candidate") is None
     assert not errors

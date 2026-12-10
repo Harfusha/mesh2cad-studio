@@ -3,6 +3,8 @@ import type { CandidateResultDocument } from './candidate-result.mjs';
 type DataRecord = Record<string, unknown>;
 type CandidateReviewDocument = CandidateResultDocument;
 
+interface CandidateReviewOptions { preserveStage?: boolean }
+
 export interface CandidateReviewDependencies {
   request(path: string, timeoutMs: number): Promise<unknown>;
   mergeValidation(stored: DataRecord, verified: DataRecord): DataRecord | null | undefined;
@@ -48,7 +50,7 @@ export function createCandidateReviewController(deps: CandidateReviewDependencie
     return document;
   }
 
-  function render(value: unknown, checkedValue: unknown): void {
+  function render(value: unknown, checkedValue: unknown, { preserveStage = false }: CandidateReviewOptions = {}): void {
     const document = candidate(value);
     const checked = record(checkedValue) ?? {};
     const previousValidation = record(document['validation']) ?? {};
@@ -92,7 +94,7 @@ export function createCandidateReviewController(deps: CandidateReviewDependencie
     deps.renderCandidate(document);
     deps.setResultCopy(document);
     deps.renderDownloads(document);
-    deps.setWizardStep(4);
+    if (!preserveStage) deps.setWizardStep(4);
   }
 
   return { read, render };
@@ -106,7 +108,7 @@ export interface WizardSavedModelOpenDependencies {
   incrementCandidateGeneration(): void;
   readCandidate(projectId: string, candidateId: string): Promise<CandidateReviewDocument>;
   savedValidation(candidate: unknown): { status: unknown } | null;
-  renderCandidate(candidate: unknown, validation: { status: unknown }): void;
+  renderCandidate(candidate: unknown, validation: { status: unknown }, options: CandidateReviewOptions): void;
   loadPreviews(candidate: CandidateReviewDocument, projectId: string, candidateId: string, isCurrent: () => boolean): void;
   setButtonDisabled(disabled: boolean): void;
   setSavedStatus(render: () => string): void;
@@ -115,8 +117,8 @@ export interface WizardSavedModelOpenDependencies {
   isTimeoutError(error: unknown): boolean;
 }
 
-export function createWizardSavedModelOpenAction(deps: WizardSavedModelOpenDependencies): () => Promise<void> {
-  return async () => {
+export function createWizardSavedModelOpenAction(deps: WizardSavedModelOpenDependencies) {
+  return async function openSavedModel(options: CandidateReviewOptions = {}): Promise<void> {
     const projectId = deps.projectId();
     const candidateId = deps.candidateId();
     const generation = deps.nextGeneration();
@@ -141,7 +143,7 @@ export function createWizardSavedModelOpenAction(deps: WizardSavedModelOpenDepen
         deps.setSavedStatus(() => deps.translate('app.module.the.model.could.not.be.verified.try.another'));
         return;
       }
-      deps.renderCandidate(candidate, validation);
+      deps.renderCandidate(candidate, validation, options);
       deps.setSavedStatus(() => status === 'OPEN_SURFACE'
         ? deps.translate('app.module.open.surface.loaded.for.review.it.is.not')
         : deps.translate('app.module.candidate.loaded.for.review'));

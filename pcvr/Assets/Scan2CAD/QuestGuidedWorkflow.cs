@@ -104,10 +104,11 @@ namespace Scan2CAD.PCVR
             return "/api/v1/workflows/" + Uri.EscapeDataString(workflowId) + "/" + action;
         }
 
-        public static string DesktopStudioPath(string projectId, string assetId = "")
+        public static string DesktopStudioPath(string projectId, string assetId = "", string candidateId = "")
         {
             if (string.IsNullOrEmpty(projectId)) return "/studio/";
             string path = "/studio/?project_id=" + Uri.EscapeDataString(projectId);
+            if (!string.IsNullOrEmpty(candidateId)) return path + "&candidate_id=" + Uri.EscapeDataString(candidateId);
             return string.IsNullOrEmpty(assetId) ? path : path + "&asset_id=" + Uri.EscapeDataString(assetId);
         }
 
