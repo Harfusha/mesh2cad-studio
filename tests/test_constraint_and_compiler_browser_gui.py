@@ -8,7 +8,7 @@ import pytest
 pytestmark = pytest.mark.browser
 
 
-def test_constraint_and_compiler_browser_gui_flow(tmp_path):
+def test_constraint_and_compiler_browser_gui_flow(tmp_path: Path) -> None:
     sync = pytest.importorskip("playwright.sync_api")
     browser_exe = find_chrome()
     if not browser_exe:
