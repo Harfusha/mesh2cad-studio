@@ -3,7 +3,6 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import vm from "node:vm";
 import { loadClassicScript } from "./helpers/load_classic_script.mts";
 import { createCleaningUnits } from "../web/app/cleaning-units.mts";
 import type { createApiClient as CreateApiClient } from "../web/app/api-client.mts";
@@ -15,7 +14,6 @@ const { createApiClient } = await import(new URL("../web/dist/app/api-client.mjs
 
 const studio = readFileSync(path.resolve("web/index.html"), "utf8");
 const app = readFileSync(path.resolve("web/app.ts"), "utf8");
-const appRuntime = readFileSync(path.resolve("web/dist/app.js"), "utf8");
 const candidateAutotuneAction = readFileSync(path.resolve("web/app/candidate-autotune-action.mts"), "utf8");
 const cadBuildActionSource = readFileSync(path.resolve("web/app/cad-build-action.mts"), "utf8");
 const multiscanCapability = readFileSync(path.resolve("web/app/multiscan-capability.mts"), "utf8");
@@ -290,21 +288,6 @@ test('single and multiple scan uploads pass a sliced file without copying it int
   assert.ok(request);
   assert.equal(request.body, payload);
   assert.equal(new Headers(request.headers).get('Content-Type'), null);
-});
-
-test('stale scan uploads cannot hide a newer upload indicator', () => {
-  const start = appRuntime.indexOf('function clearScanUploadProgress(generation) {');
-  const end = appRuntime.indexOf('\nconst applyProjectSnapshot', start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
-  const progress = { hidden: false, dataset: { uploadGeneration: '8' } };
-  const sandbox = { $: (id: string) => id === 'wizard-upload-progress' ? progress : null };
-  vm.runInNewContext(`${appRuntime.slice(start, end)}; clearScanUploadProgress(7)`, sandbox);
-  assert.equal(progress.hidden, false);
-  assert.equal(progress.dataset.uploadGeneration, '8');
-  vm.runInNewContext(`${appRuntime.slice(start, end)}; clearScanUploadProgress(8)`, sandbox);
-  assert.equal(progress.hidden, true);
-  assert.equal(progress.dataset.uploadGeneration, undefined);
 });
 
 test('main scan flow does not expose an internal asset hash', () => {

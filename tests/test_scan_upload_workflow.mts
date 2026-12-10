@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createScanUploadProgress } from "../web/app/scan-upload-progress.mts";
 import { createSingleScanUploadHandler } from "../web/app/scan-upload-workflow.mts";
 import type { ScanFileUploadResult, ScanProject, ScanUploadFile } from "../web/app/scan-file-uploader.mts";
 
@@ -62,4 +63,20 @@ test("stale upload result does not render for a different selected asset", async
   });
   await subject.handler(file);
   assert.deepEqual(subject.events, ["start", "clear"]);
+});
+
+
+test("only the current scan upload can hide its progress", () => {
+  const element: Pick<HTMLElement, "hidden" | "dataset"> = { hidden: true, dataset: {} };
+  const progress = createScanUploadProgress(() => element);
+  progress.show(7);
+  progress.show(8);
+
+  progress.clear(7);
+  assert.equal(element.hidden, false);
+  assert.equal(progress.generation(), "8");
+
+  progress.clear("8");
+  assert.equal(element.hidden, true);
+  assert.equal(progress.generation(), undefined);
 });

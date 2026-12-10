@@ -45,6 +45,7 @@ import { clearDraft as clearDraftModule } from './app/clear-draft.mjs';
 import { applyCopilotResponse } from './app/copilot-message-actions.mjs';
 import { createCopilotMessageHandler } from './app/copilot-message.mjs';
 import { createSingleScanUploadHandler } from './app/scan-upload-workflow.mjs';
+import { createScanUploadProgress } from './app/scan-upload-progress.mjs';
 import { createCleaningAreaSelection } from './app/cleaning-area-selection.mjs';
 import { createManualCutSuggestAction } from './app/manual-cut-suggest-action.mjs';
 import { createManualCutPointPicker } from './app/manual-cut-point-picker.mjs';
@@ -636,19 +637,13 @@ function enterProjectWorkspace(){
   editorLink?.click();
  if(currentWizardStep===1&&!$('wizard-resume')?.hidden)$('wizard-resume-title')?.focus({preventScroll:true});
 }
-function showScanUploadProgress(generation: string | number){
- const progress=$('wizard-upload-progress');
- if(!progress)return;
- progress.dataset['uploadGeneration']=String(generation);
- progress.hidden=false;
-}
-function clearScanUploadProgress(generation: string | number){
- const progress=$('wizard-upload-progress');
- if(!progress||progress.dataset['uploadGeneration']!==String(generation))return;
- progress.hidden=true;delete progress.dataset['uploadGeneration'];
-}
+const {
+ show: showScanUploadProgress,
+ clear: clearScanUploadProgress,
+ generation: getScanUploadGeneration
+}=createScanUploadProgress(()=>$('wizard-upload-progress'));
 const renderProjectSnapshot=createProjectSnapshotApplier({
- uploadGeneration:()=>$('wizard-upload-progress')?.dataset['uploadGeneration'],
+ uploadGeneration:getScanUploadGeneration,
  clearUploadProgress:clearScanUploadProgress,
  resetCleaning:()=>{invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();},
  advanceGenerations:()=>{projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;},
