@@ -20,7 +20,7 @@ def _cylinder_cloud(n: int = 150) -> np.ndarray:
     return np.stack([r * np.cos(th), r * np.sin(th), z], axis=1).astype(np.float64)
 
 
-def test_unified_pipeline_full_run(tmp_path: Path):
+def test_unified_pipeline_full_run(tmp_path: Path) -> None:
     pts = _cylinder_cloud(120)
     res = run_unified_scan_to_cad(pts, tmp_path, base_name="test_cylinder")
 
@@ -41,6 +41,6 @@ def test_unified_pipeline_full_run(tmp_path: Path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_unified_pipeline_insufficient_points(tmp_path: Path):
+def test_unified_pipeline_insufficient_points(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="INSUFFICIENT_SCAN_POINTS"):
         run_unified_scan_to_cad(np.zeros((5, 3)), tmp_path)
