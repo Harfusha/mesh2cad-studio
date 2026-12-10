@@ -14,6 +14,8 @@ namespace Scan2CAD.EditorTools
     {
         private const string Pending = "Scan2CAD.StageSyncChecks.Pending";
         private const string Deadline = "Scan2CAD.StageSyncChecks.Deadline";
+        private const string DesktopRoundTrip = "Scan2CAD.StageSyncChecks.DesktopRoundTrip";
+        private static bool sawClean;
         private static bool clicked;
         private static double nextRead;
         private static UnityWebRequest? reading;
@@ -23,11 +25,16 @@ namespace Scan2CAD.EditorTools
             if (SessionState.GetBool(Pending, false)) EditorApplication.update += Check;
         }
 
-        public static void Run()
+        public static void Run() => Start(desktopRoundTrip: false);
+
+        public static void RunDesktopRoundTrip() => Start(desktopRoundTrip: true);
+
+        private static void Start(bool desktopRoundTrip)
         {
             EditorSceneManager.OpenScene("Assets/Scenes/Scan2CADQuestPCVR.unity");
             SessionState.SetFloat(Deadline, (float)EditorApplication.timeSinceStartup + 60f);
             SessionState.SetBool(Pending, true);
+            SessionState.SetBool(DesktopRoundTrip, desktopRoundTrip);
             EditorApplication.update += Check;
             EditorApplication.isPlaying = true;
         }
@@ -44,6 +51,19 @@ namespace Scan2CAD.EditorTools
 
                 if (!clicked)
                 {
+                    if (SessionState.GetBool(DesktopRoundTrip, false))
+                    {
+                        var orchestrator = UnityEngine.Object.FindAnyObjectByType<QuestStudioOrchestrator>();
+                        if (orchestrator == null) return;
+                        if (!sawClean)
+                        {
+                            if (orchestrator.CurrentStage != QuestStudioOrchestrator.StudioStage.Clean) return;
+                            sawClean = true;
+                            Debug.Log("PCVR observed the initial Prepare stage");
+                        }
+                        if (orchestrator.CurrentStage != QuestStudioOrchestrator.StudioStage.Scan) return;
+                    }
+
                     var hud = UnityEngine.Object.FindAnyObjectByType<QuestCaptureHud>();
                     if (hud == null) return;
                     foreach (var button in hud.GetComponentsInChildren<Button>())
@@ -98,6 +118,7 @@ namespace Scan2CAD.EditorTools
             reading?.Dispose();
             reading = null;
             SessionState.EraseBool(Pending);
+            SessionState.EraseBool(DesktopRoundTrip);
             SessionState.EraseFloat(Deadline);
             EditorApplication.update -= Check;
             EditorApplication.Exit(code);

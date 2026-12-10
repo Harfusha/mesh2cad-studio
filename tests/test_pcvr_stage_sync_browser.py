@@ -1,10 +1,19 @@
 from __future__ import annotations
 
-from typing import Any
+import os
+from pathlib import Path
+import subprocess
+import time
+from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
+from conftest import PLY
 from test_guided_studio_browser import guided_page
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
 
@@ -85,3 +94,84 @@ def test_desktop_reads_pcvr_stage_after_its_own_stage_write_is_rejected(guided_p
 
     assert denied == [{"stage": "scan", "stage_index": 0, "source": "desktop"}]
     assert not errors
+
+
+@pytest.mark.skipif(
+    "SCAN2CAD_TEST_UNITY_PROJECT" not in os.environ,
+    reason="set SCAN2CAD_TEST_UNITY_PROJECT to an isolated Unity project for the real round trip",
+)
+def test_desktop_and_unity_hud_round_trip(
+    guided_page: tuple[Page, httpx.Client, list[str]], tmp_path: Path
+) -> None:
+    page, client, errors = guided_page
+    editor = Path(os.environ["SCAN2CAD_UNITY_EDITOR"]).resolve(strict=True)
+    unity_project = Path(os.environ["SCAN2CAD_TEST_UNITY_PROJECT"]).resolve(strict=True)
+    assert (unity_project / "Assets/Scenes/Scan2CADQuestPCVR.unity").is_file()
+    token = client.cookies.get("scan2cad_session")
+    assert token and len(token) >= 32
+    address = str(client.base_url).rstrip("/")
+    origin = {"Origin": address}
+
+    project = client.post("/api/v1/projects", json={"name": "Studio and Unity workflow"}, headers=origin)
+    assert project.status_code == 201, project.text
+    project_id = project.json()["id"]
+    base = f"/api/v1/projects/{project_id}"
+    upload = client.post(
+        base + "/upload?expected_revision=0&filename=source.ply",
+        content=PLY.read_bytes(),
+        headers={**origin, "Content-Type": "application/octet-stream"},
+    )
+    assert upload.status_code == 201, upload.text
+    asset = upload.json()
+    stage_path = base + "/studio/stage"
+    initial = client.post(stage_path, json={"stage": "clean", "stage_index": 1, "source": "pcvr"}, headers=origin)
+    assert initial.is_success, initial.text
+    page.reload(wait_until="domcontentloaded")
+    page.locator(f'.projects-overview-card[data-project-id="{project_id}"]').get_by_role("button").click()
+    page.locator('#editor-workspace[data-workflow-stage="2"]').wait_for()
+
+    log = tmp_path / "unity-stage-sync.log"
+    command = [
+        str(editor), "-batchmode", "-nographics", "-projectPath", str(unity_project),
+        "-executeMethod", "Scan2CAD.EditorTools.QuestStageSyncChecks.RunDesktopRoundTrip",
+        "-logFile", str(log),
+    ]
+    unity_env = {
+        **os.environ,
+        "SCAN2CAD_PCVR_SERVER": address,
+        "SCAN2CAD_SESSION_TOKEN": token,
+        "SCAN2CAD_PCVR_PROJECT": project_id,
+        "SCAN2CAD_PCVR_ASSET": asset["asset_id"],
+        "SCAN2CAD_PCVR_REVISION": str(asset["revision"]),
+    }
+    process = subprocess.Popen(
+        command, env=unity_env, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    try:
+        until = time.monotonic() + 180
+        while not log.is_file() or "PCVR observed the initial Prepare stage" not in log.read_text(
+            encoding="utf-8", errors="replace"
+        ):
+            assert process.poll() is None, f"Unity exited during startup. See {log}"
+            assert time.monotonic() < until, f"Unity did not observe the initial Prepare stage. See {log}"
+            page.wait_for_timeout(250)
+
+        with page.expect_response(
+            lambda result: result.url.endswith(stage_path) and result.request.method == "POST"
+        ) as posted:
+            page.locator("#step-node-1").click()
+            page.locator('#editor-workspace[data-workflow-stage="1"]').wait_for()
+        assert posted.value.ok and posted.value.json()["source"] == "desktop"
+
+        page.locator('#editor-workspace[data-workflow-stage="2"]').wait_for(timeout=20_000)
+        assert process.wait(timeout=30) == 0, f"Unity did not write the Prepare stage. See {log}"
+        assert "PCVR HUD stage write verified" in log.read_text(encoding="utf-8", errors="replace")
+        saved = client.get(stage_path).json()
+        assert (saved["stage"], saved["stage_index"], saved["source"]) == ("clean", 1, "pcvr")
+        assert not errors
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)

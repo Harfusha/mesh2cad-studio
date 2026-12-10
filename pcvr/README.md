@@ -319,6 +319,16 @@ if ($check.ExitCode -ne 0 -or -not (Select-String -LiteralPath $stageLog -Simple
 }
 ```
 
+The round-trip browser test opens the same synthetic project in Chromium and
+Unity Play Mode. It changes the stage in Studio and checks that the Unity HUD
+can send it back. Point the test at an isolated copy of the current PCVR project
+with its generated scene and set the editor path as above.
+
+```powershell
+$env:SCAN2CAD_TEST_UNITY_PROJECT = 'D:/path/to/isolated/pcvr'
+uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_stage_sync_browser.py::test_desktop_and_unity_hud_round_trip
+```
+
 The [PCVR CI workflow](../.github/workflows/pcvr-geometry.yml) runs synthetic Python
 geometry, source contracts and the .NET helper harness. It does not build a Unity
 player or exercise headset cameras. `verify_pcvr_backend.py` checks authenticated
