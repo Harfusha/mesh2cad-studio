@@ -33,7 +33,7 @@ def _fibonacci_cap(point_count: int, scale: float, minimum_z: float) -> np.ndarr
         10.0, 25.4, 30.0, 100.0, 300.0, 1_000.0, 10_000.0,
     ],
 )
-def test_uniform_point_scan_survives_spacing_derived_pivot_radius(scale):
+def test_uniform_point_scan_survives_spacing_derived_pivot_radius(scale: float) -> None:
     points = _fibonacci_sphere(5_000, scale)
 
     vertices, faces, report = reconstruct_point_cloud_surface(points)
@@ -52,7 +52,7 @@ def test_uniform_point_scan_survives_spacing_derived_pivot_radius(scale):
     assert all(value >= 0 for value in report["stage_timings_seconds"].values())
 
 
-def test_partial_point_scan_keeps_unobserved_cap_open():
+def test_partial_point_scan_keeps_unobserved_cap_open() -> None:
     points = _fibonacci_cap(5_000, 1.0, minimum_z=-0.2)
 
     vertices, faces, report = reconstruct_point_cloud_surface(points)

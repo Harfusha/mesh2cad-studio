@@ -12,7 +12,7 @@ from scan2cad_recovery.process_isolation import (
 pytestmark = pytest.mark.unit
 
 
-def test_desktop_process_tree_guard_lifecycle():
+def test_desktop_process_tree_guard_lifecycle() -> None:
     guard = DesktopProcessTreeGuard(memory_budget_mb=1024)
     if sys.platform == "win32":
         proc = subprocess.Popen(["cmd.exe", "/c", "ping -n 5 127.0.0.1 >nul"])
@@ -34,7 +34,7 @@ def test_desktop_process_tree_guard_lifecycle():
             pass
 
 
-def test_terminate_worker_tree():
+def test_terminate_worker_tree() -> None:
     res = terminate_worker_tree()
     assert res["backend_process_tree_shutdown"] is True
     assert res["status"] == "PASS"

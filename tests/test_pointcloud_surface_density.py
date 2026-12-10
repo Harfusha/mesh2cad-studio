@@ -14,12 +14,12 @@ pytestmark = pytest.mark.unit
     [(1, 8), (4, 8), (8, 16), (9, 18), (16, 32), (40, 32)],
 )
 def test_large_scan_pivot_budget_scales_with_density_regions(
-    region_count, expected_budget
-):
+    region_count: int, expected_budget: int
+) -> None:
     assert _candidate_budget_for_density_regions(region_count) == expected_budget
 
 
-def test_mixed_density_scan_keeps_local_spacing_regions_in_radius_sweep():
+def test_mixed_density_scan_keeps_local_spacing_regions_in_radius_sweep() -> None:
     coarse_x, coarse_y = np.meshgrid(np.arange(12.0), np.arange(12.0), indexing="ij")
     dense_x, dense_y = np.meshgrid(
         50.0 + np.arange(12.0) * 0.1,
