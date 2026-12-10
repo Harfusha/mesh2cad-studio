@@ -1,7 +1,15 @@
 from __future__ import annotations
-import json,os,subprocess,sys
+import json
+import os
+import queue
+import socket
+import subprocess
+import sys
+import threading
+import uvicorn
+import webbrowser
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any, Callable
 import pytest
 from conftest import ROOT, find_chrome
 pytestmark = pytest.mark.browser
@@ -9,16 +17,17 @@ pytestmark = pytest.mark.browser
 STARTUP_TIMEOUT = 120  # The desktop allows this long for the sidecar's port handshake.
 
 
-def test_random_port_handshake_precedes_secret(tmp_path):
+def test_random_port_handshake_precedes_secret(tmp_path: Path) -> None:
     token='token-do-not-include-in-handshake-'+'x'*36
     p=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
         '--data-dir',str(tmp_path/'workspace'),'--port','0'],
         env={**os.environ,'PYTHONPATH':str(ROOT),'SCAN2CAD_SESSION_TOKEN':token},
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
+    assert p.stdout is not None
+    stdout = p.stdout
     try:
-        import queue, threading
-        q=queue.Queue()
-        t=threading.Thread(target=lambda:q.put(p.stdout.readline()),daemon=True)
+        q: queue.Queue[str] = queue.Queue()
+        t=threading.Thread(target=lambda:q.put(stdout.readline()),daemon=True)
         t.start()
         try:
             handshake=q.get(timeout=STARTUP_TIMEOUT)
@@ -35,9 +44,9 @@ def test_random_port_handshake_precedes_secret(tmp_path):
         except subprocess.TimeoutExpired:p.kill();p.wait(timeout=8)
 
 
-def test_live_server_rejects_rebinding_host_foreign_origin_and_cookie_csrf(tmp_path):
-    import queue
-    import threading
+def test_live_server_rejects_rebinding_host_foreign_origin_and_cookie_csrf(
+    tmp_path: Path,
+) -> None:
     import httpx
 
     token='live-security-token-'+'z'*40
@@ -45,9 +54,11 @@ def test_live_server_rejects_rebinding_host_foreign_origin_and_cookie_csrf(tmp_p
         '--data-dir',str(tmp_path/'workspace'),'--port','0'],
         env={**os.environ,'PYTHONPATH':str(ROOT),'SCAN2CAD_SESSION_TOKEN':token},
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
+    assert process.stdout is not None
+    stdout = process.stdout
     try:
-        ready=queue.Queue()
-        reader=threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True)
+        ready: queue.Queue[str] = queue.Queue()
+        reader=threading.Thread(target=lambda:ready.put(stdout.readline()),daemon=True)
         reader.start()
         try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
@@ -76,21 +87,22 @@ def test_live_server_rejects_rebinding_host_foreign_origin_and_cookie_csrf(tmp_p
         except subprocess.TimeoutExpired:process.kill();process.wait(timeout=8)
 
 
-def test_chromium_rejects_dns_rebinding_hostname_mapped_to_loopback(tmp_path):
+def test_chromium_rejects_dns_rebinding_hostname_mapped_to_loopback(
+    tmp_path: Path,
+) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
-    import queue
-    import threading
-
     token='live-dns-rebinding-token-'+'r'*40
     process=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
         '--data-dir',str(tmp_path/'workspace'),'--port','0'],
         env={**os.environ,'PYTHONPATH':str(ROOT),'SCAN2CAD_SESSION_TOKEN':token},
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
+    assert process.stdout is not None
+    stdout = process.stdout
     try:
-        ready=queue.Queue()
-        reader=threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True)
+        ready: queue.Queue[str] = queue.Queue()
+        reader=threading.Thread(target=lambda:ready.put(stdout.readline()),daemon=True)
         reader.start()
         try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
@@ -113,23 +125,24 @@ def test_chromium_rejects_dns_rebinding_hostname_mapped_to_loopback(tmp_path):
         except subprocess.TimeoutExpired:process.kill();process.wait(timeout=8)
 
 
-def test_chromium_cookie_csrf_from_foreign_origin_is_rejected(tmp_path):
+def test_chromium_cookie_csrf_from_foreign_origin_is_rejected(
+    tmp_path: Path,
+) -> None:
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
     from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-    import queue
-    import threading
-
     token='live-browser-csrf-token-'+'c'*40
     process=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
         '--data-dir',str(tmp_path/'workspace'),'--port','0'],
         env={**os.environ,'PYTHONPATH':str(ROOT),'SCAN2CAD_SESSION_TOKEN':token},
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
+    assert process.stdout is not None
+    stdout = process.stdout
     attacker=None
     try:
-        ready=queue.Queue()
-        threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True).start()
+        ready: queue.Queue[str] = queue.Queue()
+        threading.Thread(target=lambda:ready.put(stdout.readline()),daemon=True).start()
         try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
         binding=json.loads(handshake)
@@ -137,7 +150,7 @@ def test_chromium_cookie_csrf_from_foreign_origin_is_rejected(tmp_path):
         target=f"http://127.0.0.1:{binding['port']}/api/v1/projects"
 
         class AttackerHandler(BaseHTTPRequestHandler):
-            def do_GET(self):
+            def do_GET(self) -> None:
                 if self.path=='/':
                     body=(f'<form method="post" action="{target}">'
                           '<input name="name" value="csrf-must-not-create"></form>'
@@ -148,7 +161,8 @@ def test_chromium_cookie_csrf_from_foreign_origin_is_rejected(tmp_path):
                 self.send_header('Content-Length',str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            def log_message(self,*_args):pass
+            def log_message(self, _format: str, *_args: object) -> None:
+                pass
 
         attacker=ThreadingHTTPServer(('127.0.0.1',0),AttackerHandler)
         threading.Thread(target=attacker.serve_forever,daemon=True).start()
@@ -161,7 +175,8 @@ def test_chromium_cookie_csrf_from_foreign_origin_is_rejected(tmp_path):
                 assert any(cookie['name']=='scan2cad_session' and cookie['value']==token
                     for cookie in context.cookies(target))
                 page=context.new_page()
-                requests=[];responses=[]
+                requests: list[Any] = []
+                responses: list[Any] = []
                 page.on('request',lambda request:requests.append(request) if request.url==target else None)
                 page.on('response',lambda response:responses.append(response) if response.url==target else None)
                 page.goto(f"http://127.0.0.1:{attacker.server_port}/",wait_until='domcontentloaded')
@@ -196,10 +211,9 @@ def test_chromium_cookie_csrf_from_foreign_origin_is_rejected(tmp_path):
         except subprocess.TimeoutExpired:process.kill();process.wait(timeout=8)
 
 
-def test_live_websocket_rejects_bad_host_origin_and_auth_before_accept(tmp_path):
-    import queue
-    import socket
-    import threading
+def test_live_websocket_rejects_bad_host_origin_and_auth_before_accept(
+    tmp_path: Path,
+) -> None:
     import importlib.util
 
     assert importlib.util.find_spec('websockets') or importlib.util.find_spec('wsproto'), \
@@ -210,16 +224,23 @@ def test_live_websocket_rejects_bad_host_origin_and_auth_before_accept(tmp_path)
         '--data-dir',str(tmp_path/'workspace'),'--port','0','--enable-terminal'],
         env={**os.environ,'PYTHONPATH':str(ROOT),'SCAN2CAD_SESSION_TOKEN':token},
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
+    assert process.stdout is not None
+    stdout = process.stdout
     try:
-        ready=queue.Queue()
-        threading.Thread(target=lambda:ready.put(process.stdout.readline()),daemon=True).start()
+        ready: queue.Queue[str] = queue.Queue()
+        threading.Thread(target=lambda:ready.put(stdout.readline()),daemon=True).start()
         try:handshake=ready.get(timeout=STARTUP_TIMEOUT)
         except queue.Empty:raise AssertionError('Timed out waiting for live server handshake')
         binding=json.loads(handshake)
         assert binding['status']=='LISTEN_SOCKET_BOUND'
         port=binding['port']
 
-        def request_websocket(host,origin,authorization=None,cookie=None):
+        def request_websocket(
+            host: str,
+            origin: str | None,
+            authorization: str | None = None,
+            cookie: str | None = None,
+        ) -> str:
             headers=[f'Host: {host}','Upgrade: websocket','Connection: Upgrade',
                 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==','Sec-WebSocket-Version: 13']
             if origin is not None:headers.append(f'Origin: {origin}')
@@ -246,33 +267,38 @@ def test_live_websocket_rejects_bad_host_origin_and_auth_before_accept(tmp_path)
         except subprocess.TimeoutExpired:process.kill();process.wait(timeout=8)
 
 
-def test_browser_launch_keeps_session_token_out_of_url_and_console(monkeypatch, tmp_path, capsys):
+def test_browser_launch_keeps_session_token_out_of_url_and_console(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from scan2cad_recovery import server
 
     token = "test-token-that-must-not-be-shown-0123456789abcdef"
-    opened = []
+    opened: list[str] = []
 
     class FakeSocket:
-        def setsockopt(self, *_args): pass
-        def bind(self, _address): pass
-        def listen(self, _backlog): pass
-        def getsockname(self): return ("127.0.0.1", 43210)
-        def close(self): pass
+        def setsockopt(self, *_args: object) -> None: pass
+        def bind(self, _address: tuple[str, int]) -> None: pass
+        def listen(self, _backlog: int) -> None: pass
+        def getsockname(self) -> tuple[str, int]: return ("127.0.0.1", 43210)
+        def close(self) -> None: pass
 
     class FakeThread:
-        def __init__(self, target, daemon): self.target = target
-        def start(self): self.target()
+        def __init__(self, target: Callable[[], None], daemon: bool) -> None:
+            self.target = target
+        def start(self) -> None: self.target()
 
     class FakeServer:
-        def __init__(self, _config): pass
-        def run(self, sockets): pass
+        def __init__(self, _config: object) -> None: pass
+        def run(self, sockets: list[object]) -> None: pass
 
     monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", token)
     monkeypatch.setattr(server, "create_app", lambda *_args, **_kwargs: object())
-    monkeypatch.setattr(server.socket, "socket", lambda *_args: FakeSocket())
-    monkeypatch.setattr(server, "threading", SimpleNamespace(Thread=FakeThread))
-    monkeypatch.setattr(server.uvicorn, "Server", FakeServer)
-    monkeypatch.setattr(server.webbrowser, "open", opened.append)
+    monkeypatch.setattr(socket, "socket", lambda *_args: FakeSocket())
+    monkeypatch.setattr(threading, "Thread", FakeThread)
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(webbrowser, "open", opened.append)
 
     server.main(["--data-dir", str(tmp_path / "workspace"), "--port", "0", "--browser"])
 
