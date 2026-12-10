@@ -24,7 +24,7 @@ STARTUP_TIMEOUT = 120  # The desktop allows this long for the sidecar's port han
 STAGING_TIMEOUT = 15
 
 
-def _start_server(workspace: Path, phase: str):
+def _start_server(workspace: Path, phase: str) -> tuple[subprocess.Popen[str], int]:
     root = Path(__file__).resolve().parents[1]
     process = subprocess.Popen(
         [sys.executable, "-m", "scan2cad_recovery.server", "--data-dir", str(workspace), "--port", "0"],
@@ -34,8 +34,11 @@ def _start_server(workspace: Path, phase: str):
         stderr=subprocess.PIPE,
         text=True,
     )
-    ready = queue.Queue()
-    Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
+    ready: queue.Queue[str] = queue.Queue()
+    stdout = process.stdout
+    if stdout is None:
+        raise AssertionError("API child stdout pipe was not created")
+    Thread(target=lambda: ready.put(stdout.readline()), daemon=True).start()
     line = ""
     try:
         line = ready.get(timeout=STARTUP_TIMEOUT)
@@ -50,10 +53,11 @@ def _start_server(workspace: Path, phase: str):
         ) from exc
 
 
-def _stop_server(process: subprocess.Popen):
+def _stop_server(process: subprocess.Popen[str]) -> str:
     if process.poll() is None:
         process.kill()
-    return process.communicate(timeout=5)[1]
+    stderr = process.communicate(timeout=5)[1]
+    return stderr or ""
 
 
 def _api(
@@ -63,7 +67,7 @@ def _api(
     method: str = "GET",
     body: bytes | None = None,
     content_type: str = "application/json",
-):
+) -> tuple[int, bytes]:
     request = Request(
         f"http://127.0.0.1:{port}{path}",
         data=body,
@@ -77,14 +81,14 @@ def _api(
         raise AssertionError(f"{method} {path}: HTTP {exc.code}: {exc.read()!r}") from exc
 
 
-def _staged_inputs(workspace: Path):
+def _staged_inputs(workspace: Path) -> list[Path]:
     old = list(workspace.glob("scan2cad-import-*/input.ply"))
     private = list(workspace.glob(".scan2cad-upload-staging/project-*/*.ply"))
     return old + private
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows process-loss regression")
-def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path):
+def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path: Path) -> None:
     scratch = tmp_path
     workspace = scratch / "workspace"
     workspace.mkdir()
@@ -92,8 +96,8 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path):
     source = build_payload(point_count)
     source_digest = hashlib.sha256(source).hexdigest()
     first, port = _start_server(workspace, "initial")
-    request = None
-    staged = []
+    request: socket.socket | None = None
+    staged: list[Path] = []
     try:
         _, project_data = _api(
             port,
