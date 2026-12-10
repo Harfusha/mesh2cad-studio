@@ -8,7 +8,7 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_r12_different_triangles_with_same_component_sorted_coords_not_duplicate():
+def test_r12_different_triangles_with_same_component_sorted_coords_not_duplicate() -> None:
     """R-12 (§S2C-408): Triangle A [(0,0,0),(1,2,0),(2,1,0)] and Triangle B [(0,1,0),(1,0,0),(2,2,0)]
     must NOT be detected as duplicates.
     """
@@ -43,7 +43,7 @@ def test_r12_different_triangles_with_same_component_sorted_coords_not_duplicate
     )
 
 
-def test_r13_same_triangle_vertex_permutation_is_duplicate():
+def test_r13_same_triangle_vertex_permutation_is_duplicate() -> None:
     """R-13: Same triangle under vertex index permutation IS detected as duplicate."""
     points = np.array([
         [0.0, 0.0, 0.0],  # 0
@@ -72,7 +72,7 @@ def test_r13_same_triangle_vertex_permutation_is_duplicate():
     assert np.all(tied_mask), "Permuted identical triangles must be recognized as duplicate geometry"
 
 
-def test_r14_sliver_triangle_intersecting_polygon_detected():
+def test_r14_sliver_triangle_intersecting_polygon_detected() -> None:
     """R-14 (§S2C-414): A long thin triangle crossing ROI polygon without centroid and without 2 vertices inside."""
     # Polygon is a box from (10, 10) to (20, 20)
     polygon = np.array([
@@ -98,7 +98,7 @@ def test_r14_sliver_triangle_intersecting_polygon_detected():
     assert overlaps, "Crossing sliver triangle must be detected as overlapping the ROI polygon"
 
 
-def test_audit6_photo_roi_intersection_without_two_vertices_inside():
+def test_audit6_photo_roi_intersection_without_two_vertices_inside() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     vertices = np.array([
         [0.2, 0.2, 2.0], [1.8, 0.2, 2.0], [1.0, 1.8, 2.0],
@@ -127,14 +127,23 @@ def test_audit6_photo_roi_intersection_without_two_vertices_inside():
     assert result["geometry_changed"] is False
 
 
-def test_audit6_roi_boundary_touches_and_collinearity():
+def test_audit6_roi_boundary_touches_and_collinearity() -> None:
     from scan2cad_recovery.photo_projection import _segments_intersect_2d
-    assert _segments_intersect_2d([0., 0.], [2., 0.], [1., 0.], [3., 0.])
-    assert _segments_intersect_2d([0., 0.], [1., 1.], [1., 1.], [2., 0.])
-    assert not _segments_intersect_2d([0., 0.], [1., 0.], [2., 0.], [3., 0.])
+    assert _segments_intersect_2d(
+        *(np.asarray(point, dtype=np.float64) for point in
+          ([0., 0.], [2., 0.], [1., 0.], [3., 0.]))
+    )
+    assert _segments_intersect_2d(
+        *(np.asarray(point, dtype=np.float64) for point in
+          ([0., 0.], [1., 1.], [1., 1.], [2., 0.]))
+    )
+    assert not _segments_intersect_2d(
+        *(np.asarray(point, dtype=np.float64) for point in
+          ([0., 0.], [1., 0.], [2., 0.], [3., 0.]))
+    )
 
 
-def test_audit7_roi_crossing_triangle_with_centroid_outside_image_is_ambiguous():
+def test_audit7_roi_crossing_triangle_with_centroid_outside_image_is_ambiguous() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     # Two vertices are near the image center, but triangle's third vertex
     # is far beyond the right image edge. Centroid is outside [0,1].
@@ -164,7 +173,7 @@ def test_audit7_roi_crossing_triangle_with_centroid_outside_image_is_ambiguous()
     assert result["geometry_changed"] is False
 
 
-def test_audit9_topology_vectorized_duplicate_vertex_permutations():
+def test_audit9_topology_vectorized_duplicate_vertex_permutations() -> None:
     # Row-wise lexsort must sort 3D vertex triplets, not X/Y/Z columns.
     rng = np.random.default_rng(901)
     base = rng.uniform(-25, 25, (128, 3, 3))
@@ -182,7 +191,7 @@ def test_audit9_topology_vectorized_duplicate_vertex_permutations():
     assert tied.tolist() == [True] * len(indices)
 
 
-def test_audit9_duplicate_triangles_at_large_world_translation():
+def test_audit9_duplicate_triangles_at_large_world_translation() -> None:
     base = np.array([
         [0., 0., 0.], [2., 1., 0.], [1., 0., 2.],
     ], dtype=np.float64)
@@ -196,7 +205,7 @@ def test_audit9_duplicate_triangles_at_large_world_translation():
     assert tied.tolist() == [True, True]
 
 
-def test_audit9_topology_unrepresentable_int64_quantization_fails_closed():
+def test_audit9_topology_unrepresentable_int64_quantization_fails_closed() -> None:
     vertices = np.array([
         [0., 0., 0.], [1., 0., 0.], [0., 1., 0.],
         [1e16, 0., 0.], [1e16+10., 0., 0.], [1e16, 10., 0.],
@@ -209,7 +218,7 @@ def test_audit9_topology_unrepresentable_int64_quantization_fails_closed():
     assert tied.tolist() == [True, True]
 
 
-def test_audit9_large_roi_intersection_budget_rejected_without_unbounded_work():
+def test_audit9_large_roi_intersection_budget_rejected_without_unbounded_work() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     vertices = np.array([
         [0.2, 0.2, 2.0], [1.8, 0.2, 2.0], [1.0, 1.8, 2.0],
@@ -238,7 +247,7 @@ def test_audit9_large_roi_intersection_budget_rejected_without_unbounded_work():
     assert response["geometry_changed"] is False
 
 
-def test_audit9_roi_chunk_boundary_does_not_change_empty_projection():
+def test_audit9_roi_chunk_boundary_does_not_change_empty_projection() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     vertices = np.array([[0.2, 0.2, 2.], [0.3, 0.2, 2.], [0.2, 0.3, 2.]])
     faces = np.tile(np.array([[0, 1, 2]], dtype=np.int64), (100_001, 1))
@@ -262,7 +271,7 @@ def test_audit9_roi_chunk_boundary_does_not_change_empty_projection():
     assert result["regions"][0]["ambiguous_face_count"] == 0
 
 
-def test_audit10_equal_depth_different_faces_in_one_tile_are_ambiguous():
+def test_audit10_equal_depth_different_faces_in_one_tile_are_ambiguous() -> None:
     # Two different triangles with different vertex indices at almost equal
     # depth in a shared 16-pixel tile: no duplicate-topology signature exists,
     # but neither face is independently proven visible.
@@ -281,7 +290,7 @@ def test_audit10_equal_depth_different_faces_in_one_tile_are_ambiguous():
     assert mask.tolist() == [True, True]
 
 
-def test_audit10_different_depths_or_tiles_do_not_cause_false_ties():
+def test_audit10_different_depths_or_tiles_do_not_cause_false_ties() -> None:
     vertices = np.array([
         [0., 0., 2.], [1., 0., 2.], [0., 1., 2.],
         [.1, .1, 4.], [1.1, .1, 4.], [.1, 1.1, 4.],
@@ -298,7 +307,7 @@ def test_audit10_different_depths_or_tiles_do_not_cause_false_ties():
     assert mask.tolist() == [False, False, False]
 
 
-def test_audit10_invalid_visibility_tolerances_fail_closed():
+def test_audit10_invalid_visibility_tolerances_fail_closed() -> None:
     vertices = np.array([
         [0., 0., 2.], [1., 0., 2.], [0., 1., 2.],
         [.1, .1, 2.], [1.1, .1, 2.], [.1, 1.1, 2.],
@@ -313,7 +322,7 @@ def test_audit10_invalid_visibility_tolerances_fail_closed():
         )
 
 
-def test_audit12_projected_triangle_crosses_image_boundary_is_uncertain():
+def test_audit12_projected_triangle_crosses_image_boundary_is_uncertain() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     # Centroid and two vertices fall inside the image/ROI, third x is > 1.
     vertices = np.array([
@@ -343,7 +352,7 @@ def test_audit12_projected_triangle_crosses_image_boundary_is_uncertain():
     assert region["roi_is_convex"] is True
 
 
-def test_audit12_roi_boundary_crossing_is_uncertain_even_when_centroid_inside():
+def test_audit12_roi_boundary_crossing_is_uncertain_even_when_centroid_inside() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     vertices = np.array([
         [.8, .8, 2.], [1.2, .8, 2.], [1., 1.8, 2.],
@@ -369,7 +378,7 @@ def test_audit12_roi_boundary_crossing_is_uncertain_even_when_centroid_inside():
     assert region["ambiguous_face_indices"] == [0]
 
 
-def test_audit12_concave_polygon_vertices_inside_do_not_certify_whole_triangle():
+def test_audit12_concave_polygon_vertices_inside_do_not_certify_whole_triangle() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     # U-shaped polygon: all triangle vertices are in the arms/base,
     # but its interior crosses the unannotated notch.
@@ -401,7 +410,7 @@ def test_audit12_concave_polygon_vertices_inside_do_not_certify_whole_triangle()
     assert region["ambiguous_face_indices"] == [0]
 
 
-def test_audit12_convex_roi_wholly_contains_triangle_remains_visible():
+def test_audit12_convex_roi_wholly_contains_triangle_remains_visible() -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     vertices = np.array([
         [.9, .9, 2.], [1.1, .9, 2.], [1., 1.1, 2.],
@@ -429,7 +438,9 @@ def test_audit12_convex_roi_wholly_contains_triangle_remains_visible():
     assert region["roi_is_convex"] is True
 
 
-def test_audit12_polygon_work_preflight_refuses_expensive_roi_before_projection(monkeypatch):
+def test_audit12_polygon_work_preflight_refuses_expensive_roi_before_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery.photo_projection import propose_photo_region_projection
     # A valid 128-vertex convex ROI on a 100k-face scan would require
     # 51.2M centroid/vertex edge checks. Reject before materializing any
@@ -447,7 +458,7 @@ def test_audit12_polygon_work_preflight_refuses_expensive_roi_before_projection(
         "rotation_world_to_camera":np.eye(3).tolist(),
         "translation_world_to_camera_mm":[0.,0.,0.],
     }
-    def must_not_project(*args, **kwargs):
+    def must_not_project(*args: object, **kwargs: object) -> None:
         pytest.fail("Expensive vertex projection must not start above the preflight budget")
     monkeypatch.setattr(photo_projection, "_project_vertices", must_not_project)
     result = propose_photo_region_projection(
@@ -461,7 +472,7 @@ def test_audit12_polygon_work_preflight_refuses_expensive_roi_before_projection(
     assert result["geometry_changed"] is False
 
 
-def test_audit13_vertex_projection_chunking_matches_independent_camera_oracle():
+def test_audit13_vertex_projection_chunking_matches_independent_camera_oracle() -> None:
     """Projection must preserve every point over the 100k-vertex chunk border."""
     from scan2cad_recovery.photo_projection import _project_vertices
 
