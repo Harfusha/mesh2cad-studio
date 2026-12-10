@@ -16,7 +16,11 @@ from scan2cad_recovery.orchestrator import (
 pytestmark = pytest.mark.integration
 
 
-def test_job_manifest_roundtrip():
+def _assert_workflow_state(wf: WorkflowInstance, expected: WorkflowState) -> None:
+    assert wf.state == expected
+
+
+def test_job_manifest_roundtrip() -> None:
     lim = JobLimits(timeout_seconds=60, memory_budget_mb=2048, cpu_threads=2, can_cancel=True)
     m = JobManifest(
         job_id="job-test-01",
@@ -38,7 +42,7 @@ def test_job_manifest_roundtrip():
     assert m2.limits.memory_budget_mb == 2048
 
 
-def test_active_job_execution_and_events(tmp_path):
+def test_active_job_execution_and_events(tmp_path: Path) -> None:
     script = tmp_path / "dummy_worker.py"
     script.write_text(
         "import json, sys\n"
@@ -65,7 +69,7 @@ def test_active_job_execution_and_events(tmp_path):
     assert "SUCCEEDED" in types
 
 
-def test_active_job_cancellation(tmp_path):
+def test_active_job_cancellation(tmp_path: Path) -> None:
     script = tmp_path / "long_worker.py"
     script.write_text(
         "import time, sys\n"
@@ -89,23 +93,23 @@ def test_active_job_cancellation(tmp_path):
         job.wait()
 
 
-def test_orchestrator_state_transitions():
+def test_orchestrator_state_transitions() -> None:
     wf = WorkflowInstance("wf-001", "p-001", "CREATED")
     wf.transition_to("RUNNING")
-    assert wf.state == "RUNNING"
+    _assert_workflow_state(wf, "RUNNING")
     wf.transition_to("PAUSING")
     wf.transition_to("PAUSED")
     wf.transition_to("RESUMING")
     wf.transition_to("RUNNING")
     wf.transition_to("COMPLETED")
-    assert wf.state == "COMPLETED"
+    _assert_workflow_state(wf, "COMPLETED")
 
     # Illegal transition from terminal COMPLETED
     with pytest.raises(ValueError, match="ILLEGAL_WORKFLOW_TRANSITION"):
         wf.transition_to("RUNNING")
 
 
-def test_orchestrator_decision_logic():
+def test_orchestrator_decision_logic() -> None:
     # 1. Uncalibrated
     c1 = WorkflowContext(project_id="p", scale_verified=False)
     assert choose_next_action(c1) == "REQUEST_CALIBRATION"
@@ -147,7 +151,7 @@ def test_orchestrator_decision_logic():
     assert choose_next_action(c10) == "FINAL_REVIEW"
 
 
-def test_api_workflow_lifecycle_and_events(tmp_path):
+def test_api_workflow_lifecycle_and_events(tmp_path: Path) -> None:
     ws = tmp_path / "workspace"
     token = "wf-test-token-" + ("W" * 40)
     app = create_app(ws, token)
@@ -218,7 +222,7 @@ def test_api_workflow_lifecycle_and_events(tmp_path):
     assert q_res.json()["answer"] == "PART_LOCAL"
 
 
-def test_job_object_guard_and_active_job(tmp_path):
+def test_job_object_guard_and_active_job(tmp_path: Path) -> None:
     import subprocess
     from scan2cad_recovery.job_objects import JobObjectGuard
     guard = JobObjectGuard(memory_budget_mb=1024)
