@@ -11,7 +11,7 @@ import pytest
 pytestmark = pytest.mark.browser
 
 
-def test_sleeve_gui_project_registration_analysis_step_rebuild(tmp_path):
+def test_sleeve_gui_project_registration_analysis_step_rebuild(tmp_path: Path) -> None:
     sync = pytest.importorskip('playwright.sync_api')
     browser_exe = find_chrome()
     if not browser_exe:
