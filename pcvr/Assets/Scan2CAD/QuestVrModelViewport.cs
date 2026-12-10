@@ -377,10 +377,10 @@ namespace Scan2CAD.PCVR
             Vector3 direction = ray.direction.normalized;
             float bestDistanceSq = maxDistanceMeters * maxDistanceMeters;
             int bestIndex = -1;
-            Transform heatmapTransform = heatmapNode.transform;
+            Matrix4x4 heatmapToWorld = heatmapNode.transform.localToWorldMatrix;
             for (int i = 0; i < heatmapVertices.Length; ++i)
             {
-                Vector3 offset = heatmapTransform.TransformPoint(heatmapVertices[i]) - ray.origin;
+                Vector3 offset = heatmapToWorld.MultiplyPoint3x4(heatmapVertices[i]) - ray.origin;
                 float alongRay = Vector3.Dot(offset, direction);
                 if (alongRay < 0f) continue;
                 float distanceSq = (offset - direction * alongRay).sqrMagnitude;

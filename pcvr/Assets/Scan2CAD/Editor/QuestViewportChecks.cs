@@ -96,16 +96,30 @@ namespace Scan2CAD.EditorTools
             var shader = Shader.Find("Sprites/Default");
             Require(shader != null, "Unity's built-in sprite shader was unavailable.");
             testMaterial = new Material(shader);
-            Require(viewport.ApplyHeatmapPoints("cad", new float[] { 0, 0, 0 },
-                new[] { Color.red }, testMaterial), "Valid heatmap did not attach.");
+            Require(viewport.ApplyHeatmapPoints("cad", new float[] { 0, 0, 0, 40, 20, 10 },
+                new[] { Color.red, Color.blue }, testMaterial), "Valid heatmap did not attach.");
+            Transform? heatmapTransform = null;
             foreach (var filter in viewportHost.GetComponentsInChildren<MeshFilter>())
                 if (filter.sharedMesh != null && filter.sharedMesh.name == "Unsigned scan-to-CAD distance samples")
+                {
                     formerHeatmap = filter.sharedMesh;
-            if (formerHeatmap == null)
+                    heatmapTransform = filter.transform;
+                    break;
+                }
+            if (formerHeatmap == null || heatmapTransform == null)
                 throw new InvalidOperationException("Expected a native heatmap mesh before viewport disposal.");
             Require(!viewport.ApplyHeatmapPoints("cad", invalid, new[] { Color.blue }, testMaterial) &&
                 viewport.TryPickHeatmapSample(ray, 0.01f, out Color sample) && sample == Color.red,
                 "A malformed heatmap displaced the previous samples.");
+
+            heatmapTransform.SetPositionAndRotation(new Vector3(0.5f, -0.2f, 0.6f), Quaternion.Euler(12, 43, 21));
+            heatmapTransform.localScale = new Vector3(1.3f, 2.1f, 0.7f);
+            Vector3 target = heatmapTransform.TransformPoint(formerHeatmap.vertices[1]);
+            Vector3 origin = target + Vector3.forward;
+            Require(viewport.TryPickHeatmapSample(new Ray(origin, Vector3.back), 0.001f, out sample) &&
+                sample == Color.blue, "World-space probe missed the transformed blue sample.");
+            Require(!viewport.TryPickHeatmapSample(new Ray(origin, Vector3.forward), 0.001f, out _),
+                "A probe matched a sample behind the ray origin.");
             UnityEngine.Object.Destroy(viewport);
         }
 
