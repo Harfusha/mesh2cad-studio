@@ -11,7 +11,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.e2e, pytest.mark.slow]
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_windows_installer_uses_the_tauri_nsis_bundle():
+def test_windows_installer_uses_the_tauri_nsis_bundle() -> None:
     config = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
     build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
 
@@ -20,7 +20,7 @@ def test_windows_installer_uses_the_tauri_nsis_bundle():
     assert 'release/bundle/nsis' in build_script
 
 
-def test_pyinstaller_keeps_torch_cuda_direct_dependencies():
+def test_pyinstaller_keeps_torch_cuda_direct_dependencies() -> None:
     spec = (ROOT / "packaging" / "scan2cad-server.spec").read_text(encoding="utf-8")
     exclusions = spec.split("excluded_patterns = [", 1)[1].split("]", 1)[0].lower()
 
@@ -30,14 +30,14 @@ def test_pyinstaller_keeps_torch_cuda_direct_dependencies():
     assert "'cusolvermg'" in exclusions
 
 
-def test_tauri_configuration():
+def test_tauri_configuration() -> None:
     tauri_conf = ROOT / "src-tauri" / "tauri.conf.json"
     cargo_toml = ROOT / "src-tauri" / "Cargo.toml"
-    build_script = ROOT / "src-tauri" / "build.rs"
+    tauri_build_rs = ROOT / "src-tauri" / "build.rs"
     assert tauri_conf.is_file()
     assert cargo_toml.is_file()
-    assert build_script.is_file()
-    assert "tauri_build::build();" in build_script.read_text(encoding="utf-8")
+    assert tauri_build_rs.is_file()
+    assert "tauri_build::build();" in tauri_build_rs.read_text(encoding="utf-8")
 
     data = json.loads(tauri_conf.read_text(encoding="utf-8"))
     assert data["package"]["productName"] == "Scan2CAD Studio"
@@ -110,7 +110,7 @@ def test_tauri_configuration():
     assert '"packaging/scan2cad-server.spec"' in build_script
 
 
-def test_tauri_launcher_uses_server_handshake_and_random_loopback_port():
+def test_tauri_launcher_uses_server_handshake_and_random_loopback_port() -> None:
     main_rs = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
     assert '"--port", "0"' in main_rs
     assert "LISTEN_SOCKET_BOUND" in main_rs
@@ -120,7 +120,7 @@ def test_tauri_launcher_uses_server_handshake_and_random_loopback_port():
     assert "let port = 8765" not in main_rs
 
 
-def test_tauri_sidecar_paths_are_bundle_anchored_and_cwd_independent():
+def test_tauri_sidecar_paths_are_bundle_anchored_and_cwd_independent() -> None:
     main_rs = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
     tauri_conf = json.loads(
         (ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
@@ -146,7 +146,7 @@ def test_tauri_sidecar_paths_are_bundle_anchored_and_cwd_independent():
     assert "std::env::var(\"PATH\")" not in main_rs
 
 
-def test_pcvr_companion_manifest_requires_clean_matching_source():
+def test_pcvr_companion_manifest_requires_clean_matching_source() -> None:
     build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
 
     assert '$pcvrSourceCommit = [string](& git -C $repoRoot rev-parse --verify HEAD 2>$null)' in build_script
@@ -158,7 +158,7 @@ def test_pcvr_companion_manifest_requires_clean_matching_source():
     assert "Assert-PCVRBuildManifest -Directory $StagingDirectory -ExpectedSourceCommit $ExpectedSourceCommit" in manifest_helper
 
 
-def test_official_tauri_build_fails_closed_on_missing_payload_and_binds_release_hashes():
+def test_official_tauri_build_fails_closed_on_missing_payload_and_binds_release_hashes() -> None:
     build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
 
     assert "standalone bootstrap is not a release fallback" in build_script
@@ -176,7 +176,9 @@ def test_official_tauri_build_fails_closed_on_missing_payload_and_binds_release_
 
 
 @pytest.mark.parametrize("unexpected_entry", [False, True])
-def test_sidecar_manifest_copy_repairs_only_its_known_nested_directory(tmp_path, unexpected_entry):
+def test_sidecar_manifest_copy_repairs_only_its_known_nested_directory(
+    tmp_path: Path, unexpected_entry: bool
+) -> None:
     if os.name != "nt":
         pytest.skip("release manifest helper is Windows PowerShell")
     powershell = shutil.which("pwsh") or shutil.which("powershell")
@@ -225,7 +227,7 @@ def test_sidecar_manifest_copy_repairs_only_its_known_nested_directory(tmp_path,
         assert destination.read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
 
 
-def test_official_release_uses_locked_python_dependencies_and_hash_bound_sbom():
+def test_official_release_uses_locked_python_dependencies_and_hash_bound_sbom() -> None:
     build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
     sbom_script = (ROOT / "scripts" / "enrich_release_sbom.py").read_text(encoding="utf-8")
 
@@ -247,7 +249,7 @@ def test_official_release_uses_locked_python_dependencies_and_hash_bound_sbom():
     assert "C:\\Users\\" not in build_script
 
 
-def test_frozen_executable_defaults_to_studio_but_preserves_cli_subcommands():
+def test_frozen_executable_defaults_to_studio_but_preserves_cli_subcommands() -> None:
     from scripts.run_cli import entrypoint_args
     assert entrypoint_args([], frozen=True) == ["server", "--browser"]
     assert entrypoint_args(["reconstruct", "--help"], frozen=True) == ["reconstruct", "--help"]
