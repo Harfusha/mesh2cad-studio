@@ -2,16 +2,50 @@ from __future__ import annotations
 from pathlib import Path
 import hashlib, json
 import sqlite3
+from typing import Any, Callable, NoReturn, Protocol, TypedDict, cast
 import numpy as np
+from numpy.typing import NDArray
 import cadquery as cq
 import trimesh
 import pytest
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery import api, scan_cleaning
 from fastapi.testclient import TestClient
+from fastapi import FastAPI
 from conftest import PLY, project_and_import
 
 pytestmark = pytest.mark.integration
+
+
+class BestEffortError(ValueError):
+    best_effort: dict[str, object]
+
+
+class ShaftParameters(TypedDict):
+    steps: list[dict[str, float]]
+
+
+class ShaftCadIr(TypedDict):
+    version: str
+    units: str
+    family: str
+    parameters: ShaftParameters
+    features: list[dict[str, object]]
+    result_feature_id: str
+
+
+class PointCloudLike(Protocol):
+    def export(self, *, file_type: str) -> bytes: ...
+
+
+FloatArray = NDArray[np.float64]
+
+
+def _export_ply(points: FloatArray) -> bytes:
+    point_cloud = cast(
+        Callable[[FloatArray], PointCloudLike], trimesh.points.PointCloud
+    )
+    return point_cloud(points).export(file_type="ply")
 
 
 @pytest.mark.parametrize(
@@ -19,8 +53,11 @@ pytestmark = pytest.mark.integration
     [("fandisk.ply", 6475, 12946), ("bunny.ply", 35947, 69451)],
 )
 def test_upload_ply_fixtures_preserves_source_and_metadata(
-    fixture_client, name, vertices, faces
-):
+    fixture_client: tuple[TestClient, Path],
+    name: str,
+    vertices: int,
+    faces: int,
+) -> None:
     client, workspace = fixture_client
     source = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / name
     payload = source.read_bytes()
@@ -48,7 +85,9 @@ def test_upload_ply_fixtures_preserves_source_and_metadata(
     assert published.read_bytes() == payload
 
 
-def test_upload_uses_only_explicit_file_unit_metadata(fixture_client):
+def test_upload_uses_only_explicit_file_unit_metadata(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, _ = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Metadata units"}).json()
     source = PLY.read_bytes()
@@ -79,8 +118,8 @@ def test_upload_uses_only_explicit_file_unit_metadata(fixture_client):
 
 
 def test_open_surface_best_effort_preview_is_registered_without_replacing_source(
-    fixture_client, monkeypatch
-):
+    fixture_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     import numpy as np
     import trimesh
 
@@ -114,8 +153,14 @@ def test_open_surface_best_effort_preview_is_registered_without_replacing_source
     monkeypatch.setattr(api, "SMART_RECONSTRUCTION_AVAILABLE", False)
     monkeypatch.setattr(api, "CAD_RECONSTRUCTION_AVAILABLE", True)
 
-    def over_budget(vertices, faces, *, max_faces, **kwargs):
-        error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+    def over_budget(
+        vertices: np.ndarray[Any, Any],
+        faces: np.ndarray[Any, Any],
+        *,
+        max_faces: int,
+        **kwargs: object,
+    ) -> NoReturn:
+        error = BestEffortError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
         error.best_effort = {
             "vertices": np.asarray(vertices).copy(),
             "faces": np.asarray(faces[:4], dtype=np.int64).copy(),
@@ -154,7 +199,9 @@ def test_open_surface_best_effort_preview_is_registered_without_replacing_source
     assert hashlib.sha256(downloaded.content).hexdigest() == artifact["sha256"]
 
 
-def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
+def test_full_http_cad_roundtrip(
+    fixture_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     c, root = fixture_client
     pid, aid = project_and_import(c)
     base = f"/api/v1/projects/{pid}"
@@ -223,7 +270,11 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     assert tuned.json()["status"] == "NO_CHANGES"
     from scan2cad_recovery import mcp_server
 
-    monkeypatch.setattr(mcp_server, "get_store", lambda: c.app.state.project_store)
+    monkeypatch.setattr(
+        mcp_server,
+        "get_store",
+        lambda: cast(FastAPI, c.app).state.project_store,
+    )
     rest_validation = c.get(f"{base}/cad/candidates/{model['candidate_id']}/validate")
     assert rest_validation.status_code == 200, rest_validation.text
     mcp_validation = mcp_server.cad_validate(pid, model["candidate_id"])
@@ -251,7 +302,9 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
         assert hashlib.sha256(r.content).hexdigest() == item["sha256"]
     step = root / "project_files" / pid / "cad" / model["candidate_id"] / "model.step"
     assert step.exists()
-    shape = cq.importers.importStep(str(step)).val()
+    shape_result = cq.importers.importStep(str(step)).val()
+    assert isinstance(shape_result, cq.Shape)
+    shape = shape_result
     assert shape.isValid() and len(shape.Solids()) == 1
     assert shape.Volume() == pytest.approx(
         80 * 40 * 5 - 4 * 3.141592653589793 * (2.5**2) * 5, abs=0.001
@@ -348,7 +401,9 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     assert tuned_step.status_code == 200
     tuned_step_path = root / "autotuned.step"
     tuned_step_path.write_bytes(tuned_step.content)
-    tuned_shape = cq.importers.importStep(str(tuned_step_path)).val()
+    tuned_shape_result = cq.importers.importStep(str(tuned_step_path)).val()
+    assert isinstance(tuned_shape_result, cq.Shape)
+    tuned_shape = tuned_shape_result
     assert tuned_shape.isValid() and len(tuned_shape.Solids()) == 1
     assert sum(face.geomType() == "CYLINDER" for face in tuned_shape.Faces()) == 4
     # Raw hash remains unchanged across analysis and native STEP generation.
@@ -364,7 +419,9 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     assert detail.json()["error"]["code"]
 
 
-def test_parametric_family_build_compiles_the_confirmed_proposal_ir(fixture_client):
+def test_parametric_family_build_compiles_the_confirmed_proposal_ir(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     pid, aid = project_and_import(c)
     base = f"/api/v1/projects/{pid}"
@@ -389,7 +446,7 @@ def test_parametric_family_build_compiles_the_confirmed_proposal_ir(fixture_clie
             "family": "PLATE_FOUR_HOLES",
         },
     ).json()
-    ir = {
+    ir: ShaftCadIr = {
         "version": "1.0",
         "units": "mm",
         "family": "STEPPED_ROTARY_SHAFT",
@@ -461,7 +518,9 @@ def test_parametric_family_build_compiles_the_confirmed_proposal_ir(fixture_clie
     )
 
 
-def test_shaft_family_analysis_and_build_use_the_production_workers(fixture_client):
+def test_shaft_family_analysis_and_build_use_the_production_workers(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, _ = fixture_client
     rng = np.random.default_rng(42)
     points = []
@@ -475,7 +534,7 @@ def test_shaft_family_analysis_and_build_use_the_production_workers(fixture_clie
         points.append(
             np.column_stack((radius * np.cos(theta), radius * np.sin(theta), z))
         )
-    source = trimesh.points.PointCloud(np.vstack(points)).export(file_type="ply")
+    source = _export_ply(np.vstack(points))
     project = c.post("/api/v1/projects", json={"name": "Shaft worker flow"}).json()
     pid = project["id"]
     base = f"/api/v1/projects/{pid}"
@@ -551,15 +610,17 @@ def test_shaft_family_analysis_and_build_use_the_production_workers(fixture_clie
     ],
 )
 def test_flange_and_elbow_families_build_through_http_workers(
-    fixture_client, family, factory_module, factory_name, factory_options
-):
+    fixture_client: tuple[TestClient, Path],
+    family: str,
+    factory_module: str,
+    factory_name: str,
+    factory_options: dict[str, int | float],
+) -> None:
     client, _ = fixture_client
     import importlib
 
     point_factory = getattr(importlib.import_module(factory_module), factory_name)
-    source = trimesh.points.PointCloud(point_factory(**factory_options)).export(
-        file_type="ply"
-    )
+    source = _export_ply(np.asarray(point_factory(**factory_options)))
     project = client.post(
         "/api/v1/projects", json={"name": f"{family} worker flow"}
     ).json()
@@ -606,7 +667,9 @@ def test_flange_and_elbow_families_build_through_http_workers(
     assert candidate.json()["cad_ir"]["family"] == family
 
 
-def test_unconfirmed_calibration_and_stale_revision(fixture_client):
+def test_unconfirmed_calibration_and_stale_revision(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     pid, aid = project_and_import(c)
     base = f"/api/v1/projects/{pid}"
@@ -637,10 +700,12 @@ def test_unconfirmed_calibration_and_stale_revision(fixture_client):
 
 
 @pytest.mark.parametrize("route", ["calibrate", "calibrate/references"])
-def test_calibration_rejects_non_scan_asset(fixture_client, route: str) -> None:
+def test_calibration_rejects_non_scan_asset(
+    fixture_client: tuple[TestClient, Path], route: str
+) -> None:
     c, _ = fixture_client
     pid, aid = project_and_import(c)
-    with c.app.state.project_store.transaction() as connection:
+    with cast(FastAPI, c.app).state.project_store.transaction() as connection:
         connection.execute("UPDATE assets SET kind='cad_export' WHERE id=?", (aid,))
 
     request: dict[str, object] = {
@@ -669,7 +734,9 @@ def test_calibration_rejects_non_scan_asset(fixture_client, route: str) -> None:
     assert c.get(f"{base}/calibration/{aid}").status_code == 404
 
 
-def test_shared_scale_is_atomic_explicit_and_keeps_source_provenance(fixture_client):
+def test_shared_scale_is_atomic_explicit_and_keeps_source_provenance(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     pid, source_id = project_and_import(c)
     base = f"/api/v1/projects/{pid}"
@@ -773,7 +840,9 @@ def test_shared_scale_is_atomic_explicit_and_keeps_source_provenance(fixture_cli
     assert rows[already_calibrated_id]["method"] == "USER_DIRECT_SCALE"
 
 
-def test_approximate_reference_cannot_be_saved_as_calibration(fixture_client):
+def test_approximate_reference_cannot_be_saved_as_calibration(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     pid, aid = project_and_import(c)
     base = f"/api/v1/projects/{pid}"
@@ -805,7 +874,7 @@ def test_approximate_reference_cannot_be_saved_as_calibration(fixture_client):
     assert accepted.status_code == 200
 
 
-def test_reopen_persistent_project(tmp_path):
+def test_reopen_persistent_project(tmp_path: Path) -> None:
     root = tmp_path / "workspace"
     with TestClient(
         create_app(root, token="M" * 48),
@@ -823,7 +892,9 @@ def test_reopen_persistent_project(tmp_path):
         assert reopened.get("/api/v1/projects").json()[0]["id"] == pid
 
 
-def test_token_origin_and_filename_guards(fixture_client):
+def test_token_origin_and_filename_guards(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     assert c.get("/api/v1/projects", headers={"Authorization": ""}).status_code == 401
     assert (
@@ -846,7 +917,9 @@ def test_token_origin_and_filename_guards(fixture_client):
     assert c.get("/api/v1/projects/" + pid).json()["revision"] == 0
 
 
-def test_rejects_tampered_scan_and_artifact(fixture_client):
+def test_rejects_tampered_scan_and_artifact(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     pid, aid = project_and_import(c)
     base = f"/api/v1/projects/{pid}"
@@ -868,7 +941,9 @@ def test_rejects_tampered_scan_and_artifact(fixture_client):
     assert c.get(base).json()["revision"] == 2
 
 
-def test_import_rejects_malformed_and_nonfinite_point_cloud(fixture_client):
+def test_import_rejects_malformed_and_nonfinite_point_cloud(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     p = c.post("/api/v1/projects", json={"name": "input guard"}).json()
     base = f"/api/v1/projects/{p['id']}"
@@ -883,10 +958,8 @@ def test_import_rejects_malformed_and_nonfinite_point_cloud(fixture_client):
 
 
 def test_upload_rejects_mismatched_mime_compression_and_stream_over_limit(
-    fixture_client, monkeypatch
-):
-    from scan2cad_recovery import api
-
+    fixture_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     c, root = fixture_client
     pid = c.post("/api/v1/projects", json={"name": "upload guard"}).json()["id"]
     base = f"/api/v1/projects/{pid}"
@@ -919,7 +992,9 @@ def test_upload_rejects_mismatched_mime_compression_and_stream_over_limit(
     assert c.get(base).json()["revision"] == 0
 
 
-def test_uploaded_ply_must_not_hide_trailing_payload(fixture_client):
+def test_uploaded_ply_must_not_hide_trailing_payload(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     pid = c.post("/api/v1/projects", json={"name": "No hidden payload"}).json()["id"]
     disguised = PLY.read_bytes() + b"\n\nextra non-vertex source data\n"
@@ -932,7 +1007,9 @@ def test_uploaded_ply_must_not_hide_trailing_payload(fixture_client):
     assert c.get("/api/v1/projects/" + pid).json()["revision"] == 0
 
 
-def test_download_requires_exact_stored_artifact_sha(fixture_client):
+def test_download_requires_exact_stored_artifact_sha(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     c, root = fixture_client
     pid, aid = project_and_import(c)
     base = f"/api/v1/projects/{pid}"
@@ -967,7 +1044,9 @@ def test_download_requires_exact_stored_artifact_sha(fixture_client):
     assert response.json()["error"]["code"] == "REFERENCED_FILE_HASH_MISMATCH"
 
 
-def test_tessellated_open_surface_candidate_can_be_reopened(fixture_client):
+def test_tessellated_open_surface_candidate_can_be_reopened(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     from scan2cad_recovery.store import Store, ident, utc
 
     client, root = fixture_client
@@ -1032,7 +1111,7 @@ def test_tessellated_open_surface_candidate_can_be_reopened(fixture_client):
     )
 
 
-def test_studio_uses_http_only_browser_session(tmp_path):
+def test_studio_uses_http_only_browser_session(tmp_path: Path) -> None:
     root = tmp_path / "workspace"
     token = "B" * 48
     app = create_app(root, token=token)
@@ -1063,8 +1142,8 @@ def test_studio_uses_http_only_browser_session(tmp_path):
 
 
 def test_shared_scale_rejects_file_declared_source_without_user_confirmation(
-    fixture_client,
-):
+    fixture_client: tuple[TestClient, Path],
+) -> None:
     client, root = fixture_client
     project_id, source_asset_id = project_and_import(client)
     base = f"/api/v1/projects/{project_id}"
