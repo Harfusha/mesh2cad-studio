@@ -1,18 +1,20 @@
 from io import BytesIO
+from pathlib import Path
+from typing import Any
 
 from PIL import Image
 import pytest
 pytestmark = pytest.mark.integration
 
 
-def _png_bytes():
+def _png_bytes() -> bytes:
     image = Image.new("RGB", (80, 60), (20, 40, 60))
     output = BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()
 
 
-def _project_with_photo(client):
+def _project_with_photo(client: Any) -> tuple[str, str, int]:
     project = client.post("/api/v1/projects", json={"name": "Anotace fotky"}).json()
     response = client.post(
         f"/api/v1/projects/{project['id']}/reference-photos?expected_revision=0&filename=reference.png",
@@ -23,7 +25,9 @@ def _project_with_photo(client):
     return project["id"], response.json()["photo_id"], response.json()["revision"]
 
 
-def test_photo_annotation_http_roundtrip_is_image_only(fixture_client):
+def test_photo_annotation_http_roundtrip_is_image_only(
+    fixture_client: tuple[Any, Path],
+) -> None:
     client, _ = fixture_client
     project_id, photo_id, revision = _project_with_photo(client)
     polygon = [[0.1, 0.1], [0.9, 0.1], [0.8, 0.9], [0.2, 0.85]]
@@ -48,7 +52,9 @@ def test_photo_annotation_http_roundtrip_is_image_only(fixture_client):
     assert listed.json()["annotations"] == [annotation]
 
 
-def test_photo_annotation_http_rejects_stale_revision_and_foreign_photo(fixture_client):
+def test_photo_annotation_http_rejects_stale_revision_and_foreign_photo(
+    fixture_client: tuple[Any, Path],
+) -> None:
     client, _ = fixture_client
     project_id, photo_id, revision = _project_with_photo(client)
     body = {"expected_revision": revision - 1, "region_type": "fixture",
@@ -66,7 +72,9 @@ def test_photo_annotation_http_rejects_stale_revision_and_foreign_photo(fixture_
     assert foreign.status_code == 404
 
 
-def test_photo_annotation_http_rejects_invalid_polygon(fixture_client):
+def test_photo_annotation_http_rejects_invalid_polygon(
+    fixture_client: tuple[Any, Path],
+) -> None:
     client, _ = fixture_client
     project_id, photo_id, revision = _project_with_photo(client)
     response = client.post(
@@ -78,7 +86,9 @@ def test_photo_annotation_http_rejects_invalid_polygon(fixture_client):
     assert response.json()["detail"]["code"] == "SELF_INTERSECTING_PHOTO_ANNOTATION_POLYGON"
 
 
-def test_photo_camera_pose_http_asks_for_ties_without_mutating_project(fixture_client):
+def test_photo_camera_pose_http_asks_for_ties_without_mutating_project(
+    fixture_client: tuple[Any, Path],
+) -> None:
     client, _ = fixture_client
     project_id, photo_id, revision = _project_with_photo(client)
     endpoint = f"/api/v1/projects/{project_id}/reference-photos/{photo_id}/camera-pose"
@@ -94,7 +104,9 @@ def test_photo_camera_pose_http_asks_for_ties_without_mutating_project(fixture_c
     assert second.json()["status"] == "NEEDS_CORRESPONDENCES"
 
 
-def test_multiscan_list_is_project_scoped_and_only_exposes_confirmed_workflows(fixture_client):
+def test_multiscan_list_is_project_scoped_and_only_exposes_confirmed_workflows(
+    fixture_client: tuple[Any, Path],
+) -> None:
     client, _ = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Registrace skenů"}).json()
     response = client.get(f"/api/v1/projects/{project['id']}/multiscan")
