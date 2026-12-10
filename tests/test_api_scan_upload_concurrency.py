@@ -6,14 +6,18 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
+from typing import Any, IO, Iterator, NoReturn
 
 import anyio
 import pytest
 from fastapi.testclient import TestClient
+from numpy import ndarray
+from starlette.types import Message
 
 from conftest import PLY
 from scan2cad_recovery import api
 from scan2cad_recovery.api import create_app
+from scan2cad_recovery.importers import load_scan
 from scan2cad_recovery.routes import scans
 from scan2cad_recovery.store import Store
 from scripts.benchmark_large_scan_http import _create_benchmark_app, build_payload
@@ -21,7 +25,7 @@ from scripts.benchmark_large_scan_http import _create_benchmark_app, build_paylo
 pytestmark = pytest.mark.integration
 
 
-def test_large_scan_benchmark_app_does_not_require_built_studio_assets(tmp_path):
+def test_large_scan_benchmark_app_does_not_require_built_studio_assets(tmp_path: Path) -> None:
     token = "large-scan-benchmark-test-" + "x" * 32
     app = _create_benchmark_app(tmp_path / "workspace", token, tmp_path / "web")
     headers = {"Authorization": f"Bearer {token}"}
@@ -29,16 +33,17 @@ def test_large_scan_benchmark_app_does_not_require_built_studio_assets(tmp_path)
         assert client.get("/health").status_code == 200
 
 
-def test_health_responds_while_scan_intake_is_processing(tmp_path, monkeypatch):
+def test_health_responds_while_scan_intake_is_processing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     intake_started = Event()
     release_intake = Event()
-    barriers = []
-    load_scan = scans.load_scan
+    barriers: list[bool] = []
 
-    def waiting_load(*args, **kwargs):
+    def waiting_load(path: Path, kind: str) -> ndarray[Any, Any]:
         intake_started.set()
         barriers.append(release_intake.wait(timeout=5))
-        return load_scan(*args, **kwargs)
+        return load_scan(path, kind)
 
     monkeypatch.setattr(scans, "load_scan", waiting_load)
     token = "scan-upload-concurrency-test-" + "x" * 32
@@ -68,7 +73,11 @@ def test_health_responds_while_scan_intake_is_processing(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("point_count", [100_000, 500_000])
-def test_concurrent_large_uploads_publish_once_at_the_same_revision(fixture_client, monkeypatch, point_count):
+def test_concurrent_large_uploads_publish_once_at_the_same_revision(
+    fixture_client: tuple[TestClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    point_count: int,
+) -> None:
     client, workspace = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Large scan revision"})
     project.raise_for_status()
@@ -76,10 +85,9 @@ def test_concurrent_large_uploads_publish_once_at_the_same_revision(fixture_clie
     route = f"/api/v1/projects/{project_id}"
     payload = build_payload(point_count)
     content_type = {"Content-Type": "application/octet-stream"}
-    load_scan = scans.load_scan
-    loaded = []
+    loaded: list[Path] = []
 
-    def observe_load(path, kind):
+    def observe_load(path: Path, kind: str) -> ndarray[Any, Any]:
         loaded.append(path)
         return load_scan(path, kind)
 
@@ -111,7 +119,7 @@ def test_concurrent_large_uploads_publish_once_at_the_same_revision(fixture_clie
     assert retry.json()["sha256"] == digest
 
 
-def test_interrupted_upload_does_not_publish_and_retry_works_after_restart(tmp_path):
+def test_interrupted_upload_does_not_publish_and_retry_works_after_restart(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     token = "scan-upload-disconnect-test-" + "x" * 32
     headers = {"Authorization": f"Bearer {token}"}
@@ -124,16 +132,16 @@ def test_interrupted_upload_does_not_publish_and_retry_works_after_restart(tmp_p
         project.raise_for_status()
         project_id = project.json()["id"]
         route = f"/api/v1/projects/{project_id}"
-        events = iter([
+        events: Iterator[Message] = iter([
             {"type": "http.request", "body": payload[:1024 * 1024], "more_body": True},
             {"type": "http.disconnect"},
         ])
-        sent = []
+        sent: list[Message] = []
 
-        async def receive():
+        async def receive() -> Message:
             return next(events)
 
-        async def send(message):
+        async def send(message: Message) -> None:
             sent.append(message)
 
         anyio.run(app, {
@@ -155,7 +163,11 @@ def test_interrupted_upload_does_not_publish_and_retry_works_after_restart(tmp_p
 
 
 @pytest.mark.parametrize("failure_stage", ["octree-write", "raw-fsync", "sqlite-commit"])
-def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_client, monkeypatch, failure_stage):
+def test_disk_full_during_upload_publication_preserves_previous_scan(
+    fixture_client: tuple[TestClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    failure_stage: str,
+) -> None:
     client, workspace = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Disk full during scan publication"})
     project.raise_for_status()
@@ -170,13 +182,13 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
     point_count = 500_000
     payload = build_payload(point_count)
 
-    def full_disk(_fd):
+    def full_disk(_fd: int | None) -> NoReturn:
         raise OSError(errno.ENOSPC, "injected disk capacity failure")
 
     transaction = Store.transaction
 
     @contextmanager
-    def full_disk_at_commit(store):
+    def full_disk_at_commit(store: Store) -> Iterator[sqlite3.Connection]:
         with transaction(store) as connection:
             yield connection
             page_limit = connection.execute("PRAGMA page_count").fetchone()[0]
@@ -191,7 +203,9 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
         if failure_stage == "octree-write":
             from scan2cad_recovery.pointcloud_octree import PointCloudOctreeBuilder
 
-            def partial_octree(builder, _points):
+            def partial_octree(
+                builder: PointCloudOctreeBuilder, _points: ndarray[Any, Any]
+            ) -> NoReturn:
                 (builder.output_dir / "partial.bin").write_bytes(b"partial cache")
                 full_disk(None)
 
@@ -220,7 +234,9 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(fixture_cli
     assert uploaded["sha256"] == hashlib.sha256(payload).hexdigest()
 
 
-def test_disk_full_while_staging_upload_cleans_up_and_allows_retry(tmp_path, monkeypatch):
+def test_disk_full_while_staging_upload_cleans_up_and_allows_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     web_root = tmp_path / "web"
     (web_root / "dist").mkdir(parents=True)
     (web_root / "index.html").write_text("", encoding="utf-8")
@@ -233,7 +249,9 @@ def test_disk_full_while_staging_upload_cleans_up_and_allows_retry(tmp_path, mon
         _assert_disk_full_upload_can_retry(client, workspace, monkeypatch)
 
 
-def _assert_disk_full_upload_can_retry(client, workspace, monkeypatch):
+def _assert_disk_full_upload_can_retry(
+    client: TestClient, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     project = client.post("/api/v1/projects", json={"name": "Disk full during upload staging"})
     project.raise_for_status()
     project_id = project.json()["id"]
@@ -241,14 +259,21 @@ def _assert_disk_full_upload_can_retry(client, workspace, monkeypatch):
     payload = PLY.read_bytes()
     original_open = Path.open
 
-    def full_disk(path, mode="r", *args, **kwargs):
+    def full_disk(
+        path: Path,
+        mode: str = "r",
+        buffering: int = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> IO[Any]:
         if (
             path.name == "input.ply"
             and "w" in mode
             and path.parent.parent.name == ".scan2cad-upload-staging"
         ):
             raise OSError(errno.ENOSPC, "injected disk capacity failure")
-        return original_open(path, mode, *args, **kwargs)
+        return original_open(path, mode, buffering, encoding, errors, newline)
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "open", full_disk)
@@ -277,7 +302,7 @@ def _assert_disk_full_upload_can_retry(client, workspace, monkeypatch):
 
 
 @pytest.mark.parametrize("committed", [False, True])
-def test_restart_recovers_interrupted_upload_publication(tmp_path, committed):
+def test_restart_recovers_interrupted_upload_publication(tmp_path: Path, committed: bool) -> None:
     workspace = tmp_path / "workspace"
     token = "scan-upload-recovery-test-" + "x" * 32
     headers = {"Authorization": f"Bearer {token}"}
