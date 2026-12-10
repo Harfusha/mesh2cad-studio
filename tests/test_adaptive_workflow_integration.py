@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import threading
 import time
+from typing import Any, Literal, NoReturn
 
 import cadquery as cq
 from fastapi.testclient import TestClient
@@ -19,6 +20,7 @@ from scan2cad_recovery.adaptive.contracts import (
     CandidateRepresentation,
     BackendResult,
     EvidenceKind,
+    ReconstructionRequest,
     TargetProfile,
     compute_geometry_hash,
 )
@@ -37,9 +39,11 @@ _TOKEN = "w1-adaptive-integration-token-32ch-min"
 _AUTH_HEADERS = {"Authorization": f"Bearer {_TOKEN}", "Origin": "http://127.0.0.1:8000"}
 
 
-def _wait_workflow_settled(client: TestClient, pid: str, wid: str, timeout_s: float = 20.0) -> dict:
+def _wait_workflow_settled(
+    client: TestClient, pid: str, wid: str, timeout_s: float = 20.0
+) -> dict[str, Any]:
     deadline = time.time() + timeout_s
-    last: dict = {}
+    last: dict[str, Any] = {}
     while time.time() < deadline:
         resp = client.get(f"/api/v1/projects/{pid}/workflows/{wid}", headers=_AUTH_HEADERS)
         assert resp.status_code == 200
@@ -50,7 +54,13 @@ def _wait_workflow_settled(client: TestClient, pid: str, wid: str, timeout_s: fl
     raise AssertionError(f"Workflow {wid} did not settle within {timeout_s}s: {last}")
 
 
-def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration():
+def _stop_decision(**_kwargs: Any) -> DecisionResponse:
+    return DecisionResponse(
+        selected_option=ActionKind.STOP.value, action_id="stop", backend_id="system",
+    )
+
+
+def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration() -> None:
     from scan2cad_recovery.adaptive.contracts import sha256_of_array
 
     primary = np.asarray([
@@ -63,9 +73,7 @@ def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration(
     extra_transform = np.eye(4)
     extra_transform[:3, 3] = [0, 200, 0]
     pipeline = AdaptiveReconstructionPipeline()
-    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
-        selected_option=ActionKind.STOP.value, action_id="stop", backend_id="system",
-    )
+    setattr(pipeline.decision_engine, "decide_next_step", _stop_decision)
     result = pipeline.run(
         primary,
         scale_receipt={
@@ -84,6 +92,7 @@ def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration(
         max_steps=1,
     )
 
+    assert result.evidence_map is not None
     measured = list(result.evidence_map.observations.values())
     np.testing.assert_allclose(
         measured[0].samples, primary * 10 + np.asarray([100, 0, 0], dtype=np.float32),
@@ -95,7 +104,7 @@ def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration(
     assert measured[1].metadata["source_asset_sha256"] == "b" * 64
 
 
-def test_adaptive_pipeline_preserves_float64_scan_precision_through_calibration():
+def test_adaptive_pipeline_preserves_float64_scan_precision_through_calibration() -> None:
     from scan2cad_recovery.adaptive.contracts import sha256_of_array
 
     offsets = np.arange(12, dtype=np.float64)[:, None] * [0.000123, 0.000234, 0.000345]
@@ -103,9 +112,7 @@ def test_adaptive_pipeline_preserves_float64_scan_precision_through_calibration(
     transform = np.eye(4)
     transform[:3, 3] = [10.0, 20.0, 30.0]
     pipeline = AdaptiveReconstructionPipeline()
-    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
-        selected_option=ActionKind.STOP.value, action_id="stop", backend_id="system",
-    )
+    setattr(pipeline.decision_engine, "decide_next_step", _stop_decision)
 
     result = pipeline.run(
         points,
@@ -118,12 +125,13 @@ def test_adaptive_pipeline_preserves_float64_scan_precision_through_calibration(
         max_steps=1,
     )
 
+    assert result.evidence_map is not None
     measured = result.evidence_map.observations[f"raw_scan_{sha256_of_array(points)[:12]}"]
     assert measured.samples.dtype == np.float64
     np.testing.assert_array_equal(measured.samples, points * 1.5 + transform[:3, 3])
 
 
-def test_fallback_icp_preserves_precision_and_reports_applied_transform():
+def test_fallback_icp_preserves_precision_and_reports_applied_transform() -> None:
     from scan2cad_recovery.adaptive.pipeline import _icp_align_clouds
 
     target = np.random.default_rng(42).uniform(30_000, 30_005, size=(30, 3))
@@ -143,7 +151,7 @@ def test_fallback_icp_preserves_precision_and_reports_applied_transform():
     )
 
 
-def test_adaptive_pipeline_checks_dimension_range_after_scale():
+def test_adaptive_pipeline_checks_dimension_range_after_scale() -> None:
     from scan2cad_recovery.adaptive.contracts import sha256_of_array
 
     points = np.asarray(
@@ -152,9 +160,7 @@ def test_adaptive_pipeline_checks_dimension_range_after_scale():
         dtype=np.float32,
     )
     pipeline = AdaptiveReconstructionPipeline()
-    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
-        selected_option=ActionKind.STOP.value, action_id="stop", backend_id="system",
-    )
+    setattr(pipeline.decision_engine, "decide_next_step", _stop_decision)
 
     result = pipeline.run(
         points,
@@ -167,19 +173,24 @@ def test_adaptive_pipeline_checks_dimension_range_after_scale():
     )
 
     assert result.status != "FAILED"
+    assert result.evidence_map is not None
     measured = next(iter(result.evidence_map.observations.values())).samples
     np.testing.assert_allclose(measured.max(axis=0) - measured.min(axis=0), [100, 80, 10])
 
 
-def test_adaptive_pipeline_keeps_unconsumed_object_intent_in_review():
+def test_adaptive_pipeline_keeps_unconsumed_object_intent_in_review() -> None:
     from scan2cad_recovery.adaptive.contracts import sha256_of_array
 
     points = np.random.default_rng(7).uniform(-5, 5, size=(100, 3)).astype(np.float32)
     pipeline = AdaptiveReconstructionPipeline()
-    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
-        selected_option=ActionKind.REQUEST_INTENT.value,
-        action_id="intent", backend_id="question_engine",
-    )
+
+    def request_intent(**_kwargs: Any) -> DecisionResponse:
+        return DecisionResponse(
+            selected_option=ActionKind.REQUEST_INTENT.value,
+            action_id="intent", backend_id="question_engine",
+        )
+
+    setattr(pipeline.decision_engine, "decide_next_step", request_intent)
     result = pipeline.run(
         points,
         scale_receipt={
@@ -197,8 +208,8 @@ def test_adaptive_pipeline_keeps_unconsumed_object_intent_in_review():
 
 
 def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(
-    tmp_path: Path, adaptive_reconstruction_ram
-):
+    tmp_path: Path, adaptive_reconstruction_ram: None
+) -> None:
     """F-011, F-012, F-023, F-057: Real worker execution, DB calibration gate, CAS & non-skip enforcement."""
     data_dir = tmp_path / "data"
     app = create_app(data_dir, token=_TOKEN)
@@ -302,8 +313,12 @@ def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(
     ],
 )
 def test_f067_restart_recovery_and_no_duplicate_candidates(
-    tmp_path: Path, adaptive_reconstruction_ram, monkeypatch, resume_via: str, expected_mode: str,
-):
+    tmp_path: Path,
+    adaptive_reconstruction_ram: None,
+    monkeypatch: pytest.MonkeyPatch,
+    resume_via: Literal["rest", "mcp", "mcp_checkpoint", "mcp_no_checkpoint"],
+    expected_mode: Literal["REUSED_CANDIDATE", "RESUME_FROM_CHECKPOINT", "RESTART_FROM_SOURCE"],
+) -> None:
     """F-067: REST/MCP report candidate reuse, checkpoint resume, and source restart accurately."""
     data_dir = tmp_path / "data_restart"
     app1 = create_app(data_dir, token=_TOKEN)
@@ -335,7 +350,7 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(
         interrupted_before_publish = resume_via in ("mcp_checkpoint", "mcp_no_checkpoint")
         original_export = workflow_service._export_candidate_to_files
         if interrupted_before_publish:
-            def fail_candidate_export(*_args, **_kwargs):
+            def fail_candidate_export(*_args: Any, **_kwargs: Any) -> NoReturn:
                 raise RuntimeError("simulated interruption before candidate publication")
 
             monkeypatch.setattr(workflow_service, "_export_candidate_to_files", fail_candidate_export)
@@ -411,8 +426,8 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(
 
 @pytest.mark.parametrize("run_async", [False, True])
 def test_adaptive_resume_failure_clears_pending_mode_and_fails_workflow(
-    tmp_path: Path, monkeypatch, run_async: bool,
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_async: bool
+) -> None:
     now = utc()
     store = Store(tmp_path / "resume_failure")
     with store.transaction() as c:
@@ -429,7 +444,7 @@ def test_adaptive_resume_failure_clears_pending_mode_and_fails_workflow(
             ),
         )
 
-    def fail_worker(*_args):
+    def fail_worker(*_args: Any, **_kwargs: Any) -> NoReturn:
         raise RuntimeError("simulated resume failure")
 
     monkeypatch.setattr(workflow_service, "run_adaptive_workflow_worker", fail_worker)
@@ -465,8 +480,12 @@ def test_adaptive_resume_failure_clears_pending_mode_and_fails_workflow(
     ],
 )
 def test_project_scoped_adaptive_control_stops_worker_at_checkpoint(
-    fixture_client, monkeypatch, action, requested_status, settled_status
-):
+    fixture_client: tuple[TestClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    action: Literal["pause", "cancel"],
+    requested_status: Literal["PAUSE_REQUESTED", "CANCEL_REQUESTED"],
+    settled_status: Literal["PAUSED", "CANCELLED"],
+) -> None:
     from test_quest_capture import _project
 
     from scan2cad_recovery.adaptive.pipeline import AdaptivePipelineResult
@@ -477,7 +496,9 @@ def test_project_scoped_adaptive_control_stops_worker_at_checkpoint(
     release_pipeline = threading.Event()
     resume_values: list[bool] = []
 
-    def controlled_run(_pipeline, **kwargs):
+    def controlled_run(
+        _pipeline: AdaptiveReconstructionPipeline, **kwargs: Any
+    ) -> AdaptivePipelineResult:
         resume_values.append(kwargs["resume_from_checkpoint"])
         if not kwargs["resume_from_checkpoint"]:
             entered_pipeline.set()
@@ -538,7 +559,9 @@ def test_project_scoped_adaptive_control_stops_worker_at_checkpoint(
         assert resume_values == [False, True]
 
 
-def test_adaptive_resume_waits_for_previous_checkpoint_worker_to_exit(tmp_path, monkeypatch):
+def test_adaptive_resume_waits_for_previous_checkpoint_worker_to_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     now = utc()
     store = Store(tmp_path / "resume_after_pause")
     with store.transaction() as connection:
@@ -555,13 +578,16 @@ def test_adaptive_resume_waits_for_previous_checkpoint_worker_to_exit(tmp_path, 
             ),
         )
     worker_stopped = threading.Event()
-    previous_worker = threading.Thread(
-        target=lambda: (time.sleep(0.1), worker_stopped.set())
-    )
+
+    def stop_previous_worker() -> None:
+        time.sleep(0.1)
+        worker_stopped.set()
+
+    previous_worker = threading.Thread(target=stop_previous_worker)
     previous_worker.start()
     worker_observations: list[bool] = []
 
-    def run_worker(*_args, **_kwargs):
+    def run_worker(*_args: Any, **_kwargs: Any) -> dict[str, str]:
         worker_observations.append(previous_worker.is_alive())
         return {"workflow_id": "workflow-paused", "status": "REVIEW_REQUIRED"}
 
@@ -585,8 +611,10 @@ def test_adaptive_resume_waits_for_previous_checkpoint_worker_to_exit(tmp_path, 
     [("PAUSE_REQUESTED", "PAUSED"), ("CANCEL_REQUESTED", "CANCELLED")],
 )
 def test_adaptive_worker_failure_settles_pending_stop_request(
-    tmp_path, requested_status, expected_status
-):
+    tmp_path: Path,
+    requested_status: Literal["PAUSE_REQUESTED", "CANCEL_REQUESTED"],
+    expected_status: Literal["PAUSED", "CANCELLED"],
+) -> None:
     now = utc()
     store = Store(tmp_path / "stop_failure")
     payload = {
@@ -623,14 +651,16 @@ def test_adaptive_worker_failure_settles_pending_stop_request(
 
 
 def test_adaptive_workflow_does_not_publish_after_project_revision_changes(
-    tmp_path, monkeypatch, adaptive_reconstruction_ram
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    adaptive_reconstruction_ram: None,
+) -> None:
     data_dir = tmp_path / "stale_inputs"
     exported = threading.Event()
     continue_publish = threading.Event()
     real_export = workflow_service._export_candidate_to_files
 
-    def pause_after_export(*args, **kwargs):
+    def pause_after_export(*args: Any, **kwargs: Any) -> Any:
         result = real_export(*args, **kwargs)
         exported.set()
         assert continue_publish.wait(30), "test did not release candidate publication"
@@ -677,7 +707,7 @@ def test_adaptive_workflow_does_not_publish_after_project_revision_changes(
         assert client.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json() == []
 
 
-def test_f031_f069_f070_action_handlers_prior_candidates_and_rollback():
+def test_f031_f069_f070_action_handlers_prior_candidates_and_rollback() -> None:
     """F-031, F-069, F-070: Every ActionKind executable, ICP retry register works, REFINE_LOCAL rolls back regressions."""
     # F-031: Verify every ActionKind enum member has a defined dispatch path
     handled_non_backend = set(_CLARIFICATION_SPECS.keys()) | {
@@ -732,22 +762,30 @@ def test_f031_f069_f070_action_handlers_prior_candidates_and_rollback():
         DecisionResponse(selected_option=ActionKind.REFINE_LOCAL.value, action_id="a_ref", backend_id="dual_contouring"),
         DecisionResponse(selected_option=ActionKind.STOP.value, action_id="a_stop", backend_id="system"),
     ])
-    pipe.decision_engine.decide_next_step = lambda *a, **kw: next(seq)  # type: ignore[method-assign]
-    pipe.registry.execute_backend = lambda bid, req: BackendResult(  # type: ignore[method-assign]
-        backend_id=bid,
-        status="SUCCESS",
-        candidates=[
-            Candidate(
-                id="cand_bad_regression",
-                region_ids=[r.id for r in req.target_regions],
-                representation=CandidateRepresentation.ORGANIC_MESH,
-                geometry_hash=compute_geometry_hash(bad_refine_mesh),
-                geometry_ref=bad_refine_mesh,
-                is_solid=True,
-                confidence=0.99,
-            )
-        ],
-    )
+    def next_action(*_args: Any, **_kwargs: Any) -> DecisionResponse:
+        return next(seq)
+
+    def bad_refine_backend(
+        backend_id: str, request: ReconstructionRequest
+    ) -> BackendResult:
+        return BackendResult(
+            backend_id=backend_id,
+            status="SUCCESS",
+            candidates=[
+                Candidate(
+                    id="cand_bad_regression",
+                    region_ids=[region.id for region in request.target_regions],
+                    representation=CandidateRepresentation.ORGANIC_MESH,
+                    geometry_hash=compute_geometry_hash(bad_refine_mesh),
+                    geometry_ref=bad_refine_mesh,
+                    is_solid=True,
+                    confidence=0.99,
+                )
+            ],
+        )
+
+    setattr(pipe.decision_engine, "decide_next_step", next_action)
+    setattr(pipe.registry, "execute_backend", bad_refine_backend)
 
     res = pipe.run(
         scan_points=pts,
@@ -765,7 +803,7 @@ def test_f031_f069_f070_action_handlers_prior_candidates_and_rollback():
 
 def test_f080_and_sec02_http_mcp_cli_feature_parity_and_audit_log(
     tmp_path: Path, adaptive_reconstruction_ram: None
-):
+) -> None:
     """F-080 & §0.2: CLI --adaptive and MCP adaptive_workflow_* share unified service & log local audit trail."""
     # 1. CLI --adaptive execution on same fixture
     cli_out = tmp_path / "cli_out"
