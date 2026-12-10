@@ -1,4 +1,6 @@
 import hashlib
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -7,7 +9,7 @@ from scan2cad_recovery.photo_projection import propose_photo_region_projection, 
 pytestmark = pytest.mark.unit
 
 
-def _pose(confidence: float = 0.9) -> dict:
+def _pose(confidence: float = 0.9) -> dict[str, Any]:
     return {
         "status": "READY_FOR_REVIEW",
         "user_confirmed": True,
@@ -22,7 +24,9 @@ def _pose(confidence: float = 0.9) -> dict:
     }
 
 
-def _annotation(x1=0.2, y1=0.2, x2=0.8, y2=0.8) -> dict:
+def _annotation(
+    x1: float = 0.2, y1: float = 0.2, x2: float = 0.8, y2: float = 0.8
+) -> dict[str, Any]:
     return {
         "annotation_id": "pann_density",
         "region_type": "fixture",
@@ -35,7 +39,7 @@ def _annotation(x1=0.2, y1=0.2, x2=0.8, y2=0.8) -> dict:
     }
 
 
-def test_coplanar_adjacent_triangles_not_marked_ambiguous():
+def test_coplanar_adjacent_triangles_not_marked_ambiguous() -> None:
     # T3-05: Create a flat 2D grid of 2x2 quads = 8 triangles at depth 2.0
     # In old implementation, multiple triangles in the same depth tile were falsely marked 'tied'
     depth = 2.0
@@ -45,16 +49,16 @@ def test_coplanar_adjacent_triangles_not_marked_ambiguous():
     grid_x, grid_y = np.meshgrid(xs, ys)
     vertices = np.column_stack((grid_x.ravel(), grid_y.ravel(), np.full(16, depth)))
 
-    faces = []
+    face_rows = []
     for r in range(3):
         for c in range(3):
             v0 = r * 4 + c
             v1 = v0 + 1
             v2 = (r + 1) * 4 + c
             v3 = v2 + 1
-            faces.append([v0, v1, v2])
-            faces.append([v1, v3, v2])
-    faces = np.asarray(faces, dtype=np.int64)
+            face_rows.append([v0, v1, v2])
+            face_rows.append([v1, v3, v2])
+    faces = np.asarray(face_rows, dtype=np.int64)
 
     result = propose_photo_region_projection(
         vertices,
@@ -72,7 +76,7 @@ def test_coplanar_adjacent_triangles_not_marked_ambiguous():
     assert sorted(region["visible_face_indices"]) == list(range(len(faces)))
 
 
-def test_partial_triangle_intersection_with_annotation_polygon():
+def test_partial_triangle_intersection_with_annotation_polygon() -> None:
     # A partially covered triangle is unknown even when two vertices lie in the ROI.
     depth = 2.0
     # Polygon is [0.4, 0.4] to [0.6, 0.6]
@@ -104,7 +108,7 @@ def test_partial_triangle_intersection_with_annotation_polygon():
     assert region["partial_roi_or_image_face_uncertain"] == 1
 
 
-def test_dense_mesh_safe_mask_representation_over_10k_faces():
+def test_dense_mesh_safe_mask_representation_over_10k_faces() -> None:
     # T3-15: Mesh with 12,000 faces all visible inside annotation polygon.
     # Verifies that truncation is tracked, but mask_rle and mask_sha256 fully represent all 12,000 faces.
     depth = 2.0
@@ -114,16 +118,16 @@ def test_dense_mesh_safe_mask_representation_over_10k_faces():
     ys = np.linspace(0.35, 0.65, ny) * depth
     grid_x, grid_y = np.meshgrid(xs, ys)
     vertices = np.column_stack((grid_x.ravel(), grid_y.ravel(), np.full(nx * ny, depth)))
-    faces = []
+    face_rows = []
     for r in range(ny - 1):
         for c in range(nx - 1):
             v0 = r * nx + c
             v1 = v0 + 1
             v2 = (r + 1) * nx + c
             v3 = v2 + 1
-            faces.append([v0, v1, v2])
-            faces.append([v1, v3, v2])
-    faces = np.asarray(faces, dtype=np.int64)
+            face_rows.append([v0, v1, v2])
+            face_rows.append([v1, v3, v2])
+    faces = np.asarray(face_rows, dtype=np.int64)
     n_faces = len(faces)
 
     result = propose_photo_region_projection(
@@ -149,7 +153,7 @@ def test_dense_mesh_safe_mask_representation_over_10k_faces():
     assert region["mask_sha256"] == expected_digest
 
 
-def test_needs_pose_review_on_unconfirmed_pose():
+def test_needs_pose_review_on_unconfirmed_pose() -> None:
     # S2C-322: Verify rejection / review status when pose needs confirmation
     depth = 2.0
     vertices = np.array([
