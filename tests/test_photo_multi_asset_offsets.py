@@ -8,7 +8,7 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_r08_photo_multi_asset_face_offsets():
+def test_r08_photo_multi_asset_face_offsets() -> None:
     """R-08: Scan A (100v, 200f), Scan B (150v, 300f) -> Scan B face_start must be 200, not 100."""
     # Build two mock assets
     v_a = np.zeros((100, 3), dtype=np.float64)
@@ -45,7 +45,7 @@ def test_r08_photo_multi_asset_face_offsets():
     assert range_b["face_count"] == 300
 
 
-def test_r09_three_assets_mapping_coverage_and_continuity():
+def test_r09_three_assets_mapping_coverage_and_continuity() -> None:
     """R-09: 3 scans with different vertex and face counts: verify continuity and invertible face mapping."""
     assets = [
         {"asset_id": "s1", "sha256": "sha1", "vertices": np.zeros((50, 3)), "faces": np.zeros((80, 3), dtype=np.int64)},
@@ -71,7 +71,7 @@ def test_r09_three_assets_mapping_coverage_and_continuity():
     assert local_idx_3 == 20
 
 
-def test_r15_photo_pose_user_confirmation_gating():
+def test_r15_photo_pose_user_confirmation_gating() -> None:
     """R-15: Camera pose without explicit user_confirmed=True must be gated as PREVIEW_ONLY / REVIEW_REQUIRED."""
     unconfirmed_pose = {
         "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
