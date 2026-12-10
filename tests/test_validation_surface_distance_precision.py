@@ -8,7 +8,12 @@ import pytest
 import trimesh
 
 from scan2cad_recovery import rust_geometry, scan_cleaning, triangle_distance
-from scan2cad_recovery.adaptive.validation import _source_surface_distances
+from scan2cad_recovery.adaptive.contracts import Candidate, Observation
+from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
+from scan2cad_recovery.adaptive.validation import (
+    _source_surface_distances,
+    validate_candidate,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -133,3 +138,28 @@ def test_random_mesh_distances_match_exhaustive_scalar(monkeypatch, use_native):
         SimpleNamespace(geometry_ref=mesh), points, points
     )
     np.testing.assert_allclose(actual, expected, rtol=1e-11, atol=1e-13)
+
+@pytest.mark.parametrize(("x", "expected"), [(750000.24, 1.0), (750000.26, 0.0)])
+def test_free_space_validation_preserves_candidate_voxel_at_large_x(
+    x: float, expected: float
+) -> None:
+    evidence = EvidenceMap(voxel_size_mm=0.25)
+    evidence.add_observation(
+        Observation(
+            id="calibrated-ray",
+            asset_hash="calibrated-ray",
+            source_kind="FERRET_SCAN",
+            sensor_calibration_id="calibrated",
+            samples=np.array([[750000.24, 0, 3]], dtype=np.float64),
+            metadata={"camera_position": [750000.24, 0, 0]},
+        ),
+        carve_free_space=True,
+    )
+    candidate = Candidate(
+        id="candidate-near-voxel-boundary",
+        geometry_ref=np.array([[x, 0, 1.125]], dtype=np.float64),
+    )
+
+    receipt = validate_candidate(candidate, evidence)
+
+    assert receipt.free_space_violation_rate == expected

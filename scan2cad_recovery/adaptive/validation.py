@@ -395,15 +395,7 @@ def validate_candidate(
     free_check_pts = cand_pts
     if interior_pts is not None and len(interior_pts) > 0:
         free_check_pts = np.vstack([cand_pts, interior_pts])
-    free_viol_rate = (
-        float(
-            evidence_map.evaluate_free_space_violations(
-                free_check_pts.astype(np.float32)
-            )
-        )
-        if len(free_check_pts) > 0
-        else 0.0
-    )
+    free_viol_rate = evidence_map.evaluate_free_space_violations(free_check_pts)
     if free_viol_rate > max_free_space_violation_rate:
         reasons.append(f"KNOWN_FREE_SPACE_VIOLATION ({free_viol_rate:.3f})")
 
