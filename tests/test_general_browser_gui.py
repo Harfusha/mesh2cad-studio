@@ -10,7 +10,7 @@ pytestmark = pytest.mark.browser
 FANDISK = ROOT / "fixtures" / "real_scans" / "fandisk.ply"
 
 
-def test_general_arbitrary_browser_gui_flow(tmp_path):
+def test_general_arbitrary_browser_gui_flow(tmp_path: Path) -> None:
     sync = pytest.importorskip("playwright.sync_api")
     chrome = find_chrome()
     if not chrome:
