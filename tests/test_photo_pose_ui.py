@@ -6,7 +6,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_photo_pose_action_is_explained_as_a_review_only_estimate():
+def test_photo_pose_action_is_explained_as_a_review_only_estimate() -> None:
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     javascript = (ROOT / "web" / "app.ts").read_text(encoding="utf-8")
     estimator = (ROOT / "web" / "app" / "photo-pose-estimator.mts").read_text(encoding="utf-8")
@@ -20,7 +20,7 @@ def test_photo_pose_action_is_explained_as_a_review_only_estimate():
     assert "Výsledek je odhad; neurčuje měřítko ani nemění sken." in messages
 
 
-def test_audit6_camera_pose_requires_explicit_confirm_and_receipt_in_browser():
+def test_audit6_camera_pose_requires_explicit_confirm_and_receipt_in_browser() -> None:
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     javascript = (ROOT / "web" / "app.ts").read_text(encoding="utf-8")
     confirmer = (ROOT / "web" / "app" / "photo-pose-confirmer.mts").read_text(encoding="utf-8")
@@ -35,7 +35,7 @@ def test_audit6_camera_pose_requires_explicit_confirm_and_receipt_in_browser():
     assert "confirmedPoseWorkflowId" in javascript
 
 
-def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract():
+def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract() -> None:
     api = (ROOT / "scan2cad_recovery" / "routes" / "photos.py").read_text(encoding="utf-8")
     mcp = (ROOT / "scan2cad_recovery" / "mcp_server.py").read_text(encoding="utf-8")
     assert "confirm_reference_photo_camera_pose" in api
@@ -44,7 +44,7 @@ def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract():
     assert "confirmed_pose_workflow_id=confirmed_pose_workflow_id" in mcp
 
 
-def test_audit7_photo_pose_approval_restores_after_browser_reload():
+def test_audit7_photo_pose_approval_restores_after_browser_reload() -> None:
     javascript = (ROOT / "web" / "app.ts").read_text(encoding="utf-8")
     editor = (ROOT / "web" / "app" / "photo-annotation-editor.mts").read_text(encoding="utf-8")
     restorer = (ROOT / "web" / "app" / "photo-pose-restorer.mts").read_text(encoding="utf-8")
@@ -57,7 +57,7 @@ def test_audit7_photo_pose_approval_restores_after_browser_reload():
     assert "project_get_confirmed_photo_camera_pose" in mcp
 
 
-def test_audit10_photo_reload_can_discover_saved_source_and_registration():
+def test_audit10_photo_reload_can_discover_saved_source_and_registration() -> None:
     restorer = (ROOT / "web" / "app" / "photo-pose-restorer.mts").read_text(encoding="utf-8")
     assert "const assetId = approvalAssetId ?? poseAssetId" in restorer
     assert "snapshot.assetId !== assetId" in restorer
@@ -66,7 +66,7 @@ def test_audit10_photo_reload_can_discover_saved_source_and_registration():
     assert "!deps.hasRegistration(registrationWorkflowId)" in restorer
 
 
-def test_audit10_photo_change_clears_previous_image_and_stale_load_guard():
+def test_audit10_photo_change_clears_previous_image_and_stale_load_guard() -> None:
     editor = (ROOT / "web" / "app" / "photo-annotation-editor.mts").read_text(encoding="utf-8")
     loader = (ROOT / "web" / "app" / "photo-annotation-data-loader.mts").read_text(encoding="utf-8")
     assert "state.image = null;" in editor
@@ -75,14 +75,14 @@ def test_audit10_photo_change_clears_previous_image_and_stale_load_guard():
     assert "if (!isCurrent()) return;" in loader
 
 
-def test_photo_pose_estimate_discards_result_after_source_change():
+def test_photo_pose_estimate_discards_result_after_source_change() -> None:
     module = (ROOT / "web" / "app" / "photo-pose-estimator.mts").read_text(encoding="utf-8")
     assert "registrationWorkflowId: string | null" in module
     assert "if (!isCurrent()) return;" in module
     assert "deps.isCurrent(snapshot)" in module
 
 
-def test_audit12_photo_projection_ui_explains_boundary_uncertainty_and_limits():
+def test_audit12_photo_projection_ui_explains_boundary_uncertainty_and_limits() -> None:
     js = (ROOT / "web" / "app" / "photo-results.mts").read_text(encoding="utf-8")
     backend_copy = (ROOT / "web" / "app" / "backend-copy.mts").read_text(encoding="utf-8")
     assert "region['partial_roi_or_image_face_uncertain']" in js
@@ -92,7 +92,7 @@ def test_audit12_photo_projection_ui_explains_boundary_uncertainty_and_limits():
     assert "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED" in backend_copy
 
 
-def test_audit17_photo_ui_describes_zero_area_or_edge_on_faces_as_unknown():
+def test_audit17_photo_ui_describes_zero_area_or_edge_on_faces_as_unknown() -> None:
     js = (ROOT / "web" / "app" / "photo-results.mts").read_text(encoding="utf-8")
     messages = (ROOT / "web" / "app" / "locales" / "messages.ts").read_text(encoding="utf-8")
     assert "region['degenerate_projected_face_uncertain']" in js
