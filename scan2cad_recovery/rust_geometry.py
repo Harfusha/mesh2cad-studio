@@ -420,6 +420,14 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             ]
             welford_f64.restype = c_int
 
+        update_welford = getattr(lib, "s2c_rust_voxel_welford_update_f64", None)
+        if update_welford is not None:
+            update_welford.argtypes = [
+                POINTER(c_double), POINTER(c_size_t), c_size_t,
+                POINTER(c_double), POINTER(c_size_t), c_size_t,
+            ]
+            update_welford.restype = c_int
+
         lib.s2c_rust_plane_scores_guarded.argtypes = [
             POINTER(c_double), c_size_t, POINTER(c_double), c_size_t,
             c_double, POINTER(c_size_t), c_size_t, POINTER(c_ubyte), c_size_t,
@@ -902,6 +910,43 @@ def voxel_welford_rust(
         out_m2[:count],
         out_counts[:count],
     )
+
+
+def voxel_welford_update_available() -> bool:
+    lib = _get_rust_lib()
+    return lib is not None and hasattr(lib, "s2c_rust_voxel_welford_update_f64")
+
+
+def voxel_welford_update_rust(
+    points: np.ndarray, groups: np.ndarray, statistics: np.ndarray, counts: np.ndarray
+) -> bool:
+    """Update owned float64 centroid/M2/sensor rows and point counts in place."""
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_voxel_welford_update_f64", None) if lib else None
+    if (
+        native is None
+        or points.ndim != 2 or points.shape[1] != 3 or not 1 <= len(points) <= 1_000_000
+        or groups.shape != (len(points),)
+        or statistics.ndim != 2 or statistics.shape[1] != 5
+        or counts.shape != (len(statistics),)
+        or not 1 <= len(counts) <= len(points)
+        or points.dtype != np.float64 or groups.dtype != np.uintp
+        or statistics.dtype != np.float64 or counts.dtype != np.uintp
+        or not all(a.flags.c_contiguous and a.flags.aligned for a in (points, groups, statistics, counts))
+        or not statistics.flags.writeable or not counts.flags.writeable
+        or any(np.may_share_memory(buf, inp) for buf in (statistics, counts) for inp in (points, groups))
+        or np.may_share_memory(statistics, counts)
+    ):
+        return False
+
+    return bool(native(
+        points.ctypes.data_as(POINTER(c_double)),
+        groups.ctypes.data_as(POINTER(c_size_t)),
+        len(points),
+        statistics.ctypes.data_as(POINTER(c_double)),
+        counts.ctypes.data_as(POINTER(c_size_t)),
+        len(counts),
+    ) == 0)
 
 
 def stereo_lr_consistency_rust(

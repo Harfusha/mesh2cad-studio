@@ -238,3 +238,98 @@ def test_voxel_ingest_preserves_small_motion_after_many_large_offset_samples(mon
     np.testing.assert_array_equal(actual_voxel.mean_position, expected_voxel.mean_position)
     assert actual_voxel.welford_m2 == expected_voxel.welford_m2
     assert actual_voxel.variance == expected_voxel.variance
+
+
+def _map_for_overlapping_update():
+    evidence = EvidenceMap(voxel_size_mm=2.0, max_voxels=3)
+    seed = _observation(np.array([[0.2, 0.1, 0.1], [4.1, 0.1, 0.1]]), "seed")
+    seed.covariance = 0.125
+    evidence.add_observation(seed, carve_free_space=False)
+    return evidence
+
+
+def _overlapping_scan():
+    # The first new voxel is deliberately later in lexicographic order than
+    # the second one. The capacity limit must keep the first one.
+    pattern = np.array([[8.1, 0.1, 0.1], [0.6, 0.1, 0.1], [2.4, 0.1, 0.1], [4.3, 0.1, 0.1]])
+    return _observation(np.tile(pattern, (4500, 1)), "overlap")
+
+
+def test_overlapping_update_attempts_native_and_falls_back_cleanly(monkeypatch):
+    attempted = []
+
+    def declined(points, codes, statistics, counts):
+        attempted.append((len(points), len(counts)))
+        statistics.fill(np.nan)
+        counts.fill(0)
+        return False
+
+    monkeypatch.setattr(evidence_map_module, "voxel_welford_update_available", lambda: True, raising=False)
+    monkeypatch.setattr(evidence_map_module, "voxel_welford_update_rust", declined, raising=False)
+    evidence = _map_for_overlapping_update()
+    evidence.add_observation(_overlapping_scan(), carve_free_space=False)
+
+    assert attempted == [(18_000, 4)]
+    assert list(evidence.voxels) == [(0, 0, 0), (2, 0, 0), (4, 0, 0)]
+    assert evidence.dropped_new_voxels == 4500
+    assert evidence.voxels[(0, 0, 0)].point_count == 4501
+    assert evidence.voxels[(0, 0, 0)].sensor_variance > 0
+
+
+def test_overlapping_update_keeps_free_space_conflict_order(monkeypatch):
+    def forbidden(*args):
+        pytest.fail("Native update must not reorder the measured/free-space conflict")
+
+    monkeypatch.setattr(evidence_map_module, "voxel_welford_update_available", lambda: True, raising=False)
+    monkeypatch.setattr(evidence_map_module, "voxel_welford_update_rust", forbidden, raising=False)
+    evidence = _map_for_overlapping_update()
+    voxel = evidence.voxels[(0, 0, 0)]
+    voxel.state = evidence_map_module.VoxelState.KNOWN_FREE_SPACE
+    evidence.add_observation(_overlapping_scan(), carve_free_space=False)
+    assert voxel.conflict_count == 1
+    assert evidence.conflicts == [
+        {"coord": (0, 0, 0), "obs_id": "overlap", "reason": "MEASURED_SURFACE_IN_CARVED_FREE_SPACE"}
+    ]
+
+
+def test_packaged_overlap_update_matches_python_state(monkeypatch):
+    from scan2cad_recovery import rust_geometry
+
+    library = rust_geometry._get_rust_lib()
+    if library is None or not hasattr(library, "s2c_rust_voxel_welford_update_f64"):
+        if os.environ.get("SCAN2CAD_TEST_RUST_DLL"):
+            pytest.fail("The selected geometry library is missing the incremental float64 Welford export")
+        pytest.skip("Incremental float64 Rust Welford export is not present in the packaged library")
+
+    expected = _map_for_overlapping_update()
+    with monkeypatch.context() as fallback:
+        fallback.setattr(evidence_map_module, "voxel_welford_update_available", lambda: False)
+        regions = expected.add_observation(_overlapping_scan(), carve_free_space=False)
+
+    actual = _map_for_overlapping_update()
+    calls = []
+    native = evidence_map_module.voxel_welford_update_rust
+
+    def counted(*args):
+        result = native(*args)
+        calls.append(result)
+        return result
+
+    monkeypatch.setattr(evidence_map_module, "voxel_welford_update_rust", counted)
+    assert actual.add_observation(_overlapping_scan(), carve_free_space=False) == regions
+    assert calls == [True]
+    assert list(actual.voxels) == list(expected.voxels)
+    assert actual.dropped_new_voxels == expected.dropped_new_voxels == 4500
+    assert actual.obs_to_regions == expected.obs_to_regions
+    assert actual.dirty_regions == expected.dirty_regions
+    for key, reference in expected.voxels.items():
+        voxel = actual.voxels[key]
+        np.testing.assert_array_equal(voxel.mean_position, reference.mean_position)
+        assert voxel.point_count == reference.point_count
+        assert voxel.sensor_variance == reference.sensor_variance
+        assert voxel.source_observation_ids == reference.source_observation_ids
+        assert voxel.independent_groups == reference.independent_groups
+        assert voxel.observation_ids == reference.observation_ids
+        assert voxel.evidence_kinds == reference.evidence_kinds
+        assert voxel.confidence == pytest.approx(reference.confidence, rel=2e-15, abs=1e-14)
+        assert voxel.welford_m2 == pytest.approx(reference.welford_m2, rel=2e-15, abs=1e-14)

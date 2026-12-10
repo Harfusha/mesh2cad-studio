@@ -13,6 +13,8 @@ from ..rust_geometry import (
     sensor_ray_voxels_rust,
     unique_voxel_first_indices,
     voxel_welford_rust,
+    voxel_welford_update_available,
+    voxel_welford_update_rust,
 )
 from .contracts import (
     Candidate,
@@ -262,55 +264,31 @@ class EvidenceMap:
             and bool(obs.sensor_calibration_id)
         )
         aggregates = None
+        integrated = False
         if (
             len(pts) >= 16_384
-            and not self.voxels
-            and not self.regions
             and is_measured_obs
             and normals is None
             and cov_arr is None
             and fallback_cov == 0.0
             and not should_carve
         ):
-            aggregates = voxel_welford_rust(pts, vcoords)
+            if self.voxels:
+                integrated = self._integrate_measured_update(obs, group_key, pts, vcoords)
+            elif not self.regions:
+                aggregates = voxel_welford_rust(pts, vcoords)
 
-        integration_pts = pts
-        integration_vcoords = vcoords
         if aggregates is not None:
             agg_coords, agg_means, agg_m2, agg_counts = aggregates
             for i, raw_coord in enumerate(agg_coords):
-                coord = (
-                    int(raw_coord[0]),
-                    int(raw_coord[1]),
-                    int(raw_coord[2]),
+                coord = (int(raw_coord[0]), int(raw_coord[1]), int(raw_coord[2]))
+                self._commit_measured_aggregate(
+                    coord, obs, group_key, agg_means[i], int(agg_counts[i]), float(agg_m2[i]), 0.0
                 )
-                point_count = int(agg_counts[i])
-                if len(self.voxels) >= self.max_voxels:
-                    self.dropped_new_voxels += point_count
-                    continue
-                voxel = EvidenceVoxel(coord=coord, state=VoxelState.OBSERVED_SURFACE)
-                voxel.evidence_kinds.add(obs.evidence_kind)
-                voxel.observation_ids.add(obs.id)
-                voxel.source_observation_ids[obs.id] = obs.evidence_kind.value
-                voxel.is_measured = True
-                voxel.point_count = point_count
-                voxel.mean_position = agg_means[i].copy()
-                voxel.welford_m2 = float(agg_m2[i])
-                voxel.variance = voxel.welford_m2 / point_count
-                voxel.independent_groups.add(group_key)
-                n_indep = len(voxel.independent_groups)
-                base_weight = (
-                    0.85
-                    if obs.evidence_kind == EvidenceKind.MULTIVIEW_TRIANGULATED
-                    else 1.0
-                )
-                var_penalty = 1.0 / (1.0 + 0.1 * max(0.0, voxel.variance))
-                voxel.confidence = min(
-                    1.0, (1.0 - (0.55**n_indep)) * base_weight * var_penalty
-                )
-                self.voxels[coord] = voxel
-            integration_pts = pts[:0]
-            integration_vcoords = vcoords[:0]
+            integrated = True
+
+        integration_pts = pts[:0] if integrated else pts
+        integration_vcoords = vcoords
 
         for i in range(len(integration_pts)):
             coord = (
@@ -453,6 +431,89 @@ class EvidenceMap:
                 self._expand_regions_for_points(pts, obs.id, affected_regions)
 
         return affected_regions
+
+    def _integrate_measured_update(
+        self, obs: Observation, group_key: str, pts: np.ndarray, vcoords: np.ndarray
+    ) -> bool:
+        if not voxel_welford_update_available():
+            return False
+
+        coords, first, inverse = np.unique(
+            vcoords, axis=0, return_index=True, return_inverse=True
+        )
+        # When most samples start a voxel, grouping adds work without
+        # reducing the number of Python voxel updates enough to pay for it.
+        if len(coords) * 2 > len(pts):
+            return False
+
+        keys: list[tuple[int, int, int]] = [(x, y, z) for x, y, z in coords.tolist()]
+        statistics = np.zeros((len(keys), 5), dtype=np.float64)
+        counts = np.zeros(len(keys), dtype=np.uintp)
+        max_count = int(np.iinfo(np.uintp).max)
+        for i, coord in enumerate(keys):
+            voxel = self.voxels.get(coord)
+            if voxel is None:
+                continue
+            if voxel.state == VoxelState.KNOWN_FREE_SPACE:
+                # The sequential loop records conflicts in raw point order.
+                return False
+            if not 0 <= voxel.point_count <= max_count:
+                return False
+            statistics[i, :3] = voxel.mean_position
+            statistics[i, 3:] = voxel.welford_m2, voxel.sensor_variance
+            counts[i] = voxel.point_count
+
+        if not voxel_welford_update_rust(
+            np.ascontiguousarray(pts),
+            np.ascontiguousarray(inverse, dtype=np.uintp),
+            statistics,
+            counts,
+        ):
+            return False
+
+        # Apply groups by first appearance so capacity and insertion order
+        # match the point-by-point path, regardless of coordinate order.
+        for i in np.argsort(first):
+            self._commit_measured_aggregate(
+                keys[i], obs, group_key, statistics[i, :3], int(counts[i]),
+                float(statistics[i, 3]), float(statistics[i, 4]),
+            )
+        return True
+
+    def _commit_measured_aggregate(
+        self,
+        coord: tuple[int, int, int],
+        obs: Observation,
+        group_key: str,
+        mean: np.ndarray,
+        point_count: int,
+        m2: float,
+        sensor_variance: float,
+    ) -> None:
+        voxel = self.voxels.get(coord)
+        if voxel is None:
+            if len(self.voxels) >= self.max_voxels:
+                self.dropped_new_voxels += point_count
+                return
+            voxel = EvidenceVoxel(coord=coord)
+            self.voxels[coord] = voxel
+
+        voxel.state = VoxelState.OBSERVED_SURFACE
+        voxel.is_measured = True
+        voxel.evidence_kinds.add(obs.evidence_kind)
+        voxel.observation_ids.add(obs.id)
+        voxel.source_observation_ids[obs.id] = obs.evidence_kind.value
+        voxel.independent_groups.add(group_key)
+        voxel.point_count = point_count
+        voxel.mean_position = mean.copy()
+        voxel.welford_m2 = m2
+        voxel.sensor_variance = sensor_variance
+        voxel.variance = (m2 / point_count if point_count > 1 else 0.0) + sensor_variance
+        base_weight = 0.85 if obs.evidence_kind == EvidenceKind.MULTIVIEW_TRIANGULATED else 1.0
+        var_penalty = 1.0 / (1.0 + 0.1 * max(0.0, voxel.variance))
+        voxel.confidence = min(
+            1.0, (1.0 - (0.55 ** len(voxel.independent_groups))) * base_weight * var_penalty
+        )
 
     def _decimate_cloud_adaptive_lod(
         self,

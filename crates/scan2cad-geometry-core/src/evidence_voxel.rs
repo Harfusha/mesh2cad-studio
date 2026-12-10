@@ -68,25 +68,8 @@ pub(crate) fn accumulate_voxel_welford<T: VoxelFloat>(
         ];
         if let Some(&group_index) = indices.get(&coord) {
             let group = &mut groups[group_index];
-            let delta = [
-                point[0] - group.mean[0],
-                point[1] - group.mean[1],
-                point[2] - group.mean[2],
-            ];
             group.count += 1;
-            let count = T::from_count(group.count);
-            group.mean = [
-                group.mean[0] + delta[0] / count,
-                group.mean[1] + delta[1] / count,
-                group.mean[2] + delta[2] / count,
-            ];
-            let delta2 = [
-                point[0] - group.mean[0],
-                point[1] - group.mean[1],
-                point[2] - group.mean[2],
-            ];
-            let dot = delta[0] * delta2[0] + delta[1] * delta2[1] + delta[2] * delta2[2];
-            group.m2 += dot.into();
+            update_mean_and_m2(&mut group.mean, &mut group.m2, point, group.count);
         } else {
             indices.insert(coord, groups.len());
             groups.push(VoxelAggregate {
@@ -98,6 +81,24 @@ pub(crate) fn accumulate_voxel_welford<T: VoxelFloat>(
         }
     }
     Some(groups)
+}
+
+fn update_mean_and_m2<T: VoxelFloat>(
+    mean: &mut [T; 3],
+    m2: &mut f64,
+    point: &[T; 3],
+    count: usize,
+) {
+    let delta = [point[0] - mean[0], point[1] - mean[1], point[2] - mean[2]];
+    let weight = T::from_count(count);
+    for axis in 0..3 {
+        mean[axis] = mean[axis] + delta[axis] / weight;
+    }
+    if count > 1 {
+        let delta2 = [point[0] - mean[0], point[1] - mean[1], point[2] - mean[2]];
+        let dot = delta[0] * delta2[0] + delta[1] * delta2[1] + delta[2] * delta2[2];
+        *m2 += dot.into();
+    }
 }
 
 /// Accumulate per-voxel measured positions with sequential Welford updates.
@@ -229,6 +230,62 @@ unsafe fn voxel_welford_ffi<T: VoxelFloat>(
     0
 }
 
+/// Continue measured float64 voxel accumulation using compact group indices.
+/// Each statistics row contains the centroid, Welford M2, and sensor variance.
+///
+/// # Safety
+/// All buffers must be valid and aligned for the indicated lengths. Output buffers
+/// must be writable and must not overlap with inputs or with each other.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_voxel_welford_update_f64(
+    points: *const f64,
+    groups: *const usize,
+    point_count: usize,
+    statistics: *mut f64,
+    counts: *mut usize,
+    group_count: usize,
+) -> c_int {
+    if points.is_null()
+        || groups.is_null()
+        || statistics.is_null()
+        || counts.is_null()
+        || !(points as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !(statistics as usize).is_multiple_of(std::mem::align_of::<f64>())
+        || !(groups as usize).is_multiple_of(std::mem::align_of::<usize>())
+        || !(counts as usize).is_multiple_of(std::mem::align_of::<usize>())
+        || point_count == 0
+        || point_count > 1_000_000
+        || group_count == 0
+        || group_count > point_count
+    {
+        return -1;
+    }
+
+    let points = unsafe { std::slice::from_raw_parts(points, point_count * 3) };
+    let groups = unsafe { std::slice::from_raw_parts(groups, point_count) };
+    let statistics = unsafe { std::slice::from_raw_parts_mut(statistics, group_count * 5) };
+    let counts = unsafe { std::slice::from_raw_parts_mut(counts, group_count) };
+    if points.iter().any(|value| !value.is_finite())
+        || statistics.iter().any(|value| !value.is_finite())
+        || groups.iter().any(|&group| group >= group_count)
+        || counts.iter().any(|&count| count > usize::MAX - point_count)
+    {
+        return -1;
+    }
+
+    let statistics = statistics.as_chunks_mut::<5>().0;
+    for (point, &group) in points.as_chunks::<3>().0.iter().zip(groups) {
+        counts[group] += 1;
+        let count = counts[group];
+        let [x, y, z, m2, sensor_variance] = &mut statistics[group];
+        let mut mean = [*x, *y, *z];
+        update_mean_and_m2(&mut mean, m2, point, count);
+        [*x, *y, *z] = mean;
+        *sensor_variance += (0.0 - *sensor_variance) / (count as f64);
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::accumulate_voxel_welford;
@@ -273,6 +330,48 @@ mod tests {
         assert_eq!(groups[0].count, 18000);
         assert!((groups[0].mean[0] - 249999.0625).abs() < 1e-8);
         assert_eq!(groups[0].mean[1].to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    fn indexed_update_continues_centroids_and_sensor_variance() {
+        let points = [3.0_f64, 0.0, 0.0, 8.0, 0.0, 0.0, 5.0, 0.0, 0.0];
+        let groups = [0_usize, 1, 0];
+        let mut stats = [1.0_f64, 0.0, 0.0, 0.0, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut counts = [1_usize, 0];
+        let status = unsafe {
+            super::s2c_rust_voxel_welford_update_f64(
+                points.as_ptr(),
+                groups.as_ptr(),
+                groups.len(),
+                stats.as_mut_ptr(),
+                counts.as_mut_ptr(),
+                counts.len(),
+            )
+        };
+        assert_eq!(status, 0);
+        assert_eq!(counts, [3, 1]);
+        assert_eq!(stats, [3.0, 0.0, 0.0, 8.0, 0.25, 8.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn indexed_update_rejects_bad_group_without_changing_buffers() {
+        let points = [1.0_f64, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let groups = [0_usize, 2];
+        let mut stats = [0.0_f64; 10];
+        let mut counts = [0_usize; 2];
+        let status = unsafe {
+            super::s2c_rust_voxel_welford_update_f64(
+                points.as_ptr(),
+                groups.as_ptr(),
+                groups.len(),
+                stats.as_mut_ptr(),
+                counts.as_mut_ptr(),
+                counts.len(),
+            )
+        };
+        assert_eq!(status, -1);
+        assert_eq!(counts, [0; 2]);
+        assert_eq!(stats, [0.0; 10]);
     }
 
     #[test]
