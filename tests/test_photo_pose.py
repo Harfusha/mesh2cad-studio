@@ -7,7 +7,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def _synthetic_correspondences():
+def _synthetic_correspondences() -> tuple[list[dict[str, list[float]]], int, int]:
     width, height = 1280, 960
     fx, fy, cx, cy = 850.0, 830.0, 640.0, 480.0
     world_points = np.asarray(
@@ -28,7 +28,7 @@ def _synthetic_correspondences():
     return correspondences, width, height
 
 
-def test_camera_pose_recovers_nonplanar_photo_scan_projection_with_review_metrics():
+def test_camera_pose_recovers_nonplanar_photo_scan_projection_with_review_metrics() -> None:
     correspondences, width, height = _synthetic_correspondences()
 
     result = estimate_camera_pose(correspondences, image_width=width, image_height=height)
@@ -40,7 +40,7 @@ def test_camera_pose_recovers_nonplanar_photo_scan_projection_with_review_metric
     assert np.allclose(result["camera_center_mm"], [0.0, 0.0, -1200.0], atol=1e-3)
 
 
-def test_camera_pose_recovers_rotated_camera_without_changing_world_frame():
+def test_camera_pose_recovers_rotated_camera_without_changing_world_frame() -> None:
     correspondences, width, height = _synthetic_correspondences()
     points = np.asarray([item["scan_point_mm"] for item in correspondences])
     angle_y, angle_x = np.deg2rad([17.0, -11.0])
@@ -72,7 +72,7 @@ def test_camera_pose_recovers_rotated_camera_without_changing_world_frame():
     assert np.allclose(result["rotation_world_to_camera"], rotation, atol=1e-6)
 
 
-def test_camera_pose_requires_more_than_six_exact_fit_points_for_high_confidence():
+def test_camera_pose_requires_more_than_six_exact_fit_points_for_high_confidence() -> None:
     correspondences, width, height = _synthetic_correspondences()
 
     result = estimate_camera_pose(correspondences[:6], image_width=width, image_height=height)
@@ -84,7 +84,7 @@ def test_camera_pose_requires_more_than_six_exact_fit_points_for_high_confidence
     assert len(result["review_reason_codes"]) == len(result["review_reasons"])
 
 
-def test_camera_pose_bounds_correspondence_work_before_fitting():
+def test_camera_pose_bounds_correspondence_work_before_fitting() -> None:
     correspondences = [
         {"image_point": [0.5, 0.5], "scan_point_mm": [0.0, 0.0, 0.0]}
         for _ in range(257)
@@ -96,7 +96,7 @@ def test_camera_pose_bounds_correspondence_work_before_fitting():
     assert result["projection_matrix"] is None
 
 
-def test_camera_pose_refuses_planar_ties_as_ambiguous():
+def test_camera_pose_refuses_planar_ties_as_ambiguous() -> None:
     correspondences, width, height = _synthetic_correspondences()
     for item in correspondences:
         item["scan_point_mm"][2] = 0.0
@@ -107,7 +107,7 @@ def test_camera_pose_refuses_planar_ties_as_ambiguous():
     assert result["projection_matrix"] is None
 
 
-def test_camera_pose_marks_correspondence_outliers_for_review():
+def test_camera_pose_marks_correspondence_outliers_for_review() -> None:
     correspondences, width, height = _synthetic_correspondences()
     correspondences[-1]["image_point"][0] += 0.08
 
