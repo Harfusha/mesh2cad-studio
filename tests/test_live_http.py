@@ -7,7 +7,7 @@ import pytest
 pytestmark = [pytest.mark.integration, pytest.mark.e2e, pytest.mark.slow]
 
 
-def test_real_uvicorn_loopback_full_workflow(tmp_path):
+def test_real_uvicorn_loopback_full_workflow(tmp_path: Path) -> None:
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     token='actual-http-smoke-token-'+'x'*32
