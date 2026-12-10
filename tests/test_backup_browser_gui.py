@@ -5,6 +5,7 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 import httpx
 import pytest
 from scan2cad_recovery.workspace_backup import verify
@@ -12,7 +13,9 @@ from conftest import create_project_in_browser, reveal_studio_control, ROOT,PLY,
 pytestmark = pytest.mark.browser
 
 
-def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
+def test_chromium_workspace_download_confirmation_and_restorable_zip(
+    tmp_path: Path,
+) -> None:
     pw=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if not chrome:pytest.skip('Chromium not installed')
