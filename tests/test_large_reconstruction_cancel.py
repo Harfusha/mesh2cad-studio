@@ -10,11 +10,15 @@ import subprocess
 import sys
 from threading import Thread
 import time
+from typing import TYPE_CHECKING, Any, cast
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import numpy as np
 import pytest
+
+if TYPE_CHECKING:
+    from scan2cad_recovery.job_objects import JobObjectGuard
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
@@ -93,7 +97,7 @@ def _api(
     body: bytes | None = None,
     content_type: str = "application/json",
     timeout: float = 10.0,
-):
+) -> tuple[int, Any]:
     request = Request(
         f"http://127.0.0.1:{port}{path}",
         data=body,
@@ -113,7 +117,9 @@ def _api(
         ) from exc
 
 
-def _start_server(workspace: Path):
+def _start_server(
+    workspace: Path,
+) -> tuple[subprocess.Popen[str], int, JobObjectGuard, int]:
     from scan2cad_recovery.job_objects import JobObjectGuard
 
     root = Path(__file__).resolve().parents[1]
@@ -151,12 +157,18 @@ def _start_server(workspace: Path):
                 guard.close()
         raise
     ready: queue.Queue[str] = queue.Queue()
-    Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
+    stdout = process.stdout
+    if stdout is None:
+        raise AssertionError("API child stdout pipe was not created")
+    Thread(target=lambda: ready.put(stdout.readline()), daemon=True).start()
     try:
         line = ready.get(timeout=SERVER_START_TIMEOUT)
-        handshake = json.loads(line)
+        handshake: dict[str, Any] = json.loads(line)
         assert handshake["status"] == "LISTEN_SOCKET_BOUND", line
-        return process, handshake["port"], guard, handshake["pid"]
+        port = handshake.get("port")
+        pid = handshake.get("pid")
+        assert isinstance(port, int) and isinstance(pid, int), line
+        return process, port, guard, pid
     except Exception:
         try:
             _stop_server(process)
@@ -165,7 +177,7 @@ def _start_server(workspace: Path):
         raise
 
 
-def _stop_server(process: subprocess.Popen) -> None:
+def _stop_server(process: subprocess.Popen[str]) -> None:
     if process.poll() is None:
         process.kill()
     process.communicate(timeout=5)
@@ -199,11 +211,13 @@ def _solid_worker_pids(server_pid: int) -> list[dict[str, int]]:
     )
     if not result.stdout.strip():
         return []
-    workers = json.loads(result.stdout)
+    workers = cast(dict[str, int] | list[dict[str, int]], json.loads(result.stdout))
     return [workers] if isinstance(workers, dict) else workers
 
 
-def _open_process_handle(pid: int, expected_creation_filetime: int | None = None):
+def _open_process_handle(
+    pid: int, expected_creation_filetime: int | None = None
+) -> tuple[Any, Any | None]:
     from ctypes import wintypes
 
     class FileTime(ctypes.Structure):
@@ -248,7 +262,7 @@ def _open_process_handle(pid: int, expected_creation_filetime: int | None = None
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows process inspection is required")
-def test_process_handle_accepts_wmi_creation_time_precision():
+def test_process_handle_accepts_wmi_creation_time_precision() -> None:
     pid = os.getpid()
     result = subprocess.run(
         [
@@ -280,15 +294,15 @@ def test_process_handle_accepts_wmi_creation_time_precision():
             kernel.CloseHandle(handle)
 
 
-def _wait_worker_exit(kernel, handle, timeout: float) -> bool:
+def _wait_worker_exit(kernel: Any, handle: Any, timeout: float) -> bool:
     from ctypes import wintypes
 
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     kernel.WaitForSingleObject.restype = wintypes.DWORD
-    return kernel.WaitForSingleObject(handle, int(timeout * 1000)) == 0
+    return bool(kernel.WaitForSingleObject(handle, int(timeout * 1000)) == 0)
 
 
-def _stop_owned_worker(kernel, handle) -> None:
+def _stop_owned_worker(kernel: Any, handle: Any) -> None:
     from ctypes import wintypes
 
     if _wait_worker_exit(kernel, handle, 0):
@@ -300,7 +314,9 @@ def _stop_owned_worker(kernel, handle) -> None:
         raise RuntimeError("Owned SMART worker did not exit after termination")
 
 
-def _cancel_via_mcp_stdio(tmp_path: Path, port: int, project_id: str, workflow_id: str):
+def _cancel_via_mcp_stdio(
+    tmp_path: Path, port: int, project_id: str, workflow_id: str
+) -> dict[str, Any]:
     import asyncio
     from datetime import timedelta
 
@@ -323,7 +339,7 @@ def _cancel_via_mcp_stdio(tmp_path: Path, port: int, project_id: str, workflow_i
         "SCAN2CAD_API_ENDPOINT": f"http://127.0.0.1:{port}",
         "SCAN2CAD_SESSION_TOKEN": TOKEN,
     }
-    child = {"kernel": None, "handle": None, "pid": None}
+    child: dict[str, Any] = {"kernel": None, "handle": None, "pid": None}
     params = StdioServerParameters(
         command=sys.executable,
         args=[
@@ -336,7 +352,7 @@ def _cancel_via_mcp_stdio(tmp_path: Path, port: int, project_id: str, workflow_i
         env=child_env,
     )
 
-    async def invoke():
+    async def invoke() -> dict[str, Any]:
         async with stdio_client(params) as (read_stream, write_stream):
             async with ClientSession(
                 read_stream,
@@ -356,7 +372,9 @@ def _cancel_via_mcp_stdio(tmp_path: Path, port: int, project_id: str, workflow_i
                     timeout=15,
                 )
                 assert not response.isError and response.content, response
-                result = json.loads(response.content[0].text)
+                response_text = getattr(response.content[0], "text", None)
+                assert isinstance(response_text, str), response.content[0]
+                result: dict[str, Any] = json.loads(response_text)
                 assert result == {
                     "id": workflow_id,
                     "status": "CANCEL_REQUESTED",
@@ -383,7 +401,9 @@ def _cancel_via_mcp_stdio(tmp_path: Path, port: int, project_id: str, workflow_i
     sys.platform != "win32",
     reason="Windows process ownership inspection is required",
 )
-def test_cancel_stops_real_smart_worker_for_synthetic_500k_torus(tmp_path):
+def test_cancel_stops_real_smart_worker_for_synthetic_500k_torus(
+    tmp_path: Path,
+) -> None:
     _exercise_real_smart_worker_cancellation(
         tmp_path,
         major_segments=1_000,
