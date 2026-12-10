@@ -58,6 +58,14 @@ namespace UnityEngine
         public float y;
     }
 
+    public readonly struct Color(float r, float g, float b, float a)
+    {
+        public readonly float r = r;
+        public readonly float g = g;
+        public readonly float b = b;
+        public readonly float a = a;
+    }
+
     public struct Vector3
     {
         public Vector3(float x, float y, float z) => (this.x, this.y, this.z) = (x, y, z);

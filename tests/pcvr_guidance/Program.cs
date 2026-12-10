@@ -434,4 +434,28 @@ void SetBrushField(object component, string name, object value)
         .SetValue(component, value);
 }
 
-Console.WriteLine($"Passed {assertions} production guidance, locale and brush assertions. Unity/headset validation remains separate.");
+const string HeatmapHeader =
+    "ply\nformat ascii 1.0\nelement vertex 2\n" +
+    "property float x\nproperty float y\nproperty float z\n" +
+    "property uchar red\nproperty uchar green\nproperty uchar blue\n" +
+    "element face 0\nproperty list uchar int vertex_indices\nend_header\n";
+const string FirstHeatmapPoint = "1.25 -2.5 3 255 0 128\n";
+var heatmap = QuestHeatmapPly.Parse(HeatmapHeader + FirstHeatmapPoint + "0 2 -3 0 255 0\n", 2);
+Check(heatmap.Points.SequenceEqual(new float[] { 1.25f, -2.5f, 3f, 0f, 2f, -3f }),
+    "Heatmap preserves point positions and order");
+Check(heatmap.Colors.Length == 2 && heatmap.Colors[0].r == 1f && heatmap.Colors[0].g == 0f &&
+    heatmap.Colors[0].b == 128f / 255f && heatmap.Colors[0].a == 1f && heatmap.Colors[1].g == 1f,
+    "Heatmap preserves sRGB channels");
+foreach (string secondPoint in new[] { "", "malformed\n", "0 0 NaN 0 0 0\n", "0 0 0 256 0 0\n" })
+{
+    bool parsed = false;
+    try
+    {
+        QuestHeatmapPly.Parse(HeatmapHeader + FirstHeatmapPoint + secondPoint, 2);
+        parsed = true;
+    }
+    catch (FormatException) { }
+    Check(!parsed, "A heatmap with a bad last vertex cannot expose its valid prefix");
+}
+
+Console.WriteLine($"Passed {assertions} production guidance, locale, brush, and heatmap assertions. Unity/headset validation remains separate.");

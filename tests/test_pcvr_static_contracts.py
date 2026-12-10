@@ -677,7 +677,7 @@ def test_quest_heatmap_viewer_and_shader_contracts() -> None:
     assert "class QuestHeatmapViewer" in heatmap
     assert "toleranceMm" in heatmap
     assert "FetchHeatmapRoutine" in heatmap
-    assert "ParsePly" in heatmap
+    assert "QuestHeatmapPly.Parse(plyText, summary.point_count)" in heatmap
     assert "candidate_sha256" in heatmap
     assert 'SetStatus("heatmap_summary"' in heatmap
     assert "Unsigned distance estimate" in _cs_source("QuestUiText.cs")

@@ -16,6 +16,7 @@
     <Compile Include="AlignmentUnityStubs.cs" />
     <Compile Include="QuestCaptureBridgeFixture.cs" />
     <Compile Include="QuestBrushFixtures.cs" />
+    <Compile Include="../../pcvr/Assets/Scan2CAD/QuestHeatmapPly.cs" Link="QuestHeatmapPly.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestPointBrush.cs" Link="QuestPointBrush.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestUndoManager.cs" Link="QuestUndoManager.cs" />
     <Compile Include="../../pcvr/Assets/Scan2CAD/QuestGuidedWorkflow.cs" Link="QuestGuidedWorkflow.cs" />

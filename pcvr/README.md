@@ -201,6 +201,8 @@ Initial file/project creation, the complete CAD authoring interface, arbitrary
 question forms, 2D photo annotation and the full reports/backup interface remain
 in desktop Studio. A controller measurement or heatmap is an estimate, not an
 independent calibration certificate.
+The distance heatmap shows points after all PLY vertices validate for the
+selected project and CAD model. Refresh the comparison after changing models.
 
 Cleanup, supported parameter edits, reconstruction and captured-point import
 have explicit proposal review. Long proposals are paged; apply/import becomes
