@@ -435,11 +435,13 @@ def create_app(
                 reg_file = Path(tmp) / "registration.json"
                 reg_file.write_text(json.dumps(reg), encoding="utf-8")
                 cmd.extend(["--registration", str(reg_file)])
+            # The desktop's stdin pipe is reserved for its shutdown signal.
             try:
                 result = subprocess.run(
                     cmd,
                     cwd=str(ROOT),
                     env=env,
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -593,6 +595,7 @@ def create_app(
                     cmd,
                     cwd=str(ROOT),
                     env=env,
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -977,6 +980,7 @@ def create_app(
                     cmd,
                     cwd=str(ROOT),
                     env=env,
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -4775,6 +4779,7 @@ def create_app(
             run = subprocess.run(
                 cmd,
                 env=env,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

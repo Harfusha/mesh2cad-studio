@@ -2,6 +2,8 @@
 from __future__ import annotations
 import hashlib
 from pathlib import Path
+import subprocess
+from unittest.mock import patch
 import numpy as np
 import pytest
 from scan2cad_recovery.preview_worker import preview
@@ -111,8 +113,10 @@ def test_small_point_cloud_preview_via_http(fixture_client):
     )
     assert upload.status_code == 201, upload.text
     asset = upload.json()["asset_id"]
-    response = client.get(base + f"/assets/{asset}/preview?max_points=200")
+    with patch.object(subprocess, "run", wraps=subprocess.run) as worker:
+        response = client.get(base + f"/assets/{asset}/preview?max_points=200")
     assert response.status_code == 200, response.text
+    assert worker.call_args.kwargs.get("stdin") == subprocess.DEVNULL
     doc = response.json()
     assert doc["sampling_method"] == "IDENTITY_WITHIN_BUDGET"
     assert doc["display_points"] == points.tolist()
