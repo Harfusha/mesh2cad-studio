@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import pytest
 
 from scan2cad_recovery.store import Store, ident, utc
@@ -13,7 +14,9 @@ from scan2cad_recovery.workspace_backup import (
 pytestmark = pytest.mark.unit
 
 
-def test_backup_preserves_large_step_reference_photos_and_secondary_exports(tmp_path):
+def test_backup_preserves_large_step_reference_photos_and_secondary_exports(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "source"
     destination = tmp_path / "restored"
     store = Store(source)
@@ -114,7 +117,9 @@ def test_backup_preserves_large_step_reference_photos_and_secondary_exports(tmp_
         verify(truncated, passphrase="correct horse battery staple")
 
 
-def test_streaming_encryption_authenticates_chunks_order_and_eof(tmp_path):
+def test_streaming_encryption_authenticates_chunks_order_and_eof(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "payload.bin"
     payload = os.urandom(ENC_CHUNK_BYTES * 2 + 17)
     source.write_bytes(payload)
