@@ -12,7 +12,9 @@ from scan2cad_recovery.auto_cleaning import snap_points_to_cad_primitives
 pytestmark = pytest.mark.integration
 
 
-def test_rust_plane_snap_matches_numpy_and_preserves_input(monkeypatch):
+def test_rust_plane_snap_matches_numpy_and_preserves_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     dll = os.environ.get("SCAN2CAD_TEST_PLANE_DLL")
     lib = ctypes.CDLL(dll) if dll else rust_geometry._get_rust_lib()
     native = getattr(lib, "s2c_rust_plane_scores_guarded", None) if lib else None
@@ -35,8 +37,12 @@ def test_rust_plane_snap_matches_numpy_and_preserves_input(monkeypatch):
     calculate = rust_geometry.plane_scores_guarded_rust
     calls = []
 
-    def observe(*args):
-        result = calculate(*args)
+    def observe(
+        input_points: np.ndarray,
+        planes: np.ndarray,
+        threshold: float,
+    ) -> np.ndarray | None:
+        result = calculate(input_points, planes, threshold)
         calls.append(result is not None)
         return result
 
