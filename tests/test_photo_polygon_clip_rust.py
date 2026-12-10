@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -6,7 +7,9 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def _select_release_dll(monkeypatch, rust_geometry):
+def _select_release_dll(
+    monkeypatch: pytest.MonkeyPatch, rust_geometry: ModuleType
+) -> None:
     release_dll = (
         Path(__file__).resolve().parents[1]
         / "crates"
@@ -20,7 +23,9 @@ def _select_release_dll(monkeypatch, rust_geometry):
     monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
 
 
-def test_batched_rust_image_clipping_matches_python_reference(monkeypatch):
+def test_batched_rust_image_clipping_matches_python_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery.photo_projection import _clip_polygon_to_image
     from scan2cad_recovery import rust_geometry
 
@@ -69,7 +74,9 @@ def test_batched_rust_image_clipping_matches_python_reference(monkeypatch):
         )
 
 
-def test_fused_clip_raster_matches_separate_pass_and_budget(monkeypatch):
+def test_fused_clip_raster_matches_separate_pass_and_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import rust_geometry
 
     _select_release_dll(monkeypatch, rust_geometry)
@@ -97,12 +104,12 @@ def test_fused_clip_raster_matches_separate_pass_and_budget(monkeypatch):
         for fan in range(1, int(count) - 1):
             triangles_uv.append(clipped_uv[index, [0, fan, fan + 1]])
             triangles_depths.append(clipped_depths[index, [0, fan, fan + 1]])
-    triangles_uv = np.asarray(triangles_uv, dtype=np.float64)
-    triangles_depths = np.asarray(triangles_depths, dtype=np.float64)
+    triangle_uv_array = np.asarray(triangles_uv, dtype=np.float64)
+    triangle_depth_array = np.asarray(triangles_depths, dtype=np.float64)
     expected = np.full(64 * 24, np.inf, dtype=np.float64)
     expected_checks = rust_geometry.rasterize_triangles_depth_into_rust(
-        triangles_uv,
-        triangles_depths,
+        triangle_uv_array,
+        triangle_depth_array,
         64,
         48,
         2,
@@ -123,8 +130,8 @@ def test_fused_clip_raster_matches_separate_pass_and_budget(monkeypatch):
     budget = expected_checks - 1
     expected_limited = np.full_like(expected, np.inf)
     expected_overrun = rust_geometry.rasterize_triangles_depth_into_rust(
-        triangles_uv,
-        triangles_depths,
+        triangle_uv_array,
+        triangle_depth_array,
         64,
         48,
         2,
@@ -135,6 +142,7 @@ def test_fused_clip_raster_matches_separate_pass_and_budget(monkeypatch):
     actual_overrun = rust_geometry.clip_rasterize_polygons_to_image_rust(
         polygons, depths, counts, 64, 48, 2, actual_limited, budget
     )
+    assert actual_overrun is not None
     assert actual_overrun == expected_overrun
     assert actual_overrun > budget
     np.testing.assert_array_equal(actual_limited, expected_limited)
