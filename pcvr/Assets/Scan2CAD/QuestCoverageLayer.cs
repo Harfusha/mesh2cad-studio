@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using UnityEngine;
 
@@ -7,24 +8,24 @@ namespace Scan2CAD.PCVR
     internal sealed class QuestCoverageData
     {
         public int version;
-        public float[] single_view_xyz_mm, open_edge_xyz_mm;
+        public float[]? single_view_xyz_mm, open_edge_xyz_mm;
     }
 
     internal sealed class QuestCoverageLayer
     {
-        private GameObject node;
-        private Mesh mesh;
+        private GameObject? node;
+        private Mesh? mesh;
         public bool HasData => node != null;
         public bool Visible { get; private set; } = true;
 
         public void Toggle()
         {
-            if (!HasData) return;
+            if (node == null) return;
             Visible = !Visible;
             node.SetActive(Visible);
         }
 
-        public void Show(QuestCoverageData data, Transform parent, Material material, bool rightHanded)
+        public void Show(QuestCoverageData? data, Transform? parent, Material? material, bool rightHanded)
         {
             Clear();
             if (data == null || parent == null || material == null) return;

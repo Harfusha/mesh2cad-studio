@@ -1,3 +1,4 @@
+#nullable enable
 // Manipulable Unity-native 3D preview of real Scan2CAD model geometry.
 // NEVER reuse this transform for capture tracking, scan registration or CAD units.
 using System;
@@ -8,56 +9,56 @@ namespace Scan2CAD.PCVR
 {
     public sealed class QuestDirectFeatureTarget : MonoBehaviour
     {
-        public string CandidateId { get; set; }
-        public string FeatureId { get; set; }
-        public string ParameterKey { get; set; }
+        public string CandidateId { get; set; } = "";
+        public string FeatureId { get; set; } = "";
+        public string ParameterKey { get; set; } = "";
     }
 
     public sealed class QuestVrModelViewport : MonoBehaviour
     {
-        [SerializeField] private Transform head;
-        [SerializeField] private Transform trackingSpace;
-        [SerializeField] private QuestVrHudPointer hudPointer;
-        [SerializeField] private QuestDirectModeler directModeler;
-        [SerializeField] private Material sourceSurface;
-        [SerializeField] private Material cadSurface;
-        [SerializeField] private Material sourcePoints;
+        [SerializeField] private Transform? head;
+        [SerializeField] private Transform? trackingSpace;
+        [SerializeField] private QuestVrHudPointer? hudPointer;
+        [SerializeField] private QuestDirectModeler? directModeler;
+        [SerializeField] private Material? sourceSurface;
+        [SerializeField] private Material? cadSurface;
+        [SerializeField] private Material? sourcePoints;
         [SerializeField] private bool controlsEnabled;
         [SerializeField, Range(0.02f, 1.0f)] private float minimumInspectSize = 0.04f;
         [SerializeField, Range(0.5f, 2f)] private float maximumInspectSize = 1.2f;
 
-        private Transform pivot;
-        private GameObject geometryRoot;
-        private Mesh mesh;
-        private Mesh pointsMesh;
+        private Transform? pivot;
+        private GameObject? geometryRoot;
+        private Mesh? mesh;
+        private Mesh? pointsMesh;
         private readonly QuestCoverageLayer coverage = new QuestCoverageLayer();
-        private Mesh heatmapMesh;
-        private GameObject heatmapNode;
-        private Vector3[] heatmapVertices;
-        private Color[] heatmapColors;
-        private MeshCollider calibrationCollider;
+        private Mesh? heatmapMesh;
+        private GameObject? heatmapNode;
+        private Vector3[]? heatmapVertices;
+        private Color[]? heatmapColors;
+        private MeshCollider? calibrationCollider;
         private readonly System.Collections.Generic.List<Mesh> featureMeshes =
             new System.Collections.Generic.List<Mesh>();
-        private string currentModelId;
+        private string? currentModelId;
         private float defaultScale = 1;
         private Vector3 initialPosition;
         private Quaternion initialRotation;
         private float modelBaseDiameter;
         [Serializable] public sealed class SymmetryAxis
         {
-            public string id, kind;
-            public float[] origin, axis;
+            public string? id, kind;
+            public float[]? origin, axis;
             public int order;
             public float agreement;
             public float median_error;
         }
-        private LineRenderer symmetryLine;
-        private Material symmetryMaterial;
+        private LineRenderer? symmetryLine;
+        private Material? symmetryMaterial;
         private readonly Vector3[] symmetryLinePoints = new Vector3[8];
         [Serializable] public sealed class FeatureFaceBinding
         {
             public int triangle_index;
-            public string feature_id, parameter_key, surface_type;
+            public string? feature_id, parameter_key, surface_type;
         }
         private int activeHands;
         private Vector3 startPosition;
@@ -69,7 +70,7 @@ namespace Scan2CAD.PCVR
         private Quaternion twoHandRotation;
         private float startUniformScale;
         private Vector3 startPivotOffset;
-        private Func<bool> toolInteractionActive;
+        private Func<bool>? toolInteractionActive;
         private const float MinimumGripSpan = .025f;
 
         public bool IsInspecting => controlsEnabled;
@@ -95,23 +96,7 @@ namespace Scan2CAD.PCVR
 
         public void ClearPreview()
         {
-            ClearSymmetry();
-            coverage.Clear();
-            if (geometryRoot != null) Destroy(geometryRoot);
-            if (mesh != null) Destroy(mesh);
-            if (pointsMesh != null) Destroy(pointsMesh);
-            if (heatmapMesh != null) Destroy(heatmapMesh);
-            if (heatmapNode != null) Destroy(heatmapNode);
-            foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
-            featureMeshes.Clear();
-            geometryRoot = null;
-            mesh = null;
-            pointsMesh = null;
-            heatmapMesh = null;
-            heatmapNode = null;
-            heatmapVertices = null;
-            heatmapColors = null;
-            calibrationCollider = null;
+            ReleaseGeometry();
             currentModelId = null;
             activeHands = 0;
             ModelLabel = "No model loaded";
@@ -120,6 +105,26 @@ namespace Scan2CAD.PCVR
             DisplayBounds = "Not loaded";
             EvidenceStatus = "No model";
             if (pivot != null) pivot.gameObject.SetActive(false);
+        }
+
+        private void ReleaseGeometry()
+        {
+            ClearSymmetry();
+            coverage.Clear();
+            ClearHeatmapPoints();
+            if (geometryRoot != null)
+            {
+                geometryRoot.SetActive(false);
+                Destroy(geometryRoot);
+            }
+            if (mesh != null) Destroy(mesh);
+            if (pointsMesh != null) Destroy(pointsMesh);
+            foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
+            featureMeshes.Clear();
+            geometryRoot = null;
+            mesh = null;
+            pointsMesh = null;
+            calibrationCollider = null;
         }
 
         public void SetInspectMode(bool enabled)
@@ -131,12 +136,12 @@ namespace Scan2CAD.PCVR
 
         public bool Display(
             string label, string modelId, string unit, string modelType,
-            float[] flatVertices, int[] indices, float[] flatPoints,
-            FeatureFaceBinding[] faceBindings = null, int supplementBasePoints = 0)
+            float[]? flatVertices, int[]? indices, float[]? flatPoints,
+            FeatureFaceBinding?[]? faceBindings = null, int supplementBasePoints = 0)
         {
             // High-fidelity PCVR geometry budget (rendered on host GPU, e.g. RTX 5070 Ti / 16GB VRAM):
             // Allows up to 1,000,000 vertices (3M floats), 1,000,000 triangle indices, and 500,000 point floats (1.5M floats).
-            if (flatVertices == null || indices == null || flatPoints == null ||
+            if (pivot == null || flatVertices == null || indices == null || flatPoints == null ||
                 flatVertices.Length % 3 != 0 || indices.Length % 3 != 0 ||
                 flatPoints.Length % 3 != 0 || flatVertices.Length > 3000000 ||
                 indices.Length > 3000000 || flatPoints.Length > 1500000 ||
@@ -150,34 +155,31 @@ namespace Scan2CAD.PCVR
             if (unit != "mm" && unit != "source_units") return false;
             if (modelType != "SOURCE_SCAN" && modelType != "CAD_CANDIDATE" &&
                 modelType != "QUEST_OBSERVATION") return false;
-            if (faceBindings == null) faceBindings = Array.Empty<FeatureFaceBinding>();
+            faceBindings ??= Array.Empty<FeatureFaceBinding>();
+            bool isCad = modelType == "CAD_CANDIDATE";
+            var boundFaces = new System.Collections.Generic.HashSet<int>();
             foreach (var binding in faceBindings)
                 if (binding == null || binding.triangle_index < 0 ||
                     binding.triangle_index >= indices.Length / 3 ||
                     string.IsNullOrEmpty(binding.feature_id) ||
                     string.IsNullOrEmpty(binding.parameter_key) ||
-                    string.IsNullOrEmpty(binding.surface_type)) return false;
+                    string.IsNullOrEmpty(binding.surface_type) ||
+                    (isCad && !boundFaces.Add(binding.triangle_index))) return false;
 
             float factor = unit == "mm" ? 0.001f : 1.0f;
-            ClearSymmetry();
-            coverage.Clear();
-            if (geometryRoot != null) Destroy(geometryRoot);
-            if (mesh != null) Destroy(mesh);
-            if (pointsMesh != null) Destroy(pointsMesh);
-            if (heatmapMesh != null) Destroy(heatmapMesh);
-            if (heatmapNode != null) Destroy(heatmapNode);
-            foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
-            mesh = null;
-            pointsMesh = null;
-            heatmapMesh = null;
-            heatmapNode = null;
-            heatmapVertices = null;
-            heatmapColors = null;
-            featureMeshes.Clear();
-            geometryRoot = new GameObject("Scan2CAD inspected surface");
-            geometryRoot.transform.SetParent(pivot, false);
+            Bounds bounds = new Bounds();
+            bool initialized = false;
+            var vertices = ConvertPositions(flatVertices, factor, ref bounds, ref initialized);
+            if (vertices == null) return false;
+            var cloud = ConvertPositions(flatPoints, factor, ref bounds, ref initialized);
+            if (cloud == null || !initialized) return false;
+
+            ReleaseGeometry();
+            var root = new GameObject("Scan2CAD inspected surface");
+            root.transform.SetParent(pivot, false);
+            geometryRoot = root;
             Units = unit;
-            IsCad = modelType == "CAD_CANDIDATE";
+            IsCad = isCad;
             currentModelId = modelId;
             ModelLabel = label;
             EvidenceStatus = modelType == "QUEST_OBSERVATION"
@@ -186,58 +188,46 @@ namespace Scan2CAD.PCVR
                     ? "Existing CAD candidate mesh — review still required"
                     : "Original scan geometry (preview LOD)";
 
-            Bounds bounds = new Bounds();
-            bool initialized = false;
-            if (flatVertices.Length > 0)
+            if (indices.Length > 0)
             {
-                var vertices = ConvertPositions(flatVertices, factor, ref bounds, ref initialized);
-                if (indices.Length > 0)
+                var winding = new int[indices.Length];
+                for (int j = 0; j < indices.Length; j += 3)
                 {
-                    var winding = new int[indices.Length];
-                    for (int j = 0; j < indices.Length; j += 3)
-                    {
-                        // Convert from Scan2CAD right-handed to Unity left-handed.
-                        winding[j] = indices[j];
-                        winding[j + 1] = indices[j + 2];
-                        winding[j + 2] = indices[j + 1];
-                    }
-                    mesh = new Mesh { name = label + " (read-only CAD/scan)",
-                        indexFormat = IndexFormat.UInt32 };
-                    mesh.vertices = vertices;
-                    mesh.triangles = winding;
-                    mesh.RecalculateNormals();
-                    mesh.RecalculateBounds();
-                    AddMesh("Scan2CAD real triangles", mesh, IsCad ? cadSurface : sourceSurface,
-                        modelType == "SOURCE_SCAN");
-                    if (IsCad) AddDirectFeatureTargets(vertices, winding, faceBindings, modelType, label);
+                    // Convert from Scan2CAD right-handed to Unity left-handed.
+                    winding[j] = indices[j];
+                    winding[j + 1] = indices[j + 2];
+                    winding[j + 2] = indices[j + 1];
                 }
+                mesh = new Mesh { name = label + " (read-only CAD/scan)",
+                    indexFormat = IndexFormat.UInt32 };
+                mesh.vertices = vertices;
+                mesh.triangles = winding;
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+                AddMesh(root, "Scan2CAD real triangles", mesh, IsCad ? cadSurface : sourceSurface,
+                    modelType == "SOURCE_SCAN");
+                if (IsCad) AddDirectFeatureTargets(root, modelId, vertices, winding, faceBindings, label);
             }
-            if (flatPoints.Length > 0)
+            if (cloud.Length > 0 && mesh == null)
             {
-                var cloud = ConvertPositions(flatPoints, factor, ref bounds, ref initialized);
-                // Only draw sample points when mesh faces are not present, or
-                // the model is a measured source (as a separate evidence layer).
-                if (mesh == null)
+                // Draw sample points when the preview has no mesh faces.
+                pointsMesh = new Mesh { name = label + " points",
+                    indexFormat = IndexFormat.UInt32 };
+                pointsMesh.vertices = cloud;
+                if (supplementBasePoints > 0)
                 {
-                    pointsMesh = new Mesh { name = label + " points",
-                        indexFormat = IndexFormat.UInt32 };
-                    pointsMesh.vertices = cloud;
-                    if (supplementBasePoints > 0)
-                    {
-                        var colors = new Color32[cloud.Length];
-                        var original = new Color32(65, 156, 207, 220);
-                        var added = new Color32(91, 255, 164, 255);
-                        for (int j = 0; j < colors.Length; j++) colors[j] = j < supplementBasePoints ? original : added;
-                        pointsMesh.colors32 = colors;
-                    }
-                    var pointIndices = new int[cloud.Length];
-                    for (int j = 0; j < pointIndices.Length; ++j) pointIndices[j] = j;
-                    pointsMesh.SetIndices(pointIndices, MeshTopology.Points, 0);
-                    pointsMesh.RecalculateBounds();
-                    AddMesh("Source point cloud", pointsMesh, sourcePoints);
+                    var colors = new Color32[cloud.Length];
+                    var original = new Color32(65, 156, 207, 220);
+                    var added = new Color32(91, 255, 164, 255);
+                    for (int j = 0; j < colors.Length; j++) colors[j] = j < supplementBasePoints ? original : added;
+                    pointsMesh.colors32 = colors;
                 }
+                var pointIndices = new int[cloud.Length];
+                for (int j = 0; j < pointIndices.Length; j++) pointIndices[j] = j;
+                pointsMesh.SetIndices(pointIndices, MeshTopology.Points, 0);
+                pointsMesh.RecalculateBounds();
+                AddMesh(root, "Source point cloud", pointsMesh, sourcePoints);
             }
-            if (!initialized) return false;
 
             Vector3 dims = bounds.size;
             string unitSymbol = unit == "mm" ? "mm" : "source units";
@@ -250,7 +240,7 @@ namespace Scan2CAD.PCVR
 
             // Center the virtual preview around its actual bounding box. Source
             // coordinates and scanned-object alignment transform are untouched.
-            geometryRoot.transform.localPosition = -bounds.center;
+            root.transform.localPosition = -bounds.center;
             modelBaseDiameter = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
             defaultScale = Mathf.Clamp(0.35f / Mathf.Max(0.000001f, modelBaseDiameter),
                 0.001f, 100000f);
@@ -269,9 +259,10 @@ namespace Scan2CAD.PCVR
             symmetryLine = null;
         }
 
-        public void ShowSymmetry(SymmetryAxis axis)
+        public void ShowSymmetry(SymmetryAxis? axis)
         {
-            if (axis?.axis?.Length != 3 || axis.origin?.Length != 3 || geometryRoot == null)
+            if (axis?.axis is not { Length: 3 } direction || axis.origin is not { Length: 3 } center ||
+                geometryRoot == null)
             {
                 ClearSymmetry();
                 return;
@@ -292,8 +283,8 @@ namespace Scan2CAD.PCVR
                 symmetryLine.sharedMaterial = symmetryMaterial;
                 symmetryLine.widthMultiplier = modelBaseDiameter * .009f;
             }
-            var origin = SymmetryVector(axis.origin) * (Units == "mm" ? .001f : 1f);
-            var normal = SymmetryVector(axis.axis).normalized;
+            var origin = SymmetryVector(center) * (Units == "mm" ? .001f : 1f);
+            var normal = SymmetryVector(direction).normalized;
             float radius = modelBaseDiameter * .66f;
             if (axis.kind == "mirror")
             {
@@ -320,11 +311,12 @@ namespace Scan2CAD.PCVR
                 ? new Color(.3f, .9f, 1f) : new Color(1f, .73f, .26f);
         }
 
-        public void MoveSymmetry(SymmetryAxis axis, Vector2 move, Vector2 tilt, float dt)
+        public void MoveSymmetry(SymmetryAxis? axis, Vector2 move, Vector2 tilt, float dt)
         {
-            if (geometryRoot == null || head == null || axis == null) return;
+            if (geometryRoot == null || head == null || axis?.axis is not { Length: 3 } direction ||
+                axis.origin is not { Length: 3 } center) return;
             var local = geometryRoot.transform;
-            var normal = SymmetryVector(axis.axis).normalized;
+            var normal = SymmetryVector(direction).normalized;
             var right = local.InverseTransformDirection(head.right);
             var up = local.InverseTransformDirection(head.up);
             var displacement = (right * move.x + up * move.y) * modelBaseDiameter * .3f * dt;
@@ -333,20 +325,20 @@ namespace Scan2CAD.PCVR
             var projected = Vector3.Project(displacement, normal);
             if (axis.kind == "mirror" && Mathf.Abs(Vector3.Dot(head.forward, local.TransformDirection(normal))) > .8f)
                 projected = normal * (move.y * modelBaseDiameter * .3f * dt);
-            var origin = SymmetryVector(axis.origin) + (axis.kind == "mirror" ? projected : displacement - projected) * units;
+            var origin = SymmetryVector(center) + (axis.kind == "mirror" ? projected : displacement - projected) * units;
             normal = (Quaternion.AngleAxis(tilt.x * 60f * dt, up) *
                 Quaternion.AngleAxis(-tilt.y * 60f * dt, right) * normal).normalized;
-            axis.origin[0] = origin.x; axis.origin[1] = origin.y; axis.origin[2] = -origin.z;
-            axis.axis[0] = normal.x; axis.axis[1] = normal.y; axis.axis[2] = -normal.z;
+            center[0] = origin.x; center[1] = origin.y; center[2] = -origin.z;
+            direction[0] = normal.x; direction[1] = normal.y; direction[2] = -normal.z;
             ShowSymmetry(axis);
         }
         public bool CoverageOverlayVisible => coverage.HasData && coverage.Visible;
         public void ToggleCoverageOverlay() => coverage.Toggle();
-        internal void ShowCoverageOverlay(QuestCoverageData data) =>
+        internal void ShowCoverageOverlay(QuestCoverageData? data) =>
             coverage.Show(data, geometryRoot != null ? geometryRoot.transform : null, sourcePoints, true);
 
-        public bool ApplyHeatmapPoints(string candidateId, float[] flatPointsMm,
-            Color[] colors, Material material)
+        public bool ApplyHeatmapPoints(string candidateId, float[]? flatPointsMm,
+            Color[]? colors, Material? material)
         {
             if (!IsCad || currentModelId != candidateId || geometryRoot == null ||
                 flatPointsMm == null || flatPointsMm.Length == 0 ||
@@ -354,11 +346,11 @@ namespace Scan2CAD.PCVR
                 colors.Length != flatPointsMm.Length / 3 || colors.Length > 500000 ||
                 material == null) return false;
 
-            if (heatmapMesh != null) Destroy(heatmapMesh);
-            if (heatmapNode != null) Destroy(heatmapNode);
             Bounds ignored = new Bounds();
             bool initialized = false;
-            Vector3[] vertices = ConvertPositions(flatPointsMm, 0.001f, ref ignored, ref initialized);
+            var vertices = ConvertPositions(flatPointsMm, 0.001f, ref ignored, ref initialized);
+            if (vertices == null) return false;
+            ClearHeatmapPoints();
             heatmapVertices = vertices;
             heatmapColors = colors;
             heatmapMesh = new Mesh { name = "Unsigned scan-to-CAD distance samples", indexFormat = IndexFormat.UInt32 };
@@ -407,16 +399,21 @@ namespace Scan2CAD.PCVR
         public void ClearHeatmapPoints()
         {
             if (heatmapMesh != null) Destroy(heatmapMesh);
-            if (heatmapNode != null) Destroy(heatmapNode);
+            if (heatmapNode != null)
+            {
+                heatmapNode.SetActive(false);
+                Destroy(heatmapNode);
+            }
             heatmapMesh = null;
             heatmapNode = null;
             heatmapVertices = null;
             heatmapColors = null;
         }
 
-        private static Vector3[] ConvertPositions(float[] packed, float factor,
+        private static Vector3[]? ConvertPositions(float[] packed, float factor,
             ref Bounds bounds, ref bool initialized)
         {
+            if (packed.Length == 0) return Array.Empty<Vector3>();
             var result = new Vector3[packed.Length / 3];
             for (int i = 0; i < result.Length; ++i)
             {
@@ -426,7 +423,7 @@ namespace Scan2CAD.PCVR
                 if (float.IsNaN(x) || float.IsNaN(y) || float.IsNaN(z) ||
                     float.IsInfinity(x) || float.IsInfinity(y) || float.IsInfinity(z) ||
                     Mathf.Abs(x) > 1e9f || Mathf.Abs(y) > 1e9f || Mathf.Abs(z) > 1e9f)
-                    throw new ArgumentException("Invalid preview vertex data");
+                    return null;
                 var vertex = new Vector3(x, y, z);
                 result[i] = vertex;
                 if (!initialized)
@@ -439,11 +436,11 @@ namespace Scan2CAD.PCVR
             return result;
         }
 
-        private void AddMesh(string name, Mesh meshValue, Material material,
+        private void AddMesh(GameObject root, string name, Mesh meshValue, Material? material,
             bool calibrationTarget = false)
         {
             var node = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
-            node.transform.SetParent(geometryRoot.transform, false);
+            node.transform.SetParent(root.transform, false);
             node.GetComponent<MeshFilter>().sharedMesh = meshValue;
             if (material != null) node.GetComponent<MeshRenderer>().sharedMaterial = material;
             if (calibrationTarget)
@@ -457,7 +454,7 @@ namespace Scan2CAD.PCVR
         {
             scanPoint = Vector3.zero;
             worldPoint = Vector3.zero;
-            if ((Units != "mm" && Units != "source_units") || calibrationCollider == null ||
+            if ((Units != "mm" && Units != "source_units") || geometryRoot == null || calibrationCollider == null ||
                 !calibrationCollider.Raycast(ray, out RaycastHit hit, 5f)) return false;
 
             Vector3 local = geometryRoot.transform.InverseTransformPoint(hit.point);
@@ -469,22 +466,19 @@ namespace Scan2CAD.PCVR
 
         private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
-        private void AddDirectFeatureTargets(Vector3[] vertices, int[] triangles,
-            FeatureFaceBinding[] bindings, string modelType, string label)
+        private void AddDirectFeatureTargets(GameObject root, string modelId, Vector3[] vertices,
+            int[] triangles, FeatureFaceBinding?[] bindings, string label)
         {
-            if (modelType != "CAD_CANDIDATE" || bindings.Length == 0) return;
+            if (bindings.Length == 0) return;
             var targets = new System.Collections.Generic.Dictionary<string,
                 System.Collections.Generic.List<int>>();
-            var seenFaces = new System.Collections.Generic.HashSet<int>();
             foreach (var binding in bindings)
             {
-                if (!seenFaces.Add(binding.triangle_index))
-                    throw new ArgumentException("Duplicate CAD face binding");
-                if (binding.parameter_key != "hole_diameter") continue;
-                if (!targets.TryGetValue(binding.feature_id, out var indices))
+                if (binding?.parameter_key != "hole_diameter" || binding.feature_id is not { } featureId) continue;
+                if (!targets.TryGetValue(featureId, out var indices))
                 {
                     indices = new System.Collections.Generic.List<int>();
-                    targets.Add(binding.feature_id, indices);
+                    targets.Add(featureId, indices);
                 }
                 int start = binding.triangle_index * 3;
                 indices.Add(triangles[start]);
@@ -495,7 +489,7 @@ namespace Scan2CAD.PCVR
             {
                 var featureNode = new GameObject("Feature " + target.Key + " | hole_diameter",
                     typeof(MeshFilter), typeof(MeshCollider), typeof(QuestDirectFeatureTarget));
-                featureNode.transform.SetParent(geometryRoot.transform, false);
+                featureNode.transform.SetParent(root.transform, false);
                 var targetMesh = new Mesh
                 {
                     name = label + " feature " + target.Key,
@@ -508,7 +502,7 @@ namespace Scan2CAD.PCVR
                 featureNode.GetComponent<MeshFilter>().sharedMesh = targetMesh;
                 featureNode.GetComponent<MeshCollider>().sharedMesh = targetMesh;
                 var identity = featureNode.GetComponent<QuestDirectFeatureTarget>();
-                identity.CandidateId = currentModelId;
+                identity.CandidateId = modelId;
                 identity.FeatureId = target.Key;
                 identity.ParameterKey = "hole_diameter";
             }
@@ -527,7 +521,7 @@ namespace Scan2CAD.PCVR
             activeHands = 0;
         }
 
-        internal static Pose? ReadGripPose(OVRInput.Controller controller, bool alreadyHeld, Transform trackingSpace)
+        internal static Pose? ReadGripPose(OVRInput.Controller controller, bool alreadyHeld, Transform? trackingSpace)
         {
             if (OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, controller) < (alreadyHeld ? .45f : .65f) ||
                 !OVRInput.GetControllerPositionTracked(controller) || !OVRInput.GetControllerOrientationTracked(controller))
@@ -568,7 +562,7 @@ namespace Scan2CAD.PCVR
         internal bool ApplyGripPoses(Pose? left, Pose? right)
         {
             int hands = (left.HasValue ? 1 : 0) | (right.HasValue ? 2 : 0);
-            if (hands == 0)
+            if (hands == 0 || pivot == null)
             {
                 activeHands = 0;
                 return false;
@@ -632,13 +626,9 @@ namespace Scan2CAD.PCVR
 
         private void OnDestroy()
         {
-            ClearSymmetry();
+            ReleaseGeometry();
             if (symmetryMaterial != null) Destroy(symmetryMaterial);
-            coverage.Clear();
-            if (mesh != null) Destroy(mesh);
-            if (pointsMesh != null) Destroy(pointsMesh);
-            foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
-            featureMeshes.Clear();
+            if (pivot != null) Destroy(pivot.gameObject);
         }
     }
 }

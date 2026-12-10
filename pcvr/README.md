@@ -238,6 +238,9 @@ Routine catalog refreshes defer during manipulation, measurement, edits, capture
 and proposal review. Model identity and project/revision checks reject stale
 responses. **Loading preview…** blocks inspection/export until the matching
 geometry is ready; a failure exposes **Retry preview** in compact and full views.
+A preview validates geometry before publishing it. Replacing a source retires its
+calibration collider immediately. Run `Scan2CAD.EditorTools.QuestViewportChecks.Run`
+in Unity batch mode to check replacement and cleanup in Play Mode.
 Model navigation and **Open on PC** remain available. Read full diagnostic text
 in the paged **Technical details** panel; **Refresh details** updates its snapshot.
 
