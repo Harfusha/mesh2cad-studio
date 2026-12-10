@@ -28,7 +28,7 @@ def _generate_test_corner_cloud(n_plane: int = 1500, n_curve: int = 500) -> np.n
     return np.vstack([plane, curve])
 
 
-def test_propose_curvature_adaptive_downsample():
+def test_propose_curvature_adaptive_downsample() -> None:
     pts = _generate_test_corner_cloud()
     res = propose_curvature_adaptive_downsample(
         pts,
@@ -52,7 +52,7 @@ def test_propose_curvature_adaptive_downsample():
     assert np.isfinite(downsampled).all()
 
 
-def test_gpu_pointcloud_adaptive_curvature_downsample():
+def test_gpu_pointcloud_adaptive_curvature_downsample() -> None:
     import torch
     pts = _generate_test_corner_cloud()
     # Create GPUPointCloud on CPU tensor
@@ -68,7 +68,7 @@ def test_gpu_pointcloud_adaptive_curvature_downsample():
     assert len(res.points) > 50
 
 
-def test_adaptive_downsample_invalid_voxel_size():
+def test_adaptive_downsample_invalid_voxel_size() -> None:
     pts = np.ones((50, 3))
     with pytest.raises(ValueError, match="BASE_VOXEL_SIZE_INVALID"):
         propose_curvature_adaptive_downsample(pts, base_voxel_size=0.0)
