@@ -6,7 +6,7 @@ from scan2cad_recovery.mesh_sections import _sampled_distances
 pytestmark = pytest.mark.slow
 
 
-def test_mesh_sections_spatial_indexing_performance():
+def test_mesh_sections_spatial_indexing_performance() -> None:
     # T3-17: 10,000 points and 500 segments: exact branch-and-bound must remain bounded
     rng = np.random.default_rng(42)
     # Generate realistic contour segments

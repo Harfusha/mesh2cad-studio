@@ -97,6 +97,7 @@ Check-Manifest 'WRONG_SCHEMA'
 Check-Manifest 'MALFORMED_JSON'
 """
     runner.write_text(script, encoding="utf-8")
+    assert POWERSHELL is not None
     result = subprocess.run(
         [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
         capture_output=True,

@@ -6,7 +6,9 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_batched_visibility_matches_scalar_raster_samples(monkeypatch):
+def test_batched_visibility_matches_scalar_raster_samples(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import rust_geometry
 
     release_dll = (

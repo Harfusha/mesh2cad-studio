@@ -11,7 +11,7 @@ LOCK = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
 
 
 class TorchCudaReleaseProfileTests(unittest.TestCase):
-    def test_windows_release_pins_official_cuda_torch_wheel(self):
+    def test_windows_release_pins_official_cuda_torch_wheel(self) -> None:
         torch_requirement = next(
             item for item in PYPROJECT["project"]["optional-dependencies"]["gpu"]
             if item.lower().startswith("torch")
