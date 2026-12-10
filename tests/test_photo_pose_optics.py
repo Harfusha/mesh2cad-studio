@@ -15,7 +15,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_lens_distortion_undistortion():
+def test_lens_distortion_undistortion() -> None:
     """S2C-426: Verify Brown-Conrady radial and tangential undistortion."""
     # Radial distortion k1 > 0 barrel distortion pushes points outward
     pts = np.asarray([[0.5, 0.5], [0.8, 0.2], [0.1, 0.9]], dtype=np.float64)
@@ -26,7 +26,7 @@ def test_lens_distortion_undistortion():
     assert np.all(undistorted <= pts + 1e-6)
 
 
-def test_camera_pose_uncalibrated_stays_review_only():
+def test_camera_pose_uncalibrated_stays_review_only() -> None:
     """R-15, S2C-426: Uncalibrated camera pose without lens calibration stays REVIEW_ONLY."""
     # Synthetic cube correspondences
     scan_pts = np.asarray([
@@ -64,7 +64,7 @@ def test_camera_pose_uncalibrated_stays_review_only():
     assert any("Chybí kalibrace objektivu" in r for r in res["review_reasons"])
 
 
-def test_camera_pose_calibrated_pnp_with_ransac():
+def test_camera_pose_calibrated_pnp_with_ransac() -> None:
     """S2C-426: Calibrated camera with lens calibration activates PnP, RANSAC, and uncertainty."""
     scan_pts = np.asarray([
         [0.0, 0.0, 0.0],
@@ -105,7 +105,7 @@ def test_camera_pose_calibrated_pnp_with_ransac():
     assert res["status"] in ("READY_FOR_REVIEW", "LOW_CONFIDENCE")
 
 
-def test_real_scan_fixture_removal_and_topology_retention():
+def test_real_scan_fixture_removal_and_topology_retention() -> None:
     """R-20, S2C-422: Fixture cut separates mount fixture without destroying work piece topology."""
     # Vertices of workpiece (plate) and fixture (mount flange)
     vertices = np.asarray([
@@ -139,7 +139,7 @@ def test_real_scan_fixture_removal_and_topology_retention():
         assert 8 not in face and 9 not in face and 10 not in face
 
 
-def test_audit5_distortion_conversion_uses_intrinsics_not_unit_square():
+def test_audit5_distortion_conversion_uses_intrinsics_not_unit_square() -> None:
     from scan2cad_recovery.photo_pose import undistort_points_2d
     K = np.array([[1100., 0., 610.], [0., 730., 310.], [0., 0., 1.]])
     image_size = np.array([1280., 720.])
