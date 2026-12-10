@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from queue import Empty, Queue
 import threading
 import time
+from typing import Any, Callable, Literal, NoReturn
 
 import numpy as np
 import pytest
@@ -11,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from conftest import PLY, project_and_import
 from scan2cad_recovery import api
+from scan2cad_recovery.reconstruction.errors import GeneralReconstructionError
 from scan2cad_recovery.store import Store, utc
 
 pytestmark = pytest.mark.integration
@@ -18,8 +21,10 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("queued", [False, True])
 def test_smart_face_budget_refusal_preserves_source_without_candidate(
-    fixture_client, monkeypatch, queued,
-):
+    fixture_client: tuple[TestClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    queued: bool,
+) -> None:
     client, workspace = fixture_client
     pid, aid = project_and_import(client)
     project = f"/api/v1/projects/{pid}"
@@ -32,7 +37,9 @@ def test_smart_face_budget_refusal_preserves_source_without_candidate(
     question = "Můžete dodat podrobnější sken?"
 
     class RefusedEngine:
-        def process_and_reconstruct(self, *_args, **_kwargs):
+        def process_and_reconstruct(
+            self, *_args: Any, **_kwargs: Any
+        ) -> dict[str, object]:
             return {
                 "status": "REVIEW_REQUIRED",
                 "reason_code": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
@@ -76,14 +83,23 @@ def test_smart_face_budget_refusal_preserves_source_without_candidate(
         assert not connection.execute("SELECT 1 FROM artifacts WHERE project_id=?", (pid,)).fetchone()
 
 
-def test_reconstruction_jobs_queue_projects_in_order(fixture_client, monkeypatch):
+def test_reconstruction_jobs_queue_projects_in_order(
+    fixture_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, _ = fixture_client
-    jobs = {}
-    releases = {}
-    entered = Queue()
+    jobs: dict[str, str] = {}
+    releases: dict[str, threading.Event] = {}
+    entered: Queue[str] = Queue()
 
     class ControlledEngine:
-        def process_and_reconstruct(self, source, _output, *, progress_callback, **_):
+        def process_and_reconstruct(
+            self,
+            source: Path,
+            _output: Path,
+            *,
+            progress_callback: Callable[[dict[str, Any]], None],
+            **_kwargs: Any,
+        ) -> NoReturn:
             project_id = source.parent.parent.name
             entered.put(project_id)
             if not releases[project_id].wait(15):
@@ -97,10 +113,10 @@ def test_reconstruction_jobs_queue_projects_in_order(fixture_client, monkeypatch
     monkeypatch.setattr(api, "SMART_RECONSTRUCTION_AVAILABLE", True)
     monkeypatch.setattr(api, "_new_smart_gpu_engine", ControlledEngine)
 
-    def job_url(project_id):
+    def job_url(project_id: str) -> str:
         return f"/api/v1/projects/{project_id}/smart-gpu/reconstruction-jobs"
 
-    def chooser_statuses():
+    def chooser_statuses() -> dict[str, str]:
         result = client.get("/api/v1/quest/projects")
         assert result.status_code == 200, result.text
         return {row["id"]: row["reconstruction_status"] for row in result.json()["projects"]}
@@ -180,7 +196,9 @@ def test_reconstruction_jobs_queue_projects_in_order(fixture_client, monkeypatch
             release.set()
 
 
-def test_reconstruction_job_pause_and_resume_uses_saved_stage(fixture_client, monkeypatch):
+def test_reconstruction_job_pause_and_resume_uses_saved_stage(
+    fixture_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, _ = fixture_client
     project = client.post('/api/v1/projects', json={'name': 'Resumable reconstruction'}).json()
     pid = project['id']
@@ -202,10 +220,18 @@ def test_reconstruction_job_pause_and_resume_uses_saved_stage(fixture_client, mo
 
     entered_stage = threading.Event()
     continue_stage = threading.Event()
-    calls = []
+    calls: list[str | None] = []
 
     class PausableEngine:
-        def process_and_reconstruct(self, _source, _output, *, checkpoint_store, progress_callback, **_kwargs):
+        def process_and_reconstruct(
+            self,
+            _source: Path,
+            _output: Path,
+            *,
+            checkpoint_store: Any,
+            progress_callback: Callable[[dict[str, Any]], None],
+            **_kwargs: Any,
+        ) -> NoReturn:
             latest = checkpoint_store.load_latest()
             calls.append(latest[0] if latest else None)
             if len(calls) == 1:
@@ -279,8 +305,12 @@ def test_reconstruction_job_pause_and_resume_uses_saved_stage(fixture_client, mo
     ('pause', 'PAUSED', True),
 ])
 def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
-    fixture_client, monkeypatch, control_action, expected_status, open_draft,
-):
+    fixture_client: tuple[TestClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    control_action: Literal["pause", "cancel"],
+    expected_status: Literal["PAUSED", "CANCELLED"],
+    open_draft: bool,
+) -> None:
     from scan2cad_recovery import general_reconstruction
 
     client, root = fixture_client
@@ -304,11 +334,11 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
 
     entered_reconstruction = threading.Event()
     continue_reconstruction = threading.Event()
-    calls = []
-    phase_preparations = []
-    open_surface_preflights = []
+    calls: list[float] = []
+    phase_preparations: list[str] = []
+    open_surface_preflights: list[int] = []
 
-    def write_candidate_files(stage):
+    def write_candidate_files(stage: Path) -> None:
         stage.mkdir(parents=True, exist_ok=True)
         (stage / 'model.step').write_bytes(b'open surface STEP fixture')
         (stage / 'model.stl').write_bytes(b'open surface STL fixture')
@@ -321,10 +351,12 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
             '"step_roundtrip_valid":true,"solid_count":0}', encoding='utf-8',
         )
 
-    def prepare_open_surface_draft(_source, _kind, _scale, output, **_kwargs):
+    def prepare_open_surface_draft(
+        _source: Path, _kind: str, _scale: float, output: Path, **_kwargs: Any
+    ) -> dict[str, object]:
         open_surface_preflights.append(1)
         if not open_draft:
-            raise general_reconstruction.GeneralReconstructionError('SOURCE_NOT_OPEN_SURFACE')
+            raise GeneralReconstructionError('SOURCE_NOT_OPEN_SURFACE')
         checkpoint_store = _kwargs.get('checkpoint_store')
         progress_callback = _kwargs.get('progress_callback')
         if checkpoint_store and checkpoint_store.load_latest() is None:
@@ -334,6 +366,7 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
             checkpoint_store.save(
                 'mesh_prepared', {'vertices': np.zeros((1, 3))}, {'phase': 'prepared'},
             )
+            assert callable(progress_callback)
             progress_callback({
                 'type': 'STAGE_COMPLETED', 'stage': 'mesh_prepared',
                 'completed_stages': 2, 'total_stages': 4,
@@ -341,7 +374,9 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
         write_candidate_files(output)
         return {'unknown_regions': [], 'surface_representation': 'OPEN_SURFACE'}
 
-    def reconstruct(_source, output, *, scale_mm, **_kwargs):
+    def reconstruct(
+        _source: Path, output: Path, *, scale_mm: float, **_kwargs: Any
+    ) -> dict[str, str]:
         checkpoint_store = _kwargs.get('checkpoint_store')
         progress_callback = _kwargs.get('progress_callback')
         if checkpoint_store and checkpoint_store.load_latest() is None:
@@ -352,6 +387,7 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
             checkpoint_store.save(
                 'mesh_prepared', {'vertices': np.zeros((1, 3))}, {'phase': 'prepared'},
             )
+            assert callable(progress_callback)
             progress_callback({
                 'type': 'STAGE_COMPLETED', 'stage': 'mesh_prepared',
                 'completed_stages': 2, 'total_stages': 4,
@@ -427,7 +463,9 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
     assert len(open_surface_preflights) == (2 if open_draft else 1)
 
 
-def test_app_restart_recovers_queued_job_and_interrupts_running_job(tmp_path, monkeypatch):
+def test_app_restart_recovers_queued_job_and_interrupts_running_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = tmp_path / 'workspace'
     token = 'restart-test-' + ('R' * 40)
     with TestClient(
@@ -465,7 +503,9 @@ def test_app_restart_recovers_queued_job_and_interrupts_running_job(tmp_path, mo
         )
 
     class RestartedEngine:
-        def process_and_reconstruct(self, source, _output, **_):
+        def process_and_reconstruct(
+            self, source: Path, _output: Path, **_kwargs: Any
+        ) -> NoReturn:
             assert source.parent.parent.name == queued_project
             raise RuntimeError('Worker recovered from queue')
 
