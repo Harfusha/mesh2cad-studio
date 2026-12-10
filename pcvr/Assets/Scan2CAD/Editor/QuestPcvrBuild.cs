@@ -155,6 +155,16 @@ namespace Scan2CAD.EditorTools
         [MenuItem("Scan2CAD/Build Windows PCVR Companion")]
         public static void BuildWindows()
         {
+            BuildWindowsCore(configureProject: true);
+        }
+
+        public static void BuildWindowsFromSource()
+        {
+            BuildWindowsCore(configureProject: false);
+        }
+
+        private static void BuildWindowsCore(bool configureProject)
+        {
             if (EditorApplication.isPlaying)
                 throw new InvalidOperationException("Stop Play mode before building PCVR.");
             string buildId = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_BUILD_ID");
@@ -163,13 +173,17 @@ namespace Scan2CAD.EditorTools
                 (buildId.Length != 32 || !Guid.TryParseExact(buildId, "N", out parsedBuildId)))
                 throw new InvalidOperationException(
                     "SCAN2CAD_PCVR_BUILD_ID must be a 32-character hexadecimal GUID in N format.");
-            EnsureWindowsOpenXR();
+            if (configureProject)
+                EnsureWindowsOpenXR();
             Validate();
 
             string version = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_VERSION");
             if (string.IsNullOrWhiteSpace(version))
                 throw new InvalidOperationException(
                     "SCAN2CAD_PCVR_VERSION must be set from the repository version before building.");
+            if (!configureProject)
+                ValidateCurrentProjectSettings(version);
+
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
             string repositoryRoot = Directory.GetParent(projectRoot).FullName;
             string distributionRelativePath = DistributionRelativePath;
@@ -196,16 +210,16 @@ namespace Scan2CAD.EditorTools
             BuildReport report;
             try
             {
-                if (previousCompany != CompanyName) PlayerSettings.companyName = CompanyName;
-                if (previousProduct != ProductName) PlayerSettings.productName = ProductName;
-                if (previousVersion != version) PlayerSettings.bundleVersion = version;
+                if (configureProject && previousCompany != CompanyName) PlayerSettings.companyName = CompanyName;
+                if (configureProject && previousProduct != ProductName) PlayerSettings.productName = ProductName;
+                if (configureProject && previousVersion != version) PlayerSettings.bundleVersion = version;
                 report = BuildPipeline.BuildPlayer(options);
             }
             finally
             {
-                if (PlayerSettings.companyName != previousCompany) PlayerSettings.companyName = previousCompany;
-                if (PlayerSettings.productName != previousProduct) PlayerSettings.productName = previousProduct;
-                if (PlayerSettings.bundleVersion != previousVersion) PlayerSettings.bundleVersion = previousVersion;
+                if (configureProject && PlayerSettings.companyName != previousCompany) PlayerSettings.companyName = previousCompany;
+                if (configureProject && PlayerSettings.productName != previousProduct) PlayerSettings.productName = previousProduct;
+                if (configureProject && PlayerSettings.bundleVersion != previousVersion) PlayerSettings.bundleVersion = previousVersion;
             }
             if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
                 throw new InvalidOperationException(
@@ -213,6 +227,23 @@ namespace Scan2CAD.EditorTools
                     ", errors: " + report.summary.totalErrors);
             Debug.Log("Scan2CAD PCVR build finished at " + outputPath +
                 ". Camera permissions and stereo metrology require Quest 3 testing.");
+        }
+
+        private static void ValidateCurrentProjectSettings(string version)
+        {
+            if (PlayerSettings.companyName != CompanyName ||
+                PlayerSettings.productName != ProductName ||
+                PlayerSettings.bundleVersion != version)
+                throw new InvalidOperationException(
+                    "Committed PCVR PlayerSettings must already match the company, product and repository version.");
+
+            var xrSettings = XRGeneralSettingsPerBuildTarget
+                .XRGeneralSettingsForBuildTarget(BuildTargetGroup.Standalone);
+            var manager = xrSettings != null ? xrSettings.Manager : null;
+            if (xrSettings == null || !xrSettings.InitManagerOnStart ||
+                manager == null || !manager.automaticLoading || !manager.automaticRunning)
+                throw new InvalidOperationException(
+                    "Committed Windows OpenXR settings must already enable manager startup, automatic loading and running.");
         }
     }
 }

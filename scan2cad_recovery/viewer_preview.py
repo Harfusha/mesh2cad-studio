@@ -131,12 +131,13 @@ def sample_point_cloud_feature_aware(
 
         # 2. ROI filtering (reference-detail viewport)
         roi_indices = np.empty(0, dtype=np.int64)
+        roi_mask = None
         roi_applied = False
         if roi_box and isinstance(roi_box, dict) and "min" in roi_box and "max" in roi_box:
             b_min = np.asarray(roi_box["min"], dtype=np.float64)
             b_max = np.asarray(roi_box["max"], dtype=np.float64)
-            in_roi = np.all((pts >= b_min) & (pts <= b_max), axis=1)
-            roi_indices = np.flatnonzero(in_roi)
+            roi_mask = np.all((pts >= b_min) & (pts <= b_max), axis=1)
+            roi_indices = np.flatnonzero(roi_mask)
             roi_applied = True
 
         # 3. Detect features (hole boundaries, thin edges, high local curvature)
@@ -145,9 +146,10 @@ def sample_point_cloud_feature_aware(
             eval_idx_map = np.arange(n, dtype=np.int64)
         else:
             strided = np.linspace(0, n - 1, 50_000, dtype=np.int64)
-            if roi_indices.size:
-                roi_arr = roi_indices
-                eval_idx_map = np.unique(np.concatenate([strided, roi_arr])).astype(np.int64)
+            if roi_mask is not None and roi_indices.size:
+                # The saved ROI indices still define the user-selected region.
+                roi_mask[strided] = True
+                eval_idx_map = np.flatnonzero(roi_mask).astype(np.int64, copy=False)
             else:
                 eval_idx_map = strided
             eval_pts = pts[eval_idx_map]

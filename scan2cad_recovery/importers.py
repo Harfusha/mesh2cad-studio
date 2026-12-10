@@ -10,13 +10,14 @@ import struct
 from typing import Any, Literal, TypeAlias, TypedDict, cast, overload
 
 import numpy as np
+from .artifact_registry import RAW_SCAN_MAX_BYTES
 
 
 class ScanError(ValueError):
     pass
 
 
-MAX_BYTES = 128 * 1024 * 1024
+MAX_BYTES = RAW_SCAN_MAX_BYTES
 MAX_POINTS = 500_000
 MAX_TRIANGLES = 2_000_000
 _PlyProperty: TypeAlias = (

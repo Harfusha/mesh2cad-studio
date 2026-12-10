@@ -21,7 +21,7 @@ def test_heatmap_buffer_parity_and_redraw_in_chromium():
         try:
             page = browser.new_page()
             page.set_content('''<canvas id="scan-viewport"></canvas><div id="scan-viewport-status"></div>
-                <svg id="scan-protected-regions"></svg>
+                <svg id="scan-axis-segments"></svg><svg id="scan-protected-regions"></svg>
                 <select id="viewer-heatmap-mode"><option value="scan">scan</option>
                 <option value="deviation">deviation</option><option value="symmetry">symmetry</option></select>''')
             page.evaluate('''() => {

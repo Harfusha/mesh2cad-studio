@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 import json
+import logging
 import math
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -23,7 +25,14 @@ from .gpu_metrology import GPUMetrologyInspector
 from .vision_assistant import VisionDesignAssistant
 from .result_quality import classify_reconstruction_result
 from .reconstruction_checkpoints import ReconstructionCheckpointStore
+from .path_policy import _is_symlink_or_junction
 from .upload_guard import UploadRejected, preflight_ply_face_count
+
+_LOG = logging.getLogger(__name__)
+_SOLID_STAGE_NAME = re.compile(r"\.smart-solid-[a-z0-9_]{8}")
+_SOLID_STAGE_FILES = {
+    "mesh.npz", "request.json", "result.json", "error.json", "model.step", "model.stl"
+}
 
 OPEN_SURFACE_PREFLIGHT_BYTES = 32 * 1024 * 1024
 RECONSTRUCTION_STAGES = (
@@ -383,6 +392,33 @@ def _recover_pending_smart_solid_publications(
             )
 
 
+def recover_interrupted_smart_solid_staging(output_dir: Path) -> None:
+    """Reclaim worker scratch in an exclusively owned interrupted Windows job."""
+    if _is_symlink_or_junction(output_dir) or not output_dir.is_dir():
+        return
+    for stage in output_dir.iterdir():
+        if (
+            not _SOLID_STAGE_NAME.fullmatch(stage.name)
+            or _is_symlink_or_junction(stage)
+            or not stage.is_dir()
+        ):
+            continue
+        try:
+            files = list(stage.iterdir())
+            if any(
+                path.name not in _SOLID_STAGE_FILES
+                or _is_symlink_or_junction(path)
+                or not path.is_file()
+                for path in files
+            ):
+                continue
+            for path in files:
+                path.unlink()
+            stage.rmdir()
+        except OSError:
+            _LOG.warning("Could not clean interrupted SMART stage %s", stage.name, exc_info=True)
+
+
 def _run_smart_solid_worker(
     vertices: np.ndarray,
     faces: np.ndarray,
@@ -434,7 +470,6 @@ def _run_smart_solid_worker(
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                cwd=step_path.parent,
             )
             if not guard.assign_process(process):
                 process.kill()
@@ -575,7 +610,6 @@ def _run_isolated_step_validation(
                     stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    cwd=step_path.parent,
                 )
                 if not guard.assign_process(process):
                     process.kill()

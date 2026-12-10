@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import socket
 import threading
 import time
 from typing import Any, Literal, NoReturn
 
 import cadquery as cq
+import httpx
 from fastapi.testclient import TestClient
 import numpy as np
 import pytest
 import trimesh
+import uvicorn
 
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.adaptive.contracts import (
@@ -19,7 +22,6 @@ from scan2cad_recovery.adaptive.contracts import (
     Candidate,
     CandidateRepresentation,
     BackendResult,
-    EvidenceKind,
     ReconstructionRequest,
     TargetProfile,
     compute_geometry_hash,
@@ -31,6 +33,7 @@ from scan2cad_recovery.adaptive import workflow_service
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.cli import main as cli_main
 from scan2cad_recovery.store import Store, ident, utc
+from scan2cad_recovery.workflow_cli import main as workflow_cli_main
 
 pytestmark = pytest.mark.integration
 
@@ -40,13 +43,21 @@ _AUTH_HEADERS = {"Authorization": f"Bearer {_TOKEN}", "Origin": "http://127.0.0.
 
 
 def _wait_workflow_settled(
-    client: TestClient, pid: str, wid: str, timeout_s: float = 20.0
+    client: TestClient | httpx.Client,
+    pid: str,
+    wid: str,
+    timeout_s: float = 20.0,
+    *,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     deadline = time.time() + timeout_s
     last: dict[str, Any] = {}
     while time.time() < deadline:
-        resp = client.get(f"/api/v1/projects/{pid}/workflows/{wid}", headers=_AUTH_HEADERS)
-        assert resp.status_code == 200
+        resp = client.get(
+            f"/api/v1/projects/{pid}/workflows/{wid}",
+            headers=headers if headers is not None else _AUTH_HEADERS,
+        )
+        assert resp.status_code == 200, resp.text
         last = resp.json()
         if last.get("status") not in ("RUNNING",):
             return last
@@ -308,6 +319,7 @@ def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(
     [
         ("rest", "REUSED_CANDIDATE"),
         ("mcp", "REUSED_CANDIDATE"),
+        ("cli", "REUSED_CANDIDATE"),
         ("mcp_checkpoint", "RESUME_FROM_CHECKPOINT"),
         ("mcp_no_checkpoint", "RESTART_FROM_SOURCE"),
     ],
@@ -316,10 +328,11 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(
     tmp_path: Path,
     adaptive_reconstruction_ram: None,
     monkeypatch: pytest.MonkeyPatch,
-    resume_via: Literal["rest", "mcp", "mcp_checkpoint", "mcp_no_checkpoint"],
+    capsys: pytest.CaptureFixture[str],
+    resume_via: Literal["rest", "mcp", "cli", "mcp_checkpoint", "mcp_no_checkpoint"],
     expected_mode: Literal["REUSED_CANDIDATE", "RESUME_FROM_CHECKPOINT", "RESTART_FROM_SOURCE"],
 ) -> None:
-    """F-067: REST/MCP report candidate reuse, checkpoint resume, and source restart accurately."""
+    """F-067: REST/MCP/CLI report candidate reuse, checkpoint resume, and source restart accurately."""
     data_dir = tmp_path / "data_restart"
     app1 = create_app(data_dir, token=_TOKEN)
     with TestClient(app1, base_url="http://127.0.0.1:8000") as client1:
@@ -382,37 +395,77 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(
         )
 
     app2 = create_app(data_dir, token=_TOKEN)
-    with TestClient(app2, base_url="http://127.0.0.1:8000") as client2:
-        st_after_restart = get_adaptive_workflow_status(store, pid, wid)
-        assert st_after_restart["status"] == "INTERRUPTED"
-        assert st_after_restart["resume_mode"] is None
+    server: uvicorn.Server | None = None
+    listener: socket.socket | None = None
+    thread: threading.Thread | None = None
+    if resume_via == "cli":
+        server = uvicorn.Server(uvicorn.Config(app2, log_level="error", access_log=False))
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(16)
+        endpoint = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        client_context = httpx.Client(base_url=endpoint, timeout=10, trust_env=False)
+    else:
+        client_context = TestClient(app2, base_url="http://127.0.0.1:8000")
+    try:
+        if server is not None:
+            deadline = time.monotonic() + 10
+            assert thread is not None
+            while not server.started and thread.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert server.started
+        with client_context as client2:
+            headers = {**_AUTH_HEADERS, "Origin": str(client2.base_url).rstrip("/")}
+            st_response = client2.get(f"/api/v1/projects/{pid}/workflows/{wid}", headers=headers)
+            assert st_response.status_code == 200, st_response.text
+            st_after_restart = st_response.json()
+            assert st_after_restart["status"] == "INTERRUPTED"
+            assert st_after_restart["resume_mode"] is None
 
-        before_cids = {
-            r["candidate_id"] for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json()
-        }
-        if resume_via == "rest":
-            res_btn = client2.post(f"/api/v1/projects/{pid}/workflows/{wid}/resume", headers=_AUTH_HEADERS)
-            assert res_btn.status_code == 200
-            resume_result = res_btn.json()
-            assert resume_result["resume_mode"] == "PENDING"
-            resumed = _wait_workflow_settled(client2, pid, wid, timeout_s=30.0)
-        else:
-            if resume_via == "mcp_no_checkpoint":
-                for checkpoint in ckpt_dir.rglob("*"):
-                    if checkpoint.is_file():
-                        checkpoint.unlink()
-            old_data_dir, old_store_inst = mcp_server._data_dir, mcp_server._store_instance
-            try:
-                mcp_server._data_dir = data_dir
-                mcp_server._store_instance = store
-                resume_result = mcp_server.adaptive_workflow_resume(pid, wid)
-                resumed = mcp_server.adaptive_workflow_status(pid, wid)
-            finally:
-                mcp_server._data_dir = old_data_dir
-                mcp_server._store_instance = old_store_inst
-        after_cids = {
-            r["candidate_id"] for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json()
-        }
+            before_cids = {
+                r["candidate_id"]
+                for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=headers).json()
+            }
+            if resume_via == "cli":
+                monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", _TOKEN)
+                assert workflow_cli_main([
+                    "resume", wid, "--endpoint", endpoint, "--project", pid,
+                ]) == 0
+                resume_result = json.loads(capsys.readouterr().out)
+                assert resume_result["http_status"] == 200
+                assert resume_result["body"]["resume_mode"] == "PENDING"
+            elif resume_via == "rest":
+                res_btn = client2.post(f"/api/v1/projects/{pid}/workflows/{wid}/resume", headers=headers)
+                assert res_btn.status_code == 200
+                resume_result = res_btn.json()
+                assert resume_result["resume_mode"] == "PENDING"
+            else:
+                if resume_via == "mcp_no_checkpoint":
+                    for checkpoint in ckpt_dir.rglob("*"):
+                        if checkpoint.is_file():
+                            checkpoint.unlink()
+                old_data_dir, old_store_inst = mcp_server._data_dir, mcp_server._store_instance
+                try:
+                    mcp_server._data_dir = data_dir
+                    mcp_server._store_instance = store
+                    resume_result = mcp_server.adaptive_workflow_resume(pid, wid)
+                finally:
+                    mcp_server._data_dir = old_data_dir
+                    mcp_server._store_instance = old_store_inst
+            resumed = _wait_workflow_settled(client2, pid, wid, timeout_s=30.0, headers=headers)
+            after_cids = {
+                r["candidate_id"]
+                for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=headers).json()
+            }
+    finally:
+        if server is not None:
+            server.should_exit = True
+            assert thread is not None and listener is not None
+            thread.join(timeout=10)
+            listener.close()
+            assert not thread.is_alive(), "CLI test Uvicorn server did not stop within 10 seconds"
         if interrupted_before_publish:
             assert resumed["candidate_id"] in after_cids
             assert len(after_cids - before_cids) == 1
@@ -420,7 +473,7 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(
             assert resumed["candidate_id"] == first_res["candidate_id"]
             assert before_cids == after_cids
         assert resumed["resume_mode"] == expected_mode
-        if resume_via != "rest":
+        if resume_via in ("mcp", "mcp_checkpoint", "mcp_no_checkpoint"):
             assert resume_result["resume_mode"] == expected_mode
 
 

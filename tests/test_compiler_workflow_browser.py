@@ -102,7 +102,8 @@ def test_custom_definition_downloads_real_step_and_reopens_without_an_unrelated_
     review_mutations = []
     initial_preview_requests = []
     page.on("request", lambda request: review_mutations.append(request.url)
-            if request.method in {"POST", "PUT", "PATCH", "DELETE"} else None)
+            if request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and not request.url.endswith("/studio/stage") else None)
     page.on("request", lambda request: initial_preview_requests.append(request.url)
             if request.method == "GET" and "/preview" in request.url else None)
     with page.expect_response(

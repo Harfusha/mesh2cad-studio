@@ -10,6 +10,8 @@
 param(
     [string]$UnityEditorPath = '',
     [switch]$SkipBackendSmoke,
+    [switch]$RequireCleanSource,
+    [switch]$PreservePrevious,
     [ValidateRange(1, 1440)][int]$UnityTimeoutMinutes = 120
 )
 Set-StrictMode -Version Latest
@@ -19,7 +21,11 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'pcvr_build_manifest.ps1')
 
 function Get-SourceProvenance {
-    param([Parameter(Mandatory)][string]$RepositoryRoot)
+    param(
+        [Parameter(Mandatory)][string]$RepositoryRoot,
+        [string]$ExpectedCommit = '',
+        [switch]$RequireCleanSource
+    )
     $revision = [string](& git -C $RepositoryRoot rev-parse --verify HEAD 2>$null)
     if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
         throw "Could not identify the PCVR source commit: $RepositoryRoot"
@@ -28,6 +34,13 @@ function Get-SourceProvenance {
     if ($LASTEXITCODE -ne 0) {
         throw "Could not determine whether the PCVR source tree is dirty: $RepositoryRoot"
     }
+    if ($ExpectedCommit -and $revision -ne $ExpectedCommit) {
+        throw "PCVR source commit changed during the build: expected $ExpectedCommit, found $revision."
+    }
+    if ($RequireCleanSource -and $status.Count -gt 0) {
+        $phase = if ($ExpectedCommit) { 'before publication' } else { 'before Unity launch' }
+        throw "PCVR source tree is dirty ${phase}: $RepositoryRoot"
+    }
     [pscustomobject]@{
         source_commit = $revision
         source_dirty = ($status.Count -gt 0)
@@ -35,6 +48,15 @@ function Get-SourceProvenance {
 }
 
 $project = Join-Path $root 'pcvr'
+$sourceProvenance = Get-SourceProvenance -RepositoryRoot $root `
+    -RequireCleanSource:$RequireCleanSource
+if ($RequireCleanSource) {
+    $committedScene = 'pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity'
+    $null = & git -C $root ls-files --error-unmatch -- $committedScene 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Clean-source PCVR build requires the committed scene to be tracked: $committedScene"
+    }
+}
 $settings = Join-Path $project 'ProjectSettings\ProjectVersion.txt'
 if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) {
     throw "Missing Unity project: $settings"
@@ -227,7 +249,11 @@ function Publish-PCVRBuild {
         [Parameter(Mandatory)][string]$DistDir,
         [Parameter(Mandatory)][string]$PreviousDir,
         [Parameter(Mandatory)][string]$PendingManifest,
-        [Parameter(Mandatory)][string]$ManifestFile
+        [Parameter(Mandatory)][string]$ManifestFile,
+        [string]$RepositoryRoot = '',
+        [string]$ExpectedCommit = '',
+        [switch]$RequireCleanSource,
+        [switch]$PreservePrevious
     )
     $distFull = [System.IO.Path]::GetFullPath($DistDir)
     $stageFull = [System.IO.Path]::GetFullPath($StageDir)
@@ -253,6 +279,13 @@ function Publish-PCVRBuild {
     if (-not [System.IO.File]::Exists($PendingManifest) -or [System.IO.File]::Exists($ManifestFile)) {
         throw "PCVR pending/final manifest state is invalid: pending='$PendingManifest', final='$ManifestFile'."
     }
+    if ($RequireCleanSource) {
+        if (-not $RepositoryRoot -or -not $ExpectedCommit) {
+            throw 'Clean PCVR publication requires the expected source repository and commit.'
+        }
+        $null = Get-SourceProvenance -RepositoryRoot $RepositoryRoot `
+            -ExpectedCommit $ExpectedCommit -RequireCleanSource
+    }
 
     $previousMoved = $false
     $stageMoved = $false
@@ -263,6 +296,10 @@ function Publish-PCVRBuild {
         }
         [System.IO.Directory]::Move($stageFull, $distFull)
         $stageMoved = $true
+        if ($RequireCleanSource) {
+            $null = Get-SourceProvenance -RepositoryRoot $RepositoryRoot `
+                -ExpectedCommit $ExpectedCommit -RequireCleanSource
+        }
         [System.IO.File]::Move($PendingManifest, $ManifestFile)
     } catch {
         $publicationError = $_.Exception.Message
@@ -289,7 +326,7 @@ function Publish-PCVRBuild {
         throw "PCVR publication failed: $publicationError. $rollbackDetail Stage: $stageFull. Previous: $previousFull. Pending manifest: $PendingManifest. Final manifest: $ManifestFile"
     }
 
-    if ($previousMoved) {
+    if ($previousMoved -and -not $PreservePrevious) {
         $previousLeaf = [System.IO.Path]::GetFileName($previousFull)
         $expectedPreviousFull = [System.IO.Path]::GetFullPath((Join-Path $distParent ".pcvr-previous-$buildId"))
         if ([System.String]::Equals($previousFull, $expectedPreviousFull, [System.StringComparison]::OrdinalIgnoreCase) -and
@@ -458,13 +495,17 @@ try {
     if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
         throw "The PCVR scene required for the Windows player is missing: $scene"
     }
-    $startSource = Get-SourceProvenance -RepositoryRoot $root
+    $buildMethod = if ($RequireCleanSource) {
+        'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindowsFromSource'
+    } else {
+        'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindows'
+    }
     $previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION
     $previousBuildId = $env:SCAN2CAD_PCVR_BUILD_ID
     try {
         $env:SCAN2CAD_PCVR_VERSION = $packageVersion
         $env:SCAN2CAD_PCVR_BUILD_ID = $buildId
-        $buildLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindows' 'build'
+        $buildLog = Invoke-UnityMethod $buildMethod 'build'
     } finally {
         if ($null -eq $previousPackageVersion) {
             Remove-Item Env:\SCAN2CAD_PCVR_VERSION -ErrorAction SilentlyContinue
@@ -478,6 +519,9 @@ try {
         }
     }
     Assert-UnityLogMarker -LogPath $buildLog -Marker "Scan2CAD PCVR build finished at $exe."
+    if ($RequireCleanSource) {
+        Assert-UnityLogMarker -LogPath $buildLog -Marker 'Scan2CAD PCVR source/scene preflight passed.'
+    }
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw 'Unity builder returned success but no PCVR executable exists.'
     }
@@ -486,10 +530,6 @@ try {
     }
     if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
         throw 'Unity builder returned success but UnityPlayer.dll is missing.'
-    }
-    $sourceProvenance = Get-SourceProvenance -RepositoryRoot $root
-    if ($sourceProvenance.source_commit -ne $startSource.source_commit) {
-        throw 'PCVR source commit changed during the Windows build.'
     }
     $versionParts = @($packageVersion -split '\.')
     while ($versionParts.Count -lt 4) { $versionParts += '0' }
@@ -507,6 +547,10 @@ try {
     $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     $payload = Get-PCVRPayloadSha256 -Directory $stageDir -DeadlineTimer $script:UnityDeadlineTimer `
         -TimeoutMilliseconds ($UnityTimeoutMinutes * 60000)
+    $publishProvenance = Get-SourceProvenance -RepositoryRoot $root `
+        -ExpectedCommit $sourceProvenance.source_commit `
+        -RequireCleanSource:$RequireCleanSource
+    $sourceDirty = $sourceProvenance.source_dirty -or $publishProvenance.source_dirty
     $manifest = [ordered]@{
         schema = 'scan2cad.pcvr.windows-build.v3'
         unity_project_version = $version
@@ -515,7 +559,7 @@ try {
         product_name = $versionInfo.ProductName
         product_version = $versionInfo.ProductVersion
         source_commit = $sourceProvenance.source_commit
-        source_dirty = ($startSource.source_dirty -or $sourceProvenance.source_dirty)
+        source_dirty = $sourceDirty
         payload_file_count = $payload.FileCount
         payload_sha256 = $payload.Sha256
         timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
@@ -533,7 +577,9 @@ try {
     $manifestJson | Set-Content -LiteralPath $distributionManifest -Encoding UTF8
     $manifestJson | Set-Content -LiteralPath $pendingManifest -Encoding UTF8
     Publish-PCVRBuild -StageDir $stageDir -DistDir $distDir -PreviousDir $previousDir `
-        -PendingManifest $pendingManifest -ManifestFile $manifestFile
+        -PendingManifest $pendingManifest -ManifestFile $manifestFile `
+        -RepositoryRoot $root -ExpectedCommit $sourceProvenance.source_commit `
+        -RequireCleanSource:$RequireCleanSource -PreservePrevious:$PreservePrevious
 } catch {
     Write-Warning "PCVR build was not published. Staging path retained (if created): $stageDir"
     if (Test-Path -LiteralPath $pendingManifest -PathType Leaf) {

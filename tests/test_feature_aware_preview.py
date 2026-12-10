@@ -79,9 +79,17 @@ def test_feature_sampling_roi_arrays_match_previous_selection(count, extent, ful
     source = inspect.getsource(module.sample_point_cloud_feature_aware)
     replacements = {
         "roi_indices = np.empty(0, dtype=np.int64)": "roi_indices = set()",
-        "roi_indices = np.flatnonzero(in_roi)": "roi_indices = set(int(i) for i in np.flatnonzero(in_roi))",
-        "if roi_indices.size:": "if roi_indices:",
-        "roi_arr = roi_indices": "roi_arr = np.array(sorted(list(roi_indices)), dtype=np.int64)",
+        "roi_indices = np.flatnonzero(roi_mask)": "roi_indices = set(int(i) for i in np.flatnonzero(roi_mask))",
+        (
+            "if roi_mask is not None and roi_indices.size:\n"
+            "                # The saved ROI indices still define the user-selected region.\n"
+            "                roi_mask[strided] = True\n"
+            "                eval_idx_map = np.flatnonzero(roi_mask).astype(np.int64, copy=False)"
+        ): (
+            "if roi_indices:\n"
+            "                roi_arr = np.array(sorted(roi_indices), dtype=np.int64)\n"
+            "                eval_idx_map = np.unique(np.concatenate([strided, roi_arr])).astype(np.int64)"
+        ),
         "if roi_applied and roi_indices.size:": "if roi_applied and roi_indices:",
         "roi_candidates = roi_indices": "roi_candidates = sorted(list(roi_indices))",
     }
@@ -94,6 +102,42 @@ def test_feature_sampling_roi_arrays_match_previous_selection(count, extent, ful
     points = np.random.default_rng(42).normal(size=(count, 3))
     options = {"max_points": 300, "roi_box": {"min": [-extent] * 3, "max": [extent] * 3}, "full_fidelity_roi": full}
     assert module.sample_point_cloud_feature_aware(points, **options) == baseline(points, **options)
+
+
+def test_large_roi_feature_analysis_uses_ordered_mask_without_sort(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scan2cad_recovery.viewer_preview as module
+
+    points = np.random.default_rng(42).uniform(-1, 1, size=(50_257, 3))
+    roi = {"min": [-0.8, -1.0, -1.0], "max": [0.8, 1.0, 1.0]}
+    expected_roi = np.flatnonzero(np.abs(points[:, 0]) <= 0.8)
+    expected_feature_indices = np.union1d(
+        np.linspace(0, len(points) - 1, 50_000, dtype=np.int64), expected_roi,
+    )
+    original_tree = module.cKDTree
+    analyzed_sizes = []
+
+    def observed_tree(data, *args, **kwargs):
+        analyzed_sizes.append(len(data))
+        if len(data) >= 50_000:
+            np.testing.assert_array_equal(data, points[expected_feature_indices])
+        return original_tree(data, *args, **kwargs)
+
+    class NumPyWithoutSort:
+        def __getattr__(self, name):
+            if name == "unique":
+                raise AssertionError("large ROI feature analysis must not sort its evaluation indices")
+            return getattr(np, name)
+
+    monkeypatch.setattr(module, "cKDTree", observed_tree)
+    monkeypatch.setattr(module, "np", NumPyWithoutSort())
+    cache = {}
+    for budget in (250, 500):
+        actual = module.sample_point_cloud_feature_aware(
+            points, max_points=budget, roi_box=roi, _analysis_cache=cache,
+        )
+        assert actual == module.sample_point_cloud_feature_aware(points, max_points=budget, roi_box=roi)
+        np.testing.assert_array_equal(cache["features"][1], expected_roi)
+    assert analyzed_sizes.count(len(expected_feature_indices)) == 3
 
 
 def test_lod_pyramid_reuses_feature_analysis_without_changing_levels(monkeypatch):

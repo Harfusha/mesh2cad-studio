@@ -42,6 +42,10 @@ export function parseProjectList(value: unknown): ProjectListItem[] {
 }
 
 export function createProjectListController(deps: ProjectListDependencies) {
+  const inFlight = new Map<number, number>();
+  let epoch = 0;
+  let appliedGeneration = deps.refresh.generation;
+
   function renderProjectChoices(list: ProjectListItem[]): void {
     deps.state.projects = list;
     const { list: menu, saved } = deps.selectors();
@@ -60,19 +64,33 @@ export function createProjectListController(deps: ProjectListDependencies) {
 
   async function refreshProjects(): Promise<ProjectListItem[]> {
     const generation = ++deps.refresh.generation;
+    const requestEpoch = epoch;
+    inFlight.set(requestEpoch, (inFlight.get(requestEpoch) ?? 0) + 1);
     deps.refresh.pending = true;
     deps.renderProjectsOverview(deps.state.projects);
     try {
       const list = parseProjectList(await deps.readProjectList());
-      if (generation !== deps.refresh.generation) return deps.state.projects;
-      renderProjectChoices(list);
-      return list;
+      if (requestEpoch === epoch && generation >= appliedGeneration) {
+        appliedGeneration = generation;
+        renderProjectChoices(list);
+        return list;
+      }
+      return deps.state.projects;
     } finally {
-      if (generation === deps.refresh.generation) {
-        deps.refresh.pending = false;
+      const remaining = (inFlight.get(requestEpoch) ?? 1) - 1;
+      if (remaining === 0) inFlight.delete(requestEpoch);
+      else inFlight.set(requestEpoch, remaining);
+      if (requestEpoch === epoch) {
+        deps.refresh.pending = remaining > 0;
         deps.renderProjectsOverview(deps.state.projects);
       }
     }
+  }
+
+  function invalidateProjectRefresh(): void {
+    epoch++;
+    appliedGeneration = ++deps.refresh.generation;
+    deps.refresh.pending = false;
   }
 
   async function refreshProjectLibrary({ created = false }: { created?: boolean } = {}): Promise<void> {
@@ -88,5 +106,5 @@ export function createProjectListController(deps: ProjectListDependencies) {
     }
   }
 
-  return { renderProjectChoices, refreshProjects, refreshProjectLibrary };
+  return { renderProjectChoices, refreshProjects, refreshProjectLibrary, invalidateProjectRefresh };
 }

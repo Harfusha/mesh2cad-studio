@@ -3533,3 +3533,27 @@ The clean source archive at `d51a933e7f2a563e0432fe98f17e7e48fea37066` produced 
 - `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --no-restore`: **243 production guidance, locale, brush, and heatmap assertions passed**, including project-scoped adaptive action routing.
 - `uv run --locked --no-sync pytest -q tests/test_workflow_lifecycle_contract.py::test_project_scoped_adaptive_pause_and_cancel_request_safe_checkpoint tests/test_workflow_lifecycle_contract.py::test_project_scoped_adaptive_cancel_completes_paused_workflow`: **5 passed**, one upstream Starlette/httpx deprecation warning.
 - The desktop runtime check launched the packaged PCVR companion and confirmed cleanup. The installer itself was hash/layout verified, not installed through its UI. No physical Quest camera, marker, or scale acceptance was performed; full repository suites and hosted CI were not run.
+
+## Master WIP local verification — 2026-12-10 — base `e03a5069`
+
+This receipt records the staged source/test snapshot in the `master` worktree before its integration commit. It is not evidence for the base commit alone. Changes under test were 53 tracked paths; no release artifacts were produced. GitHub Actions was intentionally omitted.
+
+- `npm run typecheck`: passed. `npm run test:typescript`: **773/773**, no skips.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_build_process.py tests/test_pcvr_build_manifest_validation.py tests/test_pcvr_static_contracts.py`: **107 passed**.
+- `uv run --locked --no-sync pytest -q --no-testmon tests/test_cross_symmetry_mcp.py tests/test_feature_aware_preview.py`: **29 passed**, one upstream Starlette/httpx deprecation warning.
+- Lifecycle cancel selection: **4 passed, 36 deselected**. Lifecycle map/surface parity: **4 passed**.
+- `tests/test_api_scan_upload_concurrency.py tests/test_api_upload_process_recovery.py tests/test_reconstruction_jobs.py tests/test_upload_staging_capacity.py`: **21 passed, 2 skipped**. Both skips require a private Linux mount/inode namespace unavailable on Windows; no real full-disk test was performed.
+- Adaptive checkpoint/integration, worker lifecycle and orchestration selection: **71 passed**, one upstream warning. SMART solid and STEP validation: **10 passed**.
+- Changed Python source passed Ruff `F821` and `python -B -m py_compile`. `git diff --check` passed except trailing whitespace in the Unity-serialized scene.
+
+Not run on this snapshot: the 500k long-path recovery worker, full Python suite, fresh Chromium reload suite, clean-source Windows Unity player build/manifest verification, headset HUD, or physical scan/CMM measurements. The earlier Chromium results and all earlier PCVR artifact receipts apply only to their recorded revisions. A clean final commit is still required for `-RequireCleanSource` PCVR acceptance. These software checks do not replace Quest 3/Meta Horizon Link or physical metrology.
+
+## Integrace větví a worktrees — stav 2026-12-10
+
+- Vzdálený `master` byl před integrací `e03a5069cce78471f1057ea5f2c56b1cb0bd73cb`; ověřeno `git ls-remote`. Lokální `master` navazoval přímo na tuto revizi. V této chvíli čeká staged změnová sada na commit.
+- GitHub branch listing ukázal pouze `master` a `codex/audit-remediation-2026-12-02`. PR #2–#6 jsou zavřené a sloučené. GitHub CLI nebylo přihlášené; GitHub Actions se nespouštějí.
+- Auditní worktree `C:\\Ostatní\\Scan2Cad` stojí na `77823dd2`, předku `master`; jediná pracovní změna je odstranění archivu `evidence/physical_scans/farman_ipol/source/farman_brassempouy.tar.gz` (3 628 160 B). Manifesty a popisy tento archiv stále uvádějí jako zdroj. Tuto změnu je nutné před přenosem sladit s proveniencí a kontrolami datasetu; nezahazovat ani nepřenášet naslepo.
+- PCVR worktree `codex/pcvr-build-deadline-2026-12-08` je na `f7c602756e165a4df57bd3101819182d2ef6cdb4` a diverguje od `master` 140 commitů. Jeho dirty scéna odpovídá master scéně po normalizaci Unity IDs; smazání `.meta` už obsahuje master kandidát; změna `ProjectSettings.asset` přidává jen serializační mezery. Starou větev neslučovat celou: obsahuje zastaralé a revertující commity. Dirty worktree ponechat do kontroly výsledného diffu.
+- Local checkpoint branch `codex/scan2cad-ocp-isolation-checkpoint-2026-12-08` has no worktree. Reviewed benchmark/evidence/lifecycle changes either exist in current master or are tied to older revisions; selected evidence must retain its original scope. Keep refs/worktrees; do not delete backups during consolidation.
+
+Přesný integrovaný commit, remote SHA, případné cherry-picky a zbylé dirty cesty doplňte po dokončení. Otevřené lokální acceptance gates zůstávají v hlavním plánu výše: serial 500k Windows recovery s dlouhými cestami, čistý PCVR build + manifest, finální Chromium/MCP ověření, fyzický Quest HUD a samostatná kalibrovaná CMM přejímka.

@@ -34,6 +34,7 @@ from .routes.projects import create_project_router
 from .routes.photos import create_photo_router
 from .routes.scans import create_scan_router
 from .upload_staging import recover_scan_uploads
+from .path_policy import _is_symlink_or_junction
 from .routes.system import create_system_router
 from .routes.ai import create_ai_router
 from .routes.events import create_events_router
@@ -1439,7 +1440,9 @@ def create_app(
             if cal["reference_id"] == "CAD_EXPORT_MM":
                 raise Conflict("DERIVED_SOURCE_NOT_PHYSICAL_SCAN")
             scale = float(cal["scale"])
-            verified = store.read_checked(pid, asset["relative_path"], asset["sha256"])
+
+        def read_verified_source() -> bytes:
+            return store.read_checked(pid, asset["relative_path"], asset["sha256"])
 
         job_context = _RECONSTRUCTION_JOB_CONTEXT.get()
         candidate_id = (
@@ -1454,7 +1457,7 @@ def create_app(
             asset_path = Path(tmp) / ("source." + asset["kind"])
             if asset_path.is_symlink():
                 raise Corrupt("RECONSTRUCTION_INPUT_PATH_UNSAFE")
-            asset_path.write_bytes(verified)
+            asset_path.write_bytes(read_verified_source())
             started = time.perf_counter()
             if SMART_RECONSTRUCTION_AVAILABLE:
                 try:
@@ -1464,7 +1467,7 @@ def create_app(
                     with GPUScheduler.lease_vram(required_vram_mb=2048) as task_backend:
                         engine = _new_smart_gpu_engine()
                         stage = Path(tmp) / "out"
-                        if job_context and stage.is_symlink():
+                        if job_context and _is_symlink_or_junction(stage):
                             raise Corrupt("RECONSTRUCTION_OUTPUT_PATH_UNSAFE")
                         engine_options: ReconstructionEngineOptions = {}
                         if job_context:
@@ -1609,7 +1612,7 @@ def create_app(
                     from .general_reconstruction import prepare_open_surface_draft
 
                     draft = prepare_open_surface_draft(
-                        verified, asset["kind"], scale, stage
+                        read_verified_source(), asset["kind"], scale, stage
                     )
                     res = {
                         "status": "OPEN_SURFACE_DRAFT",
@@ -1813,7 +1816,7 @@ def create_app(
                                 draft = None
                             else:
                                 draft = prepare_open_surface_draft(
-                                    verified,
+                                    read_verified_source(),
                                     asset["kind"],
                                     scale,
                                     open_draft_stage,
@@ -2056,7 +2059,7 @@ def create_app(
                 try:
                     stage = Path(tmp) / "open-draft"
                     draft = prepare_open_surface_draft(
-                        verified, asset["kind"], scale, stage
+                        read_verified_source(), asset["kind"], scale, stage
                     )
                     res = {
                         "status": "OPEN_SURFACE_DRAFT",
@@ -3669,7 +3672,7 @@ def create_app(
         project_dir = base / pid
         job_dir = project_dir / wid
         for directory in (base, project_dir, job_dir):
-            if directory.is_symlink():
+            if _is_symlink_or_junction(directory):
                 raise Corrupt("RECONSTRUCTION_JOB_PATH_UNSAFE")
             directory.mkdir(parents=True, exist_ok=True)
         if not job_dir.resolve().is_relative_to(store.root):
@@ -3722,7 +3725,9 @@ def create_app(
             "execution": lineage.get("execution"),
         }
 
-    def start_reconstruction_job(pid: str, wid: str, retry_status: str) -> None:
+    def start_reconstruction_job(
+        pid: str, wid: str, retry_status: str, *, resume_interrupted: bool = False
+    ) -> None:
         nonlocal reconstruction_worker_id
 
         def run() -> None:
@@ -3738,9 +3743,18 @@ def create_app(
                     return
                 payload = json.loads(workflow["payload"])
                 request_body = SmartGpuReconstructRequest(**payload["request"])
+                directory = reconstruction_job_directory(pid, wid)
+                if (
+                    resume_interrupted
+                    and sys.platform == "win32"
+                    and SMART_RECONSTRUCTION_AVAILABLE
+                ):
+                    from .smart_cad_engine import recover_interrupted_smart_solid_staging
+
+                    recover_interrupted_smart_solid_staging(directory / "out")
                 context = {
                     "workflow_id": wid,
-                    "directory": reconstruction_job_directory(pid, wid),
+                    "directory": directory,
                     "candidate_id": payload["candidate_id"],
                     "cpu_fallback_result": payload.get("cpu_fallback_result"),
                     "cpu_fallback_output": payload.get("cpu_fallback_output"),
@@ -3977,7 +3991,7 @@ def create_app(
                 raise Conflict("CALIBRATION_REQUIRED")
             if cal["reference_id"] == "CAD_EXPORT_MM":
                 raise Conflict("DERIVED_SOURCE_NOT_PHYSICAL_SCAN")
-            store.read_checked(pid, asset["relative_path"], asset["sha256"])
+            store.verify_checked(pid, asset["relative_path"], asset["sha256"])
             scale = float(cal["scale"])
         wid = ident("wf")
         candidate_id = ident("cad")
@@ -4270,7 +4284,10 @@ def create_app(
                         c, r["project_id"], "WORKFLOW_RESUMED", {"workflow_id": wid}
                     )
                     return {"id": wid, "status": "RUNNING"}
-            start_reconstruction_job(r["project_id"], wid, r["status"])
+            start_reconstruction_job(
+                r["project_id"], wid, r["status"],
+                resume_interrupted=r["status"] == "INTERRUPTED",
+            )
             return {"id": wid, "status": "RUNNING", "resumed_from_saved_stage": True}
 
 

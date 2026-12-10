@@ -14,6 +14,7 @@ from .store import Corrupt, Store
 
 
 _STAGE_NAME = re.compile(r"(project-[a-f0-9]{24})--(asset-[a-f0-9]{24})\.(ply|obj|stl)")
+_OCTREE_MARKER = "publish-octree"
 _LOG = logging.getLogger(__name__)
 
 
@@ -25,7 +26,7 @@ def _staging_root(store: Store) -> Path:
 
 
 def _octree_paths(raw: Path, stage: Path) -> tuple[Path, Path, Path, Path]:
-    paths = (raw.parent.parent / "octree", stage / "octree", stage / "previous-octree", stage / "publish-octree")
+    paths = (raw.parent.parent / "octree", stage / "octree", stage / "previous-octree", stage / _OCTREE_MARKER)
     if any(_is_symlink_or_junction(path) for path in paths):
         raise Corrupt("UNSAFE_SCAN_UPLOAD_STAGING")
     return paths
@@ -44,6 +45,12 @@ def _recover_stage(store: Store, stage: Path, project_id: str, asset_id: str, ki
         raise Corrupt("UNSAFE_SCAN_UPLOAD_STAGING")
     relative = f"raw/{asset_id}.{kind}"
     raw = store.path(project_id, relative)
+    marker = stage / _OCTREE_MARKER
+    if not raw.exists() and not marker.exists() and not _is_symlink_or_junction(marker):
+        # A failed intake has no publication to reconcile. SQLite may need to
+        # allocate a WAL index before it can read, masking the original ENOSPC.
+        shutil.rmtree(stage)
+        return
     with store.connect() as connection:
         committed = connection.execute(
             "SELECT 1 FROM assets WHERE id=? AND project_id=? AND relative_path=?",

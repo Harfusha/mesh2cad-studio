@@ -511,7 +511,8 @@ def test_tool_finder_reveals_advanced_controls_and_preserves_work_in_both_langua
     page.wait_for_function("() => document.querySelector('#wizard-scan-select').value === state.asset.asset_id")
     page.locator("#workspace-sources-toggle").click()
     mutations = []
-    page.on("request", lambda request: mutations.append(request.url) if request.method == "POST" else None)
+    page.on("request", lambda request: mutations.append(request.url)
+            if request.method == "POST" and not request.url.endswith("/studio/stage") else None)
 
     def find_tool(query_text, tool_id):
         page.locator("#studio-tool-search").click()

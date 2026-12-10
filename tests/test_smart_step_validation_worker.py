@@ -102,7 +102,6 @@ def test_heartbeat_continues_while_step_validation_worker_is_busy(tmp_path, monk
             stdin=kwargs["stdin"],
             stdout=kwargs["stdout"],
             stderr=kwargs["stderr"],
-            cwd=kwargs["cwd"],
         )
 
     def _result_path(command):

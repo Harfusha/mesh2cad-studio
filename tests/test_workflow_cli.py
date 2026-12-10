@@ -922,8 +922,10 @@ def test_mcp_stdio_targeted_workflow_cancel_uses_real_api(tmp_path: Path) -> Non
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("interrupt_before_resume", (False, True))
 def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    interrupt_before_resume: bool,
 ) -> None:
     import asyncio
     import os
@@ -1114,20 +1116,115 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(
                     assert first_state["last_saved_stage"] == "scan_loaded"
                     assert first_state["result"] is None and first_state["error"] is None
 
-                    resumed = await control("resume")
-                    assert resumed["status"] == "RUNNING"
-                    assert resumed["resumed_from_saved_stage"] is True
-                    assert checkpoint_resumed.wait(10), "Engine did not resume from checkpoint"
-                    running = wait_for_status(client, status_url, "RUNNING")
-                    assert running["last_saved_stage"] == "scan_loaded"
-                    assert running["result"] is None and running["error"] is None
+                    if interrupt_before_resume:
+                        assert first_state["current_step"] == "scan_loaded"
+                        assert first_state["result"] is None and first_state["error"] is None
+                        checkpoint_bytes = checkpoint_file.read_bytes()
 
-                    second_pause = await control("pause")
-                    assert second_pause["status"] == "PAUSE_REQUESTED"
-                    final_state = wait_for_status(client, status_url, "PAUSED")
-                    wait_for_worker_exit(workflow_id)
-                    assert final_state["last_saved_stage"] == "scan_loaded"
-                    assert final_state["result"] is None and final_state["error"] is None
+                        with app.state.project_store.transaction() as connection:
+                            connection.execute(
+                                "UPDATE workflows SET status='INTERRUPTED' WHERE id=? AND status='PAUSED'",
+                                (workflow_id,),
+                            )
+                        interrupted_state = client.get(status_url).json()
+                        assert interrupted_state["status"] == "INTERRUPTED"
+                        assert interrupted_state["last_saved_stage"] == "scan_loaded"
+                        assert interrupted_state["current_step"] == "scan_loaded"
+                        if sys.platform == "win32":
+                            abandoned_stage = checkpoint_file.parent.parent / "out" / ".smart-solid-abcdefgh"
+                            abandoned_stage.mkdir(parents=True, exist_ok=True)
+                            (abandoned_stage / "mesh.npz").write_bytes(b"abandoned worker input")
+                        checkpoint_resumed.clear()
+                        rest_resumed = client.post(
+                            f"/api/v1/workflows/{workflow_id}/resume"
+                        )
+                        assert rest_resumed.status_code == 200, rest_resumed.text
+                        assert rest_resumed.json() == {
+                            "id": workflow_id,
+                            "status": "RUNNING",
+                            "resumed_from_saved_stage": True,
+                        }
+                        assert checkpoint_resumed.wait(10), "REST did not resume the checkpoint"
+                        if sys.platform == "win32":
+                            assert not abandoned_stage.exists()
+                        assert checkpoints_seen[-1] == "scan_loaded"
+                        running = wait_for_status(client, status_url, "RUNNING")
+                        assert running["last_saved_stage"] == "scan_loaded"
+                        assert running["result"] is None and running["error"] is None
+
+                        rest_pause = await control("pause")
+                        assert rest_pause["status"] == "PAUSE_REQUESTED"
+                        rest_paused_state = wait_for_status(client, status_url, "PAUSED")
+                        wait_for_worker_exit(workflow_id)
+                        assert rest_paused_state["last_saved_stage"] == "scan_loaded"
+                        assert rest_paused_state["result"] is None and rest_paused_state["error"] is None
+
+                        with app.state.project_store.transaction() as connection:
+                            connection.execute(
+                                "UPDATE workflows SET status='INTERRUPTED' WHERE id=? AND status='PAUSED'",
+                                (workflow_id,),
+                            )
+                        checkpoint_resumed.clear()
+                        mcp_resumed = await control("resume")
+                        assert mcp_resumed["status"] == "RUNNING"
+                        assert mcp_resumed["resumed_from_saved_stage"] is True
+                        assert checkpoint_resumed.wait(10), "MCP did not resume the checkpoint"
+                        assert checkpoints_seen[-1] == "scan_loaded"
+                        mcp_running = wait_for_status(client, status_url, "RUNNING")
+                        assert mcp_running["last_saved_stage"] == "scan_loaded"
+                        assert mcp_running["result"] is None and mcp_running["error"] is None
+
+                        mcp_pause = await control("pause")
+                        assert mcp_pause["status"] == "PAUSE_REQUESTED"
+                        mcp_paused_state = wait_for_status(client, status_url, "PAUSED")
+                        wait_for_worker_exit(workflow_id)
+                        assert mcp_paused_state["last_saved_stage"] == "scan_loaded"
+                        assert mcp_paused_state["result"] is None and mcp_paused_state["error"] is None
+
+                        with app.state.project_store.transaction() as connection:
+                            connection.execute(
+                                "UPDATE workflows SET status='INTERRUPTED' WHERE id=? AND status='PAUSED'",
+                                (workflow_id,),
+                            )
+                        monkeypatch.setenv("SCAN2CAD_SESSION_TOKEN", token)
+                        checkpoint_resumed.clear()
+                        assert workflow_cli.main(
+                            ["resume", workflow_id, "--endpoint", endpoint]
+                        ) == 0
+                        cli_response = json.loads(capsys.readouterr().out)
+                        assert cli_response["http_status"] == 200
+                        assert cli_response["body"] == {
+                            "id": workflow_id,
+                            "status": "RUNNING",
+                            "resumed_from_saved_stage": True,
+                        }
+                        assert checkpoint_resumed.wait(10), "CLI did not resume the checkpoint"
+                        assert checkpoints_seen[-1] == "scan_loaded"
+                        cli_running = wait_for_status(client, status_url, "RUNNING")
+                        assert cli_running["last_saved_stage"] == "scan_loaded"
+                        assert cli_running["current_step"] == "point_cloud_analyzed"
+
+                        final_pause = await control("pause")
+                        assert final_pause["status"] == "PAUSE_REQUESTED"
+                        final_state = wait_for_status(client, status_url, "PAUSED")
+                        wait_for_worker_exit(workflow_id)
+                        assert final_state["last_saved_stage"] == "scan_loaded"
+                        assert checkpoint_file.read_bytes() == checkpoint_bytes
+                    else:
+                        resumed = await control("resume")
+                        assert resumed["status"] == "RUNNING"
+                        assert resumed["resumed_from_saved_stage"] is True
+                        assert checkpoint_resumed.wait(10), "Engine did not resume from checkpoint"
+                        running = wait_for_status(client, status_url, "RUNNING")
+                        assert running["last_saved_stage"] == "scan_loaded"
+                        assert running["result"] is None and running["error"] is None
+
+                        second_pause = await control("pause")
+                        assert second_pause["status"] == "PAUSE_REQUESTED"
+                        final_state = wait_for_status(client, status_url, "PAUSED")
+                        wait_for_worker_exit(workflow_id)
+                        assert final_state["last_saved_stage"] == "scan_loaded"
+                        assert final_state["result"] is None and final_state["error"] is None
         finally:
             if child_handle:
                 try:
@@ -1201,8 +1298,10 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(
             state = client.get(status_url).json()
             assert state["status"] == "PAUSED"
             assert state["result"] is None and state["error"] is None
-            assert checkpoints_seen == [None, "scan_loaded"]
-            assert engine_stops == [None, "scan_loaded"]
+            resume_count = 3 if interrupt_before_resume else 1
+            expected_stages: list[str | None] = [None, *(["scan_loaded"] * resume_count)]
+            assert checkpoints_seen == expected_stages
+            assert engine_stops == expected_stages
             with app.state.project_store.connect() as connection:
                 events = []
                 for row in connection.execute(
@@ -1219,8 +1318,8 @@ def test_mcp_stdio_smart_pause_resume_reuses_checkpoint(
                 artifact_count = connection.execute(
                     "SELECT COUNT(*) FROM artifacts WHERE candidate_id=?", (candidate_id,)
                 ).fetchone()[0]
-            assert events.count("RECONSTRUCTION_PAUSED") == 2
-            assert "RECONSTRUCTION_RESUME_REQUESTED" in events
+            assert events.count("RECONSTRUCTION_PAUSED") == resume_count + 1
+            assert events.count("RECONSTRUCTION_RESUME_REQUESTED") == resume_count
             assert "RECONSTRUCTION_COMPLETED" not in events
             assert artifact_count == 0
     finally:

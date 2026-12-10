@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
+from time import monotonic, sleep
+from types import SimpleNamespace
 from typing import Any, IO, Iterator, NoReturn
 
 import anyio
@@ -86,9 +88,13 @@ def test_concurrent_large_uploads_publish_once_at_the_same_revision(
     payload = build_payload(point_count)
     content_type = {"Content-Type": "application/octet-stream"}
     loaded: list[Path] = []
+    intake_started = Event()
+    release_intake = Event()
 
     def observe_load(path: Path, kind: str) -> ndarray[Any, Any]:
         loaded.append(path)
+        intake_started.set()
+        assert release_intake.wait(timeout=30), "Timed out waiting to release scan intake"
         return load_scan(path, kind)
 
     monkeypatch.setattr(scans, "load_scan", observe_load)
@@ -99,6 +105,24 @@ def test_concurrent_large_uploads_publish_once_at_the_same_revision(
                         headers=content_type, content=payload)
             for name in ("first", "second")
         ]
+        try:
+            assert intake_started.wait(timeout=10), "Upload did not enter scan intake"
+            staging_root = workspace / ".scan2cad-upload-staging"
+            deadline = monotonic() + 15
+            while monotonic() < deadline:
+                staged_sizes = []
+                for stage in staging_root.iterdir():
+                    try:
+                        staged_sizes.append((stage / "input.ply").stat().st_size)
+                    except FileNotFoundError:
+                        continue
+                if staged_sizes.count(len(payload)) == 2:
+                    break
+                sleep(0.02)
+            else:
+                pytest.fail("Both uploads did not finish staging before intake was released")
+        finally:
+            release_intake.set()
         results = [attempt.result(timeout=30) for attempt in attempts]
 
     assert sorted(result.status_code for result in results) == [201, 409]
@@ -234,8 +258,9 @@ def test_disk_full_during_upload_publication_preserves_previous_scan(
     assert uploaded["sha256"] == hashlib.sha256(payload).hexdigest()
 
 
+@pytest.mark.parametrize("failure_stage", ("open", "partial-write"))
 def test_disk_full_while_staging_upload_cleans_up_and_allows_retry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure_stage: str
 ) -> None:
     web_root = tmp_path / "web"
     (web_root / "dist").mkdir(parents=True)
@@ -246,18 +271,43 @@ def test_disk_full_while_staging_upload_cleans_up_and_allows_retry(
     token = "scan-upload-disk-full-test-" + "x" * 32
     headers = {"Authorization": f"Bearer {token}"}
     with TestClient(create_app(workspace, token), base_url="http://127.0.0.1", headers=headers) as client:
-        _assert_disk_full_upload_can_retry(client, workspace, monkeypatch)
+        _assert_disk_full_upload_can_retry(client, workspace, monkeypatch, failure_stage)
 
 
 def _assert_disk_full_upload_can_retry(
-    client: TestClient, workspace: Path, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, workspace: Path, monkeypatch: pytest.MonkeyPatch, failure_stage: str
 ) -> None:
     project = client.post("/api/v1/projects", json={"name": "Disk full during upload staging"})
     project.raise_for_status()
     project_id = project.json()["id"]
     route = f"/api/v1/projects/{project_id}"
-    payload = PLY.read_bytes()
+    original_payload = PLY.read_bytes()
+    payload = build_payload(1_000)
+    upload_headers = {"Content-Type": "application/octet-stream"}
+    original = client.post(
+        f"{route}/upload?expected_revision=0&filename=before.ply",
+        headers=upload_headers,
+        content=original_payload,
+    )
+    original.raise_for_status()
+    original_asset = original.json()["asset_id"]
+    original_raw = workspace / "project_files" / project_id / "raw" / f"{original_asset}.ply"
     original_open = Path.open
+    partial_files: list[Path] = []
+
+    @contextmanager
+    def open_with_partial_write(path: Path, mode: str, *args: Any, **kwargs: Any) -> Iterator[Any]:
+        with original_open(path, mode, *args, **kwargs) as output:
+            def partial_write(chunk: bytes) -> int:
+                assert len(chunk) > 1
+                accepted = len(chunk) // 2
+                assert output.write(chunk[:accepted]) == accepted
+                output.flush()
+                assert path.stat().st_size == accepted
+                partial_files.append(path)
+                raise OSError(errno.ENOSPC, "injected capacity failure after a partial write")
+
+            yield SimpleNamespace(write=partial_write)
 
     def full_disk(
         path: Path,
@@ -266,39 +316,44 @@ def _assert_disk_full_upload_can_retry(
         encoding: str | None = None,
         errors: str | None = None,
         newline: str | None = None,
-    ) -> IO[Any]:
+    ) -> Any:
         if (
             path.name == "input.ply"
             and "w" in mode
             and path.parent.parent.name == ".scan2cad-upload-staging"
         ):
+            if failure_stage == "partial-write":
+                return open_with_partial_write(path, mode, buffering, encoding, errors, newline)
             raise OSError(errno.ENOSPC, "injected disk capacity failure")
         return original_open(path, mode, buffering, encoding, errors, newline)
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "open", full_disk)
         refused = client.post(
-            f"{route}/upload?expected_revision=0&filename=source.ply",
-            headers={"Content-Type": "application/octet-stream"},
+            f"{route}/upload?expected_revision=1&filename=source.ply",
+            headers=upload_headers,
             content=payload,
         )
 
     assert refused.status_code == 507
     assert refused.json()["detail"]["code"] == "INSUFFICIENT_STORAGE"
-    assert client.get(route).json()["revision"] == 0
+    assert len(partial_files) == int(failure_stage == "partial-write")
+    assert all(not path.exists() for path in partial_files)
+    assert client.get(route).json()["revision"] == 1
     staging = workspace / ".scan2cad-upload-staging"
     assert not list(staging.iterdir())
-    assert client.get(f"{route}/assets").json() == []
+    assert [asset["asset_id"] for asset in client.get(f"{route}/assets").json()] == [original_asset]
+    assert original_raw.read_bytes() == original_payload
 
     retry = client.post(
-        f"{route}/upload?expected_revision=0&filename=source.ply",
-        headers={"Content-Type": "application/octet-stream"},
+        f"{route}/upload?expected_revision=1&filename=source.ply",
+        headers=upload_headers,
         content=payload,
     )
     assert retry.status_code == 201, retry.text
-    assert retry.json()["revision"] == 1
+    assert retry.json()["revision"] == 2
     assert retry.json()["sha256"] == hashlib.sha256(payload).hexdigest()
-    assert len(client.get(f"{route}/assets").json()) == 1
+    assert len(client.get(f"{route}/assets").json()) == 2
 
 
 @pytest.mark.parametrize("committed", [False, True])

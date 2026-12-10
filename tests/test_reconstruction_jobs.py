@@ -86,7 +86,7 @@ def test_smart_face_budget_refusal_preserves_source_without_candidate(
 def test_reconstruction_jobs_queue_projects_in_order(
     fixture_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client, _ = fixture_client
+    client, workspace = fixture_client
     jobs: dict[str, str] = {}
     releases: dict[str, threading.Event] = {}
     entered: Queue[str] = Queue()
@@ -145,7 +145,27 @@ def test_reconstruction_jobs_queue_projects_in_order(
                 assert unconfirmed.status_code == 409, unconfirmed.text
                 assert unconfirmed.json()["error"]["code"] == "CAD_CONFIRMATION_REQUIRED"
             url = job_url(pid) + "?queue_if_busy=true"
-            admitted = client.post(url, json=request)
+            if index == 1:
+                def forbid_full_scan_read(*_args: Any, **_kwargs: Any) -> None:
+                    pytest.fail("Queue admission must verify the scan without loading it into memory")
+
+                store = Store(workspace)
+                with store.connect() as connection:
+                    asset = store.row(connection, "assets", aid, pid)
+                source_path = store.path(pid, asset["relative_path"])
+                with monkeypatch.context() as patch:
+                    patch.setattr(Store, "read_checked", forbid_full_scan_read)
+                    original = source_path.read_bytes()
+                    source_path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                    try:
+                        refused = client.post(url, json=request)
+                        assert refused.status_code == 409, refused.text
+                        assert refused.json()["error"]["code"] == "REFERENCED_FILE_HASH_MISMATCH"
+                    finally:
+                        source_path.write_bytes(original)
+                    admitted = client.post(url, json=request)
+            else:
+                admitted = client.post(url, json=request)
             assert admitted.status_code == 202, admitted.text
             job = admitted.json()
             assert job["status"] == ("RUNNING" if index == 0 else "QUEUED")

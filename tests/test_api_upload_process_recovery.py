@@ -125,6 +125,13 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path: Path)
                 break
             time.sleep(0.02)
         assert staged, "server never durably staged partial request body"
+        assert len(staged) == 1
+        staged_body = staged[0].read_bytes()
+        assert 0 < len(staged_body) <= len(partial)
+        assert staged_body == partial[: len(staged_body)]
+        health_status, health_body = _api(port, "/health")
+        assert health_status == 200 and json.loads(health_body) == {"status": "ok"}
+        assert first.poll() is None, "API process exited before the forced interruption"
     finally:
         _stop_server(first)
         if request is not None:
@@ -139,6 +146,7 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path: Path)
         _, assets_data = _api(port, f"/api/v1/projects/{project_id}/assets")
         assert project["revision"] == 0
         assert json.loads(assets_data) == []
+        assert not list((workspace / "project_files" / project_id / "raw").glob("*"))
         assert _staged_inputs(workspace) == []
 
         status, upload_data = _api(
@@ -157,5 +165,13 @@ def test_upload_process_loss_reclaims_staging_without_publishing(tmp_path: Path)
         assets = json.loads(assets_data)
         assert len(assets) == 1
         assert assets[0]["sha256"] == source_digest
+
+        preview_status, preview_data = _api(
+            port, f"/api/v1/projects/{project_id}/assets/{result['asset_id']}/preview?max_points=3500"
+        )
+        preview = json.loads(preview_data)
+        assert preview_status == 200 and preview["status"] == "PREVIEW_ONLY"
+        assert preview["source_sha256"] == source_digest
+        assert 0 < len(preview["display_points"]) == preview["display_point_count"] <= 3500
     finally:
         _stop_server(restarted)

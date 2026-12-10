@@ -261,3 +261,90 @@ Vazby těchto změn na požadavky a testy uvádí [doplňující trasovací mati
 ## Ověření původní konsolidace
 
 Původní konsolidace byla dokumentační. Pozdější testy, buildy a benchmarky uvádějí vlastní zdrojové revize a rozsah v příslušných oddílech výše.
+
+## Nedokončená práce aktivního cíle — snapshot 2026-12-10
+
+Tento oddíl zachycuje otevřený cíl: sjednotit desktopové a VR workflow tam, kde to dává produktový smysl; udržet veškerý autorský JavaScript v přísném TypeScriptu; rozšiřovat statické kontroly a regresní testy; optimalizovat pouze měřené úzké profily; přenášet výpočty do Rustu jen při prokázané paritě a přínosu. Nejde o potvrzení dokončení ani o release schválení. Podrobný backlog auditů a geometrické přejímky zůstává v [hlavním plánu](PLAN.md) a původní důkazy v [evidenci release](RELEASE_EVIDENCE.md).
+
+### Stav zdroje a důkazů
+
+- Snapshot: větev `master`, `HEAD = origin/master = e03a5069cce78471f1057ea5f2c56b1cb0bd73cb`. Pracovní strom má 52 neuložených cest; níže je jejich přesný seznam v okamžiku zápisu. Nezařazovat je naslepo do společného commitu ani neuklízet bez předání vlastníka.
+- Inventář verzovaných zdrojů na tomto HEAD: **0** souborů `.js`, `.jsx`, `.mjs`, `.cjs`; **347** souborů `.ts`/`.mts`. Testy hlídají, aby se autorské JS nevrátilo. Browser/WebView JavaScript vytvořený kompilátorem v ignorovaném `web/dist` je nutný výstup, ne zdroj k ruční úpravě.
+- `npm run typecheck` a `npm run test:typescript` prošly na dřívějším špinavém snapshotu tohoto HEAD; sada měla **773/773** testů. Od té doby přibyly další změny v pracovním stromu, proto tato sada ještě není důkazem pro aktuální 52cestný snapshot ani finální integrovaný commit. Na stejném HEAD prošly `dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release --no-restore` (**243 assertions**) a dva cílené Python kontrakty pro adaptive katalog a PCVR předání příznaku.
+- Již existující zdroje správně předávají příznak adaptivního workflow do project-scoped C# tras. To samo neověřuje běžící Unity player, Quest, kameru ani fyzické měření.
+- Nejnovější hlášení z aktivního PCVR ověřování: širší výběr měl **106 průchodů a 1 selhání** statického kontraktu; assertion očekává doslovné `backend = uri.GetLeftPart(...)`, které ve zdroji není. Ještě není rozhodnuto, zda je chybný test nebo URL handoff. Příčina, oprava a opakování cíleného testu zůstávají otevřené.
+- PCVR/Tauri balíček byl úspěšně sestaven a ověřen pro zdroj `d51a933e`; tento výsledek není finální akceptací současného `e03a5069` ani jeho špinavého stromu. Zaznamenaný běh neověřil fyzický Quest, instalaci instalátoru přes UI ani celý fyzický tok. GitHub Actions kvóta je vyčerpaná; pro tento soukromý repozitář používat lokální kontroly a neuvádět hosted CI jako zelené.
+
+### Otevřené práce
+
+1. **Převzít a integrovat WIP bezpečně.** Zkontrolovat všechny níže uvedené cesty, vyřešit vlastníka a kolize, dokončit otevřený PCVR static-contract fail a uložit jen reviewnuté změny. Potom opakovat relevantní kontroly na jednom přesném finálním SHA. Neprovádět čistění, reset ani hromadný commit.
+2. **Desktop a VR jako jeden použitelný tok.** Na finálním PCVR playeru ověřit čistý build s `scripts/build_pcvr_windows.ps1 -RequireCleanSource`, zdrojový SHA a hashe playeru/manifestu, handoff desktop → HUD a skutečný HUD → API. Ověřit zavření sidecaru, restart a perzistenci projektu v čisté instalované/VM aplikaci. Dosavadní balíček `d51a933e` a syntetické stage testy jsou pouze dílčí důkazy; nativní Tauri a Unity klient zůstávají dva runtime.
+3. **Quest a fyzické vstupy.** Přímo ověřit Meta Quest Link, ovladače/ruce, marker, kameru a její kalibraci. Meta XR Simulator nedoložil controller input a hlásil pád syntetického environment helperu. Vyřešit simulátorovou závadu nebo ji přiznat jako externí blocker; nevydávat ji za fyzickou přejímku.
+4. **Final-revision browser/MCP.** Na finálním integrovaném SHA zopakovat Chromium reload uloženého multiscan projektu a souběžný upload; spustit skutečný MCP stdio cross-symmetry případ. Historické průchody platí jen pro své uvedené SHA.
+5. **Velké lifecycle testy.** Na finálním SHA sériově ověřit Windows scénáře 500k bodů: dvě SMART úlohy v různých projektech, vlastněné zrušení workeru a tvrdý restart; projít REST, CLI i MCP stdio, kontrolovat hashe, cleanup a stav po obnovení. Zvlášť provést nativní kapacitní/ENOSPC přejímku na určeném disposable NTFS svazku. Simulované ENOSPC, synthetic 500k upload a dosavadní nepřipuštěný zátěžový test nejsou tato akceptace.
+6. **Statická přísnost.** Dokončit strict Mypy pro zbývající Python skripty/kontrakty, Ruff/lint/format sjednotit bez nezacíleného churnu a přidat Unity nullable/analyzer pokrytí bez změny serializovaných kontraktů. Poslední evidovaný whole-package inventář je starý: strict selection kontrolovala 275 souborů, zatímco širší běh na working-tree základu `cc04b9f` našel 1 038 diagnostik v 95 z 199 souborů. Obnovit přesný inventář až nad aktuálním čistým kandidátem; `docs/PLAN.md` obsahuje i starší unchecked evidence řádky, které je třeba odlišit od skutečných TODO.
+7. **Měření a Rust.** Reprezentativně a opakovaně porovnat CPU/Rust/CUDA s přesnou výstupní paritou. Stávající syntetické profily neprokazují celopipeline zrychlení na reálném skenu. Další Rust kernel jen při měřeném bottlenecku a užitečném speedupu. Rust ICP zůstává vypnuté do doložení deterministické parity při shodách a prokazatelného přínosu.
+8. **Geometrie, fotogrammetrie a reprezentativní data.** Dokončit rozšířené multi-scan arbitráže na různých periodických/asymetrických geometriích; reálnou Ferret sadu dodat/změřit. Rozšířit 15-geometriovou celou rekonstrukci, noisy/tessellation/tenkostěnné a speciální CAD případy, jednotkové tolerance, kalibrovanou nejistotu a nezávislý B-Rep/ROI/depth oracle. Ověřit kalibrované foto intrinsics, 2D↔3D vazby, rollback/reload, okluzi/clipping na velkých modelech. Zachovat RAW a lineage.
+9. **Produktová a API přejímka.** V reálném browseru a nativním Studiu dokončit Basic i odborné obrazovky, first-use, přední/zadní povrch tenké geometrie, WebGL restore, DPI/zoom/resize a revizně vázanou 3D zpětnou vazbu. Na stejném projektu/revizích prověřit celý multi-scan/foto/oprava/rollback/STEP tok mezi REST, MCP a CLI, včetně řízení adaptivních workflow.
+10. **Distribuce a bezpečnostní release gates.** Vlastník musí rozhodnout o licenci/zveřejnění. Před vydáním ověřit skutečný obsah installeru, sidecaru, Unity/PCVR balíčku, transitivní nativní DLL, modely a data proti LICENSE, notices, SBOM a dataset registry; nic nepublikovat před rozhodnutím. Na čistém Windows 11 VM ověřit build/install/upgrade/restart/uninstall bez vývojářských nástrojů. Uzavřít G0–G6 podle odpovídajících důkazů.
+11. **Nezávislá fyzická přesnost.** Získat autentické Ferret podklady a 15 měřených dílů s kalibrací, CMM, tolerancemi, původem, nejistotou a ověřitelným podpisem. Aktuální evidence uvádí 0/15; software testy fyzickou přesnost nepotvrzují.
+12. **Původní offline V1 požadavky.** Proti současné architektuře potvrdit celý tok hypotéz → optimalizace → selektivní invalidace → Design Around → restart/obnova historie. Rozdíly proti historickému návrhu Tauri 2/React/TypeScript explicitně rozhodnout; současný desktop používá Tauri 1 a browser UI.
+
+Podrobné identifikátory S2C a další neuzavřené auditní body zůstávají v [hlavním plánu](PLAN.md), zejména distribuce/licence, čistý Windows, data pod zátěží, geometrii, fotogrammetrii, UI, MCP/REST/CLI, GPU/model identity a původní V1 přejímku. Tato souhrnná stránka je index nedokončené práce, nikoli náhrada jejich acceptance criteria.
+
+### Neuložené cesty při pořízení snapshotu
+
+```text
+.github/workflows/ci.yml
+docs/ARCHITECTURE.md
+docs/DEVELOPMENT.md
+docs/LICENSE_INVENTORY.md
+docs/PLAN.md
+docs/README.md
+docs/WORKFLOW_LIFECYCLE_MAP.md
+pcvr/Assets/Scan2CAD/Editor/QuestPcvrBuild.cs
+pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity
+pcvr/README.md
+scan2cad_recovery/api.py
+scan2cad_recovery/artifact_registry.py
+scan2cad_recovery/importers.py
+scan2cad_recovery/smart_cad_engine.py
+scan2cad_recovery/smart_solid_worker.py
+scan2cad_recovery/store.py
+scan2cad_recovery/upload_staging.py
+scan2cad_recovery/viewer_preview.py
+scripts/build_pcvr_windows.ps1
+scripts/profile_preview_pointcloud.py
+tests/conftest.py
+tests/test_adaptive_checkpoint_resume.py
+tests/test_adaptive_workflow_integration.py
+tests/test_api_scan_upload_concurrency.py
+tests/test_api_upload_process_recovery.py
+tests/test_browser_gui.py
+tests/test_ci_contract.py
+tests/test_compiler_workflow_browser.py
+tests/test_cross_symmetry_mcp.py
+tests/test_feature_aware_preview.py
+tests/test_guided_studio_browser.py
+tests/test_large_reconstruction_cancel.py
+tests/test_pcvr_build_process.py
+tests/test_pcvr_static_contracts.py
+tests/test_project_library_browser.py
+tests/test_project_library_ui.mts
+tests/test_reconstruction_jobs.py
+tests/test_reference_comparison_browser.py
+tests/test_rotational_profile_browser.py
+tests/test_smart_solid_worker.py
+tests/test_smart_step_validation_worker.py
+tests/test_viewer_heatmap_browser.py
+tests/test_worker_lifecycle.py
+tests/test_workflow_cli.py
+tests/test_workflow_lifecycle_contract.py
+tests/test_workflow_orchestrator.py
+web/app.ts
+web/app/project-list-controller.mts
+tests/test_preview_pointcloud_profile.py [untracked]
+tests/test_upload_staging_capacity.py [untracked]
+tests/test_workflow_lifecycle_map_references.py [untracked]
+tests/test_workflow_surface_parity.py [untracked]
+```

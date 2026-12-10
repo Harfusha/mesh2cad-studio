@@ -260,6 +260,47 @@ Parent peak RSS includes interpreter and application startup and excludes the
 preview subprocess. Camera, reconstruction, hardware and physical acceptance
 have separate measurements.
 
+For the Windows SMART server-loss test, run the 500k variants serially. Each
+variant uses the same scan and changes only the resume interface. The owned
+server tree has a 6 GiB Job Object commit limit by default. Allow 9 GiB of free
+host RAM for that run. The test checks SMART and CAD capability through its
+loopback server. To run the same input under a 5 GiB commit limit, use a fresh
+PowerShell with at least 7.5 GiB free:
+
+```powershell
+$env:SCAN2CAD_SMART_TEST_JOB_MAX_MB = '5120'
+uv run --locked --no-sync pytest -q -rs --no-testmon -o junit_family=legacy --junitxml=reports/smart-restart-junit.xml tests/test_large_reconstruction_cancel.py::test_server_restart_interrupts_real_smart_worker_and_preserves_checkpoint_for_synthetic_500k_torus
+```
+
+Add `[rest]`, `[lifecycle_cli]` or `[mcp_stdio]` to the quoted test node ID to
+run one interface.
+
+The report records the configured commit limit and the peak Job Object commit
+for each server tree. To verify the Windows long-path fix end to end, supply an
+unused deeply nested `--basetemp` and check that both
+`initial_staging_stl_path_chars` and `resumed_staging_stl_path_chars` in the
+passing JUnit case exceed 260. These properties come from each live worker's
+actual staging directory. Use `4096` with at least 7 GiB free to reproduce the lower
+limit check. A 4 GiB run reached the saved checkpoint and failed during resumed
+solid export. Record failures and repeat at a higher limit when resources allow.
+
+Run the filesystem-full storage regression from the repository root in a Linux
+shell with pytest and private user/mount namespaces enabled. The command creates
+one empty 1 MiB tmpfs within the child namespace and removes the mount after the
+test. The test exercises the production store and upload staging without the
+HTTP application or the Windows release environment.
+
+```bash
+unshare --user --map-root-user --mount --propagation private sh -c '
+  set -eu
+  target=$(mktemp -d /tmp/scan2cad-enospc.XXXXXX)
+  trap "umount \"$target\" 2>/dev/null || true; rmdir \"$target\"" EXIT
+  mount -t tmpfs -o size=1m,nosuid,nodev,noexec tmpfs "$target"
+  SCAN2CAD_ENOSPC_TMPFS="$target" PYTHONDONTWRITEBYTECODE=1 \
+    python3 -m pytest --noconftest -p no:cacheprovider -q -rs tests/test_upload_staging_capacity.py
+'
+```
+
 ## Documentation and generated metadata
 
 Update the relevant current guide with the code. The documentation contract test

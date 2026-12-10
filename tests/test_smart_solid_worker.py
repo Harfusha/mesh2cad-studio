@@ -18,14 +18,26 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
-def test_solid_worker_exports_same_closed_mesh_geometry(tmp_path):
+@pytest.mark.parametrize(
+    "minimum_directory_length",
+    [
+        pytest.param(0, id="ordinary-path"),
+        pytest.param(245, id="long-staging-path"),
+        pytest.param(290, id="long-workspace-path"),
+    ],
+)
+def test_solid_worker_exports_same_closed_mesh_geometry(tmp_path, minimum_directory_length):
     import cadquery as cq
     import trimesh
 
     source = trimesh.creation.box(extents=(2.0, 4.0, 6.0))
     topology = smart_cad_engine.mesh_surface_topology(source.vertices, source.faces)
-    step_path = tmp_path / "model.step"
-    stl_path = tmp_path / "model.stl"
+    output_dir = tmp_path
+    if len(str(output_dir)) < minimum_directory_length:
+        padding = max(1, minimum_directory_length - len(str(output_dir)) - 1)
+        output_dir /= "x" * padding
+    step_path = output_dir / "model.step"
+    stl_path = output_dir / "model.stl"
 
     result = _run_smart_solid_worker(
         source.vertices, source.faces, topology, step_path, stl_path
@@ -36,6 +48,7 @@ def test_solid_worker_exports_same_closed_mesh_geometry(tmp_path):
     assert result["solid_status"] == "SOLID_WATERTIGHT"
     assert result["solid_count"] == 1
     assert result["volume_mm3"] == pytest.approx(48.0, abs=1e-4)
+    assert smart_cad_engine._run_isolated_step_validation(step_path)
     assert step_shape.isValid()
     assert len(step_shape.Solids()) == 1
     assert step_shape.Volume() == pytest.approx(48.0, abs=1e-4)
@@ -88,7 +101,6 @@ def test_heartbeat_continues_while_worker_process_is_busy(tmp_path, monkeypatch)
             stdin=kwargs["stdin"],
             stdout=kwargs["stdout"],
             stderr=kwargs["stderr"],
-            cwd=kwargs["cwd"],
         )
 
     monkeypatch.setattr(smart_cad_engine.subprocess, "Popen", run_busy_fake_worker)
@@ -118,3 +130,66 @@ def test_heartbeat_continues_while_worker_process_is_busy(tmp_path, monkeypatch)
     assert result["solid_status"] == "OPEN_SURFACE"
     assert beats >= 20
     assert heartbeat_thread.is_alive() is False
+
+
+def test_interrupted_staging_recovery_removes_only_owned_temporary_outputs(tmp_path):
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    complete_staging = output_dir / ".smart-solid-a1b2c3d4"
+    complete_staging.mkdir()
+    (complete_staging / "mesh.npz").write_bytes(b"staged mesh")
+    (complete_staging / "request.json").write_text("{}", encoding="utf-8")
+    for name in ("result.json", "error.json", "model.step", "model.stl"):
+        (complete_staging / name).write_bytes(b"staged output")
+
+    partial_staging = output_dir / ".smart-solid-e5f6a7b8"
+    partial_staging.mkdir()
+    (partial_staging / "request.json").write_text("{}", encoding="utf-8")
+
+    protected_staging = output_dir / ".smart-solid-abcde123"
+    protected_staging.mkdir()
+    (protected_staging / "mesh.npz").write_bytes(b"staged mesh")
+    (protected_staging / "operator-data.bin").write_bytes(b"keep")
+
+    for name in (
+        "mesh.npz",
+        "request.json",
+        "result.json",
+        "error.json",
+        "model.step",
+        "model.stl",
+    ):
+        (output_dir / name).write_bytes(b"interrupted temporary output")
+
+    for name in ("candidate", "rollback"):
+        protected = output_dir / name
+        protected.mkdir()
+        (protected / "state.json").write_text("keep", encoding="utf-8")
+
+    unknown_dir = output_dir / "review-notes"
+    unknown_dir.mkdir()
+    (unknown_dir / "keep.txt").write_text("keep", encoding="utf-8")
+    (output_dir / "unrecognized.tmp").write_text("keep", encoding="utf-8")
+
+    smart_cad_engine.recover_interrupted_smart_solid_staging(output_dir)
+
+    assert not complete_staging.exists()
+    assert not partial_staging.exists()
+    assert (protected_staging / "mesh.npz").exists()
+    assert (protected_staging / "operator-data.bin").read_bytes() == b"keep"
+    assert all(
+        (output_dir / name).read_bytes() == b"interrupted temporary output"
+        for name in (
+            "mesh.npz",
+            "request.json",
+            "result.json",
+            "error.json",
+            "model.step",
+            "model.stl",
+        )
+    )
+    assert (output_dir / "candidate" / "state.json").read_text(encoding="utf-8") == "keep"
+    assert (output_dir / "rollback" / "state.json").read_text(encoding="utf-8") == "keep"
+    assert (unknown_dir / "keep.txt").read_text(encoding="utf-8") == "keep"
+    assert (output_dir / "unrecognized.tmp").read_text(encoding="utf-8") == "keep"

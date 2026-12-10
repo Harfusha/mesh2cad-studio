@@ -87,13 +87,8 @@ See [offline model configuration](OFFLINE_MODELS_MANIFEST.md) for runtime setup.
 Python dependency SBOM (`scan2cad-dependencies.cdx.json`) and writes an artifact-bound
 `scan2cad-release.cdx.json` beside the NSIS installer. The latter is referenced by
 `installer-release-manifest.json` with a size and SHA-256 digest.
-The release SBOM also resolves the Tauri graph with `custom-protocol` and the
-native geometry Cargo graph offline for Windows x64, records each Cargo lock hash,
-and labels runtime/build/dev edges.
-If `cargo metadata --frozen` cannot resolve a manifest, that graph is marked
-incomplete; lockfile entries are not substituted for resolved dependencies. Cargo
-license declarations remain `UNVERIFIED`. Inspect actual build outputs and bundled
-licenses/notices: this SBOM does not establish legal status or completeness for
+Inspect those actual build outputs and the bundled licenses/notices. The generated
+SBOM does not by itself establish completeness for native libraries, Rust crates,
 PCVR/system components or externally supplied model weights.
 
 [Packaging architecture](MODULAR_INSTALLER_ARCHITECTURE.md) and

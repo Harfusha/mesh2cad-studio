@@ -1,6 +1,6 @@
 import numpy as np
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
@@ -90,20 +90,18 @@ def test_cross_over_real_stdio_mcp(tmp_path: Path) -> None:
     _, project, _, _, _ = _project_with_scans(tmp_path)
     points, rotation = rectangle_cloud(17, (4, -2, .4))
     path = tmp_path / 'rectangle.ply'; write_binary_ply(path, points[:-1])
-    async def run() -> None:
+    async def run(errlog: TextIO) -> None:
         params = StdioServerParameters(command=sys.executable, args=['-m', 'scan2cad_recovery.mcp_server', '--data-dir', str(tmp_path)])
-        async with stdio_client(params) as (reader, writer):
+        async with stdio_client(params, errlog=errlog) as (reader, writer):
             async with ClientSession(reader, writer) as client:
                 await client.initialize()
                 async def call(name: str, args: dict[str, Any]) -> dict[str, Any]:
                     result = await client.call_tool(name, args)
-                    assert not result.isError
+                    assert not result.isError and result.content, result
                     first = result.content[0]
-                    if not isinstance(first, TextContent):
-                        raise AssertionError("Expected a text response from the MCP tool")
+                    assert isinstance(first, TextContent), first
                     payload: object = json.loads(first.text)
-                    if not isinstance(payload, dict):
-                        raise AssertionError("Expected an object response from the MCP tool")
+                    assert isinstance(payload, dict), payload
                     return payload
                 scan = await call('project_add_scan', {'project_id': project, 'input_path': str(path), 'expected_revision': 3})
                 proposal = await call('symmetry_repair_propose', {'project_id': project, 'asset_id': scan['asset_id'],
@@ -118,7 +116,9 @@ def test_cross_over_real_stdio_mcp(tmp_path: Path) -> None:
                     'normal_u': cross['normals'][0], 'normal_v': cross['normals'][1]})
                 assert changed['kind'] == 'MIRROR_CROSS' and len(changed['quadrant_similarity']) == 4
                 assert changed['candidate_created'] is False
-    anyio.run(run)
+    # Windows subprocess startup requires a real descriptor even under pytest capture.
+    with (tmp_path / 'mcp-stdio.stderr.log').open('w', encoding='utf-8') as errlog:
+        anyio.run(run, errlog)
 
 
 def test_cross_http_respects_authentication_and_project_revision(

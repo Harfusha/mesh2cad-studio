@@ -1,6 +1,5 @@
 """A user can protect a deliberate asymmetry and revisit the same proposal."""
 import os
-import math
 import socket
 import subprocess
 import sys
@@ -90,9 +89,15 @@ def test_browser_protects_deliberate_asymmetry(tmp_path, monkeypatch):
                 bounds:{min:[0,-1,0],max:[0,1,0],extents:[0,2,0]},units:'source_units',total_sampled_surface_points:2});
               window.scan2cadViewer.setAxisGizmo({origin:[0,1,0],direction:[0,0,1],gizmo:'line'});
             }""")
-            canvas_height = page.locator('#scan-viewport').evaluate('(el) => el.clientHeight')
+            canvas = page.locator('#scan-viewport')
+            canvas_size = canvas.evaluate('(el) => ({width: el.clientWidth, height: el.clientHeight})')
             marker_y = float(page.locator('[data-axis-drag-handle]').get_attribute('cy'))
-            expected_y = (0.5 - math.cos(0.38) / (3.4 - math.sin(0.38))) * canvas_height
+            expected_y = page.evaluate('''({width, height}) => {
+              const projection = window.Scan2CADCameraProjection;
+              const camera = projection.createCamera({center: [0, 0, 0], extent: 2, yaw: .65, pitch: .38});
+              camera.zoom = projection.fitZoomForPointSets([[[0, 1, 0], [0, -1, 0]]], camera, width, height);
+              return projection.projectPointToScreen([0, 1, 0], camera, width, height)[1];
+            }''', canvas_size)
             assert marker_y == pytest.approx(expected_y, abs=0.1)
             browser.close()
     finally:

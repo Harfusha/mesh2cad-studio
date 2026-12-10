@@ -344,7 +344,6 @@ def test_windows_job_object_assignment_failure_stops_worker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     import scan2cad_recovery.job_objects as objects
-    import scan2cad_recovery.worker_protocol as protocol
 
     marker = tmp_path / "failed-assignment-worker-ran.txt"
 

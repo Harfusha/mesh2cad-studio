@@ -922,7 +922,7 @@ def test_tauri_and_unity_share_project_model_revision_handoff() -> None:
     assert '.env("SCAN2CAD_PCVR_SERVER", server)' in environment
     assert 'format!("http://127.0.0.1:{port}")' in tauri
     assert 'GetEnvironmentVariable("SCAN2CAD_PCVR_SERVER")' in capture_bridge
-    assert 'backend = uri.GetLeftPart(UriPartial.Authority)' in capture_bridge
+    assert 'nextBackend = uri.GetLeftPart(UriPartial.Authority)' in capture_bridge
     assert 'uri.Scheme != "http"' in capture_bridge
     assert 'uri.Host != "127.0.0.1"' in capture_bridge
 

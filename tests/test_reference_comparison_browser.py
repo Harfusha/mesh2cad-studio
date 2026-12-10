@@ -238,20 +238,20 @@ def test_reference_comparison_in_browser(tmp_path):
                 f'{base}/api/v1/projects/{project_id}/assets', headers=headers, trust_env=False,
             ).json()
             second_id = next(item['asset_id'] for item in assets if item['original_name'] == 'second-view.stl')
+            registrations = httpx.get(
+                f'{base}/api/v1/projects/{project_id}/multiscan', headers=headers, trust_env=False,
+            ).json()['registrations']
+            registration = httpx.get(
+                f"{base}/api/v1/projects/{project_id}/multiscan/{registrations[0]['workflow_id']}",
+                headers=headers, trust_env=False,
+            ).json()
+            source_index = registration['source_asset_ids'].index(second_id)
+            source_to_project = np.asarray(registration['transforms'][source_index], dtype=np.float64)
+            project_to_source = np.linalg.inv(source_to_project)
             extra_points = np.asarray([
                 [-60, -30, -20], [-20, -45, 35], [30, -35, -40],
                 [60, 5, 20], [-45, 45, 10], [25, 40, -15],
             ], dtype=np.float64)
-            camera_points = extra_points + [0.0, 0.0, 1200.0]
-            extra_image_points = np.column_stack((
-                (1200.0 * camera_points[:, 0] / camera_points[:, 2] + 640.0) / 1280,
-                (1200.0 * camera_points[:, 1] / camera_points[:, 2] + 480.0) / 960,
-            ))
-            second_pose_ties = [
-                {"image_point": image_point.tolist(),
-                 "scan_point_mm": [float(point[0] - 0.1), float(point[1]), float(point[2])]}
-                for point, image_point in zip(extra_points, extra_image_points)
-            ]
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             page.locator('#reference-compare-choices button').nth(1).click()
@@ -274,15 +274,41 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#photo-correspondence-asset').select_option(second_id)
             assert page.locator('#photo-correspondence-asset').input_value() == second_id
             page.locator('#photo-correspondence-manual > summary').click()
+            projected_points = [
+                [(1200.0 * point[0] / (1200.0 + point[2]) + 640.0) / 1280,
+                 (1200.0 * point[1] / (1200.0 + point[2]) + 480.0) / 960]
+                for point in extra_points
+            ]
+            actual_image_points = canvas.evaluate(
+                "(el, points) => { const r = el.getBoundingClientRect(); "
+                "return points.map(p => [(Math.round(r.left + r.width * p[0]) - r.left) / r.width, "
+                "(Math.round(r.top + r.height * p[1]) - r.top) / r.height]); }",
+                projected_points,
+            )
+            second_pose_ties = []
+            for point, image_point in zip(extra_points, actual_image_points):
+                camera_z = 1200.0 + point[2]
+                scan_point = np.asarray([
+                    (image_point[0] * 1280 - 640) * camera_z / 1200.0,
+                    (image_point[1] * 960 - 480) * camera_z / 1200.0,
+                    point[2],
+                ])
+                second_pose_ties.append({
+                    'image_point': image_point,
+                    'scan_point_mm': (project_to_source @ np.append(scan_point, 1.0))[:3].tolist(),
+                })
             for index, tie in enumerate(second_pose_ties, start=1):
                 for axis, coordinate in zip(('x', 'y', 'z'), tie['scan_point_mm']):
                     page.locator(f'#photo-correspondence-{axis}').fill(str(coordinate))
                 bounds = canvas.bounding_box()
                 assert bounds['width'] > 0 and bounds['height'] > 0
-                canvas.click(position={
-                    'x': bounds['width'] * tie['image_point'][0],
-                    'y': bounds['height'] * tie['image_point'][1],
-                })
+                canvas.evaluate(
+                    "(el, point) => { const rect = el.getBoundingClientRect(); "
+                    "el.dispatchEvent(new MouseEvent('click', {bubbles:true, "
+                    "clientX:rect.left + rect.width * point.x, "
+                    "clientY:rect.top + rect.height * point.y})); }",
+                    {'x': tie['image_point'][0], 'y': tie['image_point'][1]},
+                )
                 assert f'{index} z 6' in page.locator('#photo-correspondence-count').text_content(), (
                     page.locator('#photo-annotation-status').text_content(),
                     page.locator('#photo-annotation-input-mode').input_value(),
@@ -314,7 +340,7 @@ def test_reference_comparison_in_browser(tmp_path):
             )
             np.testing.assert_allclose(
                 [item['image_point'] for item in saved_second['scan_correspondences']],
-                [item['image_point'] for item in second_pose_ties], atol=0.004,
+                    [item['image_point'] for item in second_pose_ties], atol=1e-12,
             )
             np.testing.assert_allclose(
                 [item['scan_point_mm'] for item in saved_second['scan_correspondences']],
@@ -354,7 +380,14 @@ def test_reference_comparison_in_browser(tmp_path):
                 page.locator('#photo-camera-pose-estimate').click()
             assert pose_estimate.value.status == 200, pose_estimate.value.text()
             pose_estimate_result = pose_estimate.value.json()
-            assert pose_estimate_result['status'] == 'READY_FOR_REVIEW', pose_estimate_result
+            assert pose_estimate_result['status'] == 'READY_FOR_REVIEW', (
+                f"status={pose_estimate_result.get('status')} confidence={pose_estimate_result.get('confidence')} "
+                f"reasons={pose_estimate_result.get('review_reason_codes')} count={pose_estimate_result.get('correspondence_count')} "
+                f"coverage={pose_estimate_result.get('image_coverage_fraction')} "
+                f"reprojection={pose_estimate_result.get('reprojection_error_px')} "
+                f"nonplanarity={pose_estimate_result.get('nonplanarity_ratio')} "
+                f"nullspace_gap={pose_estimate_result.get('nullspace_gap')} condition={pose_estimate_result.get('condition_number')}"
+            )
             wait_for_browser_condition(
                 page, "document.querySelector('#photo-camera-pose-result').textContent.includes('Poloha kamery je připravena ke kontrole.')"
             )

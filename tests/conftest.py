@@ -4,8 +4,6 @@ from pathlib import Path
 from typing import Any
 import os, re, time
 import pytest, shutil
-from fastapi.testclient import TestClient
-from scan2cad_recovery.api import create_app
 
 ROOT=Path(__file__).resolve().parents[1]
 PLY=ROOT/'fixtures/synthetic_four_hole_plate.ply'
@@ -210,6 +208,9 @@ def wait_for_photo_annotation_image(page: Any) -> None:
 
 @pytest.fixture
 def fixture_client(tmp_path: Path) -> Iterator[tuple[Any, Path]]:
+    from fastapi.testclient import TestClient
+    from scan2cad_recovery.api import create_app
+
     app=create_app(tmp_path/'workspace',token='T'*48)
     with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'T'*48}) as c:
         yield c,tmp_path/'workspace'

@@ -9,10 +9,10 @@ from datetime import datetime, timezone
 from typing import Any, ContextManager, Generator
 from .artifact_registry import (
     ALLOWED_RELATIVE_PATH,
+    RAW_SCAN_MAX_BYTES as MAX_BYTES,
     artifact_type_for_path,
     max_bytes_for_path,
 )
-from .importers import MAX_BYTES
 from .path_policy import _is_symlink_or_junction, open_confined
 from .store_schema import connect_database, initialize_database
 

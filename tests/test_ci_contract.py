@@ -130,6 +130,14 @@ def test_ci_strictly_typechecks_photo_cuda_raster_screen():
     ) in ci_text
 
 
+def test_ci_strictly_typechecks_pointcloud_preview_profile():
+    ci_text = CI_YML.read_text(encoding="utf-8")
+    assert (
+        "uv run --locked mypy --strict --explicit-package-bases "
+        "scripts/profile_preview_pointcloud.py"
+    ) in ci_text
+
+
 def test_ci_strictly_typechecks_multiscan_registration_benchmark():
     ci_text = CI_YML.read_text(encoding="utf-8")
     assert (

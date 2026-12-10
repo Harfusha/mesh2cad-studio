@@ -1,17 +1,16 @@
 """Integration tests for Worker Protocol, Workflow Orchestrator, and API endpoints (§29, §30, §31)."""
 from __future__ import annotations
-import json, os, subprocess, sys, time
+import json, sys, time
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import ROOT
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.worker_protocol import (
-    JobManifest, JobLimits, ActiveJob, JobExecutionError, JobCancelledError
+    JobManifest, JobLimits, ActiveJob, JobCancelledError
 )
 from scan2cad_recovery.orchestrator import (
-    WorkflowState, ALLOWED_TRANSITIONS, WorkflowContext, choose_next_action, WorkflowInstance
+    WorkflowState, WorkflowContext, choose_next_action, WorkflowInstance
 )
 pytestmark = pytest.mark.integration
 

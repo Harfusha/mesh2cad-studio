@@ -5,9 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-from .importers import MAX_BYTES
-
-
+RAW_SCAN_MAX_BYTES = 128 * 1024 * 1024
 STEP_MAX_BYTES = 256 * 1024 * 1024
 CAD_MAX_BYTES = 100_000_000
 PHOTO_MAX_BYTES = 10 * 1024 * 1024
@@ -29,7 +27,7 @@ ARTIFACT_TYPES = (
     ArtifactType(
         "raw_scan",
         re.compile(r"raw/asset-[a-f0-9]{24}\.(?:ply|obj|stl)\Z"),
-        MAX_BYTES,
+        RAW_SCAN_MAX_BYTES,
         "application/octet-stream",
         "user_import",
         True,

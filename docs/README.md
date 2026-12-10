@@ -33,7 +33,7 @@ Ostatní datované plány a reporty zůstávají historickými důkazy ke svým 
 | Dokument | Co popisuje |
 |---|---|
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | Současné implementované hranice a známá omezení; odděluje existující kód od provedeného ověření. |
-| [Cíl sjednocení desktop/PCVR a přísné typové kontroly](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) | Specifikace; otevřené kroky, včetně převodu `web/app.js`, sleduje [živý plán](PLAN.md). |
+| [Cíl sjednocení desktop/PCVR a přísné typové kontroly](superpowers/specs/2026-12-03-unified-studio-strict-quality-design.md) | Specifikace původních požadavků; současný stav a otevřené kroky sledují [živý plán](PLAN.md) a [stav implementace](IMPLEMENTATION_STATUS.md). |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Backend, projektová data, adaptivní rekonstrukce, desktop, MCP a PCVR podle skutečných modulů. |
 | [SCAN2CAD_PRODUCT_SPEC.md](SCAN2CAD_PRODUCT_SPEC.md) | Produktové požadavky a principy; požadavek není dokladem hotové implementace. |
 | [MODULAR_INSTALLER_ARCHITECTURE.md](MODULAR_INSTALLER_ARCHITECTURE.md) | Skutečný build Tauri 1, Python sidecar, nativní geometrii a distribuční artefakty. |

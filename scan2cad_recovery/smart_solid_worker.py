@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import chdir
 import json
 import math
 from pathlib import Path
@@ -116,8 +117,11 @@ def build_and_export(
     if not math.isfinite(volume):
         raise ValueError("SMART_SOLID_WORKER_VOLUME_INVALID")
     output_dir.mkdir(parents=True, exist_ok=True)
-    solid.exportStep(str(output_dir / "model.step"))
-    solid.exportStl(str(output_dir / "model.stl"))
+    # OpenCASCADE's Windows STL writer can reject absolute paths beyond MAX_PATH.
+    # Change directory inside this dedicated child, then give OpenCASCADE basenames.
+    with chdir(output_dir):
+        solid.exportStep("model.step")
+        solid.exportStl("model.stl")
     result = {
         "solid_status": solid_status,
         "solid_count": solid_count,
@@ -144,7 +148,8 @@ def validate_step(path: Path) -> bool:
     try:
         import cadquery as cq
 
-        shape = cq.importers.importStep(str(path)).val()
+        with chdir(path.parent):
+            shape = cq.importers.importStep(path.name).val()
         if not isinstance(shape, cq.Shape):
             return False
         solids = shape.Solids()

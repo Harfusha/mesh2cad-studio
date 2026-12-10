@@ -361,13 +361,31 @@ def test_source_provenance_tracks_commit_and_dirty_tree(tmp_path: Path) -> None:
     marker = "function Get-SourceProvenance {"
     assert marker in source, "PCVR build manifest must bind the output to its source revision"
     assert "source_commit = $sourceProvenance.source_commit" in source
-    assert "source_dirty = ($startSource.source_dirty -or $sourceProvenance.source_dirty)" in source
-    assert "$sourceProvenance.source_commit -ne $startSource.source_commit" in source
-    assert source.index("$startSource = Get-SourceProvenance") < source.index(
+    assert "source_dirty = $sourceDirty" in source
+    assert "schema = 'scan2cad.pcvr.windows-build.v3'" in source
+    assert "payload_file_count = $payload.FileCount" in source
+    assert "payload_sha256 = $payload.Sha256" in source
+    assert "[switch]$RequireCleanSource" in source
+    assert source.index("$sourceProvenance = Get-SourceProvenance") < source.index(
         "$buildLog = Invoke-UnityMethod"
-    ) < source.index("$sourceProvenance = Get-SourceProvenance") < source.index(
-        "$manifest = [ordered]@{"
     )
+    assert source.index("$payload = Get-PCVRPayloadSha256") < source.index(
+        "$publishProvenance = Get-SourceProvenance"
+    ) < source.index("$manifest = [ordered]@{")
+    assert "$sourceDirty = $sourceProvenance.source_dirty -or $publishProvenance.source_dirty" in source
+    assert source.index("$publishProvenance = Get-SourceProvenance") < source.index(
+        "Publish-PCVRBuild -StageDir"
+    )
+    publication_start = source.index("function Publish-PCVRBuild {")
+    publication_end = source.index("\nfunction Invoke-BackendSmoke", publication_start)
+    publication = source[publication_start:publication_end]
+    first_source_guard = publication.index("Get-SourceProvenance -RepositoryRoot $RepositoryRoot")
+    second_source_guard = publication.rindex("Get-SourceProvenance -RepositoryRoot $RepositoryRoot")
+    previous_move = publication.index("[System.IO.Directory]::Move($distFull, $previousFull)")
+    stage_move = publication.index("[System.IO.Directory]::Move($stageFull, $distFull)")
+    manifest_publish = publication.index("[System.IO.File]::Move($PendingManifest, $ManifestFile)")
+    assert first_source_guard < previous_move
+    assert stage_move < second_source_guard < manifest_publish
     start = source.index(marker)
     end = source.index("\n$project = Join-Path $root 'pcvr'", start)
     repository = tmp_path / "source repository"
@@ -384,15 +402,168 @@ def test_source_provenance_tracks_commit_and_dirty_tree(tmp_path: Path) -> None:
     ).stdout.strip()
     output = _run_pcvr_harness(tmp_path, source[start:end] + r'''
 $repo = Join-Path $env:PCVR_HARNESS_ROOT 'source repository'
-$clean = Get-SourceProvenance -RepositoryRoot $repo
+$clean = Get-SourceProvenance -RepositoryRoot $repo -RequireCleanSource
 "CLEAN=$($clean.source_commit)|$($clean.source_dirty)"
 Set-Content -LiteralPath (Join-Path $repo 'source.txt') -Value 'modified source'
 Set-Content -LiteralPath (Join-Path $repo 'untracked.txt') -Value 'untracked'
 $dirty = Get-SourceProvenance -RepositoryRoot $repo
 "DIRTY=$($dirty.source_commit)|$($dirty.source_dirty)"
+try { Get-SourceProvenance -RepositoryRoot $repo -RequireCleanSource }
+catch { "REJECT_DIRTY=$($_.Exception.Message)" }
+try { Get-SourceProvenance -RepositoryRoot $repo -ExpectedCommit $clean.source_commit -RequireCleanSource }
+catch { "REJECT_DIRTY_PUBLICATION=$($_.Exception.Message)" }
+Remove-Item -LiteralPath (Join-Path $repo 'untracked.txt')
+& git -C $repo add source.txt
+& git -C $repo commit -m 'move candidate' | Out-Null
+try { Get-SourceProvenance -RepositoryRoot $repo -ExpectedCommit $clean.source_commit -RequireCleanSource }
+catch { "REJECT_MOVED=$($_.Exception.Message)" }
 ''')
     assert f"CLEAN={expected_commit}|False" in output
     assert f"DIRTY={expected_commit}|True" in output
+    assert "REJECT_DIRTY=PCVR source tree is dirty before Unity launch:" in output
+    assert "REJECT_DIRTY_PUBLICATION=PCVR source tree is dirty before publication:" in output
+    assert "REJECT_MOVED=PCVR source commit changed during the build:" in output
+
+
+def test_clean_source_build_uses_committed_scene_without_project_configuration_writes() -> None:
+    script = SCRIPT.read_text(encoding="utf-8")
+    scene_gate = script.index("$committedScene = 'pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity'")
+    assert scene_gate < script.index("$settings = Join-Path $project")
+    assert "git -C $root ls-files --error-unmatch -- $committedScene" in script
+
+    dispatch_start = script.index("$scene = Join-Path $project 'Assets/Scenes/Scan2CADQuestPCVR.unity'")
+    dispatch_end = script.index("$previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION", dispatch_start)
+    dispatch = script[dispatch_start:dispatch_end]
+    strict_start = dispatch.index("$buildMethod = if ($RequireCleanSource)")
+    default_start = dispatch.index("} else {", strict_start)
+    assert "BuildWindowsFromSource" in dispatch[strict_start:default_start]
+    assert "QuestPcvrSceneBuilder.Generate" not in dispatch
+    assert "Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindows'" in dispatch[default_start:]
+    assert "Assert-UnityLogMarker -LogPath $buildLog -Marker 'Scan2CAD PCVR source/scene preflight passed.'" in script
+
+    builder = (ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Editor" / "QuestPcvrBuild.cs").read_text(
+        encoding="utf-8"
+    )
+    strict_start = builder.index("public static void BuildWindowsFromSource()")
+    core_start = builder.index("private static void BuildWindowsCore", strict_start)
+    strict_entry = builder[strict_start:core_start]
+    settings_start = builder.index("private static void ValidateCurrentProjectSettings", core_start)
+    build_core = builder[core_start:settings_start]
+    settings_check = builder[settings_start:]
+    assert "BuildWindowsCore(configureProject: false)" in strict_entry
+    assert "if (configureProject)" in build_core
+    assert "EnsureWindowsOpenXR();" in build_core
+    assert "Validate();" in build_core
+    assert "ValidateCurrentProjectSettings(version);" in build_core
+    assert "PlayerSettings.companyName != CompanyName" in settings_check
+    assert "PlayerSettings.productName != ProductName" in settings_check
+    assert "PlayerSettings.bundleVersion != version" in settings_check
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+@pytest.mark.skipif(shutil.which("git") is None, reason="Git is unavailable")
+@pytest.mark.parametrize("dirty_at_hash", [False, True])
+def test_clean_player_publication_verifies_source_after_full_hash(
+    tmp_path: Path, dirty_at_hash: bool
+) -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    repository = tmp_path / "source repository"
+    scene = repository / "pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity"
+    scene.parent.mkdir(parents=True)
+    scene.write_text("committed scene\n", encoding="utf-8")
+    (repository / ".gitignore").write_text("dist/\npcvr/BuildLogs/\n", encoding="utf-8")
+    git = ["git", "-C", str(repository)]
+    subprocess.run([*git, "init"], check=True, capture_output=True)
+    subprocess.run(
+        [*git, "add", ".gitignore", "pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity"], check=True
+    )
+    subprocess.run(
+        [*git, "-c", "user.name=PCVR test", "-c", "user.email=pcvr-test@example.invalid",
+         "commit", "-m", "committed scene"], check=True, capture_output=True,
+    )
+    expected_commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    published = repository / "dist/pcvr"
+    retained = _pcvr_artifacts(published, b"prior player")
+
+    def section(start: str, end: str) -> str:
+        begin = source.index(start)
+        return source[begin : source.index(end, begin + 1)]
+
+    script = (
+        section("Import-Module ", "\n$root =")
+        + "\n"
+        + section("function Get-SourceProvenance {", "\n$settings =")
+        + "\n"
+        + section("function Assert-UnityLogMarker {", "\nfunction Invoke-UnityMethod")
+        + "\n"
+        + section("function Publish-PCVRBuild {", "\nfunction Invoke-BackendSmoke")
+        + "\n"
+        + source[source.index("function Set-WindowsExecutableMetadata {") :]
+    )
+    (tmp_path / "wrapper body.ps1").write_text(script, encoding="utf-8")
+    helper = ROOT / "scripts/pcvr_build_manifest.ps1"
+    output = _run_pcvr_harness(
+        tmp_path,
+        f". '{str(helper).replace(chr(39), chr(39) * 2)}'\n"
+        f"$dirtyAtHash = {'$true' if dirty_at_hash else '$false'}\n"
+        + r'''
+$root = Join-Path $env:PCVR_HARNESS_ROOT 'source repository'
+$logs = Join-Path $root 'pcvr/BuildLogs'
+$null = New-Item -ItemType Directory -Path $logs
+$stamp = 'provenance-test'
+$version = '6000.5.4f1'
+$editorVersion = $version
+$packageVersion = '0.6.0'
+$UnityTimeoutMinutes = 120
+$RequireCleanSource = $true
+$SkipBackendSmoke = $true
+function Invoke-UnityMethod {
+    param([string]$Method, [string]$Name)
+    if ($Method -ne 'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindowsFromSource' -or $Name -ne 'build') {
+        throw "Unexpected Unity operation: $Method $Name"
+    }
+    $stage = Join-Path $root "dist/.pcvr-build-$($env:SCAN2CAD_PCVR_BUILD_ID)"
+    $data = Join-Path $stage 'Scan2CAD_VR_Data'
+    $null = New-Item -ItemType Directory -Path $data -Force
+    $player = Join-Path $stage 'Scan2CAD_VR.exe'
+    Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32/where.exe') -Destination $player
+    Set-Content -LiteralPath (Join-Path $stage 'UnityPlayer.dll') -Value 'test runtime'
+    Set-Content -LiteralPath (Join-Path $data 'data.bin') -Value 'test player data'
+    $log = Join-Path $logs 'unity-build.log'
+    @('Scan2CAD PCVR source/scene preflight passed.',
+      "Scan2CAD PCVR build finished at $player.") | Set-Content -LiteralPath $log
+    return $log
+}
+$digestFunction = (Get-Command Get-PCVRPayloadSha256).ScriptBlock
+function Get-PCVRPayloadSha256 {
+    param($Directory, $DeadlineTimer, $TimeoutMilliseconds)
+    $payload = & $digestFunction -Directory $Directory -DeadlineTimer $DeadlineTimer -TimeoutMilliseconds $TimeoutMilliseconds
+    if ($dirtyAtHash) {
+        Add-Content -LiteralPath (Join-Path $root 'pcvr/Assets/Scenes/Scan2CADQuestPCVR.unity') -Value 'changed during hash'
+    }
+    return $payload
+}
+try {
+    & (Join-Path $env:PCVR_HARNESS_ROOT 'wrapper body.ps1')
+    if ($dirtyAtHash) { throw 'Dirty player unexpectedly published' }
+    $commit = & git -C $root rev-parse HEAD
+    $manifest = Assert-PCVRBuildManifest -Directory (Join-Path $root 'dist/pcvr') -ExpectedSourceCommit $commit
+    "VERIFIED=$($manifest.schema)|$($manifest.source_commit)|$($manifest.source_dirty)|$($manifest.payload_file_count)"
+} catch {
+    if (-not $dirtyAtHash -or $_.Exception.Message -notlike 'PCVR source tree is dirty before publication:*') { throw }
+    'DIRTY_REJECTED'
+}
+''',
+    )
+    if dirty_at_hash:
+        assert "DIRTY_REJECTED" in output
+        assert _pcvr_artifacts(published) == retained
+        assert not list((repository / "pcvr/BuildLogs").glob("*-manifest.json*"))
+    else:
+        assert f"VERIFIED=scan2cad.pcvr.windows-build.v3|{expected_commit}|False|3" in output
+        assert (published / "Scan2CAD_VR.build-manifest.json").read_bytes() == (
+            repository / "pcvr/BuildLogs/provenance-test-build-manifest.json"
+        ).read_bytes()
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
@@ -568,6 +739,38 @@ try {
         assert _pcvr_artifacts(published) == new_artifacts
         assert final_receipt.read_bytes() == b"new archive receipt"
         assert not stage.exists() and not pending_receipt.exists()
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
+def test_pcvr_publication_can_preserve_previous_distribution(tmp_path: Path) -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    start = source.index("function Publish-PCVRBuild {")
+    end = source.index("\nfunction Set-WindowsExecutableMetadata", start)
+    dist = tmp_path / "dist"
+    published = dist / "pcvr"
+    build_id = "1234567890abcdef1234567890abcdef"
+    stage = dist / f".pcvr-build-{build_id}"
+    previous = dist / f".pcvr-previous-{build_id}"
+    old_artifacts = _pcvr_artifacts(published, b"old publication")
+    new_artifacts = _pcvr_artifacts(stage, b"new publication")
+    final_receipt = tmp_path / "build-manifest.json"
+    pending_receipt = tmp_path / "build-manifest.json.pending"
+    pending_receipt.write_bytes(b"new archive receipt")
+
+    output = _run_pcvr_harness(tmp_path, source[start:end] + r'''
+$root = $env:PCVR_HARNESS_ROOT
+$distRoot = Join-Path $root 'dist'
+$id = '1234567890abcdef1234567890abcdef'
+Publish-PCVRBuild -StageDir (Join-Path $distRoot ".pcvr-build-$id") `
+    -DistDir (Join-Path $distRoot 'pcvr') -PreviousDir (Join-Path $distRoot ".pcvr-previous-$id") `
+    -PendingManifest (Join-Path $root 'build-manifest.json.pending') `
+    -ManifestFile (Join-Path $root 'build-manifest.json') -PreservePrevious
+''')
+    assert previous.exists(), output
+    assert _pcvr_artifacts(previous) == old_artifacts
+    assert _pcvr_artifacts(published) == new_artifacts
+    assert final_receipt.read_bytes() == b"new archive receipt"
+    assert not stage.exists() and not pending_receipt.exists()
 
 
 @pytest.mark.skipif(os.name != "nt" or POWERSHELL is None, reason="Windows PowerShell is unavailable")

@@ -74,31 +74,30 @@ not automatically inherit newly set variables. The checked-in scene is
 `Assets/Scenes/Scan2CADQuestPCVR.unity`. The runtime builds the guided HUD, so
 normal UI changes do not require manual scene regeneration.
 
-For scene regeneration and a reproducible Windows build, use:
+For a reproducible Windows player, use:
 
 ```powershell
-uv run --locked --no-sync powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1
+uv run --locked --no-sync powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1 -RequireCleanSource
 ```
 
-The wrapper finds the editor version from `ProjectVersion.txt`, generates the
-scene, sets the package version from `pyproject.toml`, configures the Standalone
-OpenXR loader, validates the scene and builds the player. Use `-UnityEditorPath`
-for a nonstandard editor location. The selected editor must match the pinned
-version. Scene generation, player build, data-tree hashing and the optional
-backend smoke share one 120-minute runtime deadline. Override it with
-`-UnityTimeoutMinutes`. On timeout, the wrapper makes
-a bounded `taskkill /T /F` attempt, verifies the Unity process identity and exit,
-and fails closed if it cannot confirm termination; bounded cleanup can extend
-the Unity budget by up to 11 seconds. The log path is included in the error.
-The build consumes the checked-in scene and checks Unity's success message
-before writing the manifest. Use **Generate Quest PCVR Passthrough Scene** in
-the Unity editor when authoring scene changes, then commit the updated scene.
-Each player build uses its own staging directory. The v3 manifest hashes the
-executable and every file in the complete player. Desktop packaging verifies
-those hashes before and after staging and requires the same clean source revision.
-A player build or staging-validation failure leaves the previous distribution
-available and reports the staging path for diagnostics.
-`-SkipBackendSmoke` skips the optional live backend check.
+The wrapper uses the pinned Unity editor from `ProjectVersion.txt`, reads the
+package version from `pyproject.toml`, and builds the existing scene. Use
+`-UnityEditorPath` for a nonstandard editor location. Author scene changes with
+**Generate Quest PCVR Passthrough Scene** in Unity, then save and commit them.
+
+Clean mode requires a tracked scene and a clean Git tree before Unity starts.
+It checks committed PlayerSettings and Standalone OpenXR startup, automatic
+loading and running. It checks Git again after hashing the staged player.
+A moved commit stops publication in either mode, and a dirty tree stops a
+clean build. Without `-RequireCleanSource`, the build can configure OpenXR
+and temporarily update PlayerSettings for development.
+
+Unity, full-player hashing and optional backend smoke share a 120-minute
+monotonic deadline. Override it with `-UnityTimeoutMinutes`. On timeout the
+wrapper uses bounded process cleanup and verifies Unity's exit. Each build
+stages its own complete Windows player and writes a v3 manifest before
+publication. A failure preserves the previous distribution and reports the
+staging path. `-SkipBackendSmoke` skips the optional API smoke.
 
 Build outputs:
 

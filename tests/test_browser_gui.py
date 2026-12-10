@@ -1508,23 +1508,52 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path: Path) -
 
 
 def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path: Path) -> None:
+    import json
+
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     token='multiscan-reopen-e2e-'+'r'*32
     env={**os.environ,'SCAN2CAD_SESSION_TOKEN':token,'PYTHONPATH':str(ROOT)}
     workspace=tmp_path/'multiscan-reopen-workspace'
     server_log=tmp_path/'multiscan-api.log'
-    with server_log.open('w',encoding='utf-8') as output:
-        server=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
-            '--data-dir',str(workspace),'--port',str(port)],cwd=ROOT,env=env,
-            stdin=subprocess.DEVNULL,stdout=output,stderr=subprocess.STDOUT)
+    with server_log.open('w', encoding='utf-8') as output:
+        server = subprocess.Popen(
+            [sys.executable, '-m', 'scan2cad_recovery.server', '--data-dir', str(workspace), '--port', '0'],
+            cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+        )
     try:
+        startup_deadline=time.monotonic()+30
+        port=None
+        while time.monotonic()<startup_deadline:
+            if server.poll() is not None:
+                raise AssertionError(
+                    f'HTTP server exited before binding (code={server.returncode}):\n'
+                    f'{server_log.read_text(encoding="utf-8")[-4000:]}'
+                )
+            with server_log.open('r', encoding='utf-8', errors='replace') as log:
+                for line in log.read(8192).splitlines(keepends=True):
+                    if not line.endswith(('\n','\r')):
+                        continue
+                    try:
+                        handshake = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(handshake,dict) and handshake.get('status')=='LISTEN_SOCKET_BOUND':
+                        assert handshake.get('listening_host')=='127.0.0.1',handshake
+                        port=handshake.get('port')
+                        assert type(port) is int and 0 < port < 65536, handshake
+                        break
+            if port is not None:
+                break
+            time.sleep(.1)
+        if port is None:
+            raise AssertionError(
+                'HTTP server did not bind within 30s; '
+                f'exit={server.poll()}, log={server_log.read_text(encoding="utf-8")[-4000:]}'
+            )
         base=f'http://127.0.0.1:{port}'
         with httpx.Client(base_url=base,timeout=30,trust_env=False) as client:
-            startup_deadline=time.monotonic()+30
             while time.monotonic()<startup_deadline:
                 if server.poll() is not None:
                     raise AssertionError(

@@ -848,7 +848,7 @@ const createProject=createProjectCreator({
  clearProjectNameIfMatches:name=>{const input=$('projects-overview-name');if(input?.value.trim()===name)input.value='';},
  isProjectsView:()=>document.body.dataset['studioView']==='projects',
  setProjectFeedback,setCreateFeedback,syncProjectActions,
- invalidateProjectRefresh:()=>{projectsRefreshGeneration++;projectsRefreshPending=false;},
+ invalidateProjectRefresh:projectLists.invalidateProjectRefresh,
  renderProjectChoices,applyProjectSnapshot,report,enterProjectWorkspace,
  refreshProjectLibrary:()=>refreshProjectLibrary({created:true}),translate:key=>t(key),projectErrorMessage,openProject
 });

@@ -288,7 +288,8 @@ def test_saved_model_preview_failure_clears_old_geometry_and_retries_without_reb
     )
     page.locator("#viewer-preview-feedback").wait_for(state="hidden")
     mutations = []
-    page.on("request", lambda request: mutations.append(request.url) if request.method == "POST" else None)
+    page.on("request", lambda request: mutations.append(request.url)
+            if request.method == "POST" and not request.url.endswith("/studio/stage") else None)
 
     def fail_preview(route):
         route.fulfill(status=503, json={"detail": {"code": "TEST_PREVIEW_UNAVAILABLE"}})

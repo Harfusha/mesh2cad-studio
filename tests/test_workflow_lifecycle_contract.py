@@ -1070,3 +1070,141 @@ def test_mcp_bulk_cancel_includes_interrupted_supported_workflows(
         "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
         "operator_note": "keep checkpoint context",
     }
+
+
+def test_rest_cancel_interrupted_workflow_preserves_recovery_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery import api
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    recovery_payload = {
+        "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
+        "operator_note": "keep checkpoint context",
+        "_scan_to_cad_claim": {"token": "expired-claim"},
+    }
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET status='INTERRUPTED',payload=? WHERE id='wf-guided'",
+            (json.dumps(recovery_payload),),
+        )
+    token = "lifecycle-contract-token-0123456789abcdef"
+    studio_root = tmp_path / "web"
+    studio_root.mkdir()
+    (studio_root / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setattr(api, "resolve_studio_web_root", lambda *_args: studio_root)
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    response = client.post("/api/v1/workflows/wf-guided/cancel")
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "wf-guided", "status": "CANCELLED"}
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,payload FROM workflows WHERE id='wf-guided'"
+        ).fetchone()
+    assert row["status"] == "CANCELLED"
+    assert json.loads(row["payload"]) == {
+        "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
+        "operator_note": "keep checkpoint context",
+    }
+    assert _lifecycle_state(store, project_id)[1] == [
+        ("WORKFLOW_CANCELLED", {"workflow_id": "wf-guided"})
+    ]
+
+
+def test_rest_resume_rejects_interrupted_ordinary_workflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery import api
+    from scan2cad_recovery.api import create_app
+
+    data_dir = tmp_path / "data"
+    store, project_id = _seed_lifecycle_workflows(data_dir)
+    recovery_payload = {
+        "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
+        "operator_note": "keep checkpoint context",
+        "_scan_to_cad_claim": {"token": "expired-claim"},
+    }
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET status='INTERRUPTED',current_step='saved_stage',payload=? WHERE id='wf-guided'",
+            (json.dumps(recovery_payload),),
+        )
+    token = "lifecycle-contract-token-0123456789abcdef"
+    studio_root = tmp_path / "web"
+    studio_root.mkdir()
+    (studio_root / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setattr(api, "resolve_studio_web_root", lambda *_args: studio_root)
+    client = TestClient(
+        create_app(data_dir, token),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    response = client.post("/api/v1/workflows/wf-guided/resume")
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "WORKFLOW_NOT_PAUSED"
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT status,current_step,payload FROM workflows WHERE id='wf-guided'"
+        ).fetchone()
+    assert row["status"] == "INTERRUPTED"
+    assert row["current_step"] == "saved_stage"
+    assert json.loads(row["payload"]) == recovery_payload
+    assert _lifecycle_state(store, project_id)[1] == []
+
+
+def test_mcp_bulk_resume_leaves_interrupted_workflows_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scan2cad_recovery import mcp_server
+
+    store, project_id = _seed_lifecycle_workflows(tmp_path / "data")
+    monkeypatch.setattr(mcp_server, "_store_instance", store)
+    monkeypatch.setattr(mcp_server, "_data_dir", tmp_path / "data")
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE workflows SET status='INTERRUPTED',current_step='saved_stage',payload=? WHERE id='wf-guided'",
+            (
+                json.dumps(
+                    {
+                        "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
+                        "operator_note": "keep checkpoint context",
+                        "_scan_to_cad_claim": {"token": "expired-claim"},
+                    }
+                ),
+            ),
+        )
+
+    result = mcp_server.workflow_resume(project_id)
+
+    assert result == {
+        "status": "NO_MATCHING_WORKFLOW",
+        "project_id": project_id,
+        "expected_status": ["PAUSED"],
+    }
+    statuses, events = _lifecycle_state(store, project_id)
+    assert statuses["wf-guided"] == "INTERRUPTED"
+    assert events == []
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT current_step,payload FROM workflows WHERE id='wf-guided'"
+        ).fetchone()
+    assert row["current_step"] == "saved_stage"
+    assert json.loads(row["payload"]) == {
+        "scan_to_cad": {"asset_id": "asset-recovery", "attempt": 2},
+        "operator_note": "keep checkpoint context",
+        "_scan_to_cad_claim": {"token": "expired-claim"},
+    }

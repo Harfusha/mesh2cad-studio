@@ -109,6 +109,7 @@ interface ProjectContext {
   renderProjectsOverview(): void;
   refreshProjectLibrary(options?: { created?: boolean }): Promise<unknown>;
   openProject(id: string, options?: { enterWorkspace?: boolean; reload?: boolean }): Promise<boolean>;
+  invalidateProjectRefresh(): void;
   createProject(name: string, options?: { enterWorkspace?: boolean }): Promise<Project | null>;
   refreshProjects(): Promise<Project[]>;
   renderProjectResume(): void;
@@ -293,6 +294,7 @@ function fixture(): Fixture {
   });
   context.renderProjectChoices = projectLists.renderProjectChoices;
   context.refreshProjects = projectLists.refreshProjects;
+  context.invalidateProjectRefresh = projectLists.invalidateProjectRefresh;
   context.createProject = createProjectCreator({
     opening: {
       get generation() { return context.projectOpenGeneration; },
@@ -315,7 +317,7 @@ function fixture(): Fixture {
     setProjectFeedback: (message, kind, retry) => context.setProjectFeedback(message ?? "", kind ?? "info", retry),
     setCreateFeedback: (message, kind) => context.setCreateFeedback(message ?? "", kind ?? "info"),
     syncProjectActions: context.syncProjectActions,
-    invalidateProjectRefresh: () => { context.projectsRefreshGeneration++; context.projectsRefreshPending = false; },
+    invalidateProjectRefresh: projectLists.invalidateProjectRefresh,
     renderProjectChoices: projects => context.renderProjectChoices([...projects]),
     applyProjectSnapshot: snapshot => context.applyProjectSnapshot(snapshot),
     report: () => context.report(),
@@ -933,6 +935,36 @@ test("an older project-list response cannot replace a newer list", async () => {
   requestAt(f, 1).resolve([{ id: "new", name: "New" }]); await second;
   requestAt(f, 0).resolve([{ id: "old", name: "Old" }]); await first;
   assert.equal(f.context.state.projects[0]?.id, "new");
+  assert.equal(f.context.projectsRefreshPending, false);
+});
+
+test("an older project-list success is applied when the newer refresh fails", async () => {
+  const f = fixture();
+  const first = f.context.refreshProjects(); const second = f.context.refreshProjects();
+  const failure = new Error("newer refresh failed");
+  const callerOwnedFailure = assert.rejects(second, error => error === failure);
+  requestAt(f, 1).reject(failure);
+  await callerOwnedFailure;
+  assert.equal(f.context.projectsRefreshPending, true);
+  requestAt(f, 0).resolve([{ id: "available", name: "Available" }]);
+  await first;
+  assert.equal(f.context.state.projects[0]?.id, "available");
+  assert.equal(f.context.projectsRefreshPending, false);
+});
+
+test("project-list invalidation isolates pending refreshes from the new list", async () => {
+  const f = fixture();
+  const oldRefresh = f.context.refreshProjects();
+  f.context.invalidateProjectRefresh();
+  f.context.renderProjectChoices([{ id: "created", name: "Created" }]);
+  const freshRefresh = f.context.refreshProjects();
+  requestAt(f, 0).resolve([{ id: "stale", name: "Stale" }]);
+  await oldRefresh;
+  assert.equal(f.context.state.projects[0]?.id, "created");
+  assert.equal(f.context.projectsRefreshPending, true);
+  requestAt(f, 1).resolve([{ id: "created", name: "Created" }, { id: "fresh", name: "Fresh" }]);
+  await freshRefresh;
+  assert.deepEqual(f.context.state.projects.map(project => project.id), ["created", "fresh"]);
   assert.equal(f.context.projectsRefreshPending, false);
 });
 

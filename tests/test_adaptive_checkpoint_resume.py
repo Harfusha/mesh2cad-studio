@@ -25,7 +25,6 @@ from scan2cad_recovery.adaptive.contracts import (
     Observation,
     ReconstructionRequest,
     TargetProfile,
-    sha256_of_array,
 )
 from scan2cad_recovery.adaptive.decision.decision_engine import DecisionResponse
 from scan2cad_recovery.adaptive.decision.action_ranker import ActionRanker
