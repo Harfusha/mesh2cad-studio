@@ -1,11 +1,14 @@
+from pathlib import Path
 import sys
 
-from scan2cad_recovery.worker_environment import sanitized_worker_environment
 import pytest
+
+from scan2cad_recovery.worker_environment import sanitized_worker_environment
+
 pytestmark = pytest.mark.unit
 
 
-def test_sanitized_worker_environment_preserves_user_site_without_leaking_secrets(tmp_path):
+def test_sanitized_worker_environment_preserves_user_site_without_leaking_secrets(tmp_path: Path) -> None:
     source = {
         "PATH": "C:/Windows/System32",
         "APPDATA": str(tmp_path / "Roaming"),
@@ -21,7 +24,9 @@ def test_sanitized_worker_environment_preserves_user_site_without_leaking_secret
     assert env["PATH"] == source["PATH"]
 
 
-def test_pyinstaller_workers_reuse_the_parent_extraction_without_inheriting_secrets(monkeypatch):
+def test_pyinstaller_workers_reuse_the_parent_extraction_without_inheriting_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     context = {
         "_PYI_ARCHIVE_FILE": "scan2cad-server.exe",
         "_PYI_APPLICATION_HOME_DIR": "extracted-runtime",
