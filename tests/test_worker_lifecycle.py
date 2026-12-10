@@ -5,10 +5,10 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-import scan2cad_recovery.worker_protocol as worker_protocol
 from scan2cad_recovery.worker_protocol import (
     ActiveJob,
     JobClass,
@@ -20,7 +20,7 @@ from scan2cad_recovery.worker_protocol import (
 pytestmark = pytest.mark.unit
 
 
-def _manifest(**limit_overrides):
+def _manifest(**limit_overrides: Any) -> JobManifest:
     memory_budget_mb = limit_overrides.pop("memory_budget_mb", 0)
     limits = JobLimits(timeout_seconds=5, memory_budget_mb=memory_budget_mb)
     for name, value in limit_overrides.items():
@@ -46,7 +46,9 @@ def _manifest(**limit_overrides):
         ("aix", "unsupported", False),
     ],
 )
-def test_worker_capability_profile_is_explicit(platform_name, expected_name, memory_limited):
+def test_worker_capability_profile_is_explicit(
+    platform_name: str, expected_name: str, memory_limited: bool
+) -> None:
     profile = worker_capability_profile(platform_name)
 
     assert profile.name == expected_name
@@ -56,8 +58,10 @@ def test_worker_capability_profile_is_explicit(platform_name, expected_name, mem
     assert profile.os_cpu_quota_enforced is False
 
 
-def test_posix_profile_fails_closed_for_memory_limited_job(monkeypatch):
-    monkeypatch.setattr(worker_protocol.sys, "platform", "linux")
+def test_posix_profile_fails_closed_for_memory_limited_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
     job = ActiveJob(_manifest(memory_budget_mb=512), [sys.executable, "-c", "pass"])
 
     with pytest.raises(JobExecutionError, match="JOB_MEMORY_GUARD_UNAVAILABLE"):
@@ -67,8 +71,10 @@ def test_posix_profile_fails_closed_for_memory_limited_job(monkeypatch):
     assert job._admission_lease is None
 
 
-def test_unknown_profile_fails_closed_even_for_safe_job(monkeypatch):
-    monkeypatch.setattr(worker_protocol.sys, "platform", "aix")
+def test_unknown_profile_fails_closed_even_for_safe_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "aix")
     job = ActiveJob(_manifest(), [sys.executable, "-c", "pass"])
 
     with pytest.raises(JobExecutionError, match="JOB_PROCESS_TREE_GUARD_UNAVAILABLE"):
@@ -78,7 +84,7 @@ def test_unknown_profile_fails_closed_even_for_safe_job(monkeypatch):
     assert job._admission_lease is None
 
 
-def test_cancelled_worker_preserves_caller_owned_output(tmp_path):
+def test_cancelled_worker_preserves_caller_owned_output(tmp_path: Path) -> None:
     output_dir = tmp_path / "caller-output"
     output_dir.mkdir()
     output_file = output_dir / "accepted-result.bin"
@@ -111,12 +117,12 @@ def test_cancelled_worker_preserves_caller_owned_output(tmp_path):
         ("requires_gpu", "false"),
     ],
 )
-def test_job_limits_reject_invalid_values(name, value):
+def test_job_limits_reject_invalid_values(name: str, value: Any) -> None:
     with pytest.raises(ValueError):
         JobLimits(**{name: value})
 
 
-def test_active_job_revalidates_mutated_limits_before_launch(tmp_path):
+def test_active_job_revalidates_mutated_limits_before_launch(tmp_path: Path) -> None:
     manifest = _manifest()
     manifest.limits.cpu_threads = 0
     job = ActiveJob(manifest, [sys.executable, "-c", "pass"], cwd=tmp_path)
@@ -127,7 +133,9 @@ def test_active_job_revalidates_mutated_limits_before_launch(tmp_path):
     assert job.process is None
 
 
-def test_job_manifest_roundtrips_resource_class_and_rejects_limits_over_class_cap(monkeypatch):
+def test_job_manifest_roundtrips_resource_class_and_rejects_limits_over_class_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     limits = JobLimits(timeout_seconds=30, memory_budget_mb=1024, cpu_threads=2, requires_gpu=True)
     manifest = JobManifest(
         job_id="job-gpu",
@@ -160,7 +168,7 @@ def test_job_manifest_roundtrips_resource_class_and_rejects_limits_over_class_ca
         unbounded.validate_resource_policy()
 
 
-def test_job_manifest_requires_resource_class():
+def test_job_manifest_requires_resource_class() -> None:
     payload = _manifest().to_dict()
     payload.pop("job_class", None)
 
@@ -169,7 +177,9 @@ def test_job_manifest_requires_resource_class():
 
 
 @pytest.mark.parametrize("schema_version", [None, 0, 2, "1", True])
-def test_job_manifest_rejects_missing_or_noncurrent_schema_version(schema_version):
+def test_job_manifest_rejects_missing_or_noncurrent_schema_version(
+    schema_version: object,
+) -> None:
     payload = _manifest().to_dict()
     if schema_version is None:
         payload.pop("schema_version")
@@ -180,8 +190,8 @@ def test_job_manifest_rejects_missing_or_noncurrent_schema_version(schema_versio
         JobManifest.from_dict(payload)
 
 
-def test_gpu_job_class_allows_only_one_active_worker_per_installation(tmp_path):
-    def gpu_manifest(job_id):
+def test_gpu_job_class_allows_only_one_active_worker_per_installation(tmp_path: Path) -> None:
+    def gpu_manifest(job_id: str) -> JobManifest:
         return JobManifest(
             job_id=job_id,
             project_id="project-test",
@@ -224,7 +234,7 @@ def test_gpu_job_class_allows_only_one_active_worker_per_installation(tmp_path):
     third.cancel()
 
 
-def test_worker_environment_receives_manifest_cpu_thread_limit(tmp_path):
+def test_worker_environment_receives_manifest_cpu_thread_limit(tmp_path: Path) -> None:
     thread_env_keys = (
         "OMP_NUM_THREADS",
         "MKL_NUM_THREADS",
@@ -249,7 +259,7 @@ def test_worker_environment_receives_manifest_cpu_thread_limit(tmp_path):
     assert event["values"] == {key: "2" for key in thread_env_keys}
 
 
-def test_poll_events_is_nonblocking_while_worker_is_silent(tmp_path):
+def test_poll_events_is_nonblocking_while_worker_is_silent(tmp_path: Path) -> None:
     script = tmp_path / "silent.py"
     script.write_text("import time; time.sleep(10)\n", encoding="utf-8")
     job = ActiveJob(_manifest(), [sys.executable, str(script)], cwd=tmp_path)
@@ -264,7 +274,9 @@ def test_poll_events_is_nonblocking_while_worker_is_silent(tmp_path):
             job.cancel()
 
 
-def test_worker_drains_both_pipes_and_preserves_bounded_invalid_stdout(tmp_path):
+def test_worker_drains_both_pipes_and_preserves_bounded_invalid_stdout(
+    tmp_path: Path,
+) -> None:
     script = tmp_path / "noisy.py"
     script.write_text(
         "import sys\n"
@@ -283,7 +295,9 @@ def test_worker_drains_both_pipes_and_preserves_bounded_invalid_stdout(tmp_path)
     assert len(job._stderr_text()) <= 65_536
 
 
-def test_worker_event_history_and_queue_stay_bounded_for_10000_events(tmp_path):
+def test_worker_event_history_and_queue_stay_bounded_for_10000_events(
+    tmp_path: Path,
+) -> None:
     script = tmp_path / "many_events.py"
     script.write_text(
         "for i in range(10000): print('{\\\"type\\\":\\\"PROGRESS\\\",\\\"sequence\\\":%d}' % i, flush=True)\n",
@@ -301,7 +315,7 @@ def test_worker_event_history_and_queue_stay_bounded_for_10000_events(tmp_path):
     assert dropped and dropped[0]["count"] > 0
 
 
-def test_worker_hard_timeout_terminates_process(tmp_path):
+def test_worker_hard_timeout_terminates_process(tmp_path: Path) -> None:
     script = tmp_path / "timeout.py"
     script.write_text("import time; time.sleep(30)\n", encoding="utf-8")
     job = ActiveJob(_manifest(memory_budget_mb=0), [sys.executable, str(script)], cwd=tmp_path)
@@ -314,7 +328,7 @@ def test_worker_hard_timeout_terminates_process(tmp_path):
     assert job.process is not None and job.process.poll() is not None
 
 
-def test_worker_nonzero_exit_is_terminal_failure(tmp_path):
+def test_worker_nonzero_exit_is_terminal_failure(tmp_path: Path) -> None:
     script = tmp_path / "crash.py"
     script.write_text("import sys; print('worker-crashed', file=sys.stderr, flush=True); sys.exit(7)\n", encoding="utf-8")
     job = ActiveJob(_manifest(), [sys.executable, str(script)], cwd=tmp_path)
@@ -326,17 +340,19 @@ def test_worker_nonzero_exit_is_terminal_failure(tmp_path):
     assert job.status == "FAILED_TERMINAL"
 
 
-def test_windows_job_object_assignment_failure_stops_worker(monkeypatch, tmp_path):
+def test_windows_job_object_assignment_failure_stops_worker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     import scan2cad_recovery.job_objects as objects
     import scan2cad_recovery.worker_protocol as protocol
 
     marker = tmp_path / "failed-assignment-worker-ran.txt"
 
     class FailedGuard:
-        def __init__(self, **_kwargs):
+        def __init__(self, **_kwargs: Any) -> None:
             self.closed = False
 
-        def assign_process(self, process):
+        def assign_process(self, process: subprocess.Popen[Any]) -> bool:
             assert process.poll() is None
             deadline = time.monotonic() + 0.5
             while not marker.exists() and time.monotonic() < deadline:
@@ -344,10 +360,10 @@ def test_windows_job_object_assignment_failure_stops_worker(monkeypatch, tmp_pat
             assert not marker.exists(), "worker payload ran before failed Job Object assignment"
             return False
 
-        def close(self):
+        def close(self) -> None:
             self.closed = True
 
-    monkeypatch.setattr(protocol.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(objects, "JobObjectGuard", FailedGuard)
     script = tmp_path / "should_not_run.py"
     script.write_text(
@@ -362,16 +378,18 @@ def test_windows_job_object_assignment_failure_stops_worker(monkeypatch, tmp_pat
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object startup contract")
-def test_windows_job_object_is_assigned_before_worker_runs(monkeypatch, tmp_path):
+def test_windows_job_object_is_assigned_before_worker_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     import scan2cad_recovery.job_objects as objects
 
     marker = tmp_path / "worker-ran.txt"
 
     class TrackingGuard:
-        def __init__(self, **_kwargs):
+        def __init__(self, **_kwargs: Any) -> None:
             pass
 
-        def assign_process(self, process):
+        def assign_process(self, process: subprocess.Popen[Any]) -> bool:
             assert process.poll() is None
             deadline = time.monotonic() + 0.5
             while not marker.exists() and time.monotonic() < deadline:
@@ -379,7 +397,7 @@ def test_windows_job_object_is_assigned_before_worker_runs(monkeypatch, tmp_path
             assert not marker.exists(), "worker payload ran before Job Object assignment"
             return True
 
-        def close(self):
+        def close(self) -> None:
             pass
 
     monkeypatch.setattr(objects, "JobObjectGuard", TrackingGuard)
@@ -401,7 +419,7 @@ def test_windows_job_object_is_assigned_before_worker_runs(monkeypatch, tmp_path
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows process-tree contract")
-def test_cancel_without_memory_budget_stops_worker_descendants(tmp_path):
+def test_cancel_without_memory_budget_stops_worker_descendants(tmp_path: Path) -> None:
     marker = tmp_path / "descendant-ran.txt"
     pid_file = tmp_path / "descendant.pid"
     child_code = (
@@ -431,7 +449,7 @@ def test_cancel_without_memory_budget_stops_worker_descendants(tmp_path):
             job.cancel()
 
 
-def test_noisy_llm_worker_streams_heartbeat_and_cancels_cleanly(tmp_path):
+def test_noisy_llm_worker_streams_heartbeat_and_cancels_cleanly(tmp_path: Path) -> None:
     script = tmp_path / "noisy_llm.py"
     script.write_text(
         "import json, sys, time\n"
@@ -442,7 +460,7 @@ def test_noisy_llm_worker_streams_heartbeat_and_cancels_cleanly(tmp_path):
     )
     job = ActiveJob(_manifest(), [sys.executable, str(script)], cwd=tmp_path)
     job.start()
-    observed = []
+    observed: list[dict[str, Any]] = []
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline and not any(
         event.get("type") == "HEARTBEAT" for event in observed
