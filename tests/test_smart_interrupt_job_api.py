@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
+from typing import Any, Callable
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from conftest import PLY
 from scan2cad_recovery import api
@@ -21,8 +24,12 @@ pytestmark = pytest.mark.integration
     ],
 )
 def test_smart_job_interrupt_during_worker_has_one_terminal_event(
-    fixture_client, monkeypatch, action, expected_status, terminal_event
-):
+    fixture_client: tuple[TestClient, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+    expected_status: str,
+    terminal_event: str,
+) -> None:
     client, _workspace = fixture_client
     project = client.post("/api/v1/projects", json={"name": "Interrupt SMART worker"})
     assert project.status_code == 201, project.text
@@ -53,14 +60,14 @@ def test_smart_job_interrupt_during_worker_has_one_terminal_event(
     class BlockedEngine:
         def process_and_reconstruct(
             self,
-            _source,
-            _output,
+            _source: Any,
+            _output: Any,
             *,
-            checkpoint_store,
-            progress_callback,
-            control_callback,
-            **_kwargs,
-        ):
+            checkpoint_store: Any,
+            progress_callback: Callable[[dict[str, Any]], None],
+            control_callback: Callable[[], None],
+            **_kwargs: Any,
+        ) -> None:
             latest = checkpoint_store.load_latest()
             resumed_from.append(latest[0] if latest else None)
             if len(resumed_from) > 1:
