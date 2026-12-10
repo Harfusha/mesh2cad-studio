@@ -1,6 +1,8 @@
 """Unit tests for automated GD&T engine and autonomous parameter auto-tuner."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -132,7 +134,7 @@ def test_autotune_rejects_unsupported_family() -> None:
         )
 
 
-def test_api_gdt_report_and_autotune_endpoints(tmp_path: pytest.TempPathFactory) -> None:
+def test_api_gdt_report_and_autotune_endpoints(tmp_path: Path) -> None:
     import json
     import trimesh
     from fastapi.testclient import TestClient
