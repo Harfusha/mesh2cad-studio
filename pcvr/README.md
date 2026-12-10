@@ -193,7 +193,8 @@ source. The live Unity client still needs build and headset validation.
 4. Inspect the completed candidate in **Review & export**. STEP is the main
    export action; STL is available in the stage tools. Files are written under
    `Application.persistentDataPath/exports` on the Windows host, and **Technical
-   details** reports the saved path. Preview and export retain backend validation
+   details** reports the saved path. PCVR verifies the download checksum before
+   replacing a saved export. Preview and export retain backend validation
    requirements; display in VR does not approve the model.
 
 Native authoring covers the operations in the table, not every desktop tool.
@@ -346,6 +347,11 @@ uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_stage_sync_brow
 With the same environment, `tests/test_pcvr_project_handoff_browser.py` also
 checks that Unity restores the CAD model and preview selected when Studio
 launches the companion.
+
+With the same isolated Unity project and editor environment variables, run
+`uv run --locked pytest -q --no-testmon tests/test_pcvr_capture_bridge_unity.py`
+to check recovery from malformed backend replies and verify that failed downloads
+preserve an existing export. The check runs against a local test fixture.
 
 The [PCVR CI workflow](../.github/workflows/pcvr-geometry.yml) runs synthetic Python
 geometry, source contracts and the .NET helper harness. It does not build a Unity
