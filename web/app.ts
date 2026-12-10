@@ -170,8 +170,13 @@ const {backendDetails,photoAnnotationTypeLabel,renderPhotoCameraPoseResult,rende
 setupEditorWorkspace(document);
 setupStudioNavigation(document,window);
 setupDiagnosticsDrawer(document);
-setupPcvrControls(document,window);
 const state=createStudioState();
+setupPcvrControls(document,window,()=>{
+ const modelPreview=$('viewer-mode-model');
+ return modelPreview instanceof HTMLButtonElement&&!modelPreview.disabled
+  ? state.candidate?.candidate_id
+  : undefined;
+});
 const renderWizardDownloads=createWizardDownloadRenderer({
  document,grid:()=>$('wizard-downloads-grid'),projectId:()=>requireStudioProject(state.project).id,
  openSurface:isOpenSurfaceCandidate,translate:key=>t(key),bindText,bindAttribute,

@@ -26,7 +26,11 @@ function parsePcvrStatus(value: unknown): PcvrStatus {
   return { installed, running };
 }
 
-export function setupPcvrControls(document: Document, window: TauriApiWindow): void {
+export function setupPcvrControls(
+  document: Document,
+  window: TauriApiWindow,
+  currentCandidateId: () => string | undefined = () => undefined,
+): void {
   const section = document.getElementById('pcvr-controls');
   const status = document.getElementById('pcvr-status');
   const launch = document.getElementById('pcvr-launch');
@@ -65,8 +69,12 @@ export function setupPcvrControls(document: Document, window: TauriApiWindow): v
     const editor = document.getElementById('editor-panel');
     const assetId = editor?.dataset['pcvrAssetId'] ?? '';
     const revision = Number(editor?.dataset['pcvrRevision']);
-    const handoff = projectId && assetId && Number.isSafeInteger(revision) && revision >= 0
-      ? { projectId, assetId, revision }
+    const candidateId = currentCandidateId();
+    const selection = candidateId && /^cad-[0-9a-f]{24}$/.test(candidateId)
+      ? { candidateId }
+      : assetId ? { assetId } : null;
+    const handoff = projectId && selection && Number.isSafeInteger(revision) && revision >= 0
+      ? { projectId, revision, ...selection }
       : {};
     void invoke('launch_pcvr', handoff).then((result) => {
       current = parsePcvrStatus(result);

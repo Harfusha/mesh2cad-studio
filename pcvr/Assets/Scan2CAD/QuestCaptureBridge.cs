@@ -252,6 +252,7 @@ namespace Scan2CAD.PCVR
         public void RejectAnalysisProposal() { ClearPendingAnalysis(); ReportStatus("Analysis proposal discarded; source retained."); }
         public string ProjectId => projectId;
         public string ScanAssetId => scanAssetId;
+        internal string? DesktopCandidateId { get; set; }
         public int CurrentRevision => expectedRevision;
         public string BearerToken => bearerToken;
         public string LoopbackBackend => backend;
@@ -333,6 +334,7 @@ namespace Scan2CAD.PCVR
             selectionGeneration++;
             ClearPendingAnalysis();
             projectId = project;
+            DesktopCandidateId = null;
             ClearPendingParameterChange();
             ClearPendingCleaningReview();
             scanAssetId = null;
@@ -356,6 +358,7 @@ namespace Scan2CAD.PCVR
             selectionGeneration++;
             ClearPendingAnalysis();
             scanAssetId = asset;
+            DesktopCandidateId = null;
             ClearPendingCleaningReview();
             expectedRevision = revision;
             frames.Clear();

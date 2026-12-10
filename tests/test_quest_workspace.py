@@ -351,3 +351,51 @@ def test_vr_project_picker_can_reach_projects_beyond_first_batch(
     assert len(listed) == len(set(listed)) == len(expected)
     assert set(listed) == set(expected)
     assert client.get("/api/v1/quest/projects", params={"cursor": "invalid"}).status_code == 422
+
+
+def test_vr_catalog_keeps_explicit_model_selection_within_its_project(
+    fixture_client: tuple[TestClient, Path],
+) -> None:
+    client, project_id, _ = _project(fixture_client)
+    _, other_project, foreign_asset = _project(fixture_client)
+    store = Store(fixture_client[1])
+    oldest_model = "cad-" + f"{0:024x}"
+    foreign_model = "cad-" + f"{200:024x}"
+    newest_asset = "asset-" + f"{200:024x}"
+    with store.transaction() as connection:
+        connection.executemany(
+            "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES (?,?,?,?,?,?,?)",
+            [
+                (f"artifact-{i:024x}", project_id if i < 129 else other_project,
+                 f"cad-{i if i < 129 else 200:024x}", "model.stl", f"test/{i}/model.stl", "0" * 64,
+                 f"2026-12-01T00:00:00.{i:06d}Z")
+                for i in range(130)
+            ],
+        )
+        connection.executemany(
+            "INSERT INTO assets(id,project_id,kind,original_name,relative_path,sha256,created_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            [
+                (f"asset-{i:024x}", project_id, "stl", f"test-{i}.stl", f"test/{i}/input.stl",
+                 "1" * 64, f"2026-12-01T00:00:00.{i:06d}Z")
+                for i in range(72, 201)
+            ],
+        )
+    path = f"/api/v1/projects/{project_id}/quest/workspace/catalog"
+    baseline = client.get(path).json()
+    assert len(baseline["candidates"]) == len(baseline["assets"]) == 128
+    assert oldest_model not in {row["candidate_id"] for row in baseline["candidates"]}
+    assert newest_asset not in {row["asset_id"] for row in baseline["assets"]}
+
+    requested = client.get(path, params={"candidate_id": oldest_model, "asset_id": newest_asset})
+    assert requested.status_code == 200, requested.text
+    selected = requested.json()
+    assert len(selected["candidates"]) == len(selected["assets"]) == 128
+    assert selected["candidates"][-1]["candidate_id"] == oldest_model
+    assert newest_asset in {row["asset_id"] for row in selected["assets"]}
+
+    foreign = client.get(path, params={"candidate_id": foreign_model, "asset_id": foreign_asset})
+    assert foreign.status_code == 200, foreign.text
+    assert foreign.json()["candidates"] == baseline["candidates"]
+    assert foreign.json()["assets"] == baseline["assets"]
+    assert client.get(path, params={"candidate_id": "cad-invalid"}).status_code == 422

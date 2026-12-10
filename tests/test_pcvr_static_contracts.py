@@ -910,7 +910,7 @@ def test_tauri_pcvr_launch_clears_unselected_project_environment() -> None:
         assert f'.env_remove("{name}")' in environment
 
 
-def test_tauri_and_unity_share_project_asset_revision_handoff() -> None:
+def test_tauri_and_unity_share_project_model_revision_handoff() -> None:
     tauri = (ROOT / "src-tauri/src/main.rs").read_text(encoding="utf-8")
     environment = tauri.split("fn configure_pcvr_environment", 1)[1].split("\n}", 1)[0]
     bootstrap = _cs_source("QuestSessionBootstrap.cs")
@@ -928,11 +928,13 @@ def test_tauri_and_unity_share_project_asset_revision_handoff() -> None:
     for name in (
         "SCAN2CAD_PCVR_PROJECT",
         "SCAN2CAD_PCVR_ASSET",
+        "SCAN2CAD_PCVR_CANDIDATE",
         "SCAN2CAD_PCVR_REVISION",
     ):
         assert f'.env_remove("{name}")' in environment
-        assert f'.env("{name}"' in environment
         assert f'GetEnvironmentVariable("{name}")' in bootstrap
+    assert 'PcvrModel::Asset(id) => ("SCAN2CAD_PCVR_ASSET", id)' in environment
+    assert 'PcvrModel::Candidate(id) => ("SCAN2CAD_PCVR_CANDIDATE", id)' in environment
 
     assert 'IsPcvrIdentifier(project, "project-")' in bootstrap
     assert 'IsPcvrIdentifier(asset, "asset-")' in bootstrap

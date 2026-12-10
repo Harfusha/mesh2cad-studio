@@ -206,6 +206,7 @@ namespace Scan2CAD.PCVR
             { "project_open_error", new[] { "Could not open {0}.", "Projekt {0} se nepodařilo otevřít." } },
             { "project_creator_error", new[] { "Could not create the project. Try again.", "Projekt se nepodařilo vytvořit. Zkuste to znovu." } },
             { "projects_empty", new[] { "No projects yet. Select New project.", "Zatím žádné projekty. Zvolte Nový projekt." } },
+            { "desktop_model_missing", new[] { "The CAD model from desktop Studio is unavailable in this project.", "CAD model z desktop Studia není v tomto projektu dostupný." } },
             { "projects_load_error", new[] { "Could not load projects. Try refreshing.", "Projekty se nepodařilo načíst. Zkuste je obnovit." } },
             { "project_list_truncated", new[] { "Only recent projects are shown. Open older projects on your PC.", "Zobrazují se jen poslední projekty. Starší otevřete na PC." } },
             { "reconstruction_in_progress", new[] { "CAD reconstruction", "Rekonstrukce CAD" } },

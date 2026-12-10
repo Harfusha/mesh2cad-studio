@@ -144,6 +144,7 @@ def test_desktop_and_unity_hud_round_trip(
         "SCAN2CAD_PCVR_ASSET": asset["asset_id"],
         "SCAN2CAD_PCVR_REVISION": str(asset["revision"]),
     }
+    unity_env.pop("SCAN2CAD_PCVR_CANDIDATE", None)
     process = subprocess.Popen(
         command, env=unity_env, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

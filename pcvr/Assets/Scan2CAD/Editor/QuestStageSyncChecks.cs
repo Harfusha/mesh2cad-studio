@@ -15,6 +15,7 @@ namespace Scan2CAD.EditorTools
         private const string Pending = "Scan2CAD.StageSyncChecks.Pending";
         private const string Deadline = "Scan2CAD.StageSyncChecks.Deadline";
         private const string DesktopRoundTrip = "Scan2CAD.StageSyncChecks.DesktopRoundTrip";
+        private const string DesktopModel = "Scan2CAD.StageSyncChecks.DesktopModel";
         private static bool sawClean;
         private static bool clicked;
         private static double nextRead;
@@ -28,6 +29,14 @@ namespace Scan2CAD.EditorTools
         public static void Run() => Start(desktopRoundTrip: false);
 
         public static void RunDesktopRoundTrip() => Start(desktopRoundTrip: true);
+
+        public static void RunDesktopModelHandoff()
+        {
+            string? model = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_CANDIDATE");
+            if (string.IsNullOrEmpty(model)) throw new InvalidOperationException("The desktop model is required.");
+            SessionState.SetString(DesktopModel, model);
+            Start(desktopRoundTrip: false);
+        }
 
         private static void Start(bool desktopRoundTrip)
         {
@@ -43,11 +52,26 @@ namespace Scan2CAD.EditorTools
         {
             try
             {
+                string desktopModel = SessionState.GetString(DesktopModel, "");
                 if (EditorApplication.timeSinceStartup > SessionState.GetFloat(Deadline, 0f))
+                {
+                    if (!string.IsNullOrEmpty(desktopModel))
+                        throw new InvalidOperationException("PCVR did not restore the desktop CAD model preview.");
                     throw new InvalidOperationException(clicked
                         ? "HUD action did not persist the Prepare stage through the PCVR API."
                         : "The synthetic project did not expose the Prepare scan HUD button.");
+                }
                 if (!EditorApplication.isPlaying) return;
+                if (!string.IsNullOrEmpty(desktopModel))
+                {
+                    var workspace = UnityEngine.Object.FindAnyObjectByType<QuestVrWorkspace>();
+                    if (workspace != null && workspace.SelectedCandidateId == desktopModel && workspace.HasSelectedPreview)
+                    {
+                        Debug.Log("PCVR restored the desktop CAD model and preview");
+                        Exit(0);
+                    }
+                    return;
+                }
 
                 if (!clicked)
                 {
@@ -119,6 +143,7 @@ namespace Scan2CAD.EditorTools
             reading = null;
             SessionState.EraseBool(Pending);
             SessionState.EraseBool(DesktopRoundTrip);
+            SessionState.EraseString(DesktopModel);
             SessionState.EraseFloat(Deadline);
             EditorApplication.update -= Check;
             EditorApplication.Exit(code);

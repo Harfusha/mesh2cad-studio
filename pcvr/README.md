@@ -118,8 +118,8 @@ by the build script.
 When `dist/pcvr/` contains this complete distribution before the Windows desktop
 build, Tauri bundles it and exposes **Settings → PCVR companion**. Desktop launch
 passes the already-running loopback backend and session token; it starts no second
-backend. A selected project, asset and revision are preselected only when all are
-available. Desktop close or backend restart stops the managed player. If the
+backend. Opening PCVR from Studio preselects the project and the loaded CAD
+model or source scan. Desktop close or backend restart stops the managed player. If the
 Unity distribution is absent, desktop packaging remains usable and the PCVR
 control reports that the companion was not bundled.
 
@@ -139,6 +139,7 @@ The native project picker reads local Scan2CAD projects. Manual IDs are optional
 # Optional preselection in the Unity/player process environment:
 # $env:SCAN2CAD_PCVR_PROJECT = 'project-<actual-id>'
 # $env:SCAN2CAD_PCVR_ASSET = 'asset-<actual-id>'
+# For a CAD model, use SCAN2CAD_PCVR_CANDIDATE='cad-<actual-id>' in place of SCAN2CAD_PCVR_ASSET.
 # $env:SCAN2CAD_PCVR_REVISION = '<current-project-revision>'
 ```
 
@@ -329,6 +330,10 @@ with its generated scene and set the editor path as above.
 $env:SCAN2CAD_TEST_UNITY_PROJECT = 'D:/path/to/isolated/pcvr'
 uv run --locked --no-sync pytest -q --no-testmon tests/test_pcvr_stage_sync_browser.py::test_desktop_and_unity_hud_round_trip
 ```
+
+With the same environment, `tests/test_pcvr_project_handoff_browser.py` also
+checks that Unity restores the CAD model and preview selected when Studio
+launches the companion.
 
 The [PCVR CI workflow](../.github/workflows/pcvr-geometry.yml) runs synthetic Python
 geometry, source contracts and the .NET helper harness. It does not build a Unity

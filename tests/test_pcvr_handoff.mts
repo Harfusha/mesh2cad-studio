@@ -24,7 +24,7 @@ class TestSelect {
   value = "";
 }
 
-test("desktop PCVR launch hands Unity current project, asset and revision", async () => {
+test("desktop PCVR launch sends the current project, revision and selected scan or CAD model", async () => {
   const project = { id: "project-0123456789abcdef01234567", name: "Fixture", revision: 12 };
   const editor = { dataset: { pcvrAssetId: "asset-0123456789abcdef01234567" } };
   const projectList = Object.assign(new TestSelect(), { value: project.id, selectedOptions: [] });
@@ -68,7 +68,8 @@ test("desktop PCVR launch hands Unity current project, asset and revision", asyn
   Object.defineProperty(globalThis, "HTMLButtonElement", { configurable: true, value: TestButton });
   Object.defineProperty(globalThis, "HTMLSelectElement", { configurable: true, value: TestSelect });
   try {
-    setupPcvrControls(document as unknown as Document, browserWindow as unknown as Window);
+    let candidateId: string | undefined;
+    setupPcvrControls(document as unknown as Document, browserWindow as unknown as Window, () => candidateId);
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(launch.disabled, false);
     launch.listener?.();
@@ -79,6 +80,11 @@ test("desktop PCVR launch hands Unity current project, asset and revision", asyn
       assetId: editor.dataset.pcvrAssetId,
       revision: 13,
     });
+
+    candidateId = "cad-0123456789abcdef01234567";
+    launch.listener?.();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.at(-1)?.args, { projectId: project.id, candidateId, revision: 13 });
   } finally {
     if (buttonDescriptor) Object.defineProperty(globalThis, "HTMLButtonElement", buttonDescriptor);
     else Reflect.deleteProperty(globalThis, "HTMLButtonElement");

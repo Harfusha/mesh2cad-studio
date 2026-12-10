@@ -221,6 +221,7 @@ var sessionEnvironmentNames = new[]
     "SCAN2CAD_SESSION_TOKEN",
     "SCAN2CAD_PCVR_PROJECT",
     "SCAN2CAD_PCVR_ASSET",
+    "SCAN2CAD_PCVR_CANDIDATE",
     "SCAN2CAD_PCVR_REVISION",
 };
 var previousSessionEnvironment = sessionEnvironmentNames
@@ -229,6 +230,7 @@ var previousSessionEnvironment = sessionEnvironmentNames
 try
 {
     Environment.SetEnvironmentVariable("SCAN2CAD_SESSION_TOKEN", "session-token");
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_CANDIDATE", null);
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT", "project-0123456789abcdef01234567");
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", "asset-0123456789abcdef01234567");
     Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_REVISION", "13");
@@ -250,6 +252,21 @@ try
     Check(zeroRevisionCapture.ProjectId == validProject && zeroRevisionCapture.ProjectRevision == 0 &&
         zeroRevisionCapture.AssetId == validAsset && zeroRevisionCapture.AssetRevision == 0,
         "Zero revision remains valid under the shared unsigned Tauri contract");
+
+    const string validCandidate = "cad-0123456789abcdef01234567";
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", null);
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_CANDIDATE", validCandidate);
+    var candidateCapture = new QuestCaptureBridge();
+    StartSession(candidateCapture);
+    Check(candidateCapture.ProjectId == validProject && candidateCapture.ProjectRevision == 0 &&
+        candidateCapture.DesktopCandidateId == validCandidate && candidateCapture.AssetId == null,
+        "Bootstrap must bind the selected CAD model to the project without configuring a capture source");
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_ASSET", validAsset);
+    var conflictingCapture = new QuestCaptureBridge();
+    StartSession(conflictingCapture);
+    Check(conflictingCapture.ProjectId == null && conflictingCapture.AssetId == null &&
+        conflictingCapture.DesktopCandidateId == null, "Bootstrap rejects simultaneous source and CAD selections");
+    Environment.SetEnvironmentVariable("SCAN2CAD_PCVR_CANDIDATE", null);
 
     foreach (var invalidHandoff in new[]
     {

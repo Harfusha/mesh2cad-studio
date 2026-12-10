@@ -1,7 +1,9 @@
 """PCVR-to-desktop project handoff against the authenticated local Studio."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import subprocess
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
@@ -112,6 +114,12 @@ def test_studio_handoff_restores_only_the_projects_selected_cad_model(
         stage, json={"stage": "clean", "stage_index": 1, "source": "pcvr"}, headers=origin
     ).is_success
 
+    page.add_init_script("""(() => {
+        window.__TAURI__ = { tauri: { invoke: async (command, args) => {
+            if (command === 'launch_pcvr') window.__pcvrLaunch = args;
+            return { installed: true, running: false };
+        } } };
+    })();""")
     query = urlencode({"project_id": project_id, "candidate_id": candidate_id})
     page.goto(f"{address}/studio/?{query}", wait_until="domcontentloaded")
     page.locator('#editor-workspace[data-workflow-stage="2"]').wait_for()
@@ -124,6 +132,36 @@ def test_studio_handoff_restores_only_the_projects_selected_cad_model(
     assert page.locator("#candidate-confirm").is_hidden()
     saved = client.get(stage).json()
     assert (saved["stage"], saved["source"]) == ("clean", "pcvr")
+
+    page.locator('#studio-primary-nav a[data-view="settings"]').click()
+    page.locator("#pcvr-launch").click()
+    args = page.evaluate("window.__pcvrLaunch")
+    assert args == {
+        "projectId": project_id, "candidateId": candidate_id,
+        "revision": client.get(f"/api/v1/projects/{project_id}").json()["revision"],
+    }
+    if "SCAN2CAD_TEST_UNITY_PROJECT" in os.environ:
+        token = client.cookies.get("scan2cad_session")
+        assert token
+        environment = dict(
+            os.environ, SCAN2CAD_PCVR_SERVER=address, SCAN2CAD_SESSION_TOKEN=token,
+            SCAN2CAD_PCVR_PROJECT=args["projectId"], SCAN2CAD_PCVR_CANDIDATE=args["candidateId"],
+            SCAN2CAD_PCVR_REVISION=str(args["revision"]),
+        )
+        environment.pop("SCAN2CAD_PCVR_ASSET", None)
+        unity_log = tmp_path / "unity-model-handoff.log"
+        process = subprocess.run(
+            [
+                os.environ["SCAN2CAD_UNITY_EDITOR"], "-batchmode", "-nographics",
+                "-projectPath", os.environ["SCAN2CAD_TEST_UNITY_PROJECT"],
+                "-executeMethod", "Scan2CAD.EditorTools.QuestStageSyncChecks.RunDesktopModelHandoff",
+                "-logFile", str(unity_log),
+            ],
+            env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=180,
+        )
+        assert process.returncode == 0, f"Unity model launch failed. See {unity_log}"
+        assert "PCVR restored the desktop CAD model and preview" in unity_log.read_text(encoding="utf-8", errors="replace")
 
     other = client.post("/api/v1/projects", json={"name": "Separate CAD project"}, headers=origin)
     assert other.status_code == 201, other.text

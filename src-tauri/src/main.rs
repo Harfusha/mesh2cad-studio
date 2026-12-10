@@ -614,41 +614,69 @@ fn is_pcvr_identifier(value: &str, prefix: &str) -> bool {
     })
 }
 
+enum PcvrModel {
+    Asset(String),
+    Candidate(String),
+}
+
+struct PcvrHandoff {
+    project: String,
+    model: PcvrModel,
+    revision: u64,
+}
+
 fn validate_pcvr_handoff(
     project_id: Option<String>,
     asset_id: Option<String>,
+    candidate_id: Option<String>,
     revision: Option<u64>,
-) -> Result<Option<(String, String, u64)>, String> {
-    match (project_id, asset_id, revision) {
-        (Some(project), Some(asset), Some(revision))
-            if is_pcvr_identifier(&project, "project-")
-                && is_pcvr_identifier(&asset, "asset-")
-                && revision <= i32::MAX as u64 =>
+) -> Result<Option<PcvrHandoff>, String> {
+    let invalid = || "PCVR project handoff is incomplete or invalid".to_string();
+    let (project, revision) = match (project_id, revision) {
+        (None, None) if asset_id.is_none() && candidate_id.is_none() => return Ok(None),
+        (Some(project), Some(revision))
+            if is_pcvr_identifier(&project, "project-") && revision <= i32::MAX as u64 =>
         {
-            Ok(Some((project, asset, revision)))
+            (project, revision)
         }
-        (None, None, None) => Ok(None),
-        _ => Err("PCVR project handoff is incomplete or invalid".to_string()),
-    }
+        _ => return Err(invalid()),
+    };
+    let model = match (asset_id, candidate_id) {
+        (Some(asset), None) if is_pcvr_identifier(&asset, "asset-") => PcvrModel::Asset(asset),
+        (None, Some(candidate)) if is_pcvr_identifier(&candidate, "cad-") => {
+            PcvrModel::Candidate(candidate)
+        }
+        _ => return Err(invalid()),
+    };
+    Ok(Some(PcvrHandoff {
+        project,
+        model,
+        revision,
+    }))
 }
 
 fn configure_pcvr_environment(
     command: &mut Command,
     token: &str,
     server: &str,
-    handoff: Option<(String, String, u64)>,
+    handoff: Option<PcvrHandoff>,
 ) {
     command
         .env("SCAN2CAD_SESSION_TOKEN", token)
         .env("SCAN2CAD_PCVR_SERVER", server)
         .env_remove("SCAN2CAD_PCVR_PROJECT")
         .env_remove("SCAN2CAD_PCVR_ASSET")
+        .env_remove("SCAN2CAD_PCVR_CANDIDATE")
         .env_remove("SCAN2CAD_PCVR_REVISION");
-    if let Some((project, asset, revision)) = handoff {
+    if let Some(handoff) = handoff {
+        let (key, id) = match handoff.model {
+            PcvrModel::Asset(id) => ("SCAN2CAD_PCVR_ASSET", id),
+            PcvrModel::Candidate(id) => ("SCAN2CAD_PCVR_CANDIDATE", id),
+        };
         command
-            .env("SCAN2CAD_PCVR_PROJECT", project)
-            .env("SCAN2CAD_PCVR_ASSET", asset)
-            .env("SCAN2CAD_PCVR_REVISION", revision.to_string());
+            .env("SCAN2CAD_PCVR_PROJECT", handoff.project)
+            .env(key, id)
+            .env("SCAN2CAD_PCVR_REVISION", handoff.revision.to_string());
     }
 }
 
@@ -659,6 +687,7 @@ fn launch_pcvr(
     state: tauri::State<PcvrState>,
     project_id: Option<String>,
     asset_id: Option<String>,
+    candidate_id: Option<String>,
     revision: Option<u64>,
 ) -> Result<PcvrStatus, String> {
     let mut process = state.0.lock().map_err(|_| "PCVR state lock failed")?;
@@ -686,7 +715,7 @@ fn launch_pcvr(
         .resolve_resource("pcvr/Scan2CAD_VR.exe")
         .filter(|path| path.is_file())
         .ok_or_else(|| "PCVR companion is not bundled".to_string())?;
-    let handoff = validate_pcvr_handoff(project_id, asset_id, revision)?;
+    let handoff = validate_pcvr_handoff(project_id, asset_id, candidate_id, revision)?;
     let job = SidecarJob::new()?;
     let mut command = Command::new(&companion);
     command.current_dir(
@@ -880,10 +909,13 @@ mod tests {
 
     #[test]
     fn pcvr_handoff_requires_a_complete_valid_selection() {
-        assert!(validate_pcvr_handoff(None, None, None).unwrap().is_none());
+        assert!(validate_pcvr_handoff(None, None, None, None)
+            .unwrap()
+            .is_none());
         assert!(validate_pcvr_handoff(
             Some("project-0123456789abcdef01234567".to_string()),
             Some("asset-0123456789abcdef01234567".to_string()),
+            None,
             Some(4),
         )
         .unwrap()
@@ -891,11 +923,13 @@ mod tests {
         assert!(validate_pcvr_handoff(
             Some("project-invalid".to_string()),
             Some("asset-0123456789abcdef01234567".to_string()),
+            None,
             Some(4),
         )
         .is_err());
         assert!(validate_pcvr_handoff(
             Some("project-0123456789abcdef01234567".to_string()),
+            None,
             None,
             Some(4),
         )
@@ -903,18 +937,21 @@ mod tests {
         assert!(validate_pcvr_handoff(
             Some("project-0123456789abcdef01234567".to_string()),
             Some("asset-01".to_string()),
+            None,
             Some(4),
         )
         .is_err());
         assert!(validate_pcvr_handoff(
             Some("project-0123456789ABCDEF01234567".to_string()),
             Some("asset-0123456789abcdef01234567".to_string()),
+            None,
             Some(4),
         )
         .is_err());
         assert!(validate_pcvr_handoff(
             Some("project-0123456789abcdef01234567".to_string()),
             Some("asset-0123456789abcdef01234567".to_string()),
+            None,
             Some(i32::MAX as u64 + 1),
         )
         .is_err());
@@ -933,6 +970,7 @@ mod tests {
         for name in [
             "SCAN2CAD_PCVR_PROJECT",
             "SCAN2CAD_PCVR_ASSET",
+            "SCAN2CAD_PCVR_CANDIDATE",
             "SCAN2CAD_PCVR_REVISION",
         ] {
             assert!(command
@@ -952,11 +990,11 @@ mod tests {
             &mut command,
             "session-token",
             "http://127.0.0.1:12345",
-            Some((
-                "project-0123456789abcdef01234567".to_string(),
-                "asset-0123456789abcdef01234567".to_string(),
-                7,
-            )),
+            Some(PcvrHandoff {
+                project: "project-0123456789abcdef01234567".to_string(),
+                model: PcvrModel::Asset("asset-0123456789abcdef01234567".to_string()),
+                revision: 7,
+            }),
         );
 
         for (name, expected) in [
@@ -968,6 +1006,40 @@ mod tests {
                 key == std::ffi::OsStr::new(name) && value == Some(std::ffi::OsStr::new(expected))
             }));
         }
+    }
+
+    #[test]
+    fn pcvr_handoff_sets_candidate_without_inheriting_source() {
+        let project = "project-0123456789abcdef01234567";
+        let candidate = "cad-0123456789abcdef01234567";
+        let handoff = validate_pcvr_handoff(
+            Some(project.to_string()),
+            None,
+            Some(candidate.to_string()),
+            Some(8),
+        )
+        .unwrap();
+        let mut command = Command::new("not-started");
+        configure_pcvr_environment(
+            &mut command,
+            "session-token",
+            "http://127.0.0.1:12345",
+            handoff,
+        );
+        assert!(command.get_envs().any(|(key, value)| {
+            key == std::ffi::OsStr::new("SCAN2CAD_PCVR_CANDIDATE")
+                && value == Some(std::ffi::OsStr::new(candidate))
+        }));
+        assert!(command.get_envs().any(|(key, value)| {
+            key == std::ffi::OsStr::new("SCAN2CAD_PCVR_ASSET") && value.is_none()
+        }));
+        assert!(validate_pcvr_handoff(
+            Some(project.to_string()),
+            Some("asset-0123456789abcdef01234567".to_string()),
+            Some(candidate.to_string()),
+            Some(8),
+        )
+        .is_err());
     }
 
     #[cfg(windows)]

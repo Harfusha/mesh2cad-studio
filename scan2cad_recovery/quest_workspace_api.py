@@ -231,7 +231,11 @@ def register_quest_workspace_routes(
     )
 
     @router.get("/catalog")
-    def workspace_catalog(pid: str) -> dict[str, Any]:
+    def workspace_catalog(
+        pid: str,
+        asset_id: str | None = Query(default=None, pattern=r"^asset-[0-9a-f]{24}$"),
+        candidate_id: str | None = Query(default=None, pattern=r"^cad-[0-9a-f]{24}$"),
+    ) -> dict[str, Any]:
         """Get project, source assets, CAD candidates and recent workflow state.
 
         Avoid the full workflows endpoint: it may contain many megabytes of
@@ -239,20 +243,34 @@ def register_quest_workspace_routes(
         """
         with store.connect() as c:
             project = store.project(c, pid)
-            asset_rows = c.execute(
+            asset_query = (
                 "SELECT a.id,a.original_name,a.kind,a.sha256,"
                 "c.asset_id AS calibrated,c.reference_id FROM assets a "
-                "LEFT JOIN calibrations c ON c.asset_id=a.id "
-                "WHERE a.project_id=? ORDER BY a.created_at,a.id LIMIT 128",
-                (pid,),
+                "LEFT JOIN calibrations c ON c.asset_id=a.id WHERE a.project_id=?"
+            )
+            asset_rows = c.execute(
+                asset_query + " ORDER BY a.created_at,a.id LIMIT 128", (pid,),
             ).fetchall()
-            candidate_rows = c.execute(
+            if asset_id is not None and all(row["id"] != asset_id for row in asset_rows):
+                asset = c.execute(asset_query + " AND a.id=?", (pid, asset_id)).fetchone()
+                if asset is not None:
+                    asset_rows = [*asset_rows[:127], asset]
+
+            candidate_query = (
                 "SELECT candidate_id,MIN(created_at) AS created_at,"
                 "SUM(CASE WHEN kind='model.stl' THEN 1 ELSE 0 END) AS has_stl "
-                "FROM artifacts WHERE project_id=? AND candidate_id LIKE 'cad-%' "
-                "GROUP BY candidate_id ORDER BY created_at DESC LIMIT 128",
+                "FROM artifacts WHERE project_id=? AND candidate_id LIKE 'cad-%'"
+            )
+            candidate_rows = c.execute(
+                candidate_query + " GROUP BY candidate_id ORDER BY created_at DESC,candidate_id DESC LIMIT 128",
                 (pid,),
             ).fetchall()
+            if candidate_id is not None and all(row["candidate_id"] != candidate_id for row in candidate_rows):
+                candidate = c.execute(
+                    candidate_query + " AND candidate_id=? GROUP BY candidate_id", (pid, candidate_id),
+                ).fetchone()
+                if candidate is not None:
+                    candidate_rows = [*candidate_rows[:127], candidate]
             proposal_rows = c.execute(
                 "SELECT id,asset_id,sha256 FROM proposals "
                 "WHERE project_id=? ORDER BY created_at DESC LIMIT 48",

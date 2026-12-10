@@ -922,6 +922,22 @@ namespace Scan2CAD.PCVR
             string requestedProject = opening != null ? opening.id : originalProject;
             string url = UriRoot() + "/api/v1/projects/" + Uri.EscapeDataString(requestedProject)
                 + "/quest/workspace/catalog";
+            string? desktopCandidate = opening == null ? bridge.DesktopCandidateId : null;
+            string? modelHint = null;
+            string? sourceHint = null;
+            if (opening == null)
+            {
+                modelHint = desktopCandidate ?? selectCandidateAfterRefresh ?? SelectedCandidateId;
+                sourceHint = HasSelectedSource ? SelectedSourceId : bridge.ScanAssetId;
+            }
+            else if (projectVisits.TryGetValue(requestedProject, out var previousVisit))
+            {
+                modelHint = sourceHint = previousVisit.modelId;
+            }
+            if (modelHint is { } model && QuestSessionBootstrap.IsPcvrIdentifier(model, "cad-"))
+                url += "?candidate_id=" + UnityWebRequest.EscapeURL(model);
+            if (sourceHint is { } source && QuestSessionBootstrap.IsPcvrIdentifier(source, "asset-"))
+                url += (url.Contains('?') ? "&" : "?") + "asset_id=" + UnityWebRequest.EscapeURL(source);
             bool deferred = false;
             try
             {
@@ -971,7 +987,11 @@ namespace Scan2CAD.PCVR
                         foreach (var item in parsed.candidates) identifiers.Add(item.candidate_id);
                         foreach (var item in parsed.observations) identifiers.Add(item.workflow_id);
                         string completedCandidate = CompletedReconstruction(parsed, visit, rememberedModel);
-                        var preferredCandidate = selectAdaptiveAfterRefresh ?? selectCandidateAfterRefresh ?? completedCandidate;
+                        bool desktopCandidateMissing = desktopCandidate != null &&
+                            !Array.Exists(parsed.candidates, item => item.candidate_id == desktopCandidate);
+                        if (desktopCandidate != null) bridge.DesktopCandidateId = null;
+                        var preferredCandidate = selectAdaptiveAfterRefresh ?? selectCandidateAfterRefresh ??
+                            (desktopCandidateMissing ? null : desktopCandidate) ?? completedCandidate;
                         int nextModelIndex = QuestWorkspaceRefresh.ResolveSelection(identifiers,
                             rememberedModel, preferredCandidate, bridge.ScanAssetId);
                         string nextModelId = identifiers.Count == 0 ? "" : identifiers[nextModelIndex];
@@ -1016,6 +1036,7 @@ namespace Scan2CAD.PCVR
                             ClearSelectedPreview();
                             yield return LoadSelectedModel();
                         }
+                        if (desktopCandidateMissing) SetProjectNotice("desktop_model_missing");
                     }
                     else if (opening != null) SetProjectNotice("project_open_error", opening.name);
                     else status = "Unexpected workspace catalog version";

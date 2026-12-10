@@ -16,6 +16,7 @@ namespace Scan2CAD.PCVR
             var bridge = capture;
             var pid = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_PROJECT");
             var aid = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_ASSET");
+            var cid = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_CANDIDATE");
             var token = Environment.GetEnvironmentVariable("SCAN2CAD_SESSION_TOKEN");
             var rawRevision = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_REVISION");
             if (bridge == null)
@@ -33,12 +34,17 @@ namespace Scan2CAD.PCVR
                 bridge.ConfigureConnection(token);
                 // All project/source variables are OPTIONAL when the headset
                 // includes QuestVrWorkspace: project selection occurs in VR.
-                if (pid is { } project && aid is { } asset &&
-                    IsPcvrIdentifier(project, "project-") && IsPcvrIdentifier(asset, "asset-") &&
-                    int.TryParse(rawRevision, NumberStyles.None, CultureInfo.InvariantCulture, out int revision))
+                if (pid is not { } project || !IsPcvrIdentifier(project, "project-") ||
+                    !int.TryParse(rawRevision, NumberStyles.None, CultureInfo.InvariantCulture, out int revision)) return;
+                if (aid is { } asset && cid is null && IsPcvrIdentifier(asset, "asset-"))
                 {
                     bridge.SelectProject(project, revision);
                     bridge.SelectCaptureSource(asset, revision);
+                }
+                else if (cid is { } candidate && aid is null && IsPcvrIdentifier(candidate, "cad-"))
+                {
+                    bridge.SelectProject(project, revision);
+                    bridge.DesktopCandidateId = candidate;
                 }
             }
             catch (Exception error)
@@ -47,7 +53,7 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        private static bool IsPcvrIdentifier(string? value, string prefix)
+        internal static bool IsPcvrIdentifier(string? value, string prefix)
         {
             if (value is null || value.Length != prefix.Length + 24 ||
                 !value.StartsWith(prefix, StringComparison.Ordinal)) return false;

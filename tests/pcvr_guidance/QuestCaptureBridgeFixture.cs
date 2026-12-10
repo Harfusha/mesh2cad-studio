@@ -7,6 +7,7 @@ namespace Scan2CAD.PCVR
         public string? AssetId { get; private set; }
         public int? ProjectRevision { get; private set; }
         public int? AssetRevision { get; private set; }
+        internal string? DesktopCandidateId { get; set; }
 
         public void ConfigureConnection(string token) => Token = token;
 
