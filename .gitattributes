@@ -24,3 +24,6 @@ reports/acceptance_report.json text eol=crlf
 
 # Hash-bound source notes are LF-stable even on Windows checkouts.
 evidence/physical_scans/farman_ipol/scans/**/scale_reference.md text eol=lf
+
+# Unity serializes empty ProjectSettings YAML values with a trailing space.
+pcvr/ProjectSettings/ProjectSettings.asset whitespace=-blank-at-eol
