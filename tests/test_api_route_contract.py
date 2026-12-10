@@ -1,14 +1,41 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Protocol, TypedDict, cast
 
 import pytest
+from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
-from starlette.routing import WebSocketRoute
+from starlette.routing import BaseRoute, WebSocketRoute
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class HttpRouteContract(TypedDict):
+    path: str
+    methods: list[str]
+    name: str
+
+
+class ApiRouteContract(TypedDict):
+    http_routes: list[HttpRouteContract]
+    websocket_paths: list[str]
+
+
+class _RouterWithRoutes(Protocol):
+    routes: Sequence[BaseRoute]
+
+
+class _IncludeContext(Protocol):
+    prefix: str
+
+
+class _IncludedRouter(Protocol):
+    original_router: _RouterWithRoutes
+    include_context: _IncludeContext
 
 
 def test_create_app_preserves_public_route_contract(tmp_path: Path) -> None:
@@ -16,7 +43,7 @@ def test_create_app_preserves_public_route_contract(tmp_path: Path) -> None:
 
     app = create_app(tmp_path / "data", "route-contract-token-0123456789abcdef")
     http_routes, websocket_routes = _flatten_routes(app.routes)
-    actual = {
+    actual: ApiRouteContract = {
         "http_routes": sorted(
             [
                 {
@@ -30,7 +57,14 @@ def test_create_app_preserves_public_route_contract(tmp_path: Path) -> None:
         ),
         "websocket_paths": sorted(websocket_routes),
     }
-    expected = json.loads((ROOT / "tests" / "fixtures" / "api_route_contract.json").read_text(encoding="utf-8"))
+    expected = cast(
+        ApiRouteContract,
+        json.loads(
+            (ROOT / "tests" / "fixtures" / "api_route_contract.json").read_text(
+                encoding="utf-8"
+            )
+        ),
+    )
 
     route_tuples = [
         (route["path"], tuple(route["methods"]), route["name"])
@@ -54,30 +88,34 @@ def test_create_app_preserves_public_route_contract(tmp_path: Path) -> None:
     assert _route_by_name(http_routes, "create_workflow").endpoint.__module__ == "scan2cad_recovery.routes.workflows"
 
 
-def _flatten_routes(routes, prefix: str = ""):
-    http_routes = []
-    websocket_routes = []
+def _flatten_routes(
+    routes: Sequence[BaseRoute], prefix: str = ""
+) -> tuple[list[tuple[str, APIRoute]], list[str]]:
+    http_routes: list[tuple[str, APIRoute]] = []
+    websocket_routes: list[str] = []
     for route in routes:
         if isinstance(route, APIRoute):
             http_routes.append((prefix + route.path, route))
         elif isinstance(route, WebSocketRoute):
             websocket_routes.append(prefix + route.path)
         elif hasattr(route, "original_router"):
-            context = route.include_context
-            nested_prefix = prefix + context.prefix
-            nested_http, nested_websockets = _flatten_routes(route.original_router.routes, nested_prefix)
+            included_router = cast(_IncludedRouter, route)
+            nested_prefix = prefix + included_router.include_context.prefix
+            nested_http, nested_websockets = _flatten_routes(
+                included_router.original_router.routes, nested_prefix
+            )
             http_routes.extend(nested_http)
             websocket_routes.extend(nested_websockets)
     return http_routes, websocket_routes
 
 
-def _has_auth_dependency(dependant) -> bool:
+def _has_auth_dependency(dependant: Dependant) -> bool:
     if getattr(getattr(dependant, "call", None), "__name__", None) == "auth":
         return True
     return any(_has_auth_dependency(child) for child in dependant.dependencies)
 
 
-def _route_by_name(http_routes, name: str):
+def _route_by_name(http_routes: list[tuple[str, APIRoute]], name: str) -> APIRoute:
     matches = [route for _, route in http_routes if route.name == name]
     assert len(matches) == 1, f"expected one route named {name}, found {len(matches)}"
     return matches[0]
