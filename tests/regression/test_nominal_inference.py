@@ -3,7 +3,7 @@ import numpy as np
 from scan2cad_recovery.vision_assistant import VisionDesignAssistant
 
 
-def test_plane_nominal_offset_is_proposal_and_preserves_observed_value():
+def test_plane_nominal_offset_is_proposal_and_preserves_observed_value() -> None:
     source = {"type": "PLANE", "normal": [0.0, 0.0, 1.0], "offset_d": 1.23456}
 
     result = VisionDesignAssistant().infer_design_intent([source])[0]
@@ -15,7 +15,7 @@ def test_plane_nominal_offset_is_proposal_and_preserves_observed_value():
     assert result["requires_confirmation"] is True
 
 
-def test_cylinder_axis_and_height_changes_require_confirmation():
+def test_cylinder_axis_and_height_changes_require_confirmation() -> None:
     source = {
         "type": "CYLINDER", "axis": [0.70710678, 0.70710678, 0.0],
         "radius": 5.0, "height": 10.1,
@@ -32,7 +32,7 @@ def test_cylinder_axis_and_height_changes_require_confirmation():
     assert result["requires_confirmation"] is True
 
 
-def test_degenerate_plane_normal_stays_explicitly_unresolved():
+def test_degenerate_plane_normal_stays_explicitly_unresolved() -> None:
     result = VisionDesignAssistant().infer_design_intent([
         {"type": "PLANE", "normal": [0.0, 0.0, 0.0], "offset_d": 0.0},
         {"type": "PLANE", "normal": [np.nan, 0.0, 1.0], "offset_d": 0.0},
