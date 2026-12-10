@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
+from typing import Any
 import numpy as np
 import pytest
 
@@ -23,7 +25,9 @@ from scan2cad_recovery.reconstruction_checkpoints import ReconstructionCheckpoin
 pytestmark = pytest.mark.unit
 
 
-def test_pipeline_reports_oversized_checkpoint_without_replacing_prior_file(tmp_path):
+def test_pipeline_reports_oversized_checkpoint_without_replacing_prior_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store = ReconstructionCheckpointStore(
         tmp_path, source_sha256="a" * 64, parameters={}
     )
@@ -31,15 +35,19 @@ def test_pipeline_reports_oversized_checkpoint_without_replacing_prior_file(tmp_
     path = tmp_path / "adaptive_step_000001.s2ccp"
     before = path.read_bytes()
     pipeline = AdaptiveReconstructionPipeline()
-    pipeline.registry.available_backend_ids = lambda: {"test"}
-    pipeline.decision_engine.decide_next_step = lambda **kwargs: DecisionResponse(
-        selected_option="RUN_BACKEND",
-        action_id="action",
-        backend_id="test",
-        target_region_ids=list(kwargs["evidence_map"].regions),
+    monkeypatch.setattr(pipeline.registry, "available_backend_ids", lambda: {"test"})
+    monkeypatch.setattr(
+        pipeline.decision_engine,
+        "decide_next_step",
+        lambda **kwargs: DecisionResponse(
+            selected_option="RUN_BACKEND",
+            action_id="action",
+            backend_id="test",
+            target_region_ids=list(kwargs["evidence_map"].regions),
+        ),
     )
 
-    def execute(_backend_id, request):
+    def execute(_backend_id: str, request: Any) -> BackendResult:
         return BackendResult(
             backend_id="test",
             status="SUCCESS",
@@ -55,18 +63,20 @@ def test_pipeline_reports_oversized_checkpoint_without_replacing_prior_file(tmp_
             ],
         )
 
-    pipeline.registry.execute_backend = execute
+    monkeypatch.setattr(pipeline.registry, "execute_backend", execute)
     points = np.random.default_rng(42).uniform(-5, 5, (80, 3)).astype(np.float32)
     result = pipeline.run(
         points, scale_verified=False, max_steps=1, checkpoint_store=store
     )
     assert result.diagnostics["checkpoint_error"] == "ValueError"
     assert path.read_bytes() == before
-    assert store.load("adaptive_step_000001")[1] == {"previous": True}
+    previous_checkpoint = store.load("adaptive_step_000001")
+    assert previous_checkpoint is not None
+    assert previous_checkpoint[1] == {"previous": True}
 
 
 @pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.float32, np.bool_])
-def test_numeric_photo_arrays_preserve_dtype_and_contents(dtype, tmp_path):
+def test_numeric_photo_arrays_preserve_dtype_and_contents(dtype: Any, tmp_path: Path) -> None:
     image = np.array([[0, 1], [1, 0]], dtype=dtype)
     evidence = EvidenceMap()
     evidence.add_observation(
@@ -94,7 +104,7 @@ def test_numeric_photo_arrays_preserve_dtype_and_contents(dtype, tmp_path):
         np.testing.assert_array_equal(value, image)
 
 
-def test_photo_arrays_survive_checkpoint_file(tmp_path):
+def test_photo_arrays_survive_checkpoint_file(tmp_path: Path) -> None:
     image = np.random.default_rng(42).integers(0, 256, (480, 640, 3), dtype=np.uint8)
     mask = np.zeros((480, 640), dtype=np.uint8)
     evidence = EvidenceMap()
@@ -122,7 +132,7 @@ def test_photo_arrays_survive_checkpoint_file(tmp_path):
         np.testing.assert_array_equal(actual, expected)
 
 
-def test_photo_references_reject_removed_or_swapped_arrays():
+def test_photo_references_reject_removed_or_swapped_arrays() -> None:
     evidence = EvidenceMap()
     for index in range(2):
         evidence.add_observation(
@@ -154,7 +164,7 @@ def test_photo_references_reject_removed_or_swapped_arrays():
     "corruption",
     ["missing", "rank", "dtype", "extra", "duplicate_metadata", "unknown_field"],
 )
-def test_invalid_photo_payload_rejected(corruption):
+def test_invalid_photo_payload_rejected(corruption: str) -> None:
     evidence = EvidenceMap()
     evidence.add_observation(
         Observation(
@@ -185,7 +195,7 @@ def test_invalid_photo_payload_rejected(corruption):
         restore_pipeline_state(arrays, state)
 
 
-def test_version_two_remains_readable():
+def test_version_two_remains_readable() -> None:
     evidence = EvidenceMap()
     evidence.add_observation(
         Observation(
