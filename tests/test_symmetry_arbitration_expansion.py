@@ -24,7 +24,7 @@ def _make_cylinder_with_keyway(radius: float = 12.0, height: float = 30.0, num_p
     return np.column_stack((x, y, z))
 
 
-def test_deliberately_asymmetric_part_arbitration_resolves_unambiguous_pose():
+def test_deliberately_asymmetric_part_arbitration_resolves_unambiguous_pose() -> None:
     """A cylinder with an asymmetric keyway breaks rotational symmetry and resolves the true pose."""
     reference = _make_cylinder_with_keyway()
 
@@ -54,7 +54,7 @@ def test_deliberately_asymmetric_part_arbitration_resolves_unambiguous_pose():
     assert proposal["overlap_fraction"] >= 0.70
 
 
-def test_realistic_noise_sigma_05mm_alignment():
+def test_realistic_noise_sigma_05mm_alignment() -> None:
     """A part with realistic scan noise σ=0.5mm converges with accurate residual and pose."""
     rng = np.random.default_rng(101)
     # Realistic mechanical part geometry (120mm base x 80mm upright)
@@ -82,7 +82,7 @@ def test_realistic_noise_sigma_05mm_alignment():
     assert np.allclose(matrix[:3, :3], rot.T, atol=0.08)
 
 
-def test_weak_overlap_below_30_percent_rejected():
+def test_weak_overlap_below_30_percent_rejected() -> None:
     """Two scans with weak overlap (< 30%) are rejected and flagged for review."""
     rng = np.random.default_rng(202)
     # Reference scan
