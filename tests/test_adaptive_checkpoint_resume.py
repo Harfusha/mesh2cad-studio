@@ -1,11 +1,17 @@
+from __future__ import annotations
+
 import multiprocessing
 import json
 import os
+from multiprocessing.queues import Queue
+from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
 import trimesh
 import cadquery as cq
+from numpy.typing import NDArray
 
 from scan2cad_recovery.adaptive.checkpoint import (
     restore_pipeline_state,
@@ -17,6 +23,8 @@ from scan2cad_recovery.adaptive.contracts import (
     CandidateRepresentation,
     EvidenceKind,
     Observation,
+    ReconstructionRequest,
+    TargetProfile,
     sha256_of_array,
 )
 from scan2cad_recovery.adaptive.decision.decision_engine import DecisionResponse
@@ -27,15 +35,27 @@ from scan2cad_recovery.adaptive.pipeline import AdaptiveReconstructionPipeline
 pytestmark = pytest.mark.unit
 
 
-def _run_checkpoint_process(directory, points, mode, result_queue):
+def _run_checkpoint_process(
+    directory: Path,
+    points: NDArray[np.float32],
+    mode: Literal["baseline", "crash", "resume"],
+    result_queue: Queue[dict[str, object]],
+) -> None:
     pipeline = AdaptiveReconstructionPipeline(
         checkpoint_dir=directory if mode != "baseline" else None
     )
     backend_calls = 0
 
-    def decide(**kwargs):
+    def decide(
+        evidence_map: EvidenceMap,
+        candidates: list[Candidate],
+        scale_verified: bool = True,
+        profile: TargetProfile = TargetProfile.BALANCED,
+        available_backends: set[str] | None = None,
+        excluded_action_kinds: set[str] | None = None,
+    ) -> DecisionResponse:
         completed = max(
-            (candidate.metadata.get("phase", 0) for candidate in kwargs["candidates"]),
+            (candidate.metadata.get("phase", 0) for candidate in candidates),
             default=0,
         )
         action = "STOP" if completed >= 2 else "RUN_BACKEND"
@@ -43,10 +63,10 @@ def _run_checkpoint_process(directory, points, mode, result_queue):
             selected_option=action,
             action_id=f"action-{completed + 1}",
             backend_id="checkpoint-test" if action == "RUN_BACKEND" else "",
-            target_region_ids=list(kwargs["evidence_map"].regions),
+            target_region_ids=list(evidence_map.regions),
         )
 
-    def execute(_backend_id, request):
+    def execute(_backend_id: str, request: ReconstructionRequest) -> BackendResult:
         nonlocal backend_calls
         backend_calls += 1
         candidate = Candidate(
@@ -61,11 +81,16 @@ def _run_checkpoint_process(directory, points, mode, result_queue):
             backend_id="checkpoint-test", status="SUCCESS", candidates=[candidate]
         )
 
-    pipeline.decision_engine.decide_next_step = decide
-    pipeline.registry.available_backend_ids = lambda: {"checkpoint-test"}
-    pipeline.registry.execute_backend = execute
+    setattr(pipeline.decision_engine, "decide_next_step", decide)
+    setattr(pipeline.registry, "available_backend_ids", lambda: {"checkpoint-test"})
+    setattr(pipeline.registry, "execute_backend", execute)
 
-    def stop_process(step, _action, _candidates, _evidence):
+    def stop_process(
+        step: int,
+        _action: object,
+        _candidates: list[Candidate],
+        _evidence: EvidenceMap,
+    ) -> None:
         if mode == "crash" and step == 2:
             os._exit(71)
 
@@ -94,7 +119,7 @@ def _run_checkpoint_process(directory, points, mode, result_queue):
     )
 
 
-def test_pipeline_checkpoint_restores_observations_candidates_and_decisions():
+def test_pipeline_checkpoint_restores_observations_candidates_and_decisions() -> None:
     points = np.asarray([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float32)
     evidence = EvidenceMap()
     evidence.add_observation(
@@ -162,7 +187,7 @@ def test_pipeline_checkpoint_restores_observations_candidates_and_decisions():
     assert restored_state["ranker"]["action_failure_counts"] == {"failed-action": 1}
 
 
-def test_evidence_map_and_checkpoint_preserve_float64_scan_precision():
+def test_evidence_map_and_checkpoint_preserve_float64_scan_precision() -> None:
     points = np.array(
         [[10_000.0, 0.0, 0.0], [10_000.0002, 0.2, 0.0]], dtype=np.float64
     )
@@ -176,6 +201,7 @@ def test_evidence_map_and_checkpoint_preserve_float64_scan_precision():
 
     np.testing.assert_array_equal(observation.samples, points)
     assert observation.samples.dtype == np.float64
+    assert observation.normals is not None
     surface = evidence.get_surface_cloud()
     assert surface.dtype == np.float64
     assert surface[0, 0] == pytest.approx(10_000.0001, abs=1e-10)
@@ -184,13 +210,15 @@ def test_evidence_map_and_checkpoint_preserve_float64_scan_precision():
         evidence, [], step=1, action_trace=[], ranker=ActionRanker(),
     )
     restored, _, _ = restore_pipeline_state(arrays, state)
-    assert restored.observations["precision"].samples.dtype == np.float64
-    assert restored.observations["precision"].normals.dtype == np.float64
+    restored_observation = restored.observations["precision"]
+    assert restored_observation.samples.dtype == np.float64
+    assert restored_observation.normals is not None
+    assert restored_observation.normals.dtype == np.float64
     assert restored.get_surface_cloud().dtype == np.float64
     np.testing.assert_array_equal(restored.get_surface_cloud(), surface)
 
 
-def test_reference_photo_checkpoint_bytes_live_in_binary_arrays():
+def test_reference_photo_checkpoint_bytes_live_in_binary_arrays() -> None:
     image_bytes = np.random.default_rng(4).bytes(2_000_000)
     evidence = EvidenceMap()
     evidence.add_observation(
@@ -212,7 +240,7 @@ def test_reference_photo_checkpoint_bytes_live_in_binary_arrays():
     assert restored.observations["photo"].metadata["image_bytes"] == image_bytes
 
 
-def test_checkpoint_preserves_region_ids_and_candidate_links():
+def test_checkpoint_preserves_region_ids_and_candidate_links() -> None:
     evidence = EvidenceMap()
     points = np.random.default_rng(7).normal(size=(80, 3)).astype(np.float32)
     evidence.add_observation(
@@ -248,7 +276,7 @@ def test_checkpoint_preserves_region_ids_and_candidate_links():
     assert candidates[0].region_ids == ["region-stable-001"]
 
 
-def test_new_process_continues_after_two_completed_backend_steps(tmp_path):
+def test_new_process_continues_after_two_completed_backend_steps(tmp_path: Path) -> None:
     points = np.random.default_rng(3).normal(size=(80, 3)).astype(np.float32)
     checkpoint_dir = tmp_path / "adaptive"
     context = multiprocessing.get_context("spawn")
