@@ -12,12 +12,14 @@ pytestmark = pytest.mark.unit
     {"cad_ir": {"units": "mm", "bbox": {"length": 10, "width": 20, "height": 30}}},
     {"cad_ir": {"units": "mm", "features": []}},
 ])
-def test_explicit_cad_ir_rejects_bbox_or_empty_placeholder_payloads(payload):
+def test_explicit_cad_ir_rejects_bbox_or_empty_placeholder_payloads(
+    payload: dict[str, object],
+) -> None:
     with pytest.raises(ValueError, match="GENERAL_ARBITRARY_REQUIRES_EXPLICIT_CAD_IR"):
         require_explicit_cad_ir(payload)
 
 
-def test_explicit_cad_ir_accepts_nonempty_feature_graph():
+def test_explicit_cad_ir_accepts_nonempty_feature_graph() -> None:
     cad_ir = {
         "schema_version": 1,
         "units": "mm",
