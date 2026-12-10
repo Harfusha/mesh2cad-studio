@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,9 @@ pytestmark = pytest.mark.unit
     b"7z\xbc\xaf'\x1carchive",
     b"Rar!\x1a\x07archive",
 ])
-def test_rejects_compressed_or_archived_scan_payloads(tmp_path, payload):
+def test_rejects_compressed_or_archived_scan_payloads(
+    tmp_path: Path, payload: bytes
+) -> None:
     source = tmp_path / "scan.ply"
     source.write_bytes(payload)
 
@@ -26,7 +29,7 @@ def test_rejects_compressed_or_archived_scan_payloads(tmp_path, payload):
         validate_scan_signature(source, "ply")
 
 
-def test_scan_media_type_must_match_extension_or_be_neutral():
+def test_scan_media_type_must_match_extension_or_be_neutral() -> None:
     validate_scan_media_type("ply", "application/octet-stream")
     validate_scan_media_type("obj", "text/plain; charset=utf-8")
 
@@ -34,12 +37,12 @@ def test_scan_media_type_must_match_extension_or_be_neutral():
         validate_scan_media_type("ply", "image/jpeg")
 
 
-def test_rejects_non_identity_content_encoding():
+def test_rejects_non_identity_content_encoding() -> None:
     with pytest.raises(UploadRejected, match="UNSUPPORTED_CONTENT_ENCODING"):
         validate_scan_media_type("ply", "application/octet-stream", content_encoding="gzip")
 
 
-def test_obj_preflight_rejects_oversized_line_before_parser(tmp_path):
+def test_obj_preflight_rejects_oversized_line_before_parser(tmp_path: Path) -> None:
     source = tmp_path / "long-comment.obj"
     source.write_bytes(b"#" + b"x" * 4096 + b"\n")
 
@@ -55,7 +58,9 @@ def test_obj_preflight_rejects_oversized_line_before_parser(tmp_path):
         (b"v 0 0 0\nv 1 0 0\nv 0 1 0\n", "MISSING_FACE_ELEMENT"),
     ],
 )
-def test_obj_preflight_requires_mesh_geometry_before_parser(tmp_path, payload, error):
+def test_obj_preflight_requires_mesh_geometry_before_parser(
+    tmp_path: Path, payload: bytes, error: str
+) -> None:
     source = tmp_path / "incomplete.obj"
     source.write_bytes(payload)
 
@@ -63,7 +68,9 @@ def test_obj_preflight_requires_mesh_geometry_before_parser(tmp_path, payload, e
         validate_scan_signature(source, "obj")
 
 
-def test_ascii_stl_preflight_rejects_oversized_line_before_parser(tmp_path):
+def test_ascii_stl_preflight_rejects_oversized_line_before_parser(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "long-line.stl"
     source.write_bytes(b"solid " + b"x" * 4090 + b"\n")
 
@@ -71,7 +78,9 @@ def test_ascii_stl_preflight_rejects_oversized_line_before_parser(tmp_path):
         validate_scan_signature(source, "stl")
 
 
-def test_ply_declared_vertex_and_face_counts_are_bounded_before_parser_allocation(tmp_path, monkeypatch):
+def test_ply_declared_vertex_and_face_counts_are_bounded_before_parser_allocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(upload_guard, "MAX_SCAN_VERTICES", 3)
     monkeypatch.setattr(upload_guard, "MAX_SCAN_TRIANGLES", 2)
     source = tmp_path / "oversized.ply"
@@ -85,7 +94,9 @@ def test_ply_declared_vertex_and_face_counts_are_bounded_before_parser_allocatio
         validate_scan_signature(source, "ply")
 
 
-def test_binary_stl_declared_triangle_count_is_bounded_before_parser(tmp_path, monkeypatch):
+def test_binary_stl_declared_triangle_count_is_bounded_before_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(upload_guard, "MAX_SCAN_TRIANGLES", 1)
     source = tmp_path / "oversized-binary.stl"
     source.write_bytes(b"binary STL".ljust(80, b" ") + (2).to_bytes(4, "little") + bytes(100))
@@ -94,7 +105,9 @@ def test_binary_stl_declared_triangle_count_is_bounded_before_parser(tmp_path, m
         validate_scan_signature(source, "stl")
 
 
-def test_ascii_stl_facet_count_is_bounded_before_parser(tmp_path, monkeypatch):
+def test_ascii_stl_facet_count_is_bounded_before_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(upload_guard, "MAX_SCAN_TRIANGLES", 1)
     source = tmp_path / "oversized-ascii.stl"
     facet = (
@@ -116,7 +129,9 @@ def test_ascii_stl_facet_count_is_bounded_before_parser(tmp_path, monkeypatch):
         (b"binary STL".ljust(80, b" ") + (1).to_bytes(4, "little") + bytes(25), "INVALID_STL_SIZE"),
     ],
 )
-def test_stl_preflight_rejects_short_or_truncated_binary_records(tmp_path, payload, error):
+def test_stl_preflight_rejects_short_or_truncated_binary_records(
+    tmp_path: Path, payload: bytes, error: str
+) -> None:
     source = tmp_path / "truncated.stl"
     source.write_bytes(payload)
 
@@ -124,7 +139,9 @@ def test_stl_preflight_rejects_short_or_truncated_binary_records(tmp_path, paylo
         validate_scan_signature(source, "stl")
 
 
-def test_analysis_worker_refuses_archived_payload_before_parsing(tmp_path, capsys):
+def test_analysis_worker_refuses_archived_payload_before_parsing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scan2cad_recovery.analysis_worker import main
 
     source = tmp_path / "payload.ply"
@@ -137,7 +154,9 @@ def test_analysis_worker_refuses_archived_payload_before_parsing(tmp_path, capsy
     assert not output.exists()
 
 
-def test_analysis_worker_refuses_source_outside_approved_workspace(tmp_path, capsys):
+def test_analysis_worker_refuses_source_outside_approved_workspace(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scan2cad_recovery.analysis_worker import main
 
     workspace = tmp_path / "workspace"
@@ -152,8 +171,9 @@ def test_analysis_worker_refuses_source_outside_approved_workspace(tmp_path, cap
     assert not output.exists()
 
 
-def test_analysis_worker_reads_and_writes_inside_approved_workspace(tmp_path):
-    import json
+def test_analysis_worker_reads_and_writes_inside_approved_workspace(
+    tmp_path: Path,
+) -> None:
     from scan2cad_recovery.analysis_worker import main
 
     source = tmp_path / "scan.ply"
@@ -165,7 +185,9 @@ def test_analysis_worker_reads_and_writes_inside_approved_workspace(tmp_path):
     assert json.loads(output.read_text(encoding="utf-8"))["status"] == "REVIEW_REQUIRED"
 
 
-def test_analysis_worker_refuses_output_outside_approved_workspace(tmp_path, capsys):
+def test_analysis_worker_refuses_output_outside_approved_workspace(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scan2cad_recovery.analysis_worker import main
 
     workspace = tmp_path / "workspace"
@@ -180,8 +202,9 @@ def test_analysis_worker_refuses_output_outside_approved_workspace(tmp_path, cap
     assert not output.exists()
 
 
-def test_preview_worker_requires_approved_workspace_and_writes_within_it(tmp_path):
-    import json
+def test_preview_worker_requires_approved_workspace_and_writes_within_it(
+    tmp_path: Path,
+) -> None:
     from scan2cad_recovery.preview_worker import main
 
     source = tmp_path / "scan.ply"
@@ -201,7 +224,9 @@ def test_preview_worker_requires_approved_workspace_and_writes_within_it(tmp_pat
     (b"element vertex 3\nelement face 1\nelement face 0\nend_header\n", "INVALID_PLY_HEADER"),
     (b"end_header\n", "MISSING_VERTEX_ELEMENT"),
 ])
-def test_ply_preflight_rejects_malformed_headers(tmp_path, payload, error):
+def test_ply_preflight_rejects_malformed_headers(
+    tmp_path: Path, payload: bytes, error: str
+) -> None:
     source = tmp_path / "bad-header.ply"
     source.write_bytes(b"ply\n" + payload)
 
@@ -209,7 +234,9 @@ def test_ply_preflight_rejects_malformed_headers(tmp_path, payload, error):
         upload_guard.preflight_ply_face_count(source)
 
 
-def test_ply_preflight_rejects_header_limit_without_end_header(tmp_path):
+def test_ply_preflight_rejects_header_limit_without_end_header(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "header-without-end.ply"
     source.write_bytes(b"ply\n" + b"\n" * 16_384)
 
@@ -221,7 +248,9 @@ def test_ply_preflight_rejects_header_limit_without_end_header(tmp_path):
     (b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2\n", "INVALID_FACE"),
     (b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n\xff", "INVALID_OBJ_ENCODING"),
 ])
-def test_obj_preflight_rejects_invalid_records(tmp_path, payload, error):
+def test_obj_preflight_rejects_invalid_records(
+    tmp_path: Path, payload: bytes, error: str
+) -> None:
     source = tmp_path / "bad-record.obj"
     source.write_bytes(payload)
 
@@ -229,7 +258,9 @@ def test_obj_preflight_rejects_invalid_records(tmp_path, payload, error):
         upload_guard._preflight_obj_counts(source)
 
 
-def test_obj_preflight_enforces_vertex_and_triangle_budgets(tmp_path, monkeypatch):
+def test_obj_preflight_enforces_vertex_and_triangle_budgets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "over-budget.obj"
     monkeypatch.setattr(upload_guard, "MAX_SCAN_VERTICES", 3)
     source.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n", encoding="ascii")
@@ -243,7 +274,7 @@ def test_obj_preflight_enforces_vertex_and_triangle_budgets(tmp_path, monkeypatc
         upload_guard._preflight_obj_counts(source)
 
 
-def test_obj_preflight_accepts_other_records_and_a_valid_face(tmp_path):
+def test_obj_preflight_accepts_other_records_and_a_valid_face(tmp_path: Path) -> None:
     source = tmp_path / "valid.obj"
     source.write_text(
         "o part\n# scan\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
@@ -252,7 +283,9 @@ def test_obj_preflight_accepts_other_records_and_a_valid_face(tmp_path):
     upload_guard._preflight_obj_counts(source)
 
 
-def test_scan_signature_rejects_empty_oversized_bad_magic_and_unsupported(tmp_path):
+def test_scan_signature_rejects_empty_oversized_bad_magic_and_unsupported(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "scan.ply"
     source.write_bytes(b"")
     with pytest.raises(UploadRejected, match="EMPTY_SCAN"):
@@ -270,7 +303,9 @@ def test_scan_signature_rejects_empty_oversized_bad_magic_and_unsupported(tmp_pa
         validate_scan_media_type("step", "application/octet-stream")
 
 
-def test_stl_preflight_accepts_one_binary_facet_and_rejects_empty_ascii(tmp_path):
+def test_stl_preflight_accepts_one_binary_facet_and_rejects_empty_ascii(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "one-triangle.stl"
     source.write_bytes(b"binary STL".ljust(80, b" ") + (1).to_bytes(4, "little") + bytes(50))
     validate_scan_signature(source, "stl")
@@ -283,7 +318,7 @@ def test_stl_preflight_accepts_one_binary_facet_and_rejects_empty_ascii(tmp_path
     upload_guard._preflight_stl_count(source, source.stat().st_size)
 
 
-def test_preflight_reports_missing_sources(tmp_path):
+def test_preflight_reports_missing_sources(tmp_path: Path) -> None:
     missing = tmp_path / "missing.scan"
     with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
         validate_scan_signature(missing, "ply")
