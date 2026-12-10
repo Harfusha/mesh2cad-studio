@@ -27,6 +27,7 @@ def test_random_port_handshake_precedes_secret(tmp_path):
         data=json.loads(handshake)
         assert data['status']=='LISTEN_SOCKET_BOUND'
         assert data['listening_host']=='127.0.0.1' and data['port']>0
+        assert type(data['pid']) is int and data['pid'] > 0
         assert token not in handshake
     finally:
         p.terminate()

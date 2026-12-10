@@ -77,6 +77,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                     "status": "LISTEN_SOCKET_BOUND",
                     "listening_host": "127.0.0.1",
                     "port": port,
+                    "pid": os.getpid(),
                 }
             ),
             flush=True,
