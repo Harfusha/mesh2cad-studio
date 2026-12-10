@@ -369,4 +369,69 @@ void SetMarkerField(QuestMarkerConfig marker, string name, object value)
         .SetValue(marker, value);
 }
 
-Console.WriteLine($"Passed {assertions} production guidance/locale assertions. Unity/headset validation remains separate.");
+var history = new Scan2CAD.QuestUndoManager();
+var brush = new Scan2CAD.QuestPointBrush();
+var overlay = new QuestSourceScanOverlay();
+SetBrushField(history, "workspace", new QuestVrWorkspace());
+SetBrushField(brush, "scanOverlay", overlay);
+SetBrushField(brush, "undoManager", history);
+SetBrushField(brush, "brushTipTransform", new UnityEngine.Transform());
+
+int cadUndos = 0;
+history.RecordAction("CAD parameter", () => cadUndos++, () => cadUndos--);
+BrushFrame(true);
+BrushFrame(false);
+Check(overlay.GetErasedIndices().SetEquals(new[] { 1 }), "Brush edits the loaded preview");
+overlay.Reload();
+Check(history.Undo() && cadUndos == 1 && overlay.GetErasedIndices().Count == 0,
+    "Reloaded preview must skip stale brush undo and keep CAD history");
+Check(history.Redo() && cadUndos == 0, "The remaining CAD action can still be redone");
+
+history.ClearHistory();
+BrushFrame(true);
+BrushFrame(false);
+Check(history.Undo() && overlay.GetErasedIndices().Count == 0,
+    "Undo on the same preview restores the saved mask");
+overlay.Reload();
+Check(!history.CanRedo && !history.Redo() && overlay.GetErasedIndices().Count == 0,
+    "Redo from an earlier preview must not erase points");
+
+history.ClearHistory();
+BrushFrame(true);
+overlay.Reload();
+BrushFrame(true);
+BrushFrame(false);
+Check(!history.CanUndo && overlay.GetErasedIndices().Count == 0,
+    "A held stroke must end at preview replacement");
+BrushFrame(true);
+BrushFrame(false);
+Check(history.CanUndo && overlay.GetErasedIndices().SetEquals(new[] { 1 }),
+    "A new gesture can edit the replacement preview");
+
+history.ClearHistory();
+overlay.Reload();
+brush.SetMode(Scan2CAD.QuestPointBrush.BrushMode.Select);
+BrushFrame(true);
+BrushFrame(false);
+Check(overlay.GetSelectedIndices().SetEquals(new[] { 1 }) && history.CanUndo,
+    "Selection edits record history on the active preview");
+overlay.Reload();
+Check(!history.CanUndo && !history.Undo() && overlay.GetSelectedIndices().Count == 0,
+    "Undo from an earlier preview must not select points");
+
+void BrushFrame(bool held)
+{
+    OVRInput.IndexTriggerHeld = held;
+    (typeof(Scan2CAD.QuestPointBrush).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("Point brush Update method is missing"))
+        .Invoke(brush, null);
+}
+
+void SetBrushField(object component, string name, object value)
+{
+    (component.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException($"Brush fixture field {name} is missing"))
+        .SetValue(component, value);
+}
+
+Console.WriteLine($"Passed {assertions} production guidance, locale and brush assertions. Unity/headset validation remains separate.");

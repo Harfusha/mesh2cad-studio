@@ -41,6 +41,7 @@ namespace Scan2CAD.PCVR
         public string LoadedProjectId { get; private set; }
         public string LoadedAssetId { get; private set; }
         public string LoadedSourceSha256 { get; private set; }
+        internal int PreviewGeneration => requestGeneration;
 
         internal void ShowRawOpenEdges(bool show)
         {
@@ -400,15 +401,21 @@ namespace Scan2CAD.PCVR
 
         public void SetErasedIndices(IEnumerable<int> indices)
         {
+            if (originalPoints == null) return;
             erasedIndices.Clear();
             if (indices != null)
             {
-                foreach (int idx in indices)
+                foreach (int index in indices)
                 {
-                    erasedIndices.Add(idx);
+                    if (index >= 0 && index < originalPoints.Length)
+                    {
+                        erasedIndices.Add(index);
+                        selectedIndices.Remove(index);
+                    }
                 }
             }
             ApplyPointMask();
+            ApplySelection();
         }
 
         private void ApplyPointMask()

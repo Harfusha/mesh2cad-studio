@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -16,14 +18,18 @@ namespace Scan2CAD
         {
             public string Description { get; }
             private readonly Action undoDelegate;
-            private readonly Action redoDelegate;
+            private readonly Action? redoDelegate;
+            private readonly Func<bool>? isCurrent;
 
-            public ReversibleAction(string description, Action undo, Action redo)
+            public ReversibleAction(string description, Action undo, Action? redo, Func<bool>? isCurrent = null)
             {
                 Description = description ?? "Action";
                 undoDelegate = undo;
                 redoDelegate = redo;
+                this.isCurrent = isCurrent;
             }
+
+            internal bool IsCurrent => isCurrent?.Invoke() ?? true;
 
             public void ExecuteUndo()
             {
@@ -39,22 +45,42 @@ namespace Scan2CAD
         [Header("Configuration")]
         [SerializeField] private int maxUndoSteps = 50;
         [SerializeField] private bool controllerShortcutsEnabled = true;
-        [SerializeField] private Scan2CAD.PCVR.QuestVrWorkspace workspace;
+        [SerializeField] private Scan2CAD.PCVR.QuestVrWorkspace? workspace = null;
 
         [Header("State")]
         [SerializeField] private string lastActionDescription = "None";
         private readonly Stack<ReversibleAction> undoStack = new Stack<ReversibleAction>();
         private readonly Stack<ReversibleAction> redoStack = new Stack<ReversibleAction>();
-        private Scan2CAD.PCVR.QuestVrHudPointer uiPointer;
-        public void SetUiPointer(Scan2CAD.PCVR.QuestVrHudPointer pointer) { uiPointer = pointer; }
+        private Scan2CAD.PCVR.QuestVrHudPointer? uiPointer;
+        public void SetUiPointer(Scan2CAD.PCVR.QuestVrHudPointer? pointer) { uiPointer = pointer; }
         public bool CanUseHistory => workspace != null && !workspace.Readiness.Busy &&
             !workspace.Readiness.ReviewPending && !workspace.Readiness.CapturePending;
 
-        public bool CanUndo => undoStack.Count > 0;
-        public bool CanRedo => redoStack.Count > 0;
+        public bool CanUndo => UndoCount > 0;
+        public bool CanRedo => RedoCount > 0;
         public string LastActionDescription => lastActionDescription;
-        public int UndoCount => undoStack.Count;
-        public int RedoCount => redoStack.Count;
+        public int UndoCount => CountCurrent(undoStack);
+        public int RedoCount => CountCurrent(redoStack);
+
+        private static int CountCurrent(Stack<ReversibleAction> history)
+        {
+            int count = 0;
+            foreach (var action in history)
+            {
+                if (action.IsCurrent) count++;
+            }
+            return count;
+        }
+
+        private static ReversibleAction? PopCurrent(Stack<ReversibleAction> history)
+        {
+            while (history.Count > 0)
+            {
+                var action = history.Pop();
+                if (action.IsCurrent) return action;
+            }
+            return null;
+        }
 
         private void Update()
         {
@@ -68,7 +94,7 @@ namespace Scan2CAD
         {
             // Only capture undo/redo shortcuts when in inspection or editing modes
             // to avoid collision with live capture controller bindings
-            if (!CanUseHistory || !workspace.IsInspectionMode || !OVRManager.hasInputFocus ||
+            if (workspace == null || !workspace.IsInspectionMode || !CanUseHistory || !OVRManager.hasInputFocus ||
                 (uiPointer != null && uiPointer.IsPointingAtUI)) return;
 
             // Left X button triggers Undo
@@ -84,11 +110,12 @@ namespace Scan2CAD
             }
         }
 
-        public void RecordAction(string description, Action undoAction, Action redoAction)
+        public void RecordAction(string description, Action? undoAction, Action? redoAction,
+            Func<bool>? isCurrent = null)
         {
             if (undoAction == null) return;
 
-            var action = new ReversibleAction(description, undoAction, redoAction);
+            var action = new ReversibleAction(description, undoAction, redoAction, isCurrent);
             undoStack.Push(action);
             redoStack.Clear();
 
@@ -109,9 +136,10 @@ namespace Scan2CAD
 
         public bool Undo()
         {
-            if (!CanUseHistory || undoStack.Count == 0) return false;
+            if (!CanUseHistory) return false;
 
-            var action = undoStack.Pop();
+            var action = PopCurrent(undoStack);
+            if (action == null) return false;
             action.ExecuteUndo();
             redoStack.Push(action);
 
@@ -122,9 +150,10 @@ namespace Scan2CAD
 
         public bool Redo()
         {
-            if (!CanUseHistory || redoStack.Count == 0) return false;
+            if (!CanUseHistory) return false;
 
-            var action = redoStack.Pop();
+            var action = PopCurrent(redoStack);
+            if (action == null) return false;
             action.ExecuteRedo();
             undoStack.Push(action);
 

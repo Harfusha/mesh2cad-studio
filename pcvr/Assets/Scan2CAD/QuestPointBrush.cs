@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -19,8 +21,8 @@ namespace Scan2CAD
         }
 
         [Header("Brush Tip & Spatial Anchor")]
-        [SerializeField] private Transform brushTipTransform;
-        [SerializeField] private Transform brushVisualSphere;
+        [SerializeField] private Transform? brushTipTransform = null;
+        [SerializeField] private Transform? brushVisualSphere = null;
         [SerializeField] private float brushRadiusMm = 25.0f;
         [SerializeField] private BrushMode currentMode = BrushMode.Erase;
 
@@ -29,16 +31,16 @@ namespace Scan2CAD
         [SerializeField] private float hapticIntensity = 0.2f;
 
         [Header("Point Cloud Target & Undo")]
-        [SerializeField] private QuestSourceScanOverlay scanOverlay;
-        [SerializeField] private QuestUndoManager undoManager;
+        [SerializeField] private QuestSourceScanOverlay? scanOverlay = null;
+        [SerializeField] private QuestUndoManager? undoManager = null;
 
         [Header("State")]
         [SerializeField] private int erasedPointsCount = 0;
         [SerializeField] private bool isBrushing = false;
         private float nextHapticTime = 0.0f;
         private bool wasBrushing = false;
-        private QuestVrHudPointer uiPointer;
-        public void SetUiPointer(QuestVrHudPointer pointer) { uiPointer = pointer; }
+        private QuestVrHudPointer? uiPointer;
+        public void SetUiPointer(QuestVrHudPointer? pointer) { uiPointer = pointer; }
         private void OnEnable() { if (brushVisualSphere != null) brushVisualSphere.gameObject.SetActive(true); }
         private void OnDisable()
         {
@@ -46,8 +48,10 @@ namespace Scan2CAD
             if (brushVisualSphere != null) brushVisualSphere.gameObject.SetActive(false);
             OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.RTouch);
         }
-        private HashSet<int> strokeStartIndices = null;
-        private HashSet<int> strokeStartSelection = null;
+        private QuestSourceScanOverlay? strokeOverlay;
+        private int strokePreviewGeneration;
+        private HashSet<int>? strokeStartIndices;
+        private HashSet<int>? strokeStartSelection;
 
         public BrushMode CurrentMode => currentMode;
         public float BrushRadiusMm
@@ -91,52 +95,60 @@ namespace Scan2CAD
 
             if (triggerHeld)
             {
-                if (!wasBrushing && scanOverlay != null)
+                var overlay = scanOverlay;
+                if (!wasBrushing && overlay != null)
                 {
+                    strokeOverlay = overlay;
+                    strokePreviewGeneration = overlay.PreviewGeneration;
                     if (currentMode == BrushMode.Select)
-                        strokeStartSelection = scanOverlay.GetSelectedIndices();
+                        strokeStartSelection = overlay.GetSelectedIndices();
                     else
-                        strokeStartIndices = scanOverlay.GetErasedIndices();
+                        strokeStartIndices = overlay.GetErasedIndices();
                 }
                 isBrushing = true;
-                ExecuteBrushAction();
+                if (strokeOverlay != null && strokeOverlay == scanOverlay &&
+                    strokeOverlay.PreviewGeneration == strokePreviewGeneration)
+                    ExecuteBrushAction();
             }
-            else
+            else if (wasBrushing)
             {
-                if (wasBrushing && strokeStartIndices != null && scanOverlay != null)
-                {
-                    var finalIndices = scanOverlay.GetErasedIndices();
-                    if (!strokeStartIndices.SetEquals(finalIndices))
-                    {
-                        var startCopy = new HashSet<int>(strokeStartIndices);
-                        var finalCopy = new HashSet<int>(finalIndices);
-                        if (undoManager != null)
-                        {
-                            undoManager.RecordAction(
-                                "Brush " + (currentMode == BrushMode.Restore ? "Restore" : "Erase"),
-                                () => scanOverlay.SetErasedIndices(startCopy),
-                                () => scanOverlay.SetErasedIndices(finalCopy)
-                            );
-                        }
-                    }
-                    strokeStartIndices = null;
-                }
-                if (wasBrushing && strokeStartSelection != null && scanOverlay != null)
-                {
-                    var finalSelection = scanOverlay.GetSelectedIndices();
-                    if (!strokeStartSelection.SetEquals(finalSelection) && undoManager != null)
-                    {
-                        var startCopy = new HashSet<int>(strokeStartSelection);
-                        var finalCopy = new HashSet<int>(finalSelection);
-                        undoManager.RecordAction("Brush Select",
-                            () => scanOverlay.SetSelectedIndices(startCopy),
-                            () => scanOverlay.SetSelectedIndices(finalCopy));
-                    }
-                    strokeStartSelection = null;
-                }
+                FinishStroke();
                 isBrushing = false;
             }
             wasBrushing = isBrushing;
+        }
+
+        private void FinishStroke()
+        {
+            var overlay = strokeOverlay;
+            var startIndices = strokeStartIndices;
+            var startSelection = strokeStartSelection;
+            strokeOverlay = null;
+            strokeStartIndices = null;
+            strokeStartSelection = null;
+            int generation = strokePreviewGeneration;
+            if (overlay == null || overlay != scanOverlay || overlay.PreviewGeneration != generation ||
+                undoManager == null)
+                return;
+
+            bool PreviewIsCurrent() => overlay != null && overlay.PreviewGeneration == generation;
+            if (startIndices != null)
+            {
+                var finalIndices = overlay.GetErasedIndices();
+                if (!startIndices.SetEquals(finalIndices))
+                    undoManager.RecordAction(
+                        "Brush " + (currentMode == BrushMode.Restore ? "Restore" : "Erase"),
+                        () => overlay.SetErasedIndices(startIndices),
+                        () => overlay.SetErasedIndices(finalIndices), PreviewIsCurrent);
+            }
+            if (startSelection != null)
+            {
+                var finalSelection = overlay.GetSelectedIndices();
+                if (!startSelection.SetEquals(finalSelection))
+                    undoManager.RecordAction("Brush Select",
+                        () => overlay.SetSelectedIndices(startSelection),
+                        () => overlay.SetSelectedIndices(finalSelection), PreviewIsCurrent);
+            }
         }
 
         public void ExecuteBrushAction()

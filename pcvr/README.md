@@ -277,6 +277,10 @@ backend attempts to flush accepted pending live pairs on disconnect, but neither
 path is a crash-safe capture journal. Reconcile an ambiguous upload against the
 project before retrying it.
 
+Brush history applies only to the loaded scan preview. Reloading the preview
+discards its brush actions from Undo and Redo. CAD parameter history stays
+available when the workspace keeps the same model history.
+
 ## Verification before a headset release
 
 These are different checks with different scopes; record the source revision and
@@ -292,8 +296,11 @@ uv run --no-sync python scripts/verify_pcvr_geometry.py
 # Read-only check of a running backend, using the configured token/server:
 uv run --no-sync python scripts/verify_pcvr_backend.py
 
-# Production guidance/locale/state helper behavior; requires .NET 8:
+# Production guidance, locale, and brush history using .NET 8:
 dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release
+
+# Production point-cloud grid parity against a full scan using .NET 10:
+dotnet run --project pcvr/Tests/SpatialIndexRegression/SpatialIndexRegression.csproj --configuration Release
 
 # Synthetic radius-gauge regression using the configured Unity Editor:
 $gaugeLog = Join-Path $env:TEMP 'scan2cad-radius-gauge.log'

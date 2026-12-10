@@ -18,12 +18,22 @@ namespace UnityEngine
         public string Header { get; } = header;
     }
 
-    public class MonoBehaviour { }
+    public class MonoBehaviour
+    {
+        public T? GetComponent<T>() where T : class => null;
+    }
+
+    public sealed class GameObject
+    {
+        public void SetActive(bool active) { }
+    }
 
     public class Transform
     {
         public Matrix4x4 worldToLocalMatrix => new();
         public Matrix4x4 localToWorldMatrix => new();
+        public GameObject gameObject { get; } = new();
+        public Vector3 localScale { get; set; }
         public Vector3 position { get; set; }
         public Quaternion rotation { get; set; }
         public Vector3 eulerAngles { get; set; }
@@ -91,6 +101,7 @@ namespace UnityEngine
 
     public static class Mathf
     {
+        public static float Clamp(float value, float min, float max) => Math.Clamp(value, min, max);
         public static float Round(float value) => value;
         public static float Min(float left, float right) => left < right ? left : right;
     }
@@ -98,6 +109,7 @@ namespace UnityEngine
     public static class Time
     {
         public static float deltaTime => 0f;
+        public static float time => 0f;
     }
 
     public static class Debug

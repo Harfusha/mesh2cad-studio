@@ -65,15 +65,21 @@ jobs:
         run: python -m pytest --noconftest -q -m unit tests/test_quest_geometry.py tests/test_quest_fusion.py tests/test_pcvr_static_contracts.py tests/test_pcvr_guided_presentation.py
 
   guided-vr-presentation:
-    name: Guided VR workflow and locale behavior
+    name: Guided VR workflow and point-cloud editing
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
-      - name: Compile and exercise production guidance and locale code
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Compile and exercise production guidance, locale, and brush history
         env:
           DOTNET_CLI_TELEMETRY_OPTOUT: "1"
         run: dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release
+      - name: Compile the production spatial index and compare brush queries with a full scan
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+        run: dotnet run --project pcvr/Tests/SpatialIndexRegression/SpatialIndexRegression.csproj --configuration Release
