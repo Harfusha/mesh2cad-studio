@@ -6,7 +6,9 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_rust_depth_tie_batch_marks_duplicate_faces_and_near_depths(monkeypatch):
+def test_rust_depth_tie_batch_marks_duplicate_faces_and_near_depths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import rust_geometry
 
     release_dll = (
@@ -36,7 +38,9 @@ def test_rust_depth_tie_batch_marks_duplicate_faces_and_near_depths(monkeypatch)
     assert tied.tolist() == [True, True, True, True, False]
 
 
-def test_rust_depth_tie_batch_rejects_mismatched_inputs(monkeypatch):
+def test_rust_depth_tie_batch_rejects_mismatched_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import rust_geometry
 
     monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
@@ -52,7 +56,9 @@ def test_rust_depth_tie_batch_rejects_mismatched_inputs(monkeypatch):
     )
 
 
-def test_photo_depth_ties_fall_back_when_installed_dll_lacks_export(monkeypatch):
+def test_photo_depth_ties_fall_back_when_installed_dll_lacks_export(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scan2cad_recovery import photo_projection, rust_geometry
 
     monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: object())
