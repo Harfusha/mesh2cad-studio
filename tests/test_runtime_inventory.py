@@ -7,7 +7,9 @@ import scripts.build_runtime_inventory as runtime_inventory
 pytestmark = pytest.mark.unit
 
 
-def test_csharp_inventory_tracks_enclosing_class_after_nested_types(tmp_path: Path, monkeypatch) -> None:
+def test_csharp_inventory_tracks_enclosing_class_after_nested_types(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "Nested.cs"
     source.write_text('''
 public class Outer
@@ -27,7 +29,9 @@ public class Outer
     }
 
 
-def test_inventory_includes_tauri_runtime_rust(tmp_path: Path, monkeypatch) -> None:
+def test_inventory_includes_tauri_runtime_rust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tauri_main = tmp_path / "src-tauri" / "src" / "main.rs"
     tauri_main.parent.mkdir(parents=True)
     tauri_main.write_text("fn main() {}\n", encoding="utf-8")
