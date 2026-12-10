@@ -1,6 +1,8 @@
 """Typed answers for persisted, localized surface-evidence questions."""
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from scan2cad_recovery.question_contracts import validate_surface_question_answer
@@ -14,7 +16,7 @@ pytestmark = pytest.mark.unit
     {"intent": "KNOWN_DIMENSION", "feature": "HOLE_DIAMETER", "value_mm": 4.0},
     {"intent": "INTENTIONAL_OPEN_BOUNDARY", "details": "Zadní strana je otevřená."},
 ])
-def test_surface_question_accepts_specific_actionable_answers(answer):
+def test_surface_question_accepts_specific_actionable_answers(answer: Any) -> None:
     assert validate_surface_question_answer(answer) == answer
 
 
@@ -32,6 +34,6 @@ def test_surface_question_accepts_specific_actionable_answers(answer):
     {"intent": "INTENTIONAL_OPEN_BOUNDARY", "details": "open", "fabricated_geometry": True},
     {"intent": "UNSUPPORTED", "details": "guess"},
 ])
-def test_surface_question_rejects_incomplete_or_untrusted_answers(answer):
+def test_surface_question_rejects_incomplete_or_untrusted_answers(answer: Any) -> None:
     with pytest.raises(ValueError, match="SURFACE_QUESTION_ANSWER_INVALID"):
         validate_surface_question_answer(answer)
