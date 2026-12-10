@@ -1,28 +1,61 @@
 use std::collections::HashMap;
+use std::ops::{Add, Div, Mul, Sub};
 use std::os::raw::c_int;
 
+pub(crate) trait VoxelFloat:
+    Copy + Into<f64> + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self>
+{
+    fn from_count(count: usize) -> Self;
+    fn initial_mean(value: Self) -> Self;
+}
+
+impl VoxelFloat for f32 {
+    fn from_count(count: usize) -> Self {
+        count as f32
+    }
+
+    fn initial_mean(value: Self) -> Self {
+        value
+    }
+}
+
+impl VoxelFloat for f64 {
+    fn from_count(count: usize) -> Self {
+        count as f64
+    }
+
+    fn initial_mean(value: Self) -> Self {
+        // Match the Python update from a positive zero initial mean.
+        if value == 0.0 {
+            0.0
+        } else {
+            value
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct VoxelAggregate {
+pub(crate) struct VoxelAggregate<T> {
     pub(crate) coord: [i32; 3],
-    pub(crate) mean: [f32; 3],
+    pub(crate) mean: [T; 3],
     pub(crate) m2: f64,
     pub(crate) count: usize,
 }
 
-pub(crate) fn accumulate_voxel_welford(
-    points: &[f32],
+pub(crate) fn accumulate_voxel_welford<T: VoxelFloat>(
+    points: &[T],
     coords: &[i32],
-) -> Option<Vec<VoxelAggregate>> {
+) -> Option<Vec<VoxelAggregate<T>>> {
     if points.is_empty()
         || !points.len().is_multiple_of(3)
         || coords.len() != points.len()
-        || points.iter().any(|point| !point.is_finite())
+        || points.iter().any(|&point| !point.into().is_finite())
     {
         return None;
     }
 
     let point_count = points.len() / 3;
-    let mut groups: Vec<VoxelAggregate> = Vec::new();
+    let mut groups: Vec<VoxelAggregate<T>> = Vec::new();
     let mut indices = HashMap::<[i32; 3], usize>::new();
     groups.try_reserve_exact(point_count).ok()?;
     indices.try_reserve(point_count).ok()?;
@@ -41,7 +74,7 @@ pub(crate) fn accumulate_voxel_welford(
                 point[2] - group.mean[2],
             ];
             group.count += 1;
-            let count = group.count as f32;
+            let count = T::from_count(group.count);
             group.mean = [
                 group.mean[0] + delta[0] / count,
                 group.mean[1] + delta[1] / count,
@@ -53,12 +86,12 @@ pub(crate) fn accumulate_voxel_welford(
                 point[2] - group.mean[2],
             ];
             let dot = delta[0] * delta2[0] + delta[1] * delta2[1] + delta[2] * delta2[2];
-            group.m2 += f64::from(dot);
+            group.m2 += dot.into();
         } else {
             indices.insert(coord, groups.len());
             groups.push(VoxelAggregate {
                 coord,
-                mean: [point[0], point[1], point[2]],
+                mean: point.map(T::initial_mean),
                 m2: 0.0,
                 count: 1,
             });
@@ -86,6 +119,70 @@ pub unsafe extern "C" fn s2c_rust_voxel_welford(
     output_capacity: usize,
     out_count: *mut usize,
 ) -> c_int {
+    unsafe {
+        voxel_welford_ffi(
+            points,
+            points_len,
+            coords,
+            coords_len,
+            out_coords,
+            out_means,
+            out_m2,
+            out_counts,
+            output_capacity,
+            out_count,
+        )
+    }
+}
+
+/// Accumulate per-voxel measured positions using float64 inputs and sequential Welford updates.
+///
+/// # Safety
+/// Input arrays must be valid and aligned; output arrays must be writable and
+/// non-overlapping with inputs and each other for their specified lengths.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_voxel_welford_f64(
+    points: *const f64,
+    points_len: usize,
+    coords: *const i32,
+    coords_len: usize,
+    out_coords: *mut i32,
+    out_means: *mut f64,
+    out_m2: *mut f64,
+    out_counts: *mut usize,
+    output_capacity: usize,
+    out_count: *mut usize,
+) -> c_int {
+    unsafe {
+        voxel_welford_ffi(
+            points,
+            points_len,
+            coords,
+            coords_len,
+            out_coords,
+            out_means,
+            out_m2,
+            out_counts,
+            output_capacity,
+            out_count,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn voxel_welford_ffi<T: VoxelFloat>(
+    points: *const T,
+    points_len: usize,
+    coords: *const i32,
+    coords_len: usize,
+    out_coords: *mut i32,
+    out_means: *mut T,
+    out_m2: *mut f64,
+    out_counts: *mut usize,
+    output_capacity: usize,
+    out_count: *mut usize,
+) -> c_int {
     if points.is_null()
         || coords.is_null()
         || out_coords.is_null()
@@ -93,10 +190,10 @@ pub unsafe extern "C" fn s2c_rust_voxel_welford(
         || out_m2.is_null()
         || out_counts.is_null()
         || out_count.is_null()
-        || !(points as usize).is_multiple_of(std::mem::align_of::<f32>())
+        || !(points as usize).is_multiple_of(std::mem::align_of::<T>())
         || !(coords as usize).is_multiple_of(std::mem::align_of::<i32>())
         || !(out_coords as usize).is_multiple_of(std::mem::align_of::<i32>())
-        || !(out_means as usize).is_multiple_of(std::mem::align_of::<f32>())
+        || !(out_means as usize).is_multiple_of(std::mem::align_of::<T>())
         || !(out_m2 as usize).is_multiple_of(std::mem::align_of::<f64>())
         || !(out_counts as usize).is_multiple_of(std::mem::align_of::<usize>())
         || !(out_count as usize).is_multiple_of(std::mem::align_of::<usize>())
@@ -160,7 +257,22 @@ mod tests {
     fn welford_accumulation_rejects_bad_arrays_and_nonfinite_points() {
         assert!(accumulate_voxel_welford(&[1.0, 2.0], &[0, 0, 0]).is_none());
         assert!(accumulate_voxel_welford(&[f32::NAN, 0.0, 0.0], &[0, 0, 0]).is_none());
-        assert!(accumulate_voxel_welford(&[], &[]).is_none());
+        assert!(accumulate_voxel_welford::<f32>(&[], &[]).is_none());
+    }
+
+    #[test]
+    fn f64_welford_retains_submillimeter_offsets_and_positive_zero() {
+        let start = [249999.0_f64, -0.0, 0.0];
+        let end = [249999.125_f64, -0.0, 0.0];
+        let mut points = start.repeat(9000);
+        points.extend(end.repeat(9000));
+        let coords = [124999, 0, 0].repeat(18000);
+
+        let groups = accumulate_voxel_welford(&points, &coords).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].count, 18000);
+        assert!((groups[0].mean[0] - 249999.0625).abs() < 1e-8);
+        assert_eq!(groups[0].mean[1].to_bits(), 0.0_f64.to_bits());
     }
 
     #[test]

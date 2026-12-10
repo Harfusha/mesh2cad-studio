@@ -411,6 +411,15 @@ def _get_rust_lib() -> ctypes.CDLL | None:
         ]
         lib.s2c_rust_voxel_welford.restype = c_int
 
+        welford_f64 = getattr(lib, "s2c_rust_voxel_welford_f64", None)
+        if welford_f64 is not None:
+            welford_f64.argtypes = [
+                POINTER(c_double), c_size_t, POINTER(c_int), c_size_t,
+                POINTER(c_int), POINTER(c_double), POINTER(c_double),
+                POINTER(c_size_t), c_size_t, POINTER(c_size_t),
+            ]
+            welford_f64.restype = c_int
+
         lib.s2c_rust_plane_scores_guarded.argtypes = [
             POINTER(c_double), c_size_t, POINTER(c_double), c_size_t,
             c_double, POINTER(c_size_t), c_size_t, POINTER(c_ubyte), c_size_t,
@@ -844,8 +853,8 @@ def binary_stl_areas_rust(records: np.ndarray, areas: np.ndarray) -> int | None:
 def voxel_welford_rust(
     points: np.ndarray, voxel_coords: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    """Return first-seen voxel coordinates and sequential measured-point statistics."""
-    pts = np.asarray(points, dtype=np.float32)
+    """Return first-seen voxel coordinates and float64 measured-point statistics."""
+    pts = np.asarray(points, dtype=np.float64)
     coords = np.asarray(voxel_coords)
     if (
         pts.ndim != 2
@@ -862,23 +871,23 @@ def voxel_welford_rust(
     pts = np.ascontiguousarray(pts)
     coords = np.ascontiguousarray(coords, dtype=np.int32)
     lib = _get_rust_lib()
-    native = getattr(lib, "s2c_rust_voxel_welford", None) if lib else None
+    native = getattr(lib, "s2c_rust_voxel_welford_f64", None) if lib else None
     if native is None:
         return None
 
     capacity = len(pts)
     out_coords = np.empty((capacity, 3), dtype=np.int32)
-    out_means = np.empty((capacity, 3), dtype=np.float32)
+    out_means = np.empty((capacity, 3), dtype=np.float64)
     out_m2 = np.empty(capacity, dtype=np.float64)
     out_counts = np.empty(capacity, dtype=np.uintp)
     out_count = c_size_t(0)
     rc = native(
-        pts.ctypes.data_as(POINTER(c_float)),
+        pts.ctypes.data_as(POINTER(c_double)),
         c_size_t(pts.size),
         coords.ctypes.data_as(POINTER(c_int)),
         c_size_t(coords.size),
         out_coords.ctypes.data_as(POINTER(c_int)),
-        out_means.ctypes.data_as(POINTER(c_float)),
+        out_means.ctypes.data_as(POINTER(c_double)),
         out_m2.ctypes.data_as(POINTER(c_double)),
         out_counts.ctypes.data_as(POINTER(c_size_t)),
         c_size_t(capacity),

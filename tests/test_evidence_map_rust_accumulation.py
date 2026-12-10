@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -6,6 +9,18 @@ from scan2cad_recovery.adaptive.contracts import Observation
 from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _load_test_geometry_library(monkeypatch):
+    library = os.environ.get("SCAN2CAD_TEST_RUST_DLL")
+    if library:
+        from scan2cad_recovery import rust_geometry
+
+        path = Path(library).resolve(strict=True)
+        monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: path)
+        monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
+
 
 
 def _observation(points, observation_id="rust-aggregate"):
@@ -103,13 +118,8 @@ def test_measured_ingest_skips_native_welford_below_crossover(monkeypatch):
     )
 
 
-@pytest.mark.parametrize(
-    ("delta", "expected_calls"),
-    [(0.0, 1), (1e-10, 0)],
-)
-def test_float64_cloud_uses_native_welford_only_when_f32_exact(
-    monkeypatch, delta, expected_calls
-):
+@pytest.mark.parametrize("delta", [0.0, 1e-10])
+def test_float64_cloud_uses_native_welford_without_downcasting(monkeypatch, delta):
     calls = []
 
     def native(points_arg, coords_arg):
@@ -124,7 +134,7 @@ def test_float64_cloud_uses_native_welford_only_when_f32_exact(
         _observation(points, f"float64-{delta}"), carve_free_space=False
     )
 
-    assert len(calls) == expected_calls
+    assert len(calls) == 1
 
 
 def test_measured_ingest_skips_native_welford_when_map_already_has_voxels(monkeypatch):
@@ -152,18 +162,23 @@ def test_measured_ingest_skips_native_welford_when_map_already_has_voxels(monkey
     assert calls == []
 
 
-def test_packaged_rust_welford_matches_python_fallback(monkeypatch):
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_packaged_rust_welford_matches_python_fallback(monkeypatch, dtype):
     from scan2cad_recovery import rust_geometry
 
     lib = rust_geometry._get_rust_lib()
-    if lib is None or not hasattr(lib, "s2c_rust_voxel_welford"):
-        pytest.skip("Rust Welford export is not present in the loaded DLL")
+    if lib is None or not hasattr(lib, "s2c_rust_voxel_welford_f64"):
+        if os.environ.get("SCAN2CAD_TEST_RUST_DLL"):
+            pytest.fail("The selected geometry library is missing the float64 Welford export")
+        pytest.skip("Float64 Rust Welford export is not present in the packaged library")
 
     pattern = np.array(
         [[0.25, 0.2, 0.1], [0.75, 0.4, 0.3], [2.25, 0.4, 0.1]],
-        dtype=np.float32,
+        dtype=dtype,
     )
     points = np.tile(pattern, (5500, 1))
+    if dtype == np.float64:
+        points[0, 0] += 1e-10
     monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
     expected = EvidenceMap(voxel_size_mm=2.0)
     expected.add_observation(_observation(points.copy(), "packaged"), carve_free_space=False)
@@ -193,11 +208,33 @@ def test_packaged_rust_welford_matches_python_fallback(monkeypatch):
             actual_voxel.mean_position,
             expected_voxel.mean_position,
             rtol=0.0,
-            atol=1e-8,
+            atol=0.0,
         )
         assert actual_voxel.welford_m2 == pytest.approx(
-            expected_voxel.welford_m2, rel=1e-6, abs=1e-7
+            expected_voxel.welford_m2, rel=2e-15, abs=1e-14
         )
         assert actual_voxel.confidence == pytest.approx(
-            expected_voxel.confidence, rel=1e-6, abs=1e-8
+            expected_voxel.confidence, rel=2e-15, abs=1e-15
         )
+
+
+def test_voxel_ingest_preserves_small_motion_after_many_large_offset_samples(monkeypatch):
+    pattern = np.array(
+        [[249999.0, 249999.0, 249999.0], [249999.125, 249999.0, 249999.0]],
+        dtype=np.float32,
+    )
+    points = np.repeat(pattern, 9000, axis=0)
+    actual = EvidenceMap(voxel_size_mm=2.0)
+    actual.add_observation(_observation(points, "large-offset"), carve_free_space=False)
+
+    with monkeypatch.context() as fallback:
+        fallback.setattr(evidence_map_module, "voxel_welford_rust", lambda *args: None)
+        expected = EvidenceMap(voxel_size_mm=2.0)
+        expected.add_observation(_observation(points, "large-offset"), carve_free_space=False)
+
+    assert list(actual.voxels) == list(expected.voxels)
+    [actual_voxel] = actual.voxels.values()
+    [expected_voxel] = expected.voxels.values()
+    np.testing.assert_array_equal(actual_voxel.mean_position, expected_voxel.mean_position)
+    assert actual_voxel.welford_m2 == expected_voxel.welford_m2
+    assert actual_voxel.variance == expected_voxel.variance

@@ -264,7 +264,6 @@ class EvidenceMap:
         aggregates = None
         if (
             len(pts) >= 16_384
-            and _is_exactly_representable_as_float32(pts)
             and not self.voxels
             and not self.regions
             and is_measured_obs

@@ -99,11 +99,13 @@ path or node ID to keep the run focused:
 The 200% zoom regression uses a temporary Chromium extension to set page zoom and verifies the resulting CSS viewport. Use the Playwright-installed Chromium for this check.
 
 To include the tests that require an explicit Rust library in a local Windows
-run, set these variables before running the non-browser command above. Use the
-path to the candidate DLL when testing a native change.
+run, build the geometry crate and set these variables before running the
+non-browser command above. Use the matching target directory if you set
+`CARGO_TARGET_DIR`.
 
 ```powershell
-$env:SCAN2CAD_TEST_RUST_DLL = (Resolve-Path .\scan2cad_recovery\scan2cad_geometry_core.dll).Path
+cargo build --locked --release --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+$env:SCAN2CAD_TEST_RUST_DLL = (Resolve-Path .\crates\scan2cad-geometry-core\target\release\scan2cad_geometry_core.dll).Path
 $env:SCAN2CAD_TEST_PLY_DLL = $env:SCAN2CAD_TEST_RUST_DLL
 $env:SCAN2CAD_TEST_GEOMETRY_DLL = $env:SCAN2CAD_TEST_RUST_DLL
 ```
