@@ -1,7 +1,6 @@
 """Tests for unified release manifest, release channel policy, and desktop lifecycle (S2C-420, S2C-421, S2C-430)."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import pytest
 from scan2cad_recovery.release_manifest import (
@@ -19,7 +18,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.e2e, pytest.mark.slow]
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_unified_release_manifest_contract():
+def test_unified_release_manifest_contract() -> None:
     """Verify manifest schema version, product version, engine version, and channel defaults (S2C-421)."""
     manifest = get_release_manifest(ROOT)
     assert manifest["schema_version"] == SCHEMA_VERSION
@@ -29,14 +28,16 @@ def test_unified_release_manifest_contract():
     assert manifest["product_version"] == "1.0.0"
     assert manifest["engine_version"] == ENGINE_VERSION
     assert manifest["engine_version"] == "0.6.0"
-    assert len(manifest["build_sha"]) >= 7
+    build_sha = manifest["build_sha"]
+    assert isinstance(build_sha, str)
+    assert len(build_sha) >= 7
     assert manifest["channel"] in ("alpha", "beta", "stable")
     assert manifest["product_status"] in ("SOURCE_PREVIEW_NOT_RELEASED", "BETA_NON_CERTIFIED", "METROLOGY_CERTIFIED")
     assert manifest["metrology_status"] in ("UNVERIFIED", "HASH_LINKED", "METROLOGY_CERTIFIED")
     assert "release_channel_policy" in manifest
 
 
-def test_release_channel_policy_enforcement():
+def test_release_channel_policy_enforcement() -> None:
     """S2C-430: Stable channel requires metrology certification; beta allows BETA_NON_CERTIFIED."""
     # Beta channel with UNVERIFIED metrology: allowed as BETA_NON_CERTIFIED
     beta_manifest = get_release_manifest(ROOT, channel_override="beta")
@@ -57,7 +58,7 @@ def test_release_channel_policy_enforcement():
     assert reason == "UNAUTHORIZED_METROLOGY_CLAIM"
 
 
-def test_format_about_summary():
+def test_format_about_summary() -> None:
     """Verify localized Czech About summary."""
     manifest = get_release_manifest(ROOT, channel_override="beta")
     summary = format_about_summary(manifest)
@@ -67,7 +68,7 @@ def test_format_about_summary():
     assert "Build commit:" in summary
 
 
-def test_token_redaction():
+def test_token_redaction() -> None:
     """S2C-420, S2C-431: Ensure sensitive tokens and keys are redacted from logs."""
     raw = (
         "Server started with --token release-acceptance-token-1234567890abcdef\n"
@@ -82,7 +83,7 @@ def test_token_redaction():
     assert "[redacted]" in redacted
 
 
-def test_release_gate_includes_manifest_and_channel_policy():
+def test_release_gate_includes_manifest_and_channel_policy() -> None:
     """Verify release gate evaluate() includes manifest and channel policy."""
     report = evaluate(ROOT)
     assert "release_manifest" in report
@@ -92,7 +93,7 @@ def test_release_gate_includes_manifest_and_channel_policy():
     assert "release_channel_policy" in report
 
 
-def test_api_version_and_manifest_endpoints(tmp_path):
+def test_api_version_and_manifest_endpoints(tmp_path: Path) -> None:
     """Verify REST API returns unified manifest data matching contract."""
     from fastapi.testclient import TestClient
     from scan2cad_recovery.api import create_app
