@@ -222,10 +222,8 @@ def test_unity_methods_share_one_total_deadline() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     deadline = "$script:UnityDeadlineTimer = [System.Diagnostics.Stopwatch]::StartNew()"
     assert source.count(deadline) == 1
-    assert source.index(deadline) < source.index("$sceneLog = Invoke-UnityMethod")
-    assert source.index("$sceneLog = Invoke-UnityMethod") < source.index(
-        "$buildLog = Invoke-UnityMethod"
-    )
+    assert source.index(deadline) < source.index("$buildLog = Invoke-UnityMethod")
+    assert "QuestPcvrSceneBuilder.Generate" not in source
     assert "$script:UnityDeadlineTimer.Elapsed.TotalMilliseconds" in source
     assert "[DateTime]::UtcNow -ge $script:UnityDeadlineUtc" not in source
 
@@ -363,8 +361,9 @@ def test_source_provenance_tracks_commit_and_dirty_tree(tmp_path: Path) -> None:
     marker = "function Get-SourceProvenance {"
     assert marker in source, "PCVR build manifest must bind the output to its source revision"
     assert "source_commit = $sourceProvenance.source_commit" in source
-    assert "source_dirty = $sourceProvenance.source_dirty" in source
-    assert source.index("$sceneLog = Invoke-UnityMethod") < source.index(
+    assert "source_dirty = ($startSource.source_dirty -or $sourceProvenance.source_dirty)" in source
+    assert "$sourceProvenance.source_commit -ne $startSource.source_commit" in source
+    assert source.index("$startSource = Get-SourceProvenance") < source.index(
         "$buildLog = Invoke-UnityMethod"
     ) < source.index("$sourceProvenance = Get-SourceProvenance") < source.index(
         "$manifest = [ordered]@{"
@@ -503,11 +502,7 @@ $env:SCAN2CAD_PCVR_VERSION = 'retained-version'
 $env:SCAN2CAD_PCVR_BUILD_ID = 'retained-id'
 function Invoke-UnityMethod {
     param($Method, $Name)
-    if ($Name -eq 'scene') {
-        $log = Join-Path $logs 'scene.log'
-        Set-Content -LiteralPath $log -Value "Scan2CAD PCVR scene generated for Windows build: $sceneAsset"
-        return $log
-    }
+    if ($Name -ne 'build') { throw "Unexpected Unity operation: $Name" }
     $outputDir = Join-Path $root "dist/.pcvr-build-$($env:SCAN2CAD_PCVR_BUILD_ID)"
     [void][IO.Directory]::CreateDirectory($outputDir)
     [IO.File]::WriteAllBytes((Join-Path $outputDir 'Scan2CAD_VR.exe'), [byte[]]@(1, 2, 3))

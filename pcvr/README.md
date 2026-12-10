@@ -89,13 +89,13 @@ backend smoke share one 120-minute runtime deadline. Override it with
 `-UnityTimeoutMinutes`. On timeout, the wrapper makes
 a bounded `taskkill /T /F` attempt, verifies the Unity process identity and exit,
 and fails closed if it cannot confirm termination; bounded cleanup can extend
-the Unity budget by up to 11 seconds. The log path is included in the error. It
-checks the current run's scene save and build success messages before writing
-the manifest.
-Each player build uses its own staging directory. The v2 manifest hashes the
-executable and each sorted relative file path and contents under
-`Scan2CAD_VR_Data`. Desktop packaging verifies those hashes and requires the
-manifest source commit to match a clean current checkout before and after staging.
+the Unity budget by up to 11 seconds. The log path is included in the error.
+The build consumes the checked-in scene and checks Unity's success message
+before writing the manifest. Use **Generate Quest PCVR Passthrough Scene** in
+the Unity editor when authoring scene changes, then commit the updated scene.
+Each player build uses its own staging directory. The v3 manifest hashes the
+executable and every file in the complete player. Desktop packaging verifies
+those hashes before and after staging and requires the same clean source revision.
 A player build or staging-validation failure leaves the previous distribution
 available and reports the staging path for diagnostics.
 `-SkipBackendSmoke` skips the optional live backend check.
@@ -104,7 +104,7 @@ Build outputs:
 
 - The complete Windows player under `dist/pcvr/`, including `Scan2CAD_VR.exe`, Unity's runtime DLLs and the player data directories.
 - `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with executable and complete player SHA-256, source commit and dirty-tree status.
-- Timestamped scene/build logs and a second manifest in `pcvr/BuildLogs/`.
+- A timestamped build log and a second manifest in `pcvr/BuildLogs/`.
 
 Tauri packaging accepts the companion only when its manifest records a clean
 source tree and a source commit matching the current repository `HEAD`. Rebuild

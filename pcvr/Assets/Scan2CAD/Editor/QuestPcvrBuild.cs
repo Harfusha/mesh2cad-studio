@@ -170,10 +170,6 @@ namespace Scan2CAD.EditorTools
             if (string.IsNullOrWhiteSpace(version))
                 throw new InvalidOperationException(
                     "SCAN2CAD_PCVR_VERSION must be set from the repository version before building.");
-            PlayerSettings.companyName = CompanyName;
-            PlayerSettings.productName = ProductName;
-            PlayerSettings.bundleVersion = version;
-
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
             string repositoryRoot = Directory.GetParent(projectRoot).FullName;
             string distributionRelativePath = DistributionRelativePath;
@@ -194,7 +190,23 @@ namespace Scan2CAD.EditorTools
                 options = BuildOptions.None,
             };
             Debug.Log("Building Scan2CAD Windows PCVR companion...");
-            BuildReport report = BuildPipeline.BuildPlayer(options);
+            string previousCompany = PlayerSettings.companyName;
+            string previousProduct = PlayerSettings.productName;
+            string previousVersion = PlayerSettings.bundleVersion;
+            BuildReport report;
+            try
+            {
+                if (previousCompany != CompanyName) PlayerSettings.companyName = CompanyName;
+                if (previousProduct != ProductName) PlayerSettings.productName = ProductName;
+                if (previousVersion != version) PlayerSettings.bundleVersion = version;
+                report = BuildPipeline.BuildPlayer(options);
+            }
+            finally
+            {
+                if (PlayerSettings.companyName != previousCompany) PlayerSettings.companyName = previousCompany;
+                if (PlayerSettings.productName != previousProduct) PlayerSettings.productName = previousProduct;
+                if (PlayerSettings.bundleVersion != previousVersion) PlayerSettings.bundleVersion = previousVersion;
+            }
             if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
                 throw new InvalidOperationException(
                     "Scan2CAD PCVR build failed: " + report.summary.result +

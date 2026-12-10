@@ -454,13 +454,11 @@ try {
     if ((Test-Path -LiteralPath $stageDir) -or (Test-Path -LiteralPath $previousDir)) {
         throw "Generated PCVR staging path already exists: $stageDir or $previousDir"
     }
-    $sceneLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrSceneBuilder.Generate' 'scene'
-    $sceneAsset = 'Assets/Scenes/Scan2CADQuestPCVR.unity'
-    Assert-UnityLogMarker -LogPath $sceneLog -Marker "Scan2CAD PCVR scene generated for Windows build: $sceneAsset"
-    $scene = Join-Path $project $sceneAsset
+    $scene = Join-Path $project 'Assets/Scenes/Scan2CADQuestPCVR.unity'
     if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
-        throw 'Scene generator succeeded without creating the PCVR scene.'
+        throw "The PCVR scene required for the Windows player is missing: $scene"
     }
+    $startSource = Get-SourceProvenance -RepositoryRoot $root
     $previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION
     $previousBuildId = $env:SCAN2CAD_PCVR_BUILD_ID
     try {
@@ -490,6 +488,9 @@ try {
         throw 'Unity builder returned success but UnityPlayer.dll is missing.'
     }
     $sourceProvenance = Get-SourceProvenance -RepositoryRoot $root
+    if ($sourceProvenance.source_commit -ne $startSource.source_commit) {
+        throw 'PCVR source commit changed during the Windows build.'
+    }
     $versionParts = @($packageVersion -split '\.')
     while ($versionParts.Count -lt 4) { $versionParts += '0' }
     $versionResource = $versionParts -join '.'
@@ -514,13 +515,12 @@ try {
         product_name = $versionInfo.ProductName
         product_version = $versionInfo.ProductVersion
         source_commit = $sourceProvenance.source_commit
-        source_dirty = $sourceProvenance.source_dirty
+        source_dirty = ($startSource.source_dirty -or $sourceProvenance.source_dirty)
         payload_file_count = $payload.FileCount
         payload_sha256 = $payload.Sha256
         timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
         executable = 'Scan2CAD_VR.exe'
         executable_sha256 = $hash
-        scene_log = $sceneLog
         build_log = $buildLog
         actual_quest_device_tested = $false
         camera_calibration_verified = $false
