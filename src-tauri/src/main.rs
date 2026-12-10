@@ -34,6 +34,8 @@ use windows_sys::Win32::System::Threading::{
 };
 
 const SIDECAR_PORT_STARTUP_TIMEOUT_SECONDS: u64 = 120;
+const STUDIO_HOST: &str = "localhost";
+const STUDIO_PATH: &str = "/studio/";
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +56,7 @@ struct BackendState {
     process: Arc<Mutex<Option<ManagedSidecar>>>,
     generation: Arc<AtomicU64>,
     port: Arc<AtomicU16>,
+    studio_port: AtomicU16,
     token: String,
 }
 
@@ -530,8 +533,39 @@ fn startup_error_script(message: &str, stopped: bool) -> Result<String, serde_js
     ))
 }
 
+fn studio_url(port: u16) -> String {
+    format!("http://{STUDIO_HOST}:{port}{STUDIO_PATH}")
+}
+
+fn is_studio_page(url: &tauri::Url, port: u16) -> bool {
+    port != 0
+        && url.scheme() == "http"
+        && url.host_str() == Some(STUDIO_HOST)
+        && url.port() == Some(port)
+        && url.path() == STUDIO_PATH
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn is_bundled_page(url: &tauri::Url) -> bool {
+    url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            (url.scheme(), url.host_str()),
+            ("https" | "http", Some("tauri.localhost")) | ("tauri", Some("localhost"))
+        )
+}
+
 #[tauri::command]
 fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> Result<(), String> {
+    let url = window.url();
+    if window.label() != "main"
+        || !(is_bundled_page(&url)
+            || is_studio_page(&url, state.studio_port.load(Ordering::SeqCst)))
+    {
+        return Err("Backend restart is only available in Scan2CAD Studio".to_string());
+    }
     let app = window.app_handle();
     let manifest_path = app
         .path_resolver()
@@ -565,6 +599,7 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
     let (child, port) = start_backend(&state.token)?;
     *process = Some(child);
     state.port.store(port, Ordering::SeqCst);
+    state.studio_port.store(port, Ordering::SeqCst);
     drop(process);
     monitor_backend(
         window.clone(),
@@ -573,7 +608,7 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
         Arc::clone(&state.port),
         generation,
     );
-    let studio_url = format!("http://127.0.0.1:{port}/studio/");
+    let studio_url = studio_url(port);
     let redirect = format!(
         "window.location.replace({})",
         serde_json::to_string(&studio_url).map_err(|error| error.to_string())?
@@ -584,8 +619,14 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
 #[tauri::command]
 fn pcvr_status(
     window: tauri::Window,
+    backend: tauri::State<BackendState>,
     state: tauri::State<PcvrState>,
 ) -> Result<PcvrStatus, String> {
+    if window.label() != "main"
+        || !is_studio_page(&window.url(), backend.port.load(Ordering::SeqCst))
+    {
+        return Err("PCVR is only available in the active Scan2CAD Studio".to_string());
+    }
     let installed = window
         .app_handle()
         .path_resolver()
@@ -690,6 +731,10 @@ fn launch_pcvr(
     candidate_id: Option<String>,
     revision: Option<u64>,
 ) -> Result<PcvrStatus, String> {
+    let port = backend.port.load(Ordering::SeqCst);
+    if window.label() != "main" || !is_studio_page(&window.url(), port) {
+        return Err("PCVR is only available in the active Scan2CAD Studio".to_string());
+    }
     let mut process = state.0.lock().map_err(|_| "PCVR state lock failed")?;
     if let Some(pcvr) = process.as_mut() {
         if pcvr
@@ -704,10 +749,6 @@ fn launch_pcvr(
             });
         }
         process.take();
-    }
-    let port = backend.port.load(Ordering::SeqCst);
-    if port == 0 {
-        return Err("Studio backend is not ready".to_string());
     }
     let companion = window
         .app_handle()
@@ -807,6 +848,7 @@ fn main() {
             process: Arc::new(Mutex::new(None)),
             generation: Arc::new(AtomicU64::new(0)),
             port: Arc::new(AtomicU16::new(0)),
+            studio_port: AtomicU16::new(0),
             token: token.clone(),
         })
         .manage(PcvrState(Mutex::new(None)))
@@ -821,6 +863,11 @@ fn main() {
             // In release mode, spawn frozen CadQuery/FastAPI backend sidecar
             #[cfg(not(debug_assertions))]
             {
+                app.ipc_scope().configure_remote_access(
+                    tauri::scope::ipc::RemoteDomainAccessScope::new(STUDIO_HOST)
+                        .allow_on_scheme("http")
+                        .add_window("main"),
+                );
                 let payload_result = (|| {
                     let manifest_path = app
                         .path_resolver()
@@ -842,6 +889,7 @@ fn main() {
                             .lock()
                             .map_err(|_| "backend state lock failed")? = Some(sidecar);
                         state.port.store(port, Ordering::SeqCst);
+                        state.studio_port.store(port, Ordering::SeqCst);
                         monitor_backend(
                             window.clone(),
                             Arc::clone(&state.process),
@@ -849,7 +897,7 @@ fn main() {
                             Arc::clone(&state.port),
                             state.generation.load(Ordering::SeqCst),
                         );
-                        let studio_url = format!("http://127.0.0.1:{port}/studio/");
+                        let studio_url = studio_url(port);
                         let redirect = format!(
                             "window.location.replace({})",
                             serde_json::to_string(&studio_url)?
@@ -870,6 +918,7 @@ fn main() {
                 let state = event.window().state::<BackendState>();
                 state.generation.fetch_add(1, Ordering::SeqCst);
                 state.port.store(0, Ordering::SeqCst);
+                state.studio_port.store(0, Ordering::SeqCst);
                 let pcvr = event
                     .window()
                     .state::<PcvrState>()
@@ -906,6 +955,38 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     use std::net::TcpListener;
+
+    #[test]
+    fn pcvr_commands_require_the_exact_live_studio_url() {
+        let port = 43127;
+        let url = tauri::Url::parse(&studio_url(port)).unwrap();
+        assert!(is_studio_page(&url, port));
+        assert!(!is_studio_page(&url, 0));
+        assert!(!is_studio_page(&url, port + 1));
+        for other in [
+            "https://localhost:43127/studio/",
+            "http://127.0.0.1:43127/studio/",
+            "http://localhost:43127/",
+            "http://localhost:43127/studio/sibling/",
+            "http://localhost.example:43127/studio/",
+        ] {
+            let other = tauri::Url::parse(other).unwrap();
+            assert!(!is_studio_page(&other, port), "{other}");
+        }
+    }
+
+    #[test]
+    fn backend_restart_also_accepts_the_bundled_page() {
+        assert!(is_bundled_page(
+            &tauri::Url::parse("https://tauri.localhost/").unwrap()
+        ));
+        assert!(!is_bundled_page(
+            &tauri::Url::parse("https://tauri.localhost:43127/").unwrap()
+        ));
+        assert!(!is_bundled_page(
+            &tauri::Url::parse("http://localhost:43127/studio/").unwrap()
+        ));
+    }
 
     #[test]
     fn pcvr_handoff_requires_a_complete_valid_selection() {
