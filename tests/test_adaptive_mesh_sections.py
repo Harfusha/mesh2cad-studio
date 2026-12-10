@@ -84,7 +84,7 @@ def _create_stepped_cylinder_mesh(
     return verts_arr, faces_arr
 
 
-def test_confidence_interval_metrics():
+def test_confidence_interval_metrics() -> None:
     """Verify that compare_mesh_sections reports rigorous statistical uncertainty metrics."""
     v1, f1 = _create_stepped_cylinder_mesh(h_bottom=15.0, h_top=25.0)
     # v2 is slightly expanded (0.2 mm radial expansion)
@@ -110,7 +110,7 @@ def test_confidence_interval_metrics():
     assert res["sample_count"] > 10
 
 
-def test_detect_adaptive_discontinuity_sections():
+def test_detect_adaptive_discontinuity_sections() -> None:
     """Verify that detect_adaptive_discontinuity_sections detects the shoulder step."""
     verts, faces = _create_stepped_cylinder_mesh(
         r_bottom=25.0, h_bottom=15.0, r_top=12.0, h_top=25.0
@@ -124,7 +124,7 @@ def test_detect_adaptive_discontinuity_sections():
     assert 12.0 <= orig[2] <= 18.0
 
 
-def test_validate_automatic_mesh_sections_with_adaptive():
+def test_validate_automatic_mesh_sections_with_adaptive() -> None:
     """Verify validate_automatic_mesh_sections runs with adaptive_discontinuity_detection=True."""
     v1, f1 = _create_stepped_cylinder_mesh(h_bottom=15.0, h_top=25.0)
     v2, f2 = _create_stepped_cylinder_mesh(h_bottom=15.0, h_top=25.0)
