@@ -14,11 +14,11 @@ from scan2cad_recovery.store import Corrupt, Store
 pytestmark = pytest.mark.integration
 
 
-def _write_jpeg(path: Path, color=(24, 48, 72)) -> None:
+def _write_jpeg(path: Path, color: tuple[int, int, int] = (24, 48, 72)) -> None:
     Image.new("RGB", (16, 12), color).save(path, format="JPEG")
 
 
-def test_reference_photo_metadata_is_detected_from_image_content(tmp_path: Path):
+def test_reference_photo_metadata_is_detected_from_image_content(tmp_path: Path) -> None:
     photo = tmp_path / "reference.jpg"
     _write_jpeg(photo)
 
@@ -33,7 +33,7 @@ def test_reference_photo_metadata_is_detected_from_image_content(tmp_path: Path)
     }
 
 
-def test_reference_photo_rejects_mismatched_extension_and_content(tmp_path: Path):
+def test_reference_photo_rejects_mismatched_extension_and_content(tmp_path: Path) -> None:
     photo = tmp_path / "reference.jpg"
     photo.write_bytes(b"not a jpeg")
 
@@ -46,7 +46,7 @@ def test_reference_photo_rejects_mismatched_extension_and_content(tmp_path: Path
         inspect_reference_photo(disguised)
 
 
-def test_reference_photo_rejects_oversized_file_before_decode(tmp_path: Path):
+def test_reference_photo_rejects_oversized_file_before_decode(tmp_path: Path) -> None:
     photo = tmp_path / "too-large.jpg"
     with photo.open("wb") as stream:
         stream.truncate(10 * 1024 * 1024 + 1)
@@ -57,7 +57,7 @@ def test_reference_photo_rejects_oversized_file_before_decode(tmp_path: Path):
 
 def test_mcp_attaches_photo_as_project_reference_without_changing_scan_assets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     data_dir = tmp_path / "store"
     store = Store(data_dir)
     project_id = "project-" + "1" * 24
@@ -99,7 +99,7 @@ def test_mcp_attaches_photo_as_project_reference_without_changing_scan_assets(
 
 def test_mcp_vision_markings_use_hash_verified_photo_without_project_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     store = Store(tmp_path / "vision-store")
     project_id = "project-" + "6" * 24
     with store.transaction() as connection:
@@ -115,7 +115,9 @@ def test_mcp_vision_markings_use_hash_verified_photo_without_project_mutation(
     )
     calls = []
 
-    def fake_inspect(image, *, image_name, model_id):
+    def fake_inspect(
+        image: bytes, *, image_name: str, model_id: str
+    ) -> dict[str, object]:
         calls.append((image, image_name, model_id))
         return {
             "status": "REVIEW_REQUIRED",
@@ -144,7 +146,9 @@ def test_mcp_vision_markings_use_hash_verified_photo_without_project_mutation(
         ).fetchone()[0] == 1
 
 
-def test_browser_api_uploads_lists_and_serves_reference_photo_without_scale_calibration(tmp_path: Path):
+def test_browser_api_uploads_lists_and_serves_reference_photo_without_scale_calibration(
+    tmp_path: Path,
+) -> None:
     token = "reference-photo-test-" + "A" * 40
     client = TestClient(create_app(tmp_path / "workspace", token), base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
@@ -168,7 +172,7 @@ def test_browser_api_uploads_lists_and_serves_reference_photo_without_scale_cali
     assert fetched.content == photo.read_bytes()
 
 
-def test_browser_api_rejects_non_image_even_with_supported_filename(tmp_path: Path):
+def test_browser_api_rejects_non_image_even_with_supported_filename(tmp_path: Path) -> None:
     token = "reference-photo-test-" + "B" * 40
     client = TestClient(create_app(tmp_path / "workspace", token), base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
@@ -182,7 +186,7 @@ def test_browser_api_rejects_non_image_even_with_supported_filename(tmp_path: Pa
     assert uploaded.json()["detail"]["code"] == "INVALID_IMAGE"
 
 
-def test_browser_api_photo_retry_is_idempotent_even_with_old_revision(tmp_path: Path):
+def test_browser_api_photo_retry_is_idempotent_even_with_old_revision(tmp_path: Path) -> None:
     token = "reference-photo-test-" + "C" * 40
     client = TestClient(create_app(tmp_path / "workspace", token), base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
@@ -209,7 +213,7 @@ def test_browser_api_photo_retry_is_idempotent_even_with_old_revision(tmp_path: 
 def test_mcp_reads_only_verified_project_photo_as_image_content(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     extension: str, image_format: str, mime_type: str,
-):
+) -> None:
     store = Store(tmp_path / "store")
     project_id = "project-" + "4" * 24
     other_project_id = "project-" + "5" * 24
