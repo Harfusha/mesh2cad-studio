@@ -4,12 +4,12 @@ from scan2cad_recovery.model_manager import CadIrGenerator
 pytestmark = pytest.mark.unit
 
 
-def test_generator_rejects_unknown_family_instead_of_substituting_plate():
+def test_generator_rejects_unknown_family_instead_of_substituting_plate() -> None:
     with pytest.raises(ValueError, match="UNSUPPORTED_CAD_FAMILY: UNKNOWN"):
         CadIrGenerator.generate_ir("UNKNOWN", {})
 
 
-def test_generator_keeps_stable_feature_ids_for_supported_plate_family():
+def test_generator_keeps_stable_feature_ids_for_supported_plate_family() -> None:
     parameters = {
         "length": 80.0,
         "width": 40.0,
@@ -26,7 +26,7 @@ def test_generator_keeps_stable_feature_ids_for_supported_plate_family():
     assert first == second
 
 
-def test_angle_bracket_generator_emits_compilable_l_profile_and_hole_graph():
+def test_angle_bracket_generator_emits_compilable_l_profile_and_hole_graph() -> None:
     parameters = {
         "arm_length_x": 40.0,
         "arm_length_z": 30.0,
