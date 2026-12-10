@@ -589,7 +589,7 @@ fn pcvr_status(
     let installed = window
         .app_handle()
         .path_resolver()
-        .resolve_resource("pcvr/Scan2CAD_VR.exe")
+        .resolve_resource("pcvr/player/Scan2CAD_VR.exe")
         .is_some_and(|path| path.is_file());
     let mut process = state.0.lock().map_err(|_| "PCVR state lock failed")?;
     let running = match process.as_mut() {
@@ -712,7 +712,7 @@ fn launch_pcvr(
     let companion = window
         .app_handle()
         .path_resolver()
-        .resolve_resource("pcvr/Scan2CAD_VR.exe")
+        .resolve_resource("pcvr/player/Scan2CAD_VR.exe")
         .filter(|path| path.is_file())
         .ok_or_else(|| "PCVR companion is not bundled".to_string())?;
     let handoff = validate_pcvr_handoff(project_id, asset_id, candidate_id, revision)?;

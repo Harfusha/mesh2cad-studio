@@ -188,43 +188,33 @@ Write-Host "Backend sidecar generated for Tauri: $sidecarTarget" -ForegroundColo
 Write-Host "[3/3] Compiling Tauri 1.x desktop shell and backend sidecar..."
 $pcvrSource = Join-Path $repoRoot "dist/pcvr"
 $pcvrResource = Join-Path $repoRoot "src-tauri/resources/pcvr"
-$pcvrExecutable = Join-Path $pcvrSource "Scan2CAD_VR.exe"
-$pcvrManifestPath = Join-Path $pcvrSource "Scan2CAD_VR.build-manifest.json"
-$pcvrData = Join-Path $pcvrSource "Scan2CAD_VR_Data"
-$bundledPcvrExecutable = Join-Path $pcvrResource "Scan2CAD_VR.exe"
-$bundledPcvrData = Join-Path $pcvrResource "Scan2CAD_VR_Data"
-if (Test-Path -LiteralPath $pcvrExecutable -PathType Leaf) {
-    if (-not (Test-Path -LiteralPath $pcvrData -PathType Container) -or
-        -not (Test-Path -LiteralPath $pcvrManifestPath -PathType Leaf)) {
-        throw "PCVR distribution is incomplete: $pcvrSource"
-    }
-    $pcvrManifest = Assert-PCVRBuildManifest -ManifestPath $pcvrManifestPath `
-        -ExecutablePath $pcvrExecutable -DataDirectory $pcvrData
-    $pcvrSourceCommit = [string](& git -C $repoRoot rev-parse --verify HEAD 2>$null)
-    if ($LASTEXITCODE -ne 0 -or $pcvrSourceCommit -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$' -or
-        $pcvrManifest.source_commit -ne $pcvrSourceCommit -or $pcvrManifest.source_dirty -ne $false) {
-        throw "PCVR build manifest does not match the current clean source revision: $pcvrManifestPath"
-    }
-    Copy-Item -LiteralPath $pcvrExecutable -Destination $bundledPcvrExecutable -Force
-    Copy-Item -LiteralPath $pcvrData -Destination $pcvrResource -Recurse -Force
-    Copy-Item -LiteralPath $pcvrManifestPath -Destination (Join-Path $pcvrResource "Scan2CAD_VR.build-manifest.json") -Force
-    $stagedPcvrManifest = Assert-PCVRBuildManifest `
-        -ManifestPath (Join-Path $pcvrResource "Scan2CAD_VR.build-manifest.json") `
-        -ExecutablePath $bundledPcvrExecutable `
-        -DataDirectory $bundledPcvrData
-    if ($stagedPcvrManifest.source_commit -ne $pcvrSourceCommit -or
-        $stagedPcvrManifest.source_dirty -ne $false) {
-        throw "Staged PCVR build manifest does not match the current clean source revision: $pcvrResource"
-    }
-    Write-Host "Verified PCVR companion staged for Tauri: $bundledPcvrExecutable"
-} elseif (Test-Path -LiteralPath $bundledPcvrExecutable -PathType Leaf) {
-    throw "A stale PCVR companion is staged without its current dist/pcvr source. Remove it or rebuild PCVR before packaging: $bundledPcvrExecutable"
-} else {
-    Write-Host "PCVR distribution absent; desktop installer will omit the optional companion."
-}
-$env:CARGO_TARGET_DIR = $cargoTargetRoot
-Push-Location (Join-Path $repoRoot "src-tauri")
+$pcvrStage = Join-Path $pcvrResource "player"
+$createdPcvrStage = $false
+$enteredTauri = $false
 try {
+    $pcvrResourceItem = Get-Item -LiteralPath $pcvrResource -ErrorAction Stop
+    if (-not $pcvrResourceItem.PSIsContainer -or
+        ($pcvrResourceItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        throw "PCVR resource path must be a local directory: $pcvrResource"
+    }
+    $stalePcvr = Get-ChildItem -LiteralPath $pcvrResource -Force -ErrorAction Stop |
+        Where-Object { $_.Name -ne "README.txt" } | Select-Object -First 1
+    if ($stalePcvr) { throw "Unexpected staged PCVR resources: $($stalePcvr.FullName)" }
+    if (Test-Path -LiteralPath $pcvrSource) {
+        $pcvrSourceCommit = [string](& git -C $repoRoot rev-parse --verify HEAD 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $pcvrSourceCommit -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+            throw "Could not determine the current PCVR source revision."
+        }
+        $null = New-Item -ItemType Directory -Path $pcvrStage -ErrorAction Stop
+        $createdPcvrStage = $true
+        Copy-PCVRPayload -SourceDirectory $pcvrSource -StagingDirectory $pcvrStage -ExpectedSourceCommit $pcvrSourceCommit
+        Write-Host "Verified complete PCVR companion staged for Tauri: $pcvrStage"
+    } else {
+        Write-Host "PCVR distribution absent; desktop installer will omit the optional companion."
+    }
+    $env:CARGO_TARGET_DIR = $cargoTargetRoot
+    Push-Location (Join-Path $repoRoot "src-tauri")
+    $enteredTauri = $true
     $tauriTargetRoot = $cargoTargetRoot
     $bundleDir = Join-Path $tauriTargetRoot "release/bundle/nsis"
     $installerSnapshot = Get-InstallerArtifactSnapshot -BundleDir $bundleDir
@@ -263,8 +253,17 @@ try {
     }
     Write-Host "Verified installer artifact: $($installer.Name), SHA-256 $installerHash" -ForegroundColor Green
 } finally {
-    Pop-Location
+    if ($enteredTauri) { Pop-Location }
     if ($null -eq $previousCargoTargetDir) { Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue }
     else { $env:CARGO_TARGET_DIR = $previousCargoTargetDir }
+    if ($createdPcvrStage) {
+        $stage = Get-Item -LiteralPath $pcvrStage -Force -ErrorAction Stop
+        $expectedStage = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "src-tauri/resources/pcvr/player"))
+        if (-not $stage.PSIsContainer -or $stage.FullName -ne $expectedStage -or
+            ($stage.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to remove unexpected PCVR staging path: $($stage.FullName)"
+        }
+        Remove-Item -LiteralPath $stage.FullName -Recurse -Force -ErrorAction Stop
+    }
 }
 Write-Host "Build Complete! Installer generated in $bundleDir" -ForegroundColor Green

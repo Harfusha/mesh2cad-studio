@@ -102,8 +102,8 @@ available and reports the staging path for diagnostics.
 
 Build outputs:
 
-- `dist/pcvr/Scan2CAD_VR.exe` and `dist/pcvr/Scan2CAD_VR_Data/`.
-- `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with executable and data-tree SHA-256, source commit and dirty-tree status.
+- The complete Windows player under `dist/pcvr/`, including `Scan2CAD_VR.exe`, Unity's runtime DLLs and the player data directories.
+- `dist/pcvr/Scan2CAD_VR.build-manifest.json`, with executable and complete player SHA-256, source commit and dirty-tree status.
 - Timestamped scene/build logs and a second manifest in `pcvr/BuildLogs/`.
 
 Tauri packaging accepts the companion only when its manifest records a clean

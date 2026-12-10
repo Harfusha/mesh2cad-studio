@@ -397,10 +397,10 @@ $dirty = Get-SourceProvenance -RepositoryRoot $repo
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is unavailable")
-def test_pcvr_data_hash_is_stable_and_covers_paths_and_contents(tmp_path):
+def test_pcvr_payload_hash_is_stable_and_covers_paths_and_contents(tmp_path):
     manifest_script = ROOT / "scripts" / "pcvr_build_manifest.ps1"
     source = manifest_script.read_text(encoding="utf-8")
-    marker = "function Get-PCVRDataSha256 {"
+    marker = "function Get-PCVRPayloadSha256 {"
     assert marker in source
     helper = source[source.index(marker) :]
 
@@ -432,14 +432,14 @@ def test_pcvr_data_hash_is_stable_and_covers_paths_and_contents(tmp_path):
         helper
         + r'''
 $root = $env:PCVR_HARNESS_ROOT
-$original = Get-PCVRDataSha256 -Directory (Join-Path $root 'first')
-$content = Get-PCVRDataSha256 -Directory (Join-Path $root 'different-content')
-$path = Get-PCVRDataSha256 -Directory (Join-Path $root 'different-path')
-$order = Get-PCVRDataSha256 -Directory (Join-Path $root 'reverse-order')
+$original = Get-PCVRPayloadSha256 -Directory (Join-Path $root 'first')
+$content = Get-PCVRPayloadSha256 -Directory (Join-Path $root 'different-content')
+$path = Get-PCVRPayloadSha256 -Directory (Join-Path $root 'different-path')
+$order = Get-PCVRPayloadSha256 -Directory (Join-Path $root 'reverse-order')
 $timer = [System.Diagnostics.Stopwatch]::StartNew()
 Start-Sleep -Milliseconds 5
 try {
-    Get-PCVRDataSha256 -Directory (Join-Path $root 'first') -DeadlineTimer $timer -TimeoutMilliseconds 1 | Out-Null
+    Get-PCVRPayloadSha256 -Directory (Join-Path $root 'first') -DeadlineTimer $timer -TimeoutMilliseconds 1 | Out-Null
     "DEADLINE_ABORTED=False"
 } catch {
     "DEADLINE_ABORTED=$($_.Exception.Message.Contains('shared build deadline'))"

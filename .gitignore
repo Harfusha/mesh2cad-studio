@@ -27,6 +27,7 @@ models/
 bin/
 src-tauri/target/
 src-tauri/binaries/
+/src-tauri/resources/pcvr/player/
 *.s2cbak
 *.s2cenc
 release_gate*.json

@@ -444,6 +444,7 @@ $previousDir = Join-Path $distRoot ".pcvr-previous-$buildId"
 $exe = Join-Path $stageDir 'Scan2CAD_VR.exe'
 $canonicalExe = Join-Path $distDir 'Scan2CAD_VR.exe'
 $data = Join-Path $stageDir 'Scan2CAD_VR_Data'
+$runtime = Join-Path $stageDir 'UnityPlayer.dll'
 $distributionManifest = Join-Path $stageDir 'Scan2CAD_VR.build-manifest.json'
 $manifestFile = Join-Path $logs "$stamp-build-manifest.json"
 $pendingManifest = "$manifestFile.pending"
@@ -485,6 +486,9 @@ try {
     if (-not (Test-Path -LiteralPath $data -PathType Container)) {
         throw "Unity builder returned success but the companion data directory is missing: $data"
     }
+    if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
+        throw 'Unity builder returned success but UnityPlayer.dll is missing.'
+    }
     $sourceProvenance = Get-SourceProvenance -RepositoryRoot $root
     $versionParts = @($packageVersion -split '\.')
     while ($versionParts.Count -lt 4) { $versionParts += '0' }
@@ -500,12 +504,10 @@ try {
         throw "Executable metadata mismatch: company='$($versionInfo.CompanyName)', product='$($versionInfo.ProductName)', version='$($versionInfo.ProductVersion)'"
     }
     $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-    $dataManifest = Get-PCVRDataSha256 -Directory $data -DeadlineTimer $script:UnityDeadlineTimer `
+    $payload = Get-PCVRPayloadSha256 -Directory $stageDir -DeadlineTimer $script:UnityDeadlineTimer `
         -TimeoutMilliseconds ($UnityTimeoutMinutes * 60000)
-    $dataFileCount = $dataManifest.FileCount
-    $dataHash = $dataManifest.Sha256
     $manifest = [ordered]@{
-        schema = 'scan2cad.pcvr.windows-build.v2'
+        schema = 'scan2cad.pcvr.windows-build.v3'
         unity_project_version = $version
         unity_editor_version = $editorVersion
         company_name = $versionInfo.CompanyName
@@ -513,8 +515,8 @@ try {
         product_version = $versionInfo.ProductVersion
         source_commit = $sourceProvenance.source_commit
         source_dirty = $sourceProvenance.source_dirty
-        data_file_count = $dataFileCount
-        data_sha256 = $dataHash
+        payload_file_count = $payload.FileCount
+        payload_sha256 = $payload.Sha256
         timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
         executable = 'Scan2CAD_VR.exe'
         executable_sha256 = $hash
@@ -541,7 +543,7 @@ try {
 }
 Write-Host "Windows PCVR executable: $canonicalExe"
 Write-Host "SHA256: $hash"
-Write-Host "Data SHA256: $dataHash"
+Write-Host "Player payload SHA256: $($payload.Sha256)"
 Write-Host "Build manifest: $manifestFile"
 
 if (-not $SkipBackendSmoke -and $env:SCAN2CAD_SESSION_TOKEN) {
