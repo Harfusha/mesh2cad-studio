@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PICKING_JS = REPO_ROOT / "web" / "dist" / "viewer-picking.js"
 
 
-def test_viewer_picking_prefers_front_facing_triangle():
+def test_viewer_picking_prefers_front_facing_triangle() -> None:
     """Verify that when front and back faces overlap along the view ray, front face is selected."""
     script = """
     const fs = require('node:fs'); const vm = require('node:vm'); const scope = {};
@@ -42,7 +42,7 @@ def test_viewer_picking_prefers_front_facing_triangle():
     assert result["is_front_facing"] is True
 
 
-def test_viewer_picking_front_facing_only_option():
+def test_viewer_picking_front_facing_only_option() -> None:
     """Verify that options.frontFacingOnly rejects back-facing triangles entirely."""
     script = """
     const fs = require('node:fs'); const vm = require('node:vm'); const scope = {};

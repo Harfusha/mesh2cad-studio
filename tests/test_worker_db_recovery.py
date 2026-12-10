@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from scan2cad_recovery.store import Store
 pytestmark = pytest.mark.unit
 
 
-def test_sqlite_transaction_rolls_back_and_recovers_after_memory_error(tmp_path):
+def test_sqlite_transaction_rolls_back_and_recovers_after_memory_error(
+    tmp_path: Path,
+) -> None:
     store = Store(tmp_path / "workspace")
 
     with pytest.raises(MemoryError):

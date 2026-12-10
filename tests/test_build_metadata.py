@@ -11,7 +11,7 @@ from scripts.generate_build_metadata import generate
 pytestmark = pytest.mark.unit
 
 
-def test_build_metadata_without_git_keeps_identity_unverified(tmp_path):
+def test_build_metadata_without_git_keeps_identity_unverified(tmp_path: Path) -> None:
     adaptive = tmp_path / "scan2cad_recovery" / "adaptive"
     adaptive.mkdir(parents=True)
     (adaptive / "pipeline.py").write_bytes(b"value = 1\n")
@@ -30,7 +30,7 @@ def test_build_metadata_without_git_keeps_identity_unverified(tmp_path):
     ).hexdigest()
 
 
-def test_windows_release_binds_geometry_before_packaging():
+def test_windows_release_binds_geometry_before_packaging() -> None:
     root = Path(__file__).resolve().parents[1]
     build_script = (root / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
     metadata_call = build_script.index(
