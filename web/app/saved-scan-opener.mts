@@ -31,7 +31,7 @@ export interface SavedScanOpenerDependencies {
 }
 
 export function createSavedScanOpener(deps: SavedScanOpenerDependencies) {
-  return async function openSavedScan(id: string): Promise<unknown> {
+  return async function openSavedScan(id: string, { preserveStage = false } = {}): Promise<unknown> {
     const projectId = deps.currentProjectId();
     const projectGeneration = deps.projectSelectionGeneration();
     const generation = deps.beginSavedScanGeneration();
@@ -59,7 +59,7 @@ export function createSavedScanOpener(deps: SavedScanOpenerDependencies) {
         : asset.calibrated
           ? deps.translate('app.selectAsset.scale.is.saved.in.the.project')
           : deps.translate('app.module.scale.is.not.confirmed.yet'));
-      deps.setWizardStep(2);
+      if (!preserveStage) deps.setWizardStep(2);
 
       const [photos, preview] = await Promise.all([
         deps.refreshReferencePhotos(),

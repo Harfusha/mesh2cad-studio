@@ -1177,7 +1177,8 @@ namespace Scan2CAD.PCVR
                 status = "Only the local Scan2CAD server is allowed.";
                 return;
             }
-            Application.OpenURL(root + QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId));
+            string assetId = catalog?.project_id == bridge.ProjectId ? SelectedSourceId : "";
+            Application.OpenURL(root + QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId, assetId));
             status = "Full desktop Studio opened on PC. View it using Meta Link Desktop.";
         }
 

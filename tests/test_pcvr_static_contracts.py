@@ -300,8 +300,8 @@ def test_desktop_studio_handoff_uses_the_selected_project() -> None:
     handoff = workspace.split("public void OpenFullStudioOnDesktop()", 1)[1].split(
         "public void ResetView()", 1
     )[0]
-    assert "QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId)" in handoff
-    assert 'Application.OpenURL(root + QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId))' in handoff
+    assert "catalog?.project_id == bridge.ProjectId ? SelectedSourceId" in handoff
+    assert 'Application.OpenURL(root + QuestGuidedWorkflow.DesktopStudioPath(bridge.ProjectId, assetId))' in handoff
 
 
 def test_unity_manifest_and_generated_scene_path_are_consistent() -> None:

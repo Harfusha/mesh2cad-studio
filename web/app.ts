@@ -684,8 +684,15 @@ const openProject=createProjectOpener({
  applyProjectSnapshot,translate:(key,values)=>t(key,values),projectErrorMessage,
  studioView:()=>document.body.dataset['studioView'],report
 });
-const projectHandoffId=new URLSearchParams(location.search).get('project_id');
-if(projectHandoffId)void projectLibraryReady.then(()=>openProject(projectHandoffId,{enterWorkspace:true}));
+const projectHandoff=new URLSearchParams(location.search);
+const projectHandoffId=projectHandoff.get('project_id');
+const assetHandoffId=projectHandoff.get('asset_id');
+if(projectHandoffId)void projectLibraryReady.then(async()=>{
+ const opened=await openProject(projectHandoffId,{enterWorkspace:true});
+ if(opened&&assetHandoffId&&state.project?.id===projectHandoffId){
+  await openSavedScan(assetHandoffId,{preserveStage:true});
+ }
+});
 if($('wizard-project-select'))$('wizard-project-select').onchange=()=>openProject($('wizard-project-select').value);
 if($('wizard-model-select'))$('wizard-model-select').onchange=()=>{
  savedProjectGeneration++;candidateSelectionGeneration++;resetCandidatePreview();$('wizard-open-model').disabled=!$('wizard-model-select').value;

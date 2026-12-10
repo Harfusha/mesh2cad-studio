@@ -172,7 +172,8 @@ complete its work.
 When desktop Studio and PCVR use the same project and local backend, stage
 selection is shared. Each client checks for saved changes about every two
 seconds. If no shared stage has been saved, the client keeps the step it chose
-when opening the project.
+when opening the project. **Open desktop Studio** restores the selected source
+scan in that project and keeps the saved stage.
 
 Adaptive workflow controls use the project-scoped REST routes. Pause and cancel
 are graceful requests that settle after the active pipeline reaches a checkpoint;

@@ -107,6 +107,10 @@ Check(QuestGuidedWorkflow.WorkflowActionPath("project/1", "wf/1", "REVERSE_ENGIN
 Check(QuestGuidedWorkflow.DesktopStudioPath("") == "/studio/", "Desktop handoff opens Studio without an active project");
 Check(QuestGuidedWorkflow.DesktopStudioPath("project/1") == "/studio/?project_id=project%2F1",
     "Desktop handoff preserves the active project and escapes its identifier");
+Check(QuestGuidedWorkflow.DesktopStudioPath("project/1", "asset&2") ==
+    "/studio/?project_id=project%2F1&asset_id=asset%262", "Desktop handoff preserves the selected source scan");
+Check(QuestGuidedWorkflow.DesktopStudioPath("", "asset&2") == "/studio/",
+    "Desktop handoff requires a project before forwarding any asset");
 bool adaptiveActionRejected = false;
 try { QuestGuidedWorkflow.WorkflowActionPath("project", "wf", "DESIGN_AROUND", "delete", true); }
 catch (ArgumentException) { adaptiveActionRejected = true; }
