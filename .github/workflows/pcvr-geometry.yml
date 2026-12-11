@@ -14,7 +14,7 @@ on:
       - ".github/workflows/pcvr-geometry.yml"
   push:
     branches:
-      - "feature/quest-pcvr-capture"
+      - "master"
     paths:
       - "scan2cad_recovery/quest_*.py"
       - "scripts/verify_pcvr_geometry.py"
