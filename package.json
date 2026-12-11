@@ -4,7 +4,7 @@
   "description": "Scan2CAD Studio TypeScript Frontend",
   "private": true,
   "scripts": {
-    "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.tests.json",
+    "typecheck": "npm run build && tsc --project tsconfig.tests.json",
     "test:typescript": "npm run build && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.mts tests/regression/*.mts",
     "benchmark:viewer-heatmap": "npm run build && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/benchmark_viewer_heatmap.mts",
     "build": "tsc --project tsconfig.build.json"
