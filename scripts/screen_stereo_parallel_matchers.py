@@ -10,7 +10,7 @@ import statistics
 import textwrap
 import time
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 import numpy as np
 
@@ -21,6 +21,9 @@ StereoResult = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
 
 class StereoFunction(Protocol):
+    @property
+    def __globals__(self) -> dict[str, Any]: ...
+
     def __call__(
         self,
         gray1: np.ndarray,
